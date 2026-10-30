@@ -3,6 +3,10 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   FileUp,
+  FolderUp,
+  FolderTree,
+  Folder,
+  RefreshCw,
   Sparkles,
   CheckSquare,
   Square,
@@ -40,8 +44,10 @@ import {
 } from '../db/database';
 import {
   buildStratifiedBatchChunks,
+  extractFilesFromDataTransfer,
   extractYouTubePlaylistUrls,
   extractYouTubeVideoIds,
+  filterSupportedStudyFiles,
   parseUploadedFile,
   readWebpageUrl,
   resolveYouTubePlaylist,
@@ -186,6 +192,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   );
 
   const [isParsing, setIsParsing] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [parsingProgress, setParsingProgress] = useState<{
+    current: number;
+    total: number;
+    currentFileName: string;
+  } | null>(null);
   const [isCompiling, setIsCompiling] = useState(false);
   const [compileLogs, setCompileLogs] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -476,40 +488,130 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     });
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const processSelectedFiles = async (
+    rawFiles: File[] | FileList,
+    sourceFolderName?: string
+  ) => {
+    const supportedFiles = filterSupportedStudyFiles(rawFiles);
+    if (supportedFiles.length === 0) {
+      setErrorMsg(
+        'No supported study files (.pdf, .docx, .html, .md, .txt, images) found in the selected folder/files.'
+      );
+      return;
+    }
     setIsParsing(true);
+    setParsingProgress({
+      current: 0,
+      total: supportedFiles.length,
+      currentFileName: ''
+    });
     setErrorMsg(null);
     try {
       const results: ParsedSourceMaterial[] = [];
       const detectedYtMap: Array<{ ids: string[]; fileName: string }> = [];
-      for (const file of Array.from(files)) {
+
+      for (let i = 0; i < supportedFiles.length; i++) {
+        const file = supportedFiles[i];
+        const displayLabel = file.webkitRelativePath || file.name;
+        setParsingProgress({
+          current: i + 1,
+          total: supportedFiles.length,
+          currentFileName: displayLabel
+        });
         const parsed = await parseUploadedFile(file);
         results.push(parsed);
         if (parsed.youtubeVideoIds && parsed.youtubeVideoIds.length > 0) {
           detectedYtMap.push({
             ids: parsed.youtubeVideoIds,
-            fileName: parsed.fileName
+            fileName: parsed.relativePath || parsed.fileName
           });
         }
       }
+
       setParsedFiles((prev) => [...prev, ...results]);
-      if (!bankTitle && results[0]) {
-        const cleanName = results[0].fileName.replace(/\.[^.]+$/, '');
-        setBankTitle(`${cleanName} — Final Exam Bank`);
+
+      if (!bankTitle) {
+        if (sourceFolderName) {
+          const cleanTitle = sourceFolderName
+            .replace(/[_-]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          setBankTitle(`${cleanTitle} — Final Exam Bank`);
+        } else if (results[0]) {
+          const topFolder = results[0].folderPath?.split('/')[0];
+          if (topFolder) {
+            setBankTitle(`${topFolder.replace(/[_-]+/g, ' ')} — Final Exam Bank`);
+          } else {
+            const cleanName = results[0].fileName.replace(/\.[^.]+$/, '');
+            setBankTitle(`${cleanName} — Final Exam Bank`);
+          }
+        }
       }
+
       // Automatically transcribe any YouTube videos embedded/linked inside the uploaded HTML/study files
       for (const group of detectedYtMap) {
         await transcribeYouTubeVideoIds(group.ids, group.fileName);
       }
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to parse one or more uploaded files.'
+        err instanceof Error
+          ? err.message
+          : 'Failed to parse one or more uploaded files.'
       );
     } finally {
       setIsParsing(false);
-      e.target.value = '';
+      setParsingProgress(null);
+    }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    await processSelectedFiles(files);
+    e.target.value = '';
+  };
+
+  const handleFolderChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    const firstRel = files[0]?.webkitRelativePath || '';
+    const folderName = firstRel.includes('/') ? firstRel.split('/')[0] : '';
+    await processSelectedFiles(files, folderName);
+    e.target.value = '';
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+
+    if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+      setIsParsing(true);
+      try {
+        const extractedFiles = await extractFilesFromDataTransfer(
+          e.dataTransfer.items
+        );
+        const firstRel = extractedFiles[0]?.webkitRelativePath || '';
+        const folderName = firstRel.includes('/') ? firstRel.split('/')[0] : '';
+        await processSelectedFiles(extractedFiles, folderName);
+      } catch (err) {
+        setErrorMsg('Failed to read dropped folder or files.');
+        setIsParsing(false);
+      }
+    } else if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      await processSelectedFiles(e.dataTransfer.files);
     }
   };
 
@@ -614,8 +716,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           .map((f) => ({
             label:
               f.fileType === 'pdf' && f.selectedPageRange
-                ? `${f.fileName} (pp. ${f.selectedPageRange[0]}–${f.selectedPageRange[1]})`
-                : f.fileName,
+                ? `${f.relativePath || f.fileName} (pp. ${f.selectedPageRange[0]}–${f.selectedPageRange[1]})`
+                : (f.relativePath || f.fileName),
             category: 'document' as const,
             text: f.extractedText
           })),
@@ -826,7 +928,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
       const newSourceLabel =
         [
-          parsedFiles.map((f) => f.fileName).join(', '),
+          parsedFiles.map((f) => f.relativePath || f.fileName).join(', '),
           youtubeTranscripts.length > 0 ? `${youtubeTranscripts.length} YouTube Lectures` : '',
           enableWebSearch ? `Online Past Papers (${activeWebSources.length} refs)` : ''
         ]
@@ -973,21 +1075,62 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             </div>
           </div>
 
-          {/* Multi-Format File Dropzone */}
+          {/* Multi-Format File & Folder Dropzone */}
           <div>
-            <label
-              htmlFor="material-file-upload"
-              className="flex flex-col items-center justify-center p-6 sm:p-8 border-2 border-dashed border-[#18181B] bg-[#F4F4F6] hover:bg-[#FDF2F8] transition-colors cursor-pointer text-center"
+            <div
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`p-6 sm:p-8 border-2 border-dashed transition-all text-center ${
+                isDragging
+                  ? 'border-[#BE185D] bg-[#FDF2F8]'
+                  : 'border-[#18181B] bg-[#F4F4F6] hover:bg-[#FDF2F8]/40'
+              }`}
             >
-              <FileUp className="w-7 h-7 text-[#BE185D] mb-2" />
-              <span className="font-bold text-sm text-[#18181B]">
-                Upload files
+              <div className="flex justify-center items-center gap-2 mb-2">
+                <FolderUp className="w-8 h-8 text-[#BE185D]" />
+                <FileUp className="w-6 h-6 text-[#18181B]" />
+              </div>
+              <span className="font-bold text-sm sm:text-base text-[#18181B] block">
+                {isDragging
+                  ? 'Drop folder or files here to upload'
+                  : 'Drag & drop study folder or files here'}
               </span>
-              <span className="font-mono-code text-xs text-[#52525B] mt-1">
-                {isParsing
-                  ? 'Reading files…'
-                  : 'PDF, Word, HTML (.html), Markdown, text or screenshots'}
-              </span>
+              <p className="font-mono-code text-xs text-[#52525B] mt-1 max-w-lg mx-auto">
+                Upload an entire course folder with all subfolders (Unit 1, Lecture slides, Textbooks)
+                or individual files. Automatically scans PDF, Word, HTML (.html), Markdown, text & images.
+              </p>
+
+              {/* Parsing status banner */}
+              {isParsing && (
+                <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 bg-[#FFFBEB] border border-[#B45309] text-xs font-mono-code text-[#B45309]">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>
+                    {parsingProgress
+                      ? `Scanning (${parsingProgress.current}/${parsingProgress.total}): ${parsingProgress.currentFileName}`
+                      : 'Reading files…'}
+                  </span>
+                </div>
+              )}
+
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+                <label
+                  htmlFor="material-folder-upload"
+                  className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors shadow-sm"
+                >
+                  <FolderUp className="w-4 h-4" />
+                  <span>Upload Entire Folder (with Subfolders)</span>
+                </label>
+
+                <label
+                  htmlFor="material-file-upload"
+                  className="px-4 py-2 bg-white hover:bg-[#F4F4F6] border border-[#18181B] text-[#18181B] font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <FileUp className="w-4 h-4" />
+                  <span>Upload Files</span>
+                </label>
+              </div>
+
               <input
                 id="material-file-upload"
                 type="file"
@@ -996,100 +1139,151 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 onChange={handleFileChange}
                 className="hidden"
               />
-            </label>
+              <input
+                id="material-folder-upload"
+                type="file"
+                multiple
+                {...({ webkitdirectory: '', directory: '' } as any)}
+                onChange={handleFolderChange}
+                className="hidden"
+              />
+            </div>
 
             {parsedFiles.length > 0 && (
-              <div className="mt-3 border border-[#D4D4D8] divide-y divide-[#D4D4D8] bg-[#F4F4F6]">
-                {parsedFiles.map((f) => (
-                  <div
-                    key={f.id}
-                    className="px-3.5 py-2.5 space-y-2 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        {f.fileType === 'image' ? (
-                          <ImageIcon className="w-4 h-4 text-[#BE185D] shrink-0" />
-                        ) : (
-                          <FileText className="w-4 h-4 text-[#18181B] shrink-0" />
-                        )}
-                        <span className="font-semibold text-[#18181B] truncate max-w-[200px] sm:max-w-xs">
-                          {f.fileName}
-                        </span>
-                        <span className="font-mono-code text-[#52525B] uppercase">
-                          [{f.fileType}
-                          {f.pageCount ? ` • ${f.pageCount} pp` : ''}]
-                        </span>
-                        {f.charCount > 0 && (
-                          <span className="font-mono-code text-[#15803D]">
-                            {f.charCount.toLocaleString()} chars
+              <div className="mt-4 space-y-2">
+                {/* Summary bar across folders */}
+                <div className="px-3.5 py-2 bg-[#18181B] text-[#F4F4F6] flex flex-wrap items-center justify-between gap-2 text-xs font-mono-code">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <FolderTree className="w-4 h-4 text-[#F472B6] shrink-0" />
+                    <span className="font-bold">
+                      {parsedFiles.length} FILE{parsedFiles.length > 1 ? 'S' : ''} INGESTED
+                    </span>
+                    {(() => {
+                      const folderSet = new Set(
+                        parsedFiles.map((f) => f.folderPath).filter(Boolean)
+                      );
+                      if (folderSet.size > 0) {
+                        return (
+                          <span className="px-1.5 py-0.5 bg-[#3F3F46] text-[#E4E4E7]">
+                            ACROSS {folderSet.size} FOLDER{folderSet.size > 1 ? 'S' : ''} / UNITS
                           </span>
-                        )}
-                        {f.youtubeVideoIds && f.youtubeVideoIds.length > 0 && (
-                          <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
-                            {f.youtubeVideoIds.length} YT VIDEO
-                            {f.youtubeVideoIds.length > 1 ? 'S' : ''} FOUND
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setParsedFiles((prev) =>
-                            prev.filter((item) => item.id !== f.id)
-                          )
-                        }
-                        className="text-[#B91C1C] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Remove
-                      </button>
-                    </div>
-
-                    {/* Textbook Page-Range Slicer for Multi-Page PDFs */}
-                    {f.fileType === 'pdf' && f.pageCount && f.pageCount > 1 && (
-                      <div className="pt-1.5 border-t border-[#E4E4E7] flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px]">
-                        <span className="text-[#3F3F46]">
-                          Textbook Page Range Filter (1–{f.pageCount}):
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <span>Page</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={f.pageCount}
-                            value={f.selectedPageRange?.[0] ?? 1}
-                            onChange={(e) =>
-                              handleUpdatePdfPageRange(
-                                f.id,
-                                Number(e.target.value) || 1,
-                                f.selectedPageRange?.[1] ?? f.pageCount!
-                              )
-                            }
-                            className="w-16 px-2 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]"
-                          />
-                          <span>to</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={f.pageCount}
-                            value={f.selectedPageRange?.[1] ?? f.pageCount}
-                            onChange={(e) =>
-                              handleUpdatePdfPageRange(
-                                f.id,
-                                f.selectedPageRange?.[0] ?? 1,
-                                Number(e.target.value) || f.pageCount!
-                              )
-                            }
-                            className="w-16 px-2 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]"
-                          />
-                          <span className="text-[#52525B]">
-                            of {f.pageCount}
-                          </span>
-                        </div>
-                      </div>
-                    )}
+                        );
+                      }
+                      return null;
+                    })()}
+                    <span className="text-[#A1A1AA]">
+                      ({parsedFiles.reduce((sum, f) => sum + f.charCount, 0).toLocaleString()} chars total)
+                    </span>
                   </div>
-                ))}
+
+                  <button
+                    type="button"
+                    onClick={() => setParsedFiles([])}
+                    className="text-[#F87171] hover:text-white underline underline-offset-2 cursor-pointer font-bold"
+                  >
+                    Clear all files
+                  </button>
+                </div>
+
+                <div className="border border-[#D4D4D8] divide-y divide-[#D4D4D8] bg-[#F4F4F6]">
+                  {parsedFiles.map((f) => (
+                    <div
+                      key={f.id}
+                      className="px-3.5 py-2.5 space-y-2 text-xs"
+                    >
+                      {f.folderPath && (
+                        <div className="flex items-center gap-1.5 font-mono-code text-[11px] text-[#52525B]">
+                          <Folder className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
+                          <span className="truncate">{f.folderPath}/</span>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          {f.fileType === 'image' ? (
+                            <ImageIcon className="w-4 h-4 text-[#BE185D] shrink-0" />
+                          ) : (
+                            <FileText className="w-4 h-4 text-[#18181B] shrink-0" />
+                          )}
+                          <span className="font-semibold text-[#18181B] truncate max-w-[200px] sm:max-w-xs">
+                            {f.fileName}
+                          </span>
+                          <span className="font-mono-code text-[#52525B] uppercase">
+                            [{f.fileType}
+                            {f.pageCount ? ` • ${f.pageCount} pp` : ''}]
+                          </span>
+                          {f.charCount > 0 && (
+                            <span className="font-mono-code text-[#15803D]">
+                              {f.charCount.toLocaleString()} chars
+                            </span>
+                          )}
+                          {f.youtubeVideoIds && f.youtubeVideoIds.length > 0 && (
+                            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                              {f.youtubeVideoIds.length} YT VIDEO
+                              {f.youtubeVideoIds.length > 1 ? 'S' : ''} FOUND
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setParsedFiles((prev) =>
+                              prev.filter((item) => item.id !== f.id)
+                            )
+                          }
+                          className="text-[#B91C1C] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Remove
+                        </button>
+                      </div>
+
+                      {/* Textbook Page-Range Slicer for Multi-Page PDFs */}
+                      {f.fileType === 'pdf' && f.pageCount && f.pageCount > 1 && (
+                        <div className="pt-1.5 border-t border-[#E4E4E7] flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px]">
+                          <span className="text-[#3F3F46]">
+                            Textbook Page Range Filter (1–{f.pageCount}):
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span>Page</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={f.pageCount}
+                              value={f.selectedPageRange?.[0] ?? 1}
+                              onChange={(e) =>
+                                handleUpdatePdfPageRange(
+                                  f.id,
+                                  Number(e.target.value) || 1,
+                                  f.selectedPageRange?.[1] ?? f.pageCount!
+                                )
+                              }
+                              className="w-16 px-2 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]"
+                            />
+                            <span>to</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={f.pageCount}
+                              value={f.selectedPageRange?.[1] ?? f.pageCount}
+                              onChange={(e) =>
+                                handleUpdatePdfPageRange(
+                                  f.id,
+                                  f.selectedPageRange?.[0] ?? 1,
+                                  Number(e.target.value) || f.pageCount!
+                                )
+                              }
+                              className="w-16 px-2 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]"
+                            />
+                            <span className="text-[#52525B]">
+                              of {f.pageCount}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>

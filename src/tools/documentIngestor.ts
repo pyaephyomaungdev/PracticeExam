@@ -1,10 +1,13 @@
 import {
   buildStratifiedBatchChunks,
   chunkMaterialText,
+  extractFilesFromDataTransfer,
   extractYouTubePlaylistUrls,
   extractYouTubeVideoIds,
+  filterSupportedStudyFiles,
   parseUploadedFile,
   slicePdfPageRange,
+  SUPPORTED_STUDY_EXTENSIONS,
   type ParsedSourceMaterial,
   type StratifiedSourceInput
 } from '../lib/documentParser';
@@ -12,10 +15,13 @@ import {
 export {
   buildStratifiedBatchChunks,
   chunkMaterialText,
+  extractFilesFromDataTransfer,
   extractYouTubePlaylistUrls,
   extractYouTubeVideoIds,
+  filterSupportedStudyFiles,
   parseUploadedFile,
   slicePdfPageRange,
+  SUPPORTED_STUDY_EXTENSIONS,
   type ParsedSourceMaterial,
   type StratifiedSourceInput
 };

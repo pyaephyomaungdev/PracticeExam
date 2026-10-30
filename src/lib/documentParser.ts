@@ -7,6 +7,8 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs
 export interface ParsedSourceMaterial {
   id: string;
   fileName: string;
+  relativePath?: string;
+  folderPath?: string;
   fileType: 'pdf' | 'docx' | 'html' | 'markdown' | 'text' | 'image';
   extractedText: string;
   imageDataUrl?: string;
@@ -127,17 +129,144 @@ export function parseHtmlContent(rawHtml: string): {
   };
 }
 
-export async function parseUploadedFile(file: File): Promise<ParsedSourceMaterial> {
+export const SUPPORTED_STUDY_EXTENSIONS = new Set([
+  'pdf',
+  'docx',
+  'html',
+  'htm',
+  'md',
+  'markdown',
+  'txt',
+  'png',
+  'jpg',
+  'jpeg',
+  'webp'
+]);
+
+export function filterSupportedStudyFiles(files: File[] | FileList): File[] {
+  const result: File[] = [];
+  const list = Array.from(files);
+  for (const f of list) {
+    const name = f.name || '';
+    // Skip hidden files, system files, and word temp lock files
+    if (
+      name.startsWith('.') ||
+      name.startsWith('~') ||
+      name.startsWith('._') ||
+      name === 'Thumbs.db' ||
+      name === 'desktop.ini'
+    ) {
+      continue;
+    }
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    if (SUPPORTED_STUDY_EXTENSIONS.has(ext) || f.type.startsWith('image/')) {
+      result.push(f);
+    }
+  }
+  return result;
+}
+
+/**
+ * Recursively extracts all files from a drag-and-drop DataTransferItemList,
+ * traversing folders and subfolders while preserving webkitRelativePath.
+ */
+export async function extractFilesFromDataTransfer(
+  items: DataTransferItemList
+): Promise<File[]> {
+  const files: File[] = [];
+
+  async function traverseEntry(entry: any, currentPath = ''): Promise<void> {
+    if (!entry) return;
+
+    if (entry.isFile) {
+      const file: File = await new Promise((resolve, reject) => {
+        entry.file(resolve, reject);
+      });
+      const relativePath = currentPath ? `${currentPath}/${file.name}` : file.name;
+      try {
+        Object.defineProperty(file, 'webkitRelativePath', {
+          value: relativePath,
+          writable: true,
+          configurable: true
+        });
+      } catch {
+        // Fallback for environments where webkitRelativePath is immutable
+      }
+      files.push(file);
+    } else if (entry.isDirectory) {
+      const dirReader = entry.createReader();
+      const nextPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
+
+      const readAllEntries = async (): Promise<any[]> => {
+        const collected: any[] = [];
+        let done = false;
+        while (!done) {
+          const batch: any[] = await new Promise((resolve, reject) => {
+            dirReader.readEntries(resolve, reject);
+          });
+          if (!batch || batch.length === 0) {
+            done = true;
+          } else {
+            collected.push(...batch);
+          }
+        }
+        return collected;
+      };
+
+      try {
+        const childEntries = await readAllEntries();
+        for (const child of childEntries) {
+          await traverseEntry(child, nextPath);
+        }
+      } catch (err) {
+        console.warn('Error traversing directory entry:', err);
+      }
+    }
+  }
+
+  const rootEntries: any[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item.webkitGetAsEntry) {
+      const entry = item.webkitGetAsEntry();
+      if (entry) {
+        rootEntries.push(entry);
+        continue;
+      }
+    }
+    if (item.kind === 'file') {
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+  }
+
+  for (const root of rootEntries) {
+    await traverseEntry(root);
+  }
+
+  return files;
+}
+
+export async function parseUploadedFile(
+  file: File,
+  relativePathOverride?: string
+): Promise<ParsedSourceMaterial> {
   const ext = file.name.split('.').pop()?.toLowerCase() || '';
   const id = `src-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const relativePath = relativePathOverride || file.webkitRelativePath || file.name;
+  const folderPath = relativePath.includes('/')
+    ? relativePath.substring(0, relativePath.lastIndexOf('/'))
+    : undefined;
 
   if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
     const dataUrl = await readFileAsDataUrl(file);
     return {
       id,
       fileName: file.name,
+      relativePath,
+      folderPath,
       fileType: 'image',
-      extractedText: `[Uploaded Image Note/Quiz Screenshot: ${file.name}]`,
+      extractedText: `[Uploaded Image Note/Quiz Screenshot: ${relativePath}]`,
       imageDataUrl: dataUrl,
       charCount: 0
     };
@@ -186,6 +315,8 @@ export async function parseUploadedFile(file: File): Promise<ParsedSourceMateria
     return {
       id,
       fileName: file.name,
+      relativePath,
+      folderPath,
       fileType: 'pdf',
       extractedText: fullText,
       charCount: fullText.length,
@@ -213,6 +344,8 @@ export async function parseUploadedFile(file: File): Promise<ParsedSourceMateria
     return {
       id,
       fileName: file.name,
+      relativePath,
+      folderPath,
       fileType: 'docx',
       extractedText: fullText,
       charCount: fullText.length,
@@ -226,6 +359,8 @@ export async function parseUploadedFile(file: File): Promise<ParsedSourceMateria
     return {
       id,
       fileName: file.name,
+      relativePath,
+      folderPath,
       fileType: 'html',
       extractedText: cleanText,
       charCount: cleanText.length,
@@ -238,6 +373,8 @@ export async function parseUploadedFile(file: File): Promise<ParsedSourceMateria
   return {
     id,
     fileName: file.name,
+    relativePath,
+    folderPath,
     fileType: ext === 'md' ? 'markdown' : 'text',
     extractedText: text,
     charCount: text.length,
