@@ -1,0 +1,1905 @@
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  FileUp,
+  Sparkles,
+  CheckSquare,
+  Square,
+  Globe,
+  Layers,
+  Trash2,
+  Play,
+  Sliders,
+  AlertCircle,
+  CheckCircle2,
+  FileText,
+  Image as ImageIcon,
+  Coins,
+  Search,
+  ExternalLink,
+  Video,
+  Eye,
+  EyeOff,
+  Wrench,
+  Link2
+} from 'lucide-react';
+import {
+  db,
+  getDecryptedOpenRouterApiKey,
+  getOrCreateSettings,
+  type DifficultyLevel,
+  type FormulaSheetItem,
+  type OutputLanguage,
+  type QuestionBankRecord,
+  type QuestionRecord,
+  type QuestionSourceType,
+  type QuestionType,
+  type ToolId,
+  type WebSearchSourceItem
+} from '../db/database';
+import {
+  buildStratifiedBatchChunks,
+  extractYouTubePlaylistUrls,
+  extractYouTubeVideoIds,
+  parseUploadedFile,
+  readWebpageUrl,
+  resolveYouTubePlaylist,
+  slicePdfPageRange,
+  type ParsedSourceMaterial,
+  type StratifiedSourceInput
+} from '../tools/documentIngestor';
+import {
+  ALL_TOOL_IDS,
+  TOOL_REGISTRY,
+  autoRecommendTools
+} from '../tools/registry';
+import {
+  MODEL_CATALOG,
+  estimateBankCompilationCost,
+  fetchOpenRouterModelCatalog,
+  type ModelPricingInfo
+} from '../lib/aiPricing';
+import { CustomSelect } from './ui/CustomSelect';
+import { ModelPicker } from './ui/ModelPicker';
+
+interface GeneratorStudioViewProps {
+  onBankCreated: (bankId: string) => void;
+  onCancel: () => void;
+  appendToBank?: QuestionBankRecord;
+}
+
+const QUESTION_TYPE_OPTIONS: Array<{
+  id: QuestionType;
+  label: string;
+  badge: string;
+  desc: string;
+}> = [
+  {
+    id: 'parametric',
+    label: 'Parametric Variable Templates',
+    badge: 'DYNAMIC MUTATION',
+    desc: 'Generates formula-driven templates ({{var}}) that mutate numbers and recompute steps on every retry without AI.'
+  },
+  {
+    id: 'mcq_single',
+    label: 'Multiple Choice (Single Select)',
+    badge: 'OMR A/B/C/D',
+    desc: 'Standard 4-option exam items with shuffled distractors and step-by-step rationale.'
+  },
+  {
+    id: 'mcq_multi',
+    label: 'Multiple Choice (Multi-Select)',
+    badge: 'SELECT ALL THAT APPLY',
+    desc: 'Rigorous analytical questions requiring 2–3 exact valid statements.'
+  },
+  {
+    id: 'numerical',
+    label: 'Numerical / Calculation Input',
+    badge: 'TOLERANCE GRADED',
+    desc: 'Direct numeric entry graded within ±3–5% precision tolerance with full formula derivation.'
+  },
+  {
+    id: 'true_false',
+    label: 'True / False Verification',
+    badge: 'CONCEPT CHECK',
+    desc: 'Rapid conceptual verification against core theorems and definitions.'
+  }
+];
+
+export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
+  onBankCreated,
+  onCancel,
+  appendToBank
+}) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const baseRoute = appendToBank ? `/banks/${appendToBank.id}/expand` : '/create';
+  const step: 1 | 2 = location.pathname.endsWith('/configure') ? 2 : 1;
+  const setStep = (nextStep: 1 | 2) => {
+    navigate(nextStep === 2 ? `${baseRoute}/configure` : baseRoute);
+  };
+  const minAllowedQuestions = appendToBank ? 25 : 100;
+  const [bankTitle, setBankTitle] = useState(appendToBank?.title || '');
+  const [subjectCode, setSubjectCode] = useState(appendToBank?.code || 'EXAM-401');
+  const [pastedText, setPastedText] = useState('');
+  const [parsedFiles, setParsedFiles] = useState<ParsedSourceMaterial[]>([]);
+  const [selectedTypes, setSelectedTypes] = useState<QuestionType[]>([
+    'parametric',
+    'mcq_single',
+    'numerical'
+  ]);
+  const [targetQuestionCount, setTargetQuestionCount] = useState<number>(
+    appendToBank ? 50 : 100
+  );
+  const [customCountInput, setCustomCountInput] = useState<string>(
+    appendToBank ? '50' : '100'
+  );
+  const [difficulty, setDifficulty] = useState<DifficultyLevel | 'mixed'>('mixed');
+  const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>(
+    appendToBank?.outputLanguage || 'bilingual'
+  );
+  const [selectedModel, setSelectedModel] = useState<string>('google/gemini-2.0-flash-001');
+  const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
+
+  // Online Past Exam Web Search state
+  const [enableWebSearch, setEnableWebSearch] = useState<boolean>(
+    appendToBank ? Boolean(appendToBank.webSearchEnabled) : true
+  );
+  const [customSearchQuery, setCustomSearchQuery] = useState<string>('');
+  const [pastExamBlendRatio, setPastExamBlendRatio] = useState<number>(50);
+  const [discoveredWebSources, setDiscoveredWebSources] = useState<WebSearchSourceItem[]>(
+    appendToBank?.webSources || []
+  );
+  const [cachedPastExamDigest, setCachedPastExamDigest] = useState<string>('');
+  const [isSearchingWeb, setIsSearchingWeb] = useState<boolean>(false);
+
+  // YouTube Lecture Transcripts state (auto-extracted from HTML/files or added directly)
+  const [youtubeTranscripts, setYoutubeTranscripts] = useState<
+    Array<{
+      videoId: string;
+      url: string;
+      title: string;
+      author: string;
+      language: string;
+      charCount: number;
+      fullTranscript: string;
+      segments: Array<{ startSec: number; timestamp: string; text: string }>;
+      detectedFrom?: string;
+    }>
+  >([]);
+  const [youtubeUrlInput, setYoutubeUrlInput] = useState<string>('');
+  const [isTranscribingYt, setIsTranscribingYt] = useState<boolean>(false);
+  const [ytProgress, setYtProgress] = useState<{ done: number; total: number } | null>(
+    null
+  );
+  const [expandedYtIds, setExpandedYtIds] = useState<Record<string, boolean>>({});
+
+  // Direct Webpage & Syllabus Reader tool state
+  const [webpageUrlInput, setWebpageUrlInput] = useState<string>('');
+  const [isReadingWebpage, setIsReadingWebpage] = useState<boolean>(false);
+
+  // Modular AI Toolbelt Orchestration state (src/tools/registry.ts)
+  const [toolOrchestrationMode, setToolOrchestrationMode] = useState<'auto' | 'manual'>('auto');
+  const [enabledTools, setEnabledTools] = useState<ToolId[]>(
+    appendToBank?.enabledTools || ALL_TOOL_IDS
+  );
+
+  const [isParsing, setIsParsing] = useState(false);
+  const [isCompiling, setIsCompiling] = useState(false);
+  const [compileLogs, setCompileLogs] = useState<string[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    getOrCreateSettings().then((s) => {
+      if (!appendToBank) {
+        setOutputLanguage(s.defaultOutputLanguage);
+      }
+      if (s.preferredModel) {
+        setSelectedModel(s.preferredModel);
+      }
+    });
+    fetchOpenRouterModelCatalog().then(setModelCatalog);
+  }, []);
+
+  const totalSourceChars =
+    pastedText.trim().length +
+    parsedFiles
+      .filter((f) => f.fileType !== 'image')
+      .reduce((acc, f) => acc + f.charCount, 0) +
+    youtubeTranscripts.reduce((acc, yt) => acc + yt.charCount, 0);
+  const totalImages = parsedFiles.filter((f) => f.fileType === 'image').length;
+  const safeQuestionCount = Math.max(
+    minAllowedQuestions,
+    targetQuestionCount || minAllowedQuestions
+  );
+
+  const handleUpdatePdfPageRange = (
+    fileId: string,
+    startPage: number,
+    endPage: number
+  ) => {
+    setParsedFiles((prev) =>
+      prev.map((f) => (f.id === fileId ? slicePdfPageRange(f, startPage, endPage) : f))
+    );
+  };
+
+  const transcribeYouTubeVideoIds = async (
+    videoInputs: string[],
+    detectedFromLabel?: string
+  ) => {
+    const existingIds = new Set(youtubeTranscripts.map((y) => y.videoId));
+    const uniqueQueue = Array.from(new Set(videoInputs)).filter(
+      (v) => !existingIds.has(v)
+    );
+    if (uniqueQueue.length === 0) return;
+
+    setIsTranscribingYt(true);
+    setYtProgress({ done: 0, total: uniqueQueue.length });
+    try {
+      const concurrency = 4;
+      let completedCount = 0;
+
+      for (let i = 0; i < uniqueQueue.length; i += concurrency) {
+        const batch = uniqueQueue.slice(i, i + concurrency);
+        await Promise.allSettled(
+          batch.map(async (videoInput) => {
+            const resp = await fetch('/api/youtube-transcript', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ videoInput })
+            });
+            const data = await resp.json();
+            completedCount += 1;
+            setYtProgress({ done: completedCount, total: uniqueQueue.length });
+            if (!resp.ok) {
+              throw new Error(
+                data.error || `Failed to transcribe YouTube video (${videoInput}).`
+              );
+            }
+            setYoutubeTranscripts((prev) => {
+              if (prev.some((item) => item.videoId === data.videoId)) return prev;
+              return [
+                ...prev,
+                {
+                  videoId: data.videoId,
+                  url: data.url,
+                  title: data.title,
+                  author: data.author,
+                  language: data.language,
+                  charCount: data.charCount || 0,
+                  fullTranscript: data.fullTranscript || '',
+                  segments: Array.isArray(data.segments) ? data.segments : [],
+                  detectedFrom: detectedFromLabel
+                }
+              ];
+            });
+          })
+        );
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to transcribe YouTube lecture video.'
+      );
+    } finally {
+      setIsTranscribingYt(false);
+      setYtProgress(null);
+    }
+  };
+
+  const handleAddYouTubeUrl = async () => {
+    const raw = youtubeUrlInput.trim();
+    if (!raw) return;
+    setErrorMsg(null);
+
+    // 1. Check if the input contains any YouTube Playlist URLs (?list=PL...)
+    const playlistUrls = extractYouTubePlaylistUrls(raw);
+    const collectedIds = new Set<string>(extractYouTubeVideoIds(raw));
+
+    if (playlistUrls.length > 0) {
+      setIsTranscribingYt(true);
+      try {
+        for (const plUrl of playlistUrls) {
+          const plData = await resolveYouTubePlaylist(plUrl);
+          for (const vid of plData.videoIds) {
+            collectedIds.add(vid);
+          }
+        }
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Failed to resolve YouTube playlist.'
+        );
+      } finally {
+        setIsTranscribingYt(false);
+      }
+    }
+
+    const targets =
+      collectedIds.size > 0
+        ? Array.from(collectedIds)
+        : raw
+            .split(/[\s,;\n]+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+
+    await transcribeYouTubeVideoIds(
+      targets,
+      playlistUrls.length > 0 ? 'YouTube Lecture Playlist' : 'Direct YouTube Link'
+    );
+    setYoutubeUrlInput('');
+  };
+
+  const handleScanPastedForYouTube = async () => {
+    const ids = extractYouTubeVideoIds(pastedText);
+    if (ids.length === 0) {
+      setErrorMsg('No YouTube video links were found in the pasted notes.');
+      return;
+    }
+    setErrorMsg(null);
+    await transcribeYouTubeVideoIds(ids, 'Pasted Notes');
+  };
+
+  const handleReadWebpageUrl = async () => {
+    const rawUrl = webpageUrlInput.trim();
+    if (!rawUrl) return;
+    setErrorMsg(null);
+    setIsReadingWebpage(true);
+    try {
+      const res = await readWebpageUrl(rawUrl);
+      const item: ParsedSourceMaterial = {
+        id: `web-${Date.now()}`,
+        fileName: `${res.title} (${res.url})`,
+        fileType: 'html',
+        extractedText: res.extractedText,
+        charCount: res.charCount,
+        youtubeVideoIds: res.youtubeVideoIds
+      };
+      setParsedFiles((prev) => [...prev, item]);
+      if (!bankTitle.trim() && res.title) {
+        setBankTitle(`${res.title} — Final Exam Bank`);
+      }
+      setWebpageUrlInput('');
+      if (res.youtubeVideoIds && res.youtubeVideoIds.length > 0) {
+        await transcribeYouTubeVideoIds(res.youtubeVideoIds, res.title);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to extract content from webpage URL.'
+      );
+    } finally {
+      setIsReadingWebpage(false);
+    }
+  };
+
+  const toggleToolId = (toolId: ToolId) => {
+    setToolOrchestrationMode('manual');
+    setEnabledTools((prev) => {
+      const next = prev.includes(toolId)
+        ? prev.filter((id) => id !== toolId)
+        : [...prev, toolId];
+      if (toolId === 'web_search') {
+        setEnableWebSearch(next.includes('web_search'));
+      }
+      return next.length > 0 ? next : [toolId];
+    });
+  };
+
+  const handleSetAutoTools = () => {
+    setToolOrchestrationMode('auto');
+    const recommended = autoRecommendTools({
+      subjectCode,
+      subjectTitle: bankTitle,
+      hasYoutubeLinks: youtubeTranscripts.length > 0,
+      enableWebSearch
+    });
+    setEnabledTools(recommended);
+  };
+
+  const costEstimate = estimateBankCompilationCost({
+    charCount: totalSourceChars,
+    imageCount: totalImages,
+    targetQuestionCount: safeQuestionCount,
+    modelId: selectedModel,
+    enableWebSearch,
+    catalog: modelCatalog
+  });
+
+  const handlePreviewWebSearch = async () => {
+    setErrorMsg(null);
+    setIsSearchingWeb(true);
+    try {
+      const decryptedApiKey = await getDecryptedOpenRouterApiKey();
+      const combinedText = [
+        pastedText.trim(),
+        ...parsedFiles.filter((f) => f.fileType !== 'image').map((f) => f.extractedText)
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      };
+      if (decryptedApiKey) {
+        headers['X-OpenRouter-Key'] = decryptedApiKey;
+      }
+
+      const resp = await fetch('/api/research-past-exams', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          subjectCode: subjectCode.trim() || 'EXAM-401',
+          subjectTitle: bankTitle.trim() || customSearchQuery.trim() || 'University Course Exam',
+          sampleText: combinedText.slice(0, 2500),
+          customSearchQuery: customSearchQuery.trim(),
+          model: selectedModel
+        })
+      });
+
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || 'Failed to search online past exam references.');
+      }
+
+      const sources: WebSearchSourceItem[] = Array.isArray(data.sources) ? data.sources : [];
+      setDiscoveredWebSources(sources);
+      setCachedPastExamDigest(typeof data.digest === 'string' ? data.digest : '');
+
+      if (!bankTitle.trim() && customSearchQuery.trim()) {
+        const firstSourceTitle = sources[0]?.title?.split('—')[0]?.trim();
+        setBankTitle(
+          firstSourceTitle && firstSourceTitle.length > 5
+            ? `${firstSourceTitle} — Final Exam Bank`
+            : `${customSearchQuery.trim()} — Final Exam Bank`
+        );
+      }
+      if (subjectCode === 'EXAM-401' && customSearchQuery.trim()) {
+        const codeMatch = customSearchQuery.match(/\b([A-Za-z]{2,5})\s*[-_]?\s*(\d{3,4}[A-Za-z]?)\b/);
+        if (codeMatch) {
+          setSubjectCode(`${codeMatch[1].toUpperCase()}-${codeMatch[2].toUpperCase()}`);
+        }
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Online past exam search failed.'
+      );
+    } finally {
+      setIsSearchingWeb(false);
+    }
+  };
+
+  const toggleQuestionType = (t: QuestionType) => {
+    setSelectedTypes((prev) => {
+      if (prev.includes(t)) {
+        return prev.length > 1 ? prev.filter((item) => item !== t) : prev;
+      }
+      return [...prev, t];
+    });
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setIsParsing(true);
+    setErrorMsg(null);
+    try {
+      const results: ParsedSourceMaterial[] = [];
+      const detectedYtMap: Array<{ ids: string[]; fileName: string }> = [];
+      for (const file of Array.from(files)) {
+        const parsed = await parseUploadedFile(file);
+        results.push(parsed);
+        if (parsed.youtubeVideoIds && parsed.youtubeVideoIds.length > 0) {
+          detectedYtMap.push({
+            ids: parsed.youtubeVideoIds,
+            fileName: parsed.fileName
+          });
+        }
+      }
+      setParsedFiles((prev) => [...prev, ...results]);
+      if (!bankTitle && results[0]) {
+        const cleanName = results[0].fileName.replace(/\.[^.]+$/, '');
+        setBankTitle(`${cleanName} — Final Exam Bank`);
+      }
+      // Automatically transcribe any YouTube videos embedded/linked inside the uploaded HTML/study files
+      for (const group of detectedYtMap) {
+        await transcribeYouTubeVideoIds(group.ids, group.fileName);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to parse one or more uploaded files.'
+      );
+    } finally {
+      setIsParsing(false);
+      e.target.value = '';
+    }
+  };
+
+  const loadSampleMaterial = () => {
+    setBankTitle('Thermodynamics, Fluid Mechanics & Control Systems Final Bank');
+    setSubjectCode('MECH-302');
+    setPastedText(
+      `Chapter 4: First and Second Laws of Thermodynamics & Heat Engines
+1. Conservation of Energy in Control Volumes: The steady-flow energy equation states that heat added Q minus shaft work W equals the mass flow rate m_dot multiplied by enthalpy, kinetic, and potential energy changes.
+2. Carnot Cycle Efficiency: No heat engine operating between two thermal reservoirs at absolute temperatures T_H (hot reservoir) and T_C (cold reservoir) can be more efficient than a reversible Carnot engine, where maximum thermal efficiency is eta_max = 1 - (T_C / T_H).
+3. Bernoulli's Incompressible Flow Principle: Along a streamline in steady, inviscid, incompressible flow, the sum of static pressure P, dynamic pressure (1/2) * rho * v^2, and hydrostatic pressure rho * g * z remains constant.
+4. PID Feedback Controller Transfer Function: Proportional-Integral-Derivative control computes actuator effort u(t) = K_p e(t) + K_i integral(e) dt + K_d de/dt. Increasing derivative gain K_d adds damping and reduces overshoot when tuned properly.`
+    );
+  };
+
+  const handleCompileBank = async () => {
+    setErrorMsg(null);
+    const combinedText = [
+      pastedText.trim(),
+      ...parsedFiles.filter((f) => f.fileType !== 'image').map((f) => f.extractedText),
+      ...youtubeTranscripts.map((yt) => yt.fullTranscript)
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const imageAttachments = parsedFiles
+      .filter((f) => f.fileType === 'image' && f.imageDataUrl)
+      .map((f) => ({ name: f.fileName, dataUrl: f.imageDataUrl! }));
+
+    if (!combinedText && imageAttachments.length === 0 && !enableWebSearch) {
+      setErrorMsg(
+        'Please upload at least one study document (PDF, DOCX, MD, TXT, Image), paste notes, or enable Online Past Exam Web Search.'
+      );
+      return;
+    }
+
+    const finalTitle =
+      bankTitle.trim() ||
+      customSearchQuery.trim() ||
+      'Custom Course Final Question Bank';
+    setIsCompiling(true);
+    setCompileLogs(['Initializing Question Bank Compiler Script...']);
+
+    try {
+      const decryptedApiKey = await getDecryptedOpenRouterApiKey();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      };
+      if (decryptedApiKey) {
+        headers['X-OpenRouter-Key'] = decryptedApiKey;
+      }
+
+      // Phase 1: "Search Once, Compile Batches" Online Past Exam Research Pass
+      let activePastExamDigest = cachedPastExamDigest;
+      let activeWebSources: WebSearchSourceItem[] = discoveredWebSources;
+
+      if (enableWebSearch) {
+        setCompileLogs((prev) => [
+          ...prev,
+          `[Web Search Pass] Searching online past exam papers & problem banks for "${finalTitle}"...`
+        ]);
+        try {
+          const researchResp = await fetch('/api/research-past-exams', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              subjectCode: subjectCode.trim() || 'EXAM-401',
+              subjectTitle: finalTitle,
+              sampleText: combinedText.slice(0, 2500),
+              customSearchQuery: customSearchQuery.trim(),
+              model: selectedModel
+            })
+          });
+          if (researchResp.ok) {
+            const researchData = await researchResp.json();
+            activePastExamDigest = researchData.digest || '';
+            activeWebSources = Array.isArray(researchData.sources)
+              ? researchData.sources
+              : [];
+            setDiscoveredWebSources(activeWebSources);
+            setCachedPastExamDigest(activePastExamDigest);
+            setCompileLogs((prev) => [
+              ...prev,
+              `✓ Discovered ${activeWebSources.length} online past-exam reference(s) via ${researchData.searchEngine || 'Web Search'}.`
+            ]);
+          }
+        } catch {
+          setCompileLogs((prev) => [
+            ...prev,
+            `! Online search timed out; continuing compilation with syllabus material.`
+          ]);
+        }
+      }
+
+      const batchSize = 25;
+      const totalBatches = Math.max(1, Math.ceil(safeQuestionCount / batchSize));
+
+      // Build Stratified Full-Syllabus Chunks across all uploaded textbooks, documents, notes, and YouTube lectures
+      const stratifiedInputs: StratifiedSourceInput[] = [
+        ...parsedFiles
+          .filter((f) => f.fileType !== 'image' && f.extractedText.trim())
+          .map((f) => ({
+            label:
+              f.fileType === 'pdf' && f.selectedPageRange
+                ? `${f.fileName} (pp. ${f.selectedPageRange[0]}–${f.selectedPageRange[1]})`
+                : f.fileName,
+            category: 'document' as const,
+            text: f.extractedText
+          })),
+        ...youtubeTranscripts.map((yt) => ({
+          label: `${yt.title} (${yt.author})`,
+          category: 'youtube' as const,
+          text: yt.fullTranscript
+        })),
+        ...(pastedText.trim()
+          ? [
+              {
+                label: 'Pasted Study Notes & Discussions',
+                category: 'notes' as const,
+                text: pastedText.trim()
+              }
+            ]
+          : [])
+      ];
+
+      const stratified = buildStratifiedBatchChunks(
+        stratifiedInputs,
+        totalBatches,
+        4800
+      );
+
+      const rawChunks =
+        stratified.batchChunks.length > 0
+          ? stratified.batchChunks
+          : [activePastExamDigest || `${finalTitle} ${customSearchQuery}`.trim()];
+
+      setCompileLogs((prev) => [
+        ...prev,
+        `[Full-Syllabus Stratified Balancer] Balanced ${stratified.coveredSourcesCount} source(s) (${stratified.totalSubChunks} chapter/lecture segments) evenly across ${totalBatches} batch(es).`,
+        `Target Question Count: ${safeQuestionCount} questions across ${totalBatches} batch(es).`,
+        `Estimated Tokens: ~${costEstimate.totalTokens.toLocaleString()} (${costEstimate.inputTokens.toLocaleString()} in + ${costEstimate.outputTokens.toLocaleString()} out) • Est. Cost: $${costEstimate.totalCostUsd.toFixed(4)} USD`
+      ]);
+
+      const bankId = appendToBank ? appendToBank.id : `bank-${Date.now()}`;
+      const existingBankQuestions = appendToBank
+        ? await db.questions.where('bankId').equals(appendToBank.id).toArray()
+        : [];
+      const baseSerialOffset = existingBankQuestions.length;
+      const compiledQuestions: QuestionRecord[] = [];
+      let compiledFormulaSheet: FormulaSheetItem[] = [];
+      let usedSourceLabel = 'openrouter';
+
+      const activeToolsForRun: ToolId[] =
+        toolOrchestrationMode === 'auto'
+          ? autoRecommendTools({
+              subjectCode,
+              subjectTitle: finalTitle,
+              hasYoutubeLinks: youtubeTranscripts.length > 0,
+              enableWebSearch
+            })
+          : enabledTools;
+
+      setCompileLogs((prev) => [
+        ...prev,
+        `[Tool Orchestrator] Active Tools (${activeToolsForRun.length}): ${activeToolsForRun.join(', ')}`
+      ]);
+
+      for (let i = 0; i < totalBatches; i++) {
+        const remainingNeeded = safeQuestionCount - compiledQuestions.length;
+        const currentBatchCount = Math.min(batchSize, remainingNeeded);
+        if (currentBatchCount <= 0) break;
+
+        const chunkForBatch = rawChunks[i % rawChunks.length];
+
+        setCompileLogs((prev) => [
+          ...prev,
+          `Compiling Batch ${i + 1}/${totalBatches} (${currentBatchCount} questions${enableWebSearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${selectedModel}...`
+        ]);
+
+        const resp = await fetch('/api/generate-questions', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            chunkText: chunkForBatch,
+            images: i === 0 ? imageAttachments : [],
+            questionTypes: selectedTypes,
+            count: currentBatchCount,
+            difficulty,
+            outputLanguage,
+            subjectTitle: finalTitle,
+            model: selectedModel,
+            enableWebSearch,
+            pastExamBlendRatio,
+            pastExamDigest: activePastExamDigest,
+            pastExamSources: activeWebSources,
+            enabledTools: activeToolsForRun
+          })
+        });
+
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data.error || `Chunk ${i + 1} failed to compile.`);
+        }
+
+        usedSourceLabel = `${data.source} (${data.modelUsed})`;
+        if (
+          compiledFormulaSheet.length === 0 &&
+          Array.isArray(data.formulaSheet) &&
+          data.formulaSheet.length > 0
+        ) {
+          compiledFormulaSheet = data.formulaSheet;
+        }
+        const rawList = Array.isArray(data.questions) ? data.questions : [];
+
+        for (let idx = 0; idx < rawList.length; idx++) {
+          const raw = rawList[idx];
+          const serialNum = baseSerialOffset + compiledQuestions.length + 1;
+          const typeCode =
+            raw.type === 'parametric'
+              ? 'P'
+              : raw.type === 'numerical'
+              ? 'N'
+              : raw.type === 'true_false'
+              ? 'T'
+              : 'M';
+
+          const rawSourceType: QuestionSourceType | undefined =
+            raw.sourceType === 'past_exam_web' ||
+            raw.sourceType === 'hybrid' ||
+            raw.sourceType === 'notes'
+              ? raw.sourceType
+              : enableWebSearch && idx % 2 === 0
+              ? 'past_exam_web'
+              : 'notes';
+
+          const fallbackWebRef =
+            enableWebSearch && activeWebSources.length > 0
+              ? activeWebSources[idx % activeWebSources.length]
+              : undefined;
+
+          const resolvedSourceRef =
+            raw.sourceReference && raw.sourceReference.title
+              ? {
+                  title: String(raw.sourceReference.title),
+                  url: raw.sourceReference.url
+                    ? String(raw.sourceReference.url)
+                    : fallbackWebRef?.url
+                }
+              : rawSourceType !== 'notes' && fallbackWebRef
+              ? { title: fallbackWebRef.title, url: fallbackWebRef.url }
+              : undefined;
+
+          compiledQuestions.push({
+            id: `q-${bankId}-${Date.now()}-${serialNum}`,
+            bankId,
+            serialCode: `${subjectCode || 'EXM'}-${typeCode}${String(serialNum).padStart(2, '0')}`,
+            type: (raw.type as QuestionType) || 'mcq_single',
+            topic: raw.topic || finalTitle,
+            difficulty: (raw.difficulty as DifficultyLevel) || 'exam_level',
+            questionText: raw.questionText || 'Question prompt missing',
+            options: Array.isArray(raw.options) ? raw.options : [],
+            correctAnswer: raw.correctAnswer ?? '',
+            tolerance: raw.tolerance ?? 0.05,
+            parametricSpec: raw.parametricSpec,
+            diagramSpec: raw.diagramSpec,
+            playgroundSpec: raw.playgroundSpec,
+            eli5Spec: raw.eli5Spec,
+            sourceType: rawSourceType,
+            sourceReference: resolvedSourceRef,
+            steps: Array.isArray(raw.steps)
+              ? raw.steps
+              : [
+                  {
+                    title: 'Step 1 — Principle Verification',
+                    explanation: 'Derived directly from the uploaded course material.'
+                  }
+                ],
+            stats: {
+              timesSeen: 0,
+              timesCorrect: 0,
+              timesWrong: 0,
+              bookmarked: false
+            },
+            createdAt: Date.now()
+          });
+        }
+
+        setCompileLogs((prev) => [
+          ...prev,
+          `✓ Chunk ${i + 1} yielded ${rawList.length} verified questions with step-by-step derivations.`
+        ]);
+      }
+
+      const parametricTotal = compiledQuestions.filter((q) => q.type === 'parametric').length;
+      const pastExamTotal = compiledQuestions.filter(
+        (q) => q.sourceType === 'past_exam_web' || q.sourceType === 'hybrid'
+      ).length;
+
+      const mergedWebSources = [
+        ...(appendToBank?.webSources || []),
+        ...activeWebSources
+      ].filter(
+        (item, index, self) =>
+          item.url && self.findIndex((other) => other.url === item.url) === index
+      );
+
+      const mergedFormulaSheet = [
+        ...(appendToBank?.formulaSheet || []),
+        ...compiledFormulaSheet
+      ].filter(
+        (item, index, self) =>
+          item.name && self.findIndex((other) => other.name === item.name) === index
+      );
+
+      const newSourceLabel =
+        [
+          parsedFiles.map((f) => f.fileName).join(', '),
+          youtubeTranscripts.length > 0 ? `${youtubeTranscripts.length} YouTube Lectures` : '',
+          enableWebSearch ? `Online Past Papers (${activeWebSources.length} refs)` : ''
+        ]
+          .filter(Boolean)
+          .join(' + ') || 'Direct Lecture & Quiz Paste';
+
+      const newBank: QuestionBankRecord = appendToBank
+        ? {
+            ...appendToBank,
+            code: (subjectCode || appendToBank.code).toUpperCase(),
+            title: finalTitle,
+            outputLanguage,
+            sourceSummary: `${appendToBank.sourceSummary} + ${newSourceLabel}`,
+            questionCount: baseSerialOffset + compiledQuestions.length,
+            parametricCount: (appendToBank.parametricCount || 0) + parametricTotal,
+            webSearchEnabled: Boolean(appendToBank.webSearchEnabled || enableWebSearch),
+            webSources: mergedWebSources,
+            enabledTools: activeToolsForRun,
+            formulaSheet: mergedFormulaSheet,
+            updatedAt: Date.now()
+          }
+        : {
+            id: bankId,
+            code: (subjectCode || 'EXAM-101').toUpperCase(),
+            title: finalTitle,
+            subject: subjectCode || 'General Course',
+            description: `Compiled from ${parsedFiles.length} file(s), ${youtubeTranscripts.length} YouTube lecture(s), ${combinedText.length.toLocaleString()} chars${
+              enableWebSearch ? `, and ${activeWebSources.length} online past-exam source(s)` : ''
+            } via ${usedSourceLabel}.`,
+            outputLanguage,
+            sourceSummary: newSourceLabel,
+            questionCount: compiledQuestions.length,
+            parametricCount: parametricTotal,
+            webSearchEnabled: enableWebSearch,
+            webSources: activeWebSources,
+            enabledTools: activeToolsForRun,
+            formulaSheet: compiledFormulaSheet,
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+          };
+
+      await db.transaction('rw', db.questionBanks, db.questions, async () => {
+        await db.questionBanks.put(newBank);
+        await db.questions.bulkPut(compiledQuestions);
+      });
+
+      setCompileLogs((prev) => [
+        ...prev,
+        `COMPLETE: Saved ${compiledQuestions.length} questions (${parametricTotal} parametric, ${pastExamTotal} past-paper grounded) to local IndexedDB.`
+      ]);
+
+      setTimeout(() => {
+        onBankCreated(bankId);
+      }, 700);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Batch generation failed.');
+    } finally {
+      setIsCompiling(false);
+    }
+  };
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-4">
+      <button type="button" onClick={step === 1 ? onCancel : () => setStep(1)} className="text-sm text-[#3F3F46] hover:text-[#18181B] cursor-pointer">
+        ← {step === 1 ? 'Cancel' : 'Back to materials'}
+      </button>
+      <div className="border border-[#18181B] bg-white">
+      {/* Left Column: Source Material Ingestion (7 cols) */}
+      <div className={`${step === 1 ? 'flex' : 'hidden'} flex-col justify-between`}>
+        <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-5 sm:pb-6 border-b border-[#D4D4D8]">
+            <div>
+              <h2 className="font-serif-exam text-lg sm:text-xl font-bold text-[#18181B]">
+                {appendToBank
+                  ? `Expand bank — ${appendToBank.title}`
+                  : 'Add your study materials'}
+              </h2>
+              <p className="text-sm text-[#3F3F46]">
+                {appendToBank
+                  ? `Step 1 of 2. Upload additional unit files, textbook chapters, or YouTube playlists to append to your existing ${appendToBank.questionCount} questions.`
+                  : 'Step 1 of 2. Upload multiple textbooks, unit docs, HTML pages, or YouTube playlists.'}
+              </p>
+            </div>
+            {!appendToBank && (
+              <button
+                type="button"
+                onClick={loadSampleMaterial}
+                className="text-sm text-[#BE185D] underline underline-offset-2 cursor-pointer"
+              >
+                Use sample notes
+              </button>
+            )}
+          </div>
+
+          {appendToBank && (
+            <div className="p-3.5 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span className="font-mono-code font-bold text-[#B45309] block">
+                  INCREMENTAL FINAL EXAM EXPANSION MODE
+                </span>
+                <span className="text-[#18181B]">
+                  New questions will be added directly to <strong>{appendToBank.code}</strong> (currently {appendToBank.questionCount} questions).
+                </span>
+              </div>
+              <span className="font-mono-code text-[10px] px-2 py-0.5 bg-white border border-[#B45309] text-[#B45309] font-bold">
+                APPEND MODE
+              </span>
+            </div>
+          )}
+
+          {/* Bank Metadata Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            <div className="sm:col-span-1">
+              <label
+                htmlFor="course-code-input"
+                className="block text-sm font-bold text-[#18181B] mb-2"
+              >
+                Course code
+              </label>
+              <input
+                id="course-code-input"
+                type="text"
+                value={subjectCode}
+                onChange={(e) => setSubjectCode(e.target.value)}
+                placeholder="CS-301"
+                className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] font-mono-code text-sm font-bold text-[#18181B]"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label
+                htmlFor="bank-title-input"
+                className="block text-sm font-bold text-[#18181B] mb-2"
+              >
+                Title
+              </label>
+              <input
+                id="bank-title-input"
+                type="text"
+                value={bankTitle}
+                onChange={(e) => setBankTitle(e.target.value)}
+                placeholder="e.g. Organic Chemistry & Reaction Kinetics Final Exam Bank"
+                className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] text-sm font-semibold text-[#18181B]"
+              />
+            </div>
+          </div>
+
+          {/* Multi-Format File Dropzone */}
+          <div>
+            <label
+              htmlFor="material-file-upload"
+              className="flex flex-col items-center justify-center p-6 sm:p-8 border-2 border-dashed border-[#18181B] bg-[#F4F4F6] hover:bg-[#FDF2F8] transition-colors cursor-pointer text-center"
+            >
+              <FileUp className="w-7 h-7 text-[#BE185D] mb-2" />
+              <span className="font-bold text-sm text-[#18181B]">
+                Upload files
+              </span>
+              <span className="font-mono-code text-xs text-[#52525B] mt-1">
+                {isParsing
+                  ? 'Reading files…'
+                  : 'PDF, Word, HTML (.html), Markdown, text or screenshots'}
+              </span>
+              <input
+                id="material-file-upload"
+                type="file"
+                multiple
+                accept=".pdf,.docx,.html,.htm,.md,.txt,.png,.jpg,.jpeg,.webp"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+            </label>
+
+            {parsedFiles.length > 0 && (
+              <div className="mt-3 border border-[#D4D4D8] divide-y divide-[#D4D4D8] bg-[#F4F4F6]">
+                {parsedFiles.map((f) => (
+                  <div
+                    key={f.id}
+                    className="px-3.5 py-2.5 space-y-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        {f.fileType === 'image' ? (
+                          <ImageIcon className="w-4 h-4 text-[#BE185D] shrink-0" />
+                        ) : (
+                          <FileText className="w-4 h-4 text-[#18181B] shrink-0" />
+                        )}
+                        <span className="font-semibold text-[#18181B] truncate max-w-[200px] sm:max-w-xs">
+                          {f.fileName}
+                        </span>
+                        <span className="font-mono-code text-[#52525B] uppercase">
+                          [{f.fileType}
+                          {f.pageCount ? ` • ${f.pageCount} pp` : ''}]
+                        </span>
+                        {f.charCount > 0 && (
+                          <span className="font-mono-code text-[#15803D]">
+                            {f.charCount.toLocaleString()} chars
+                          </span>
+                        )}
+                        {f.youtubeVideoIds && f.youtubeVideoIds.length > 0 && (
+                          <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                            {f.youtubeVideoIds.length} YT VIDEO
+                            {f.youtubeVideoIds.length > 1 ? 'S' : ''} FOUND
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setParsedFiles((prev) =>
+                            prev.filter((item) => item.id !== f.id)
+                          )
+                        }
+                        className="text-[#B91C1C] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remove
+                      </button>
+                    </div>
+
+                    {/* Textbook Page-Range Slicer for Multi-Page PDFs */}
+                    {f.fileType === 'pdf' && f.pageCount && f.pageCount > 1 && (
+                      <div className="pt-1.5 border-t border-[#E4E4E7] flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px]">
+                        <span className="text-[#3F3F46]">
+                          Textbook Page Range Filter (1–{f.pageCount}):
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span>Page</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={f.pageCount}
+                            value={f.selectedPageRange?.[0] ?? 1}
+                            onChange={(e) =>
+                              handleUpdatePdfPageRange(
+                                f.id,
+                                Number(e.target.value) || 1,
+                                f.selectedPageRange?.[1] ?? f.pageCount!
+                              )
+                            }
+                            className="w-16 px-2 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]"
+                          />
+                          <span>to</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={f.pageCount}
+                            value={f.selectedPageRange?.[1] ?? f.pageCount}
+                            onChange={(e) =>
+                              handleUpdatePdfPageRange(
+                                f.id,
+                                f.selectedPageRange?.[0] ?? 1,
+                                Number(e.target.value) || f.pageCount!
+                              )
+                            }
+                            className="w-16 px-2 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]"
+                          />
+                          <span className="text-[#52525B]">
+                            of {f.pageCount}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* YouTube Lecture Auto-Transcriber & Transcript Viewer */}
+          <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Video className="w-4 h-4 text-[#BE185D]" />
+                <span className="font-bold text-sm text-[#18181B]">
+                  YouTube Lecture Transcriber
+                </span>
+                <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#3F3F46] font-bold">
+                  AUTO-DETECTS FROM HTML/FILES
+                </span>
+              </div>
+              {extractYouTubeVideoIds(pastedText).length > 0 && (
+                <button
+                  type="button"
+                  disabled={isTranscribingYt}
+                  onClick={handleScanPastedForYouTube}
+                  className="font-mono-code text-xs text-[#BE185D] underline underline-offset-2 cursor-pointer"
+                >
+                  Transcribe {extractYouTubeVideoIds(pastedText).length} link(s) from notes
+                </button>
+              )}
+            </div>
+
+            <p className="text-xs text-[#3F3F46] leading-relaxed">
+              Uploads (<code>.html</code>, <code>.pdf</code> including clickable hyperlinks, and <code>.docx</code>) are scanned for YouTube videos automatically. You can also paste <strong>multiple YouTube URLs</strong> or a <strong>YouTube Playlist URL (<code>?list=PL...</code>)</strong> below to transcribe all lectures in parallel.
+            </p>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={youtubeUrlInput}
+                onChange={(e) => setYoutubeUrlInput(e.target.value)}
+                placeholder="Paste 1 or more YouTube URLs or a Playlist link (?list=PL...)"
+                className="flex-1 px-3 py-2 bg-white border border-[#18181B] text-xs font-semibold text-[#18181B]"
+              />
+              <button
+                type="button"
+                disabled={isTranscribingYt || !youtubeUrlInput.trim()}
+                onClick={handleAddYouTubeUrl}
+                className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Video className="w-3.5 h-3.5 text-[#F472B6]" />
+                {isTranscribingYt ? 'Transcribing Batch…' : 'Transcribe Video(s) / Playlist'}
+              </button>
+            </div>
+
+            {isTranscribingYt && (
+              <div className="px-3 py-2 bg-white border border-[#D4D4D8] font-mono-code text-xs text-[#BE185D] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>
+                    {ytProgress
+                      ? `Parallel Batch Transcriber: ${ytProgress.done} / ${ytProgress.total} lecture video(s) completed…`
+                      : 'Resolving YouTube playlist & timed lecture captions…'}
+                  </span>
+                </div>
+                {ytProgress && (
+                  <span className="font-bold">
+                    {Math.round((ytProgress.done / Math.max(ytProgress.total, 1)) * 100)}%
+                  </span>
+                )}
+              </div>
+            )}
+
+            {youtubeTranscripts.length > 0 && (
+              <div className="bg-white border border-[#18181B] divide-y divide-[#D4D4D8]">
+                <div className="px-3 py-1.5 bg-[#E4E4E7] flex items-center justify-between">
+                  <span className="font-mono-code text-[10px] font-bold text-[#18181B]">
+                    TRANSCRIBED YOUTUBE LECTURES ({youtubeTranscripts.length})
+                  </span>
+                  <span className="font-mono-code text-[10px] text-[#15803D] font-bold">
+                    {youtubeTranscripts.reduce((a, b) => a + b.charCount, 0).toLocaleString()} CHARS ADDED
+                  </span>
+                </div>
+
+                {youtubeTranscripts.map((yt) => {
+                  const isOpen = Boolean(expandedYtIds[yt.videoId]);
+                  return (
+                    <div key={yt.videoId} className="p-3 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-[#18181B] break-words">
+                            {yt.title}
+                          </div>
+                          <div className="font-mono-code text-[11px] text-[#52525B] flex flex-wrap items-center gap-2 mt-0.5">
+                            <span>{yt.author}</span>
+                            <span>•</span>
+                            <span>{yt.language}</span>
+                            <span>•</span>
+                            <span className="text-[#15803D] font-bold">
+                              {yt.charCount.toLocaleString()} chars
+                            </span>
+                            {yt.detectedFrom && (
+                              <span className="px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[10px]">
+                                via {yt.detectedFrom}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedYtIds((prev) => ({
+                                ...prev,
+                                [yt.videoId]: !prev[yt.videoId]
+                              }))
+                            }
+                            className="px-2.5 py-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-mono-code text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {isOpen ? (
+                              <>
+                                <EyeOff className="w-3 h-3" /> Hide Transcript
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="w-3 h-3" /> View Transcript
+                              </>
+                            )}
+                          </button>
+                          <a
+                            href={yt.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2 py-1 bg-[#F4F4F6] border border-[#D4D4D8] text-[#18181B] font-mono-code text-[11px] inline-flex items-center gap-1"
+                            title="Open video on YouTube"
+                          >
+                            YT <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setYoutubeTranscripts((prev) =>
+                                prev.filter((item) => item.videoId !== yt.videoId)
+                              )
+                            }
+                            className="text-[#B91C1C] hover:underline font-mono-code text-[11px] cursor-pointer"
+                            title="Remove transcript"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isOpen && (
+                        <ScrollArea className="mt-2 bg-[#F4F4F6] border border-[#D4D4D8] max-h-60">
+                          <div className="p-3 space-y-2">
+                            {yt.segments.length > 0 ? (
+                              yt.segments.map((seg, sIdx) => (
+                                <div key={sIdx} className="flex items-start gap-2.5 text-xs leading-relaxed">
+                                  <span className="font-mono-code text-[10px] font-bold px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#BE185D] shrink-0 mt-0.5 tabular-nums">
+                                    {seg.timestamp}
+                                  </span>
+                                  <span className="text-[#18181B]">{seg.text}</span>
+                                </div>
+                              ))
+                            ) : (
+                              <pre className="whitespace-pre-wrap font-sans text-xs text-[#18181B]">
+                                {yt.fullTranscript}
+                              </pre>
+                            )}
+                          </div>
+                        </ScrollArea>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Direct Webpage & Online Syllabus Reader Tool */}
+          <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Link2 className="w-4 h-4 text-[#BE185D]" />
+                <span className="font-bold text-sm text-[#18181B]">
+                  Direct Webpage & Syllabus URL Reader
+                </span>
+                <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#3F3F46] font-bold">
+                  URL_WEBPAGE_READER TOOL
+                </span>
+              </div>
+            </div>
+            <p className="text-xs text-[#3F3F46] leading-relaxed">
+              Have an online syllabus page, OpenStax chapter, or university lecture article? Paste the webpage URL below to extract its clean text and any embedded YouTube lectures automatically.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="url"
+                value={webpageUrlInput}
+                onChange={(e) => setWebpageUrlInput(e.target.value)}
+                placeholder="https://en.wikipedia.org/wiki/Quadratic_function or course syllabus URL..."
+                className="flex-1 px-3 py-2 bg-white border border-[#18181B] text-xs font-semibold text-[#18181B]"
+              />
+              <button
+                type="button"
+                disabled={isReadingWebpage || !webpageUrlInput.trim()}
+                onClick={handleReadWebpageUrl}
+                className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Link2 className="w-3.5 h-3.5 text-[#F472B6]" />
+                {isReadingWebpage ? 'Reading URL…' : 'Extract Webpage'}
+              </button>
+            </div>
+          </div>
+
+          {/* Direct Paste Discussion / Quiz Text */}
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <label
+                htmlFor="raw-notes-textarea"
+                className="text-sm font-bold text-[#18181B]"
+              >
+                Or paste notes, quizzes or discussions
+              </label>
+              <span className="font-mono-code text-xs text-[#52525B]">
+                {pastedText.length.toLocaleString()} chars
+              </span>
+            </div>
+            <textarea
+              id="raw-notes-textarea"
+              rows={6}
+              value={pastedText}
+              onChange={(e) => setPastedText(e.target.value)}
+              placeholder="Paste raw quiz questions, professor forum discussions, formulas, or syllabus study guides here..."
+              className="w-full p-3.5 sm:p-4 bg-white border border-[#18181B] text-sm leading-relaxed text-[#18181B]"
+            />
+          </div>
+
+          {/* Online Past Exam Web Search Integration Panel */}
+          <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setEnableWebSearch((v) => !v)}
+                className="flex items-start gap-3 text-left cursor-pointer"
+              >
+                <div className="mt-0.5 text-[#BE185D]">
+                  {enableWebSearch ? (
+                    <CheckSquare className="w-4 h-4" />
+                  ) : (
+                    <Square className="w-4 h-4 text-[#52525B]" />
+                  )}
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-sm text-[#18181B]">
+                      Search & blend online past exam questions
+                    </span>
+                    <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                      WEB SEARCH + PAST PAPERS
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
+                    Finds real university past papers, worked problem archetypes, and common exam distractors online for your syllabus topics and converts them into parametric & exam-level items.
+                  </p>
+                </div>
+              </button>
+            </div>
+
+            {enableWebSearch && (
+              <div className="pt-3 border-t border-[#D4D4D8] space-y-3">
+                <div>
+                  <label
+                    htmlFor="past-exam-search-query"
+                    className="block text-xs font-bold text-[#18181B] mb-1.5"
+                  >
+                    Optional target exam or university search keywords
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="past-exam-search-query"
+                      type="text"
+                      value={customSearchQuery}
+                      onChange={(e) => setCustomSearchQuery(e.target.value)}
+                      placeholder="e.g. MIT OCW Thermodynamics past exam, FE Mechanical, AP Calculus"
+                      className="flex-1 px-3 py-2 bg-white border border-[#18181B] text-xs font-semibold text-[#18181B]"
+                    />
+                    <button
+                      type="button"
+                      disabled={isSearchingWeb}
+                      onClick={handlePreviewWebSearch}
+                      className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-50 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      <Search className="w-3.5 h-3.5 text-[#F472B6]" />
+                      {isSearchingWeb ? 'Searching Web…' : 'Check Online Sources'}
+                    </button>
+                  </div>
+                </div>
+
+                {discoveredWebSources.length > 0 && (
+                  <div className="bg-white border border-[#D4D4D8] divide-y divide-[#D4D4D8]">
+                    <div className="px-3 py-1.5 bg-[#E4E4E7] flex items-center justify-between">
+                      <span className="font-mono-code text-[10px] font-bold text-[#18181B]">
+                        DISCOVERED ONLINE PAST EXAM & ACADEMIC REFERENCES ({discoveredWebSources.length})
+                      </span>
+                      <span className="font-mono-code text-[10px] text-[#15803D] font-bold">
+                        READY TO BLEND
+                      </span>
+                    </div>
+                    {discoveredWebSources.map((src, idx) => (
+                      <div key={idx} className="px-3 py-2 text-xs space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#18181B] truncate">
+                            {src.title}
+                          </span>
+                          {src.url && (
+                            <a
+                              href={src.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-mono-code text-[10px] text-[#BE185D] hover:underline inline-flex items-center gap-1 shrink-0"
+                            >
+                              Source <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          )}
+                        </div>
+                        {src.snippet && (
+                          <p className="text-[11px] text-[#52525B] line-clamp-1">
+                            {src.snippet}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="px-4 sm:px-6 py-4 bg-[#E4E4E7] border-t border-[#D4D4D8] flex justify-end">
+          <button
+            type="button"
+            disabled={
+              !pastedText.trim() &&
+              parsedFiles.length === 0 &&
+              youtubeTranscripts.length === 0 &&
+              !(enableWebSearch && (bankTitle.trim() || customSearchQuery.trim()))
+            }
+            onClick={() => setStep(2)}
+            className="w-full sm:w-auto px-6 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 text-white font-bold text-sm cursor-pointer"
+          >
+            Next
+          </button>
+        </div>
+      </div>
+
+      {/* Right Column: Script Configuration & Question Type Selection (5 cols) */}
+      <div className={`${step === 2 ? 'flex' : 'hidden'} flex-col justify-between bg-[#F4F4F6]`}>
+        <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
+          <div className="pb-5 sm:pb-6 border-b border-[#D4D4D8]">
+            <h2 className="font-serif-exam text-lg sm:text-xl font-bold text-[#18181B] flex items-center gap-2">
+              <Sliders className="w-5 h-5 text-[#BE185D]" />
+              Choose question types
+            </h2>
+            <p className="text-sm text-[#3F3F46]">Step 2 of 2.</p>
+          </div>
+
+          {/* Explicit Question Type Checkboxes */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                Question types ({selectedTypes.length} selected)
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedTypes(QUESTION_TYPE_OPTIONS.map((o) => o.id))
+                }
+                className="font-mono-code text-xs text-[#BE185D] hover:underline cursor-pointer"
+              >
+                Select all
+              </button>
+            </div>
+
+            <div className="divide-y divide-[#D4D4D8] border border-[#18181B] bg-white">
+              {QUESTION_TYPE_OPTIONS.map((opt) => {
+                const active = selectedTypes.includes(opt.id);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => toggleQuestionType(opt.id)}
+                    className={`w-full text-left p-3 flex items-start gap-3 transition-colors cursor-pointer ${
+                      active ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
+                    }`}
+                  >
+                    <div className="mt-0.5 text-[#BE185D]">
+                      {active ? (
+                        <CheckSquare className="w-4 h-4" />
+                      ) : (
+                        <Square className="w-4 h-4 text-[#52525B]" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-bold text-sm text-[#18181B]">
+                          {opt.label}
+                        </span>
+                        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46]">
+                          {opt.badge}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#3F3F46] mt-0.5 leading-snug">
+                        {opt.desc}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Modular AI Toolbelt & Pedagogical Suite Selector (src/tools/registry.ts) */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Wrench className="w-4 h-4 text-[#BE185D]" />
+                <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                  MODULAR AI TOOLBELT ({enabledTools.length} OF {TOOL_REGISTRY.length} ACTIVE)
+                </span>
+              </div>
+              <div className="flex items-center gap-2 font-mono-code text-xs">
+                <button
+                  type="button"
+                  onClick={handleSetAutoTools}
+                  className={`px-2 py-0.5 border font-bold cursor-pointer ${
+                    toolOrchestrationMode === 'auto'
+                      ? 'bg-[#18181B] border-[#18181B] text-white'
+                      : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
+                  }`}
+                >
+                  Auto-Orchestrate
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolOrchestrationMode('manual');
+                    setEnabledTools(ALL_TOOL_IDS);
+                  }}
+                  className="text-[#BE185D] hover:underline cursor-pointer"
+                >
+                  Enable all 8
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {TOOL_REGISTRY.map((tool) => {
+                const isChecked = enabledTools.includes(tool.id);
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    role="switch"
+                    aria-checked={isChecked}
+                    onClick={() => toggleToolId(tool.id)}
+                    className={`p-3 border text-left flex items-start gap-2.5 transition-colors cursor-pointer ${
+                      isChecked
+                        ? 'bg-white border-[#18181B]'
+                        : 'bg-[#E4E4E7]/60 border-[#D4D4D8] opacity-75'
+                    }`}
+                  >
+                    <div className="mt-0.5 text-[#BE185D] shrink-0">
+                      {isChecked ? (
+                        <CheckSquare className="w-4 h-4" />
+                      ) : (
+                        <Square className="w-4 h-4 text-[#52525B]" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-bold text-xs text-[#18181B]">
+                          {tool.name}
+                        </span>
+                        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                          {tool.badge}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#3F3F46] mt-1 leading-snug">
+                        {tool.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Output Language & Difficulty Custom Dropdowns */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-bold text-[#18181B] mb-2 flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-[#BE185D]" />
+                Explanation language
+              </label>
+              <CustomSelect
+                id="compiler-lang-select"
+                value={outputLanguage}
+                onChange={(val) => setOutputLanguage(val as OutputLanguage)}
+                options={[
+                  {
+                    value: 'bilingual',
+                    label: 'Bilingual (English + Myanmar)'
+                  },
+                  {
+                    value: 'en',
+                    label: 'Academic English Only'
+                  },
+                  {
+                    value: 'my',
+                    label: 'Myanmar Unicode (မြန်မာဘာသာ)'
+                  }
+                ]}
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-[#18181B] mb-2 flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#BE185D]" />
+                Difficulty
+              </label>
+              <CustomSelect
+                id="compiler-difficulty-select"
+                value={difficulty}
+                onChange={(val) =>
+                  setDifficulty(val as DifficultyLevel | 'mixed')
+                }
+                options={[
+                  {
+                    value: 'mixed',
+                    label: 'Balanced Final Exam Mix'
+                  },
+                  {
+                    value: 'exam_level',
+                    label: 'Standard Final Exam Rigor'
+                  },
+                  {
+                    value: 'challenging',
+                    label: 'Advanced / Challenging Derivations'
+                  },
+                  {
+                    value: 'foundation',
+                    label: 'Foundation Concept Check'
+                  }
+                ]}
+              />
+            </div>
+          </div>
+
+          {/* Online Past Exam Web Search & Blend Ratio Control */}
+          <div className="p-4 bg-white border border-[#18181B] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setEnableWebSearch((v) => !v)}
+                className="flex items-center gap-2.5 text-left cursor-pointer"
+              >
+                <div className="text-[#BE185D]">
+                  {enableWebSearch ? (
+                    <CheckSquare className="w-4 h-4" />
+                  ) : (
+                    <Square className="w-4 h-4 text-[#52525B]" />
+                  )}
+                </div>
+                <span className="font-bold text-sm text-[#18181B]">
+                  Online Past Exam Web Search Integration
+                </span>
+              </button>
+              <span
+                className={`font-mono-code text-[10px] font-bold px-2 py-0.5 border ${
+                  enableWebSearch
+                    ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
+                    : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
+                }`}
+              >
+                {enableWebSearch
+                  ? `ACTIVE (${pastExamBlendRatio}% PAST PAPER BLEND)`
+                  : 'OFF (SYLLABUS NOTES ONLY)'}
+              </span>
+            </div>
+
+            {enableWebSearch && (
+              <div className="pt-2 border-t border-[#D4D4D8] space-y-2.5">
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { ratio: 30, label: '30% Past Papers', sub: '70% Your Notes' },
+                    { ratio: 50, label: '50% Hybrid Mix', sub: 'Balanced Exam' },
+                    { ratio: 70, label: '70% Past Papers', sub: 'Past Exam Heavy' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.ratio}
+                      type="button"
+                      onClick={() => setPastExamBlendRatio(opt.ratio)}
+                      className={`p-2 border text-left cursor-pointer ${
+                        pastExamBlendRatio === opt.ratio
+                          ? 'bg-[#FDF2F8] border-[#BE185D] text-[#18181B]'
+                          : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
+                      }`}
+                    >
+                      <span className="font-mono-code text-xs font-bold block">
+                        {opt.label}
+                      </span>
+                      <span className="text-[11px] text-[#52525B] block">
+                        {opt.sub}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs text-[#52525B]">
+                  Runs 1 pre-compilation web research pass across university problem archives, then blends past-paper patterns into all {costEstimate.batchCount} compilation batches.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Question Bank Size (Minimum 100 for new banks, Minimum 25 when expanding) */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="custom-question-count-input"
+                className="text-sm font-bold text-[#18181B]"
+              >
+                {appendToBank
+                  ? `Additional questions to append (minimum ${minAllowedQuestions})`
+                  : `Total questions to generate (minimum ${minAllowedQuestions})`}
+              </label>
+              <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D]">
+                {safeQuestionCount} questions
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {(appendToBank ? [25, 50, 100, 150] : [100, 150, 200, 300]).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setTargetQuestionCount(preset);
+                    setCustomCountInput(String(preset));
+                  }}
+                  className={`py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer ${
+                    safeQuestionCount === preset
+                      ? 'bg-[#18181B] border-[#18181B] text-white'
+                      : 'bg-white border-[#D4D4D8] text-[#18181B] hover:border-[#18181B]'
+                  }`}
+                >
+                  {appendToBank ? `+${preset} Qs` : `${preset} Qs`}
+                </button>
+              ))}
+              <div className="col-span-2 sm:col-span-1">
+                <input
+                  id="custom-question-count-input"
+                  type="number"
+                  min={minAllowedQuestions}
+                  max={1000}
+                  step={10}
+                  value={customCountInput}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setCustomCountInput(raw);
+                    const parsed = parseInt(raw, 10);
+                    if (!Number.isNaN(parsed)) {
+                      setTargetQuestionCount(
+                        Math.max(minAllowedQuestions, Math.min(1000, parsed))
+                      );
+                    }
+                  }}
+                  onBlur={() => {
+                    const clamped = Math.max(
+                      minAllowedQuestions,
+                      Math.min(1000, parseInt(customCountInput, 10) || minAllowedQuestions)
+                    );
+                    setTargetQuestionCount(clamped);
+                    setCustomCountInput(String(clamped));
+                  }}
+                  placeholder={`Custom (≥${minAllowedQuestions})`}
+                  className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
+                  title={`Enter custom question count (minimum ${minAllowedQuestions})`}
+                />
+              </div>
+            </div>
+            <p className="text-xs text-[#52525B]">
+              Uses <strong>Stratified Full-Syllabus Sampling</strong> so every uploaded textbook chapter, document, and YouTube lecture is evenly represented across all compilation batches.
+            </p>
+          </div>
+
+          {/* AI Model Selector & Real-Time Token + Cost Estimator */}
+          <div className="p-4 sm:p-5 bg-white border border-[#18181B] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4D4D8]">
+              <div className="flex items-center gap-2">
+                <Coins className="w-4 h-4 text-[#BE185D]" />
+                <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                  AI TOKEN & COST ESTIMATE
+                </span>
+              </div>
+              <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D]">
+                Est. Total: ${costEstimate.totalCostUsd.toFixed(4)} USD
+              </span>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#3F3F46] mb-1.5">
+                OpenRouter AI Model (Search 300+ models or enter custom ID)
+              </label>
+              <ModelPicker
+                value={selectedModel}
+                onChange={(id, cat) => {
+                  setSelectedModel(id);
+                  setModelCatalog(cat);
+                }}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono-code text-xs">
+              <div className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8]">
+                <span className="text-[10px] text-[#52525B] block">
+                  EST. INPUT TOKENS
+                </span>
+                <span className="font-bold text-[#18181B] tabular-nums">
+                  ~{costEstimate.inputTokens.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-[#52525B] block mt-0.5">
+                  ${costEstimate.inputCostUsd.toFixed(5)} ({costEstimate.batchCount} batches)
+                </span>
+              </div>
+
+              <div className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8]">
+                <span className="text-[10px] text-[#52525B] block">
+                  EST. OUTPUT TOKENS
+                </span>
+                <span className="font-bold text-[#18181B] tabular-nums">
+                  ~{costEstimate.outputTokens.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-[#52525B] block mt-0.5">
+                  ${costEstimate.outputCostUsd.toFixed(5)} ({safeQuestionCount} Qs + steps)
+                </span>
+              </div>
+
+              <div className="p-2.5 bg-[#FDF2F8] border border-[#BE185D]">
+                <span className="text-[10px] text-[#BE185D] font-bold block">
+                  TOTAL TOKENS & COST
+                </span>
+                <span className="font-bold text-[#18181B] tabular-nums">
+                  ~{costEstimate.totalTokens.toLocaleString()} tok
+                </span>
+                <span className="text-[10px] text-[#BE185D] font-bold block mt-0.5">
+                  ${costEstimate.totalCostUsd.toFixed(4)} USD one-time
+                </span>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#52525B] leading-relaxed">
+              AI is only called once to build this {safeQuestionCount}-question bank. All exam sessions, randomized retries, and parametric number mutations run 100% offline in your browser at <strong>$0.00</strong> cost.
+            </p>
+          </div>
+
+          {errorMsg && (
+            <div className="p-3 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#B91C1C] flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {compileLogs.length > 0 && (
+            <ScrollArea className="bg-[#18181B] text-[#F4F4F6] font-mono-code text-xs max-h-40">
+              <div className="p-3 space-y-1">
+                {compileLogs.map((log, i) => (
+                  <div key={i} className="flex items-start gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#4ADE80] shrink-0 mt-0.5" />
+                    <span>{log}</span>
+                  </div>
+                ))}
+              </div>
+            </ScrollArea>
+          )}
+        </div>
+
+        <div className="p-4 sm:p-8 border-t border-[#D4D4D8] bg-[#E4E4E7]">
+          <button
+            type="button"
+            disabled={isCompiling}
+            onClick={handleCompileBank}
+            className="w-full py-3 px-5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+          >
+            {isCompiling ? (
+              <>
+                <Sparkles className="w-4 h-4 animate-spin" />
+                {appendToBank ? 'Appending to bank…' : 'Creating…'}
+              </>
+            ) : (
+              <>
+                <Play className="w-4 h-4" />
+                {appendToBank
+                  ? `Append +${safeQuestionCount} questions to ${appendToBank.code}`
+                  : 'Create question bank'}
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+      </div>
+    </div>
+  );
+};

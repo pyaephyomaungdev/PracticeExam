@@ -1,0 +1,589 @@
+import React from 'react';
+import type { DiagramSpec } from '../db/database';
+import { evaluateFormula, interpolateTemplate } from '../lib/parametricEngine';
+
+interface QuestionDiagramProps {
+  spec: DiagramSpec;
+  variables?: Record<string, number>;
+  resolvedAnswer?: string | string[];
+}
+
+export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
+  spec,
+  variables = {},
+  resolvedAnswer
+}) => {
+  const interpolationVars: Record<string, number | string> = {
+    ...variables,
+    ans: Array.isArray(resolvedAnswer) ? resolvedAnswer[0] || 0 : resolvedAnswer || 0
+  };
+
+  const renderTitle = interpolateTemplate(spec.title, interpolationVars);
+
+  const renderFunctionPlot = () => {
+    const expr = spec.fnExpression || 'x0 + k * x';
+    const [xMin, xMax] = spec.xDomain || [0, 20];
+    const [yMin, yMax] = spec.yDomain || [0, 250];
+    const width = 460;
+    const height = 210;
+    const padL = 48;
+    const padR = 24;
+    const padT = 22;
+    const padB = 34;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+
+    const toSvgX = (x: number) =>
+      padL + ((x - xMin) / Math.max(xMax - xMin, 1e-6)) * plotW;
+    const toSvgY = (y: number) =>
+      padT + plotH - ((y - yMin) / Math.max(yMax - yMin, 1e-6)) * plotH;
+
+    const points: string[] = [];
+    const steps = 60;
+    for (let i = 0; i <= steps; i++) {
+      const xVal = xMin + ((xMax - xMin) * i) / steps;
+      const yVal = evaluateFormula(expr, { ...variables, x: xVal, t: xVal });
+      const clampedY = Math.max(yMin, Math.min(yMax, yVal));
+      points.push(`${toSvgX(xVal).toFixed(1)},${toSvgY(clampedY).toFixed(1)}`);
+    }
+
+    const zeroY = yMin <= 0 && yMax >= 0 ? toSvgY(0) : toSvgY(yMin);
+    const zeroX = xMin <= 0 && xMax >= 0 ? toSvgX(0) : toSvgX(xMin);
+
+    return (
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="w-full max-w-[480px] h-auto bg-white border border-[#D4D4D8]"
+        role="img"
+        aria-label={renderTitle}
+      >
+        {/* Subtle Graph Paper Grid Lines */}
+        {[0.25, 0.5, 0.75].map((frac) => (
+          <React.Fragment key={frac}>
+            <line
+              x1={padL}
+              y1={padT + plotH * frac}
+              x2={padL + plotW}
+              y2={padT + plotH * frac}
+              stroke="#E4E4E7"
+              strokeDasharray="3 3"
+            />
+            <line
+              x1={padL + plotW * frac}
+              y1={padT}
+              x2={padL + plotW * frac}
+              y2={padT + plotH}
+              stroke="#E4E4E7"
+              strokeDasharray="3 3"
+            />
+          </React.Fragment>
+        ))}
+
+        {/* Axes */}
+        <line
+          x1={padL}
+          y1={zeroY}
+          x2={padL + plotW}
+          y2={zeroY}
+          stroke="#18181B"
+          strokeWidth={1.5}
+        />
+        <line
+          x1={zeroX}
+          y1={padT}
+          x2={zeroX}
+          y2={padT + plotH}
+          stroke="#18181B"
+          strokeWidth={1.5}
+        />
+
+        {/* Function Curve */}
+        <polyline
+          fill="none"
+          stroke="#BE185D"
+          strokeWidth={2.5}
+          points={points.join(' ')}
+        />
+
+        {/* Highlighted Points */}
+        {(spec.highlightPoints || []).map((pt, idx) => {
+          const px = evaluateFormula(pt.xExpr, variables);
+          const py = evaluateFormula(pt.yExpr, variables);
+          const cx = toSvgX(Math.max(xMin, Math.min(xMax, px)));
+          const cy = toSvgY(Math.max(yMin, Math.min(yMax, py)));
+          const lbl = interpolateTemplate(pt.label, interpolationVars);
+          return (
+            <g key={idx}>
+              <line
+                x1={cx}
+                y1={zeroY}
+                x2={cx}
+                y2={cy}
+                stroke="#B45309"
+                strokeDasharray="3 2"
+                strokeWidth={1}
+              />
+              <circle
+                cx={cx}
+                cy={cy}
+                r={4.5}
+                fill="#B45309"
+                stroke="#FFFFFF"
+                strokeWidth={1.5}
+              />
+              <text
+                x={Math.min(cx + 6, width - 95)}
+                y={Math.max(cy - 8, padT + 10)}
+                fill="#18181B"
+                fontSize="10"
+                fontFamily="JetBrains Mono, monospace"
+                fontWeight="700"
+              >
+                {lbl}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* Axis Domain Labels */}
+        <text
+          x={padL - 6}
+          y={padT + 8}
+          textAnchor="end"
+          fill="#52525B"
+          fontSize="9"
+          fontFamily="JetBrains Mono, monospace"
+        >
+          {yMax}
+        </text>
+        <text
+          x={padL - 6}
+          y={padT + plotH}
+          textAnchor="end"
+          fill="#52525B"
+          fontSize="9"
+          fontFamily="JetBrains Mono, monospace"
+        >
+          {yMin}
+        </text>
+        <text
+          x={padL}
+          y={height - 10}
+          fill="#52525B"
+          fontSize="9"
+          fontFamily="JetBrains Mono, monospace"
+        >
+          {xMin}
+        </text>
+        <text
+          x={padL + plotW}
+          y={height - 10}
+          textAnchor="end"
+          fill="#52525B"
+          fontSize="9"
+          fontFamily="JetBrains Mono, monospace"
+        >
+          {spec.labels?.xAxis || `x = ${xMax}`}
+        </text>
+
+        {spec.labels?.equation && (
+          <text
+            x={padL + 10}
+            y={padT + 14}
+            fill="#BE185D"
+            fontSize="10"
+            fontFamily="JetBrains Mono, monospace"
+            fontWeight="700"
+          >
+            {interpolateTemplate(spec.labels.equation, interpolationVars)}
+          </text>
+        )}
+      </svg>
+    );
+  };
+
+  const renderVectorForces = () => {
+    const bodyLabel = interpolateTemplate(
+      spec.labels?.body || 'System Mass m',
+      interpolationVars
+    );
+    const rightLabel = interpolateTemplate(
+      spec.labels?.rightForce || 'F_applied',
+      interpolationVars
+    );
+    const leftLabel = interpolateTemplate(
+      spec.labels?.leftForce || 'f_damping',
+      interpolationVars
+    );
+    const topLabel = interpolateTemplate(
+      spec.labels?.topForce || 'N (Normal)',
+      interpolationVars
+    );
+    const bottomLabel = interpolateTemplate(
+      spec.labels?.bottomForce || 'W = m·g',
+      interpolationVars
+    );
+
+    return (
+      <svg
+        viewBox="0 0 460 190"
+        className="w-full max-w-[480px] h-auto bg-white border border-[#D4D4D8]"
+        role="img"
+        aria-label={renderTitle}
+      >
+        <defs>
+          <marker
+            id="arrow-magenta"
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#BE185D" />
+          </marker>
+          <marker
+            id="arrow-ink"
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#18181B" />
+          </marker>
+        </defs>
+
+        {/* Ground Reference Plane */}
+        <line
+          x1="50"
+          y1="130"
+          x2="410"
+          y2="130"
+          stroke="#18181B"
+          strokeWidth="2"
+        />
+
+        {/* Central Block / Control Volume */}
+        <rect
+          x="175"
+          y="66"
+          width="110"
+          height="64"
+          fill="#F4F4F6"
+          stroke="#18181B"
+          strokeWidth="2"
+        />
+        <text
+          x="230"
+          y="102"
+          textAnchor="middle"
+          fill="#18181B"
+          fontSize="10"
+          fontFamily="JetBrains Mono, monospace"
+          fontWeight="700"
+        >
+          {bodyLabel.slice(0, 18)}
+        </text>
+
+        {/* Right Applied Force Vector */}
+        <line
+          x1="285"
+          y1="96"
+          x2="385"
+          y2="96"
+          stroke="#BE185D"
+          strokeWidth="2.5"
+          markerEnd="url(#arrow-magenta)"
+        />
+        <text
+          x="335"
+          y="86"
+          textAnchor="middle"
+          fill="#BE185D"
+          fontSize="10"
+          fontFamily="JetBrains Mono, monospace"
+          fontWeight="700"
+        >
+          {rightLabel}
+        </text>
+
+        {/* Left Resistance Vector */}
+        <line
+          x1="175"
+          y1="96"
+          x2="85"
+          y2="96"
+          stroke="#18181B"
+          strokeWidth="2"
+          markerEnd="url(#arrow-ink)"
+        />
+        <text
+          x="125"
+          y="86"
+          textAnchor="middle"
+          fill="#3F3F46"
+          fontSize="10"
+          fontFamily="JetBrains Mono, monospace"
+        >
+          {leftLabel}
+        </text>
+
+        {/* Normal Upward Vector */}
+        <line
+          x1="230"
+          y1="66"
+          x2="230"
+          y2="18"
+          stroke="#18181B"
+          strokeWidth="2"
+          markerEnd="url(#arrow-ink)"
+        />
+        <text
+          x="240"
+          y="28"
+          fill="#18181B"
+          fontSize="10"
+          fontFamily="JetBrains Mono, monospace"
+        >
+          {topLabel}
+        </text>
+
+        {/* Gravity Downward Vector */}
+        <line
+          x1="230"
+          y1="130"
+          x2="230"
+          y2="174"
+          stroke="#18181B"
+          strokeWidth="2"
+          markerEnd="url(#arrow-ink)"
+        />
+        <text
+          x="240"
+          y="170"
+          fill="#18181B"
+          fontSize="10"
+          fontFamily="JetBrains Mono, monospace"
+        >
+          {bottomLabel}
+        </text>
+      </svg>
+    );
+  };
+
+  const renderGeometryTriangle = () => {
+    const baseLbl = interpolateTemplate(
+      spec.labels?.base || 'Adjacent (x)',
+      interpolationVars
+    );
+    const heightLbl = interpolateTemplate(
+      spec.labels?.height || 'Opposite (y)',
+      interpolationVars
+    );
+    const hypLbl = interpolateTemplate(
+      spec.labels?.hypotenuse || 'Resultant R',
+      interpolationVars
+    );
+
+    return (
+      <svg
+        viewBox="0 0 460 185"
+        className="w-full max-w-[480px] h-auto bg-white border border-[#D4D4D8]"
+        role="img"
+        aria-label={renderTitle}
+      >
+        {/* Right-Angle Marker */}
+        <rect
+          x="306"
+          y="131"
+          width="14"
+          height="14"
+          fill="none"
+          stroke="#52525B"
+          strokeWidth="1.5"
+        />
+
+        {/* Triangle Polygon */}
+        <polygon
+          points="100,145 320,145 320,35"
+          fill="#FDF2F8"
+          stroke="#18181B"
+          strokeWidth="2"
+        />
+
+        {/* Angle Arc */}
+        <path
+          d="M 140 145 A 40 40 0 0 0 135 127"
+          fill="none"
+          stroke="#BE185D"
+          strokeWidth="2"
+        />
+        <text
+          x="148"
+          y="138"
+          fill="#BE185D"
+          fontSize="11"
+          fontFamily="JetBrains Mono, monospace"
+          fontWeight="700"
+        >
+          {spec.labels?.angle || 'θ'}
+        </text>
+
+        {/* Labels */}
+        <text
+          x="210"
+          y="165"
+          textAnchor="middle"
+          fill="#18181B"
+          fontSize="10"
+          fontFamily="JetBrains Mono, monospace"
+          fontWeight="700"
+        >
+          {baseLbl}
+        </text>
+        <text
+          x="332"
+          y="95"
+          fill="#18181B"
+          fontSize="10"
+          fontFamily="JetBrains Mono, monospace"
+          fontWeight="700"
+        >
+          {heightLbl}
+        </text>
+        <text
+          x="195"
+          y="78"
+          textAnchor="middle"
+          fill="#BE185D"
+          fontSize="10"
+          fontFamily="JetBrains Mono, monospace"
+          fontWeight="700"
+        >
+          {hypLbl}
+        </text>
+      </svg>
+    );
+  };
+
+  const renderNodeGraph = () => {
+    const nodes = spec.nodes?.length
+      ? spec.nodes
+      : [
+          { id: 'n1', label: 'Start', x: 75, y: 90 },
+          { id: 'n2', label: 'Branch A', x: 220, y: 45 },
+          { id: 'n3', label: 'Branch B', x: 220, y: 135 },
+          { id: 'n4', label: 'Target', x: 365, y: 90 }
+        ];
+    const edges = spec.edges?.length
+      ? spec.edges
+      : [
+          { from: 'n1', to: 'n2', label: 'w₁' },
+          { from: 'n1', to: 'n3', label: 'w₂' },
+          { from: 'n2', to: 'n4', label: 'e₁' },
+          { from: 'n3', to: 'n4', label: 'e₂' }
+        ];
+
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+
+    return (
+      <svg
+        viewBox="0 0 460 180"
+        className="w-full max-w-[480px] h-auto bg-white border border-[#D4D4D8]"
+        role="img"
+        aria-label={renderTitle}
+      >
+        {edges.map((e, i) => {
+          const from = nodeMap.get(e.from);
+          const to = nodeMap.get(e.to);
+          if (!from || !to) return null;
+          const fx = from.x ?? 80;
+          const fy = from.y ?? 90;
+          const tx = to.x ?? 220;
+          const ty = to.y ?? 90;
+          const midX = (fx + tx) / 2;
+          const midY = (fy + ty) / 2;
+          return (
+            <g key={i}>
+              <line
+                x1={fx}
+                y1={fy}
+                x2={tx}
+                y2={ty}
+                stroke="#3F3F46"
+                strokeWidth="1.8"
+              />
+              {e.label && (
+                <text
+                  x={midX}
+                  y={midY - 6}
+                  textAnchor="middle"
+                  fill="#BE185D"
+                  fontSize="10"
+                  fontFamily="JetBrains Mono, monospace"
+                  fontWeight="700"
+                >
+                  {interpolateTemplate(e.label, interpolationVars)}
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        {nodes.map((n, idx) => {
+          const nx = n.x ?? 80 + idx * 95;
+          const ny = n.y ?? 90;
+          return (
+            <g key={n.id}>
+              <rect
+                x={nx - 42}
+                y={ny - 16}
+                width="84"
+                height="32"
+                fill="#F4F4F6"
+                stroke="#18181B"
+                strokeWidth="1.8"
+              />
+              <text
+                x={nx}
+                y={ny + 4}
+                textAnchor="middle"
+                fill="#18181B"
+                fontSize="10"
+                fontFamily="JetBrains Mono, monospace"
+                fontWeight="700"
+              >
+                {interpolateTemplate(n.label, interpolationVars).slice(0, 12)}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    );
+  };
+
+  return (
+    <figure className="p-3.5 bg-[#F4F4F6] border border-[#18181B] space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <figcaption className="font-mono-code text-xs font-bold text-[#18181B]">
+          FIGURE: {renderTitle}
+        </figcaption>
+        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#B45309] font-bold">
+          DYNAMIC SVG DIAGRAM
+        </span>
+      </div>
+      <div className="flex justify-center">
+        {spec.kind === 'vector_forces'
+          ? renderVectorForces()
+          : spec.kind === 'geometry_triangle'
+          ? renderGeometryTriangle()
+          : spec.kind === 'node_graph'
+          ? renderNodeGraph()
+          : renderFunctionPlot()}
+      </div>
+    </figure>
+  );
+};

@@ -1,0 +1,208 @@
+import React, { useState } from 'react';
+import { Download, FolderOpen, Plus, Trash2 } from 'lucide-react';
+import { Logo } from './Logo';
+import { db, type QuestionBankRecord, type QuestionRecord } from '../db/database';
+import { ActionMenu } from './ui/ActionMenu';
+import { ConfirmModal } from './ui/ConfirmModal';
+
+interface HomeViewProps {
+  banks: QuestionBankRecord[];
+  onOpenBank: (id: string) => void;
+  onCreate: () => void;
+  onLoadExample: () => void;
+  onRefresh: () => void;
+}
+
+export const HomeView: React.FC<HomeViewProps> = ({
+  banks,
+  onOpenBank,
+  onCreate,
+  onLoadExample,
+  onRefresh
+}) => {
+  const [deleteTarget, setDeleteTarget] = useState<QuestionBankRecord | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [contextMenuState, setContextMenuState] = useState<{
+    bankId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!parsed.bank || !Array.isArray(parsed.questions)) throw new Error('This is not a valid question bank (.json) file.');
+      const id = `bank-imp-${Date.now()}`;
+      const bank: QuestionBankRecord = { ...parsed.bank, id, createdAt: Date.now(), updatedAt: Date.now() };
+      const qs: QuestionRecord[] = parsed.questions.map((q: QuestionRecord, i: number) => ({
+        ...q,
+        id: `q-${id}-${i + 1}`,
+        bankId: id
+      }));
+      await db.transaction('rw', db.questionBanks, db.questions, async () => {
+        await db.questionBanks.put(bank);
+        await db.questions.bulkPut(qs);
+      });
+      onRefresh();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Could not import this file.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleExportBank = async (bank: QuestionBankRecord) => {
+    const questions = await db.questions.where('bankId').equals(bank.id).toArray();
+    const blob = new Blob([JSON.stringify({ schemaVersion: 1, bank, questions }, null, 2)], {
+      type: 'application/json'
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${bank.code.toLowerCase()}-question-bank.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const id = deleteTarget.id;
+    await db.transaction('rw', db.questionBanks, db.questions, db.examSessions, async () => {
+      await db.questionBanks.delete(id);
+      await db.questions.where('bankId').equals(id).delete();
+      await db.examSessions.where('bankId').equals(id).delete();
+    });
+    setDeleteTarget(null);
+    onRefresh();
+  };
+
+  const secondary = (
+    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 sm:gap-5 text-sm">
+      <label className="text-[#BE185D] underline underline-offset-2 cursor-pointer">
+        Import a bank file
+        <input type="file" accept=".json" onChange={handleImport} className="hidden" />
+      </label>
+      <button type="button" onClick={onLoadExample} className="text-[#BE185D] underline underline-offset-2 cursor-pointer">
+        Load an example bank
+      </button>
+    </div>
+  );
+
+  const modals = (
+    <>
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete question bank?"
+        description={`Are you sure you want to permanently delete "${deleteTarget?.title ?? ''}" and all of its questions and exam history from this browser?`}
+        confirmLabel="Delete Bank"
+        cancelLabel="Cancel"
+        variant="danger"
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
+      <ConfirmModal
+        open={Boolean(errorMessage)}
+        title="Import failed"
+        description={errorMessage || ''}
+        confirmLabel="OK"
+        hideCancel
+        onConfirm={() => setErrorMessage(null)}
+        onCancel={() => setErrorMessage(null)}
+      />
+    </>
+  );
+
+  if (banks.length === 0) {
+    return (
+      <div className="max-w-xl mx-auto py-12 sm:py-20 text-center space-y-6 sm:space-y-8">
+        <div className="flex justify-center"><Logo size={56} /></div>
+        <h1 className="font-serif-exam text-2xl sm:text-3xl font-bold">No question banks yet</h1>
+        <p className="text-[#3F3F46] text-sm sm:text-base">
+          Upload your notes, quizzes or textbooks and turn them into practice exams.
+        </p>
+        <button
+          type="button"
+          onClick={onCreate}
+          className="w-full sm:w-auto px-6 py-3 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          Create question bank
+        </button>
+        <div className="flex justify-center">{secondary}</div>
+        {modals}
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-serif-exam text-xl sm:text-2xl font-bold">Your question banks</h1>
+        <button
+          type="button"
+          onClick={onCreate}
+          className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          New bank
+        </button>
+      </div>
+      <ul className="border border-[#18181B] bg-white divide-y divide-[#D4D4D8]">
+        {banks.map((b) => (
+          <li
+            key={b.id}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setContextMenuState({ bankId: b.id, x: e.clientX, y: e.clientY });
+            }}
+            className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 hover:bg-[#FDF2F8] transition-colors"
+          >
+            <button
+              type="button"
+              onClick={() => onOpenBank(b.id)}
+              className="flex-1 min-w-0 text-left flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <span className="font-bold min-w-0 break-words">{b.title}</span>
+              <span className="text-xs sm:text-sm text-[#52525B] shrink-0">
+                {b.questionCount} questions
+              </span>
+            </button>
+            <ActionMenu
+              contextPos={
+                contextMenuState?.bankId === b.id
+                  ? { x: contextMenuState.x, y: contextMenuState.y }
+                  : null
+              }
+              onCloseContext={() => setContextMenuState(null)}
+              items={[
+                {
+                  id: 'open',
+                  label: 'Open Bank',
+                  icon: <FolderOpen className="w-3.5 h-3.5" />,
+                  onClick: () => onOpenBank(b.id)
+                },
+                {
+                  id: 'export',
+                  label: 'Export JSON File',
+                  icon: <Download className="w-3.5 h-3.5" />,
+                  onClick: () => handleExportBank(b)
+                },
+                {
+                  id: 'delete',
+                  label: 'Delete Bank',
+                  icon: <Trash2 className="w-3.5 h-3.5" />,
+                  variant: 'danger',
+                  onClick: () => setDeleteTarget(b)
+                }
+              ]}
+            />
+          </li>
+        ))}
+      </ul>
+      {secondary}
+      {modals}
+    </div>
+  );
+};

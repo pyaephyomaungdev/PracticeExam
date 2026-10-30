@@ -1,0 +1,58 @@
+export type ToolId =
+  | 'web_search'
+  | 'youtube_transcribe'
+  | 'document_ingestor'
+  | 'url_webpage_reader'
+  | 'diagram_generator'
+  | 'interactive_playground'
+  | 'eli5_intuition'
+  | 'formula_cheat_sheet';
+
+export interface WebSearchSource {
+  title: string;
+  url: string;
+  snippet?: string;
+}
+
+export interface ResearchPastExamsRequest {
+  subjectCode?: string;
+  subjectTitle: string;
+  sampleText?: string;
+  customSearchQuery?: string;
+  model?: string;
+}
+
+export interface YouTubeTranscriptSegment {
+  startSec: number;
+  timestamp: string;
+  text: string;
+}
+
+export interface GenerateRequest {
+  chunkText: string;
+  images?: { name: string; dataUrl: string }[];
+  questionTypes: string[];
+  count: number;
+  difficulty: 'mixed' | 'foundation' | 'exam_level' | 'challenging';
+  outputLanguage: 'en' | 'my' | 'bilingual';
+  subjectTitle?: string;
+  model?: string;
+  enableWebSearch?: boolean;
+  pastExamBlendRatio?: number;
+  pastExamDigest?: string;
+  pastExamSources?: WebSearchSource[];
+  enabledTools?: ToolId[];
+}
+
+export function stripHtmlTags(raw: string): string {
+  return raw
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/gi, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}

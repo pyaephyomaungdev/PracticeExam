@@ -1,0 +1,312 @@
+import Dexie, { type Table } from 'dexie';
+
+export type QuestionType =
+  | 'mcq_single'
+  | 'mcq_multi'
+  | 'true_false'
+  | 'numerical'
+  | 'parametric';
+
+export type DifficultyLevel = 'foundation' | 'exam_level' | 'challenging';
+export type OutputLanguage = 'en' | 'my' | 'bilingual';
+
+export interface ParametricVariableRange {
+  min: number;
+  max: number;
+  step: number;
+  unit?: string;
+}
+
+export interface ParametricSpec {
+  variables: Record<string, ParametricVariableRange>;
+  answerFormula: string;
+  unit?: string;
+  decimals?: number;
+}
+
+export interface SolutionStep {
+  title: string;
+  formula?: string;
+  explanation: string;
+}
+
+export interface QuestionStats {
+  timesSeen: number;
+  timesCorrect: number;
+  timesWrong: number;
+  lastAttemptedAt?: number;
+  bookmarked: boolean;
+}
+
+export type QuestionSourceType = 'notes' | 'past_exam_web' | 'hybrid';
+
+export type ToolId =
+  | 'web_search'
+  | 'youtube_transcribe'
+  | 'document_ingestor'
+  | 'url_webpage_reader'
+  | 'diagram_generator'
+  | 'interactive_playground'
+  | 'eli5_intuition'
+  | 'formula_cheat_sheet';
+
+export interface QuestionSourceReference {
+  title: string;
+  url?: string;
+}
+
+export interface WebSearchSourceItem {
+  title: string;
+  url: string;
+  snippet?: string;
+}
+
+export interface DiagramHighlightPoint {
+  xExpr: string;
+  yExpr: string;
+  label: string;
+}
+
+export interface DiagramNodeItem {
+  id: string;
+  label: string;
+  x?: number;
+  y?: number;
+}
+
+export interface DiagramEdgeItem {
+  from: string;
+  to: string;
+  label?: string;
+}
+
+export interface DiagramSpec {
+  kind: 'function_plot' | 'geometry_triangle' | 'vector_forces' | 'node_graph';
+  title: string;
+  fnExpression?: string;
+  xDomain?: [number, number];
+  yDomain?: [number, number];
+  highlightPoints?: DiagramHighlightPoint[];
+  labels?: Record<string, string>;
+  nodes?: DiagramNodeItem[];
+  edges?: DiagramEdgeItem[];
+}
+
+export interface PlaygroundSliderSpec {
+  key: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  defaultValue: number;
+  unit?: string;
+}
+
+export interface InteractivePlaygroundSpec {
+  title: string;
+  description: string;
+  sliders: PlaygroundSliderSpec[];
+  outputFormula: string;
+  outputLabel: string;
+  outputUnit?: string;
+  visualMode: 'function_curve' | 'bar_comparison' | 'geometry_scale';
+  graphExpression?: string;
+}
+
+export interface Eli5IntuitionSpec {
+  analogyTitle: string;
+  analogyBody: string;
+  mentalModel: string;
+  commonTrap: string;
+}
+
+export interface FormulaSheetItem {
+  name: string;
+  latex: string;
+  whenToUse: string;
+  variablesMeaning: string;
+}
+
+export interface QuestionRecord {
+  id: string;
+  bankId: string;
+  serialCode: string;
+  type: QuestionType;
+  topic: string;
+  difficulty: DifficultyLevel;
+  questionText: string;
+  options: string[];
+  correctAnswer: string | string[];
+  tolerance?: number;
+  unit?: string;
+  decimals?: number;
+  answerRemark?: string;
+  parametricSpec?: ParametricSpec;
+  steps: SolutionStep[];
+  sourceType?: QuestionSourceType;
+  sourceReference?: QuestionSourceReference;
+  diagramSpec?: DiagramSpec;
+  playgroundSpec?: InteractivePlaygroundSpec;
+  eli5Spec?: Eli5IntuitionSpec;
+  stats: QuestionStats;
+  createdAt: number;
+}
+
+export interface QuestionBankRecord {
+  id: string;
+  code: string;
+  title: string;
+  subject: string;
+  description: string;
+  outputLanguage: OutputLanguage;
+  sourceSummary: string;
+  questionCount: number;
+  parametricCount: number;
+  webSearchEnabled?: boolean;
+  webSources?: WebSearchSourceItem[];
+  enabledTools?: ToolId[];
+  formulaSheet?: FormulaSheetItem[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface InstantiatedExamItem {
+  questionId: string;
+  serialCode: string;
+  type: QuestionType;
+  topic: string;
+  difficulty: DifficultyLevel;
+  renderedQuestionText: string;
+  shuffledOptions: string[];
+  resolvedCorrectAnswer: string | string[];
+  tolerance?: number;
+  unit?: string;
+  decimals?: number;
+  answerRemark?: string;
+  scratchpad?: string;
+  mutatedVariables?: Record<string, number>;
+  answerFormula?: string;
+  renderedSteps: SolutionStep[];
+  sourceType?: QuestionSourceType;
+  sourceReference?: QuestionSourceReference;
+  diagramSpec?: DiagramSpec;
+  playgroundSpec?: InteractivePlaygroundSpec;
+  eli5Spec?: Eli5IntuitionSpec;
+  userAnswer?: string | string[];
+  isCorrect?: boolean;
+  flagged: boolean;
+  checkedInPractice?: boolean;
+}
+
+export type SelectionStrategy = 'random' | 'unseen_wrong' | 'weak_topics' | 'bookmarked';
+
+export interface ExamSessionRecord {
+  id: string;
+  bankId: string;
+  bankTitle: string;
+  mode: 'timed' | 'practice';
+  selectionStrategy: SelectionStrategy;
+  timeLimitSec: number;
+  elapsedSec: number;
+  startedAt: number;
+  completedAt?: number;
+  status: 'in_progress' | 'completed';
+  score: number;
+  totalQuestions: number;
+  items: InstantiatedExamItem[];
+}
+
+export interface EncryptedApiKeyEnvelope {
+  algorithm: 'AES-256-GCM-NonExtractable';
+  ivBase64: string;
+  ciphertextBase64: string;
+  maskedPreview: string;
+  updatedAt: number;
+}
+
+export interface StoredCryptoKeyRecord {
+  id: string;
+  key: CryptoKey;
+  algorithm: string;
+  createdAt: number;
+}
+
+export interface AppSettings {
+  id: string;
+  encryptedOpenRouterKey: EncryptedApiKeyEnvelope | null;
+  preferredModel: string;
+  defaultOutputLanguage: OutputLanguage;
+  defaultExamDurationMinutes: number;
+}
+
+export class PracticeExamDB extends Dexie {
+  questionBanks!: Table<QuestionBankRecord, string>;
+  questions!: Table<QuestionRecord, string>;
+  examSessions!: Table<ExamSessionRecord, string>;
+  settings!: Table<AppSettings, string>;
+  cryptoKeys!: Table<StoredCryptoKeyRecord, string>;
+
+  constructor() {
+    super('PracticeExamBookletDB');
+    this.version(1).stores({
+      questionBanks: 'id, code, title, subject, createdAt, updatedAt',
+      questions: 'id, bankId, serialCode, type, topic, difficulty, createdAt',
+      examSessions: 'id, bankId, status, startedAt, completedAt',
+      settings: 'id'
+    });
+    this.version(2).stores({
+      questionBanks: 'id, code, title, subject, createdAt, updatedAt',
+      questions: 'id, bankId, serialCode, type, topic, difficulty, createdAt',
+      examSessions: 'id, bankId, status, startedAt, completedAt',
+      settings: 'id',
+      cryptoKeys: 'id'
+    });
+  }
+}
+
+export const db = new PracticeExamDB();
+
+export async function getOrCreateSettings(): Promise<AppSettings> {
+  const existing = (await db.settings.get('default')) as
+    | (AppSettings & { openRouterApiKey?: string })
+    | undefined;
+
+  if (existing) {
+    // Migrate legacy plaintext openRouterApiKey field out of IndexedDB if present
+    if ('openRouterApiKey' in existing) {
+      const legacyPlain = existing.openRouterApiKey || '';
+      let encryptedEnvelope = existing.encryptedOpenRouterKey ?? null;
+      if (legacyPlain.trim()) {
+        const { encryptOpenRouterKey } = await import('../lib/secretVault');
+        encryptedEnvelope = await encryptOpenRouterKey(legacyPlain);
+      }
+      const cleaned: AppSettings = {
+        id: 'default',
+        encryptedOpenRouterKey: encryptedEnvelope,
+        preferredModel: existing.preferredModel || 'google/gemini-2.0-flash-001',
+        defaultOutputLanguage: existing.defaultOutputLanguage || 'bilingual',
+        defaultExamDurationMinutes: existing.defaultExamDurationMinutes || 30
+      };
+      await db.settings.put(cleaned);
+      return cleaned;
+    }
+    return existing;
+  }
+
+  const initial: AppSettings = {
+    id: 'default',
+    encryptedOpenRouterKey: null,
+    preferredModel: 'google/gemini-2.0-flash-001',
+    defaultOutputLanguage: 'bilingual',
+    defaultExamDurationMinutes: 30
+  };
+  await db.settings.put(initial);
+  return initial;
+}
+
+export async function getDecryptedOpenRouterApiKey(): Promise<string> {
+  const settings = await getOrCreateSettings();
+  if (!settings.encryptedOpenRouterKey) return '';
+  const { decryptOpenRouterKey } = await import('../lib/secretVault');
+  return decryptOpenRouterKey(settings.encryptedOpenRouterKey);
+}

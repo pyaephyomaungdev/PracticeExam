@@ -1,0 +1,902 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Clock,
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  CheckCircle2,
+  XCircle,
+  Send,
+  Eye,
+  Calculator,
+  BookOpen,
+  FileText,
+  PanelRightClose,
+  PanelRightOpen
+} from 'lucide-react';
+import {
+  db,
+  type ExamSessionRecord,
+  type FormulaSheetItem,
+  type InstantiatedExamItem
+} from '../db/database';
+import {
+  gradeExamItem,
+  instantiateQuestionItem,
+  interpolateTemplate
+} from '../lib/parametricEngine';
+import { loadExampleBank } from '../lib/seedBanks';
+import { MathText } from './MathText';
+import { ConfirmModal } from './ui/ConfirmModal';
+import { QuestionDiagram } from '../tools/diagramGenerator';
+import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
+import { Eli5IntuitionCard } from '../tools/eli5Intuition';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  ExamFormulaReferenceDrawer,
+  synthesizeFormulaSheet
+} from '../tools/formulaCheatSheet';
+
+interface ExamSessionViewProps {
+  session: ExamSessionRecord;
+  onSessionCompleted: (completedSession: ExamSessionRecord) => void;
+  onExitSession: () => void;
+}
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
+  session,
+  onSessionCompleted,
+  onExitSession
+}) => {
+  const [items, setItems] = useState<InstantiatedExamItem[]>(session.items);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [remainingSec, setRemainingSec] = useState(
+    Math.max(session.timeLimitSec - session.elapsedSec, 0)
+  );
+  const [elapsedSec, setElapsedSec] = useState(session.elapsedSec);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formulas, setFormulas] = useState<FormulaSheetItem[]>([]);
+  const [showFormulaSheet, setShowFormulaSheet] = useState(false);
+  const [showScratchpad, setShowScratchpad] = useState(false);
+
+  useEffect(() => {
+    setItems(session.items);
+    setCurrentIndex(0);
+    setRemainingSec(Math.max(session.timeLimitSec - session.elapsedSec, 0));
+    setElapsedSec(session.elapsedSec);
+    setIsSubmitting(false);
+
+    // Load bank formula sheet & hydrate any missing item metadata (unit, decimals, answerRemark, diagramSpec)
+    (async () => {
+      if (session.bankId === 'bank-stem-final-2026') {
+        await loadExampleBank().catch(() => { });
+      }
+      const [bankRecord, bankQuestions] = await Promise.all([
+        db.questionBanks.get(session.bankId),
+        db.questions.where('bankId').equals(session.bankId).toArray()
+      ]);
+      const qMap = new Map(bankQuestions.map((q) => [q.id, q]));
+
+      setItems((prev) =>
+        prev.map((it) => {
+          const q = qMap.get(it.questionId);
+          if (!q) return it;
+          const interpMap: Record<string, number | string> = {
+            ...(it.mutatedVariables || {}),
+            ans: Array.isArray(it.resolvedCorrectAnswer)
+              ? it.resolvedCorrectAnswer.join(', ')
+              : it.resolvedCorrectAnswer
+          };
+          return {
+            ...it,
+            unit: it.unit ?? q.parametricSpec?.unit ?? q.unit,
+            decimals: it.decimals ?? q.parametricSpec?.decimals ?? q.decimals,
+            answerRemark:
+              it.answerRemark ??
+              (q.answerRemark
+                ? interpolateTemplate(q.answerRemark, interpMap)
+                : undefined),
+            diagramSpec: it.diagramSpec ?? q.diagramSpec,
+            playgroundSpec: it.playgroundSpec ?? q.playgroundSpec,
+            eli5Spec: it.eli5Spec ?? q.eli5Spec
+          };
+        })
+      );
+
+      setFormulas(
+        synthesizeFormulaSheet(
+          bankRecord,
+          bankQuestions.length > 0 ? bankQuestions : session.items
+        )
+      );
+    })();
+  }, [session.id]);
+
+  // Persist in-progress answers to IndexedDB so route refreshes preserve state
+  useEffect(() => {
+    if (session.status === 'in_progress' && !isSubmitting) {
+      db.examSessions.put({
+        ...session,
+        items,
+        elapsedSec
+      }).catch(() => { });
+    }
+  }, [items]);
+
+  const currentItem = items[currentIndex];
+
+  const RAIL_MIN = 340;
+  const RAIL_MAX = 520;
+  const RAIL_DEFAULT = 360;
+  const [railWidth, setRailWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('exam-rail-width'));
+    return saved >= RAIL_MIN && saved <= RAIL_MAX ? saved : RAIL_DEFAULT;
+  });
+  const [railHidden, setRailHidden] = useState<boolean>(
+    () => localStorage.getItem('exam-rail-hidden') === '1'
+  );
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
+  useEffect(() => {
+    localStorage.setItem('exam-rail-width', String(railWidth));
+  }, [railWidth]);
+  useEffect(() => {
+    localStorage.setItem('exam-rail-hidden', railHidden ? '1' : '0');
+  }, [railHidden]);
+
+  const startRailDrag = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = railWidth;
+    const move = (ev: PointerEvent) => {
+      setRailWidth(Math.min(RAIL_MAX, Math.max(RAIL_MIN, startW - (ev.clientX - startX))));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  // Countdown / Elapsed Timer
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+      if (session.mode === 'timed') {
+        setRemainingSec((prev) => {
+          if (prev <= 1) {
+            clearInterval(interval);
+            handleFinalizeExam(true);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [session.mode]);
+
+  const formatClock = (totalSeconds: number) => {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  };
+
+  const handleSelectSingleAnswer = (val: string) => {
+    setItems((prev) =>
+      prev.map((it, idx) =>
+        idx === currentIndex
+          ? { ...it, userAnswer: val, checkedInPractice: false }
+          : it
+      )
+    );
+  };
+
+  const handleToggleMultiAnswer = (val: string) => {
+    setItems((prev) =>
+      prev.map((it, idx) => {
+        if (idx !== currentIndex) return it;
+        const currArr = Array.isArray(it.userAnswer) ? it.userAnswer : [];
+        const nextArr = currArr.includes(val)
+          ? currArr.filter((v) => v !== val)
+          : [...currArr, val];
+        return { ...it, userAnswer: nextArr, checkedInPractice: false };
+      })
+    );
+  };
+
+  const handleToggleFlag = async () => {
+    const nextFlag = !currentItem.flagged;
+    setItems((prev) =>
+      prev.map((it, idx) =>
+        idx === currentIndex ? { ...it, flagged: nextFlag } : it
+      )
+    );
+    const qRecord = await db.questions.get(currentItem.questionId);
+    if (qRecord) {
+      await db.questions.put({
+        ...qRecord,
+        stats: { ...qRecord.stats, bookmarked: nextFlag }
+      });
+    }
+  };
+
+  const handleMutateCurrentParametric = async () => {
+    const qRecord = await db.questions.get(currentItem.questionId);
+    if (!qRecord) return;
+    const freshlyMutated = instantiateQuestionItem(qRecord);
+    setItems((prev) =>
+      prev.map((it, idx) => (idx === currentIndex ? freshlyMutated : it))
+    );
+  };
+
+  const handleCheckInPractice = () => {
+    setItems((prev) =>
+      prev.map((it, idx) => {
+        if (idx !== currentIndex) return it;
+        const correct = gradeExamItem(it);
+        return { ...it, isCorrect: correct, checkedInPractice: true };
+      })
+    );
+  };
+
+  const handleFinalizeExam = async (autoTriggered = false) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+
+    const gradedItems = items.map((it) => {
+      const correct = gradeExamItem(it);
+      return { ...it, isCorrect: correct };
+    });
+
+    const totalCorrect = gradedItems.filter((it) => it.isCorrect).length;
+
+    // Update per-question statistics in IndexedDB
+    await db.transaction('rw', db.questions, db.examSessions, async () => {
+      for (const item of gradedItems) {
+        const q = await db.questions.get(item.questionId);
+        if (q) {
+          await db.questions.put({
+            ...q,
+            stats: {
+              timesSeen: (q.stats?.timesSeen || 0) + 1,
+              timesCorrect:
+                (q.stats?.timesCorrect || 0) + (item.isCorrect ? 1 : 0),
+              timesWrong:
+                (q.stats?.timesWrong || 0) + (item.isCorrect ? 0 : 1),
+              lastAttemptedAt: Date.now(),
+              bookmarked: item.flagged
+            }
+          });
+        }
+      }
+
+      const completedRecord: ExamSessionRecord = {
+        ...session,
+        elapsedSec: autoTriggered ? session.timeLimitSec : elapsedSec,
+        completedAt: Date.now(),
+        status: 'completed',
+        score: totalCorrect,
+        totalQuestions: gradedItems.length,
+        items: gradedItems
+      };
+
+      await db.examSessions.put(completedRecord);
+      onSessionCompleted(completedRecord);
+    });
+  };
+
+  const answeredCount = items.filter((it) => {
+    if (Array.isArray(it.userAnswer)) return it.userAnswer.length > 0;
+    return it.userAnswer !== undefined && String(it.userAnswer).trim() !== '';
+  }).length;
+
+  return (
+    <div className="p-2 sm:p-3 lg:p-5 min-h-screen lg:h-screen" style={{ ['--rail' as string]: `${railWidth}px` }}>
+      <div className="flex flex-col lg:flex-row bg-white border border-[#18181B] min-h-[calc(100vh-16px)] sm:min-h-[calc(100vh-24px)] lg:min-h-0 lg:h-full lg:overflow-hidden">
+        {/* Mobile Sticky Top Exam Bar (<lg) */}
+        <div className="lg:hidden sticky top-0 z-20 px-4 py-2.5 bg-[#18181B] text-[#F4F4F6] border-b border-[#3F3F46] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Clock
+              className={`w-4 h-4 shrink-0 ${session.mode === 'timed' && remainingSec < 120
+                ? 'text-[#F87171] animate-pulse'
+                : 'text-[#F472B6]'
+                }`}
+            />
+            <span className="font-mono-code text-base font-bold tabular-nums">
+              {session.mode === 'timed'
+                ? formatClock(remainingSec)
+                : formatClock(elapsedSec)}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowFormulaSheet((v) => !v)}
+              className={`px-2 py-1 font-mono-code text-xs font-bold cursor-pointer flex items-center gap-1 ${showFormulaSheet
+                ? 'bg-[#F472B6] text-[#18181B]'
+                : 'bg-[#3F3F46] text-[#F4F4F6]'
+                }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Formulas
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileSheetOpen((v) => !v)}
+              className="px-2.5 py-1 bg-[#BE185D] text-white font-mono-code text-xs font-bold cursor-pointer"
+            >
+              {mobileSheetOpen ? 'Close Sheet' : `OMR (${answeredCount}/${items.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowExitConfirm(true)}
+              className="px-2 py-1 bg-[#3F3F46] text-[#F4F4F6] font-mono-code text-xs font-semibold cursor-pointer"
+            >
+              Exit
+            </button>
+          </div>
+        </div>
+
+        {/* Left / Main Exam Booklet Sheet (8 cols) */}
+        <div className={`${mobileSheetOpen ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 flex-col justify-between lg:min-h-0`}>
+          <ScrollArea className="flex-1 lg:min-h-0">
+            {/* Booklet Subheader Bar */}
+            <div className="px-4 sm:px-6 py-3 bg-[#E4E4E7] border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono-code text-xs font-bold px-2.5 py-1 bg-[#18181B] text-[#F4F4F6]">
+                  ITEM {currentIndex + 1} OF {items.length}
+                </span>
+                <span className="font-mono-code text-xs text-[#3F3F46]">
+                  [{currentItem.serialCode}]
+                </span>
+                <span className="font-mono-code text-xs px-2 py-0.5 bg-white border border-[#D4D4D8] text-[#18181B] max-w-[200px] sm:max-w-none truncate">
+                  {currentItem.topic}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {railHidden && (
+                  <>
+                    <span className="hidden lg:inline font-mono-code text-sm font-bold tabular-nums px-2">
+                      {session.mode === 'timed' ? formatClock(remainingSec) : formatClock(elapsedSec)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowExitConfirm(true)}
+                      className="hidden lg:inline-flex px-2.5 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] cursor-pointer"
+                    >
+                      Exit
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowFormulaSheet((v) => !v)}
+                  className={`px-2.5 py-1 border font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer ${showFormulaSheet
+                    ? 'bg-[#18181B] border-[#18181B] text-[#F472B6]'
+                    : 'bg-white border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
+                    }`}
+                  title="Open Official Course Formula & Constants Reference Sheet"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#BE185D]" />
+                  Formula Sheet ({formulas.length})
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowScratchpad((v) => !v)}
+                  className={`px-2.5 py-1 border font-mono-code text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${showScratchpad || Boolean(currentItem.scratchpad?.trim())
+                    ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]'
+                    : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
+                    }`}
+                  title="Open Rough Work / Calculation Scratchpad"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  Scratchpad
+                </button>
+
+                {currentItem.type === 'parametric' && (
+                  <button
+                    type="button"
+                    onClick={handleMutateCurrentParametric}
+                    className="px-2.5 py-1 bg-white hover:bg-[#FFFBEB] border border-[#B45309] font-mono-code text-xs font-semibold text-[#B45309] flex items-center gap-1.5 cursor-pointer"
+                    title="Re-roll dynamic variable values and recompute exact formula solution"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Mutate Numbers
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleToggleFlag}
+                  className={`px-2.5 py-1 border font-mono-code text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${currentItem.flagged
+                    ? 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
+                    : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
+                    }`}
+                >
+                  <Bookmark className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-[#B91C1C]' : ''}`} />
+                  {currentItem.flagged ? 'Flagged' : 'Flag Item'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRailHidden((h) => !h)}
+                  className="hidden lg:inline-flex px-2.5 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] items-center gap-1.5 cursor-pointer"
+                  title={railHidden ? 'Show answer sheet' : 'Hide answer sheet'}
+                >
+                  {railHidden ? <PanelRightOpen className="w-3.5 h-3.5" /> : <PanelRightClose className="w-3.5 h-3.5" />}
+                  {railHidden ? 'Show sheet' : 'Hide sheet'}
+                </button>
+              </div>
+            </div>
+
+            {/* Collapsible Official Exam Formula & Constants Reference Sheet */}
+            <ExamFormulaReferenceDrawer
+              open={showFormulaSheet}
+              onClose={() => setShowFormulaSheet(false)}
+              bankTitle={session.bankTitle}
+              formulas={formulas}
+              currentTopic={currentItem.topic}
+            />
+
+            {/* Question Prompt & Answer Controls */}
+            <div className="p-4 sm:p-8 lg:p-10 space-y-6 max-w-3xl mx-auto w-full">
+              <div className="font-serif-exam text-lg sm:text-xl leading-relaxed text-[#18181B] max-w-[70ch]">
+                <MathText text={currentItem.renderedQuestionText} />
+              </div>
+
+              {currentItem.diagramSpec && (
+                <QuestionDiagram
+                  spec={currentItem.diagramSpec}
+                  variables={currentItem.mutatedVariables}
+                  resolvedAnswer={currentItem.resolvedCorrectAnswer}
+                />
+              )}
+
+              {/* Single-Select MCQ or True/False */}
+              {(currentItem.type === 'mcq_single' ||
+                currentItem.type === 'true_false') && (
+                  <div className="space-y-3 pt-2">
+                    {currentItem.shuffledOptions.map((optionText, optIdx) => {
+                      const letter = OPTION_LETTERS[optIdx] || String(optIdx + 1);
+                      const isSelected = currentItem.userAnswer === optionText;
+                      return (
+                        <button
+                          key={optIdx}
+                          type="button"
+                          onClick={() => handleSelectSingleAnswer(optionText)}
+                          className={`w-full text-left p-4 border flex items-start gap-4 transition-colors cursor-pointer ${isSelected
+                            ? 'bg-[#FDF2F8] border-[#BE185D]'
+                            : 'bg-[#F4F4F6] border-[#D4D4D8] hover:border-[#18181B]'
+                            }`}
+                        >
+                          {/* Scantron OMR Oval Bubble */}
+                          <span
+                            className={`w-8 h-6 rounded-full border-2 font-mono-code text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${isSelected
+                              ? 'bg-[#BE185D] border-[#BE185D] text-white'
+                              : 'bg-white border-[#3F3F46] text-[#3F3F46]'
+                              }`}
+                          >
+                            {letter}
+                          </span>
+                          <span className="text-sm sm:text-base text-[#18181B] leading-snug">
+                            <MathText text={optionText} />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+              {/* Multi-Select MCQ */}
+              {currentItem.type === 'mcq_multi' && (
+                <div className="space-y-3 pt-2">
+                  <p className="font-mono-code text-xs font-bold text-[#BE185D]">
+                    MULTI-SELECT ITEM: Mark ALL valid options below.
+                  </p>
+                  {currentItem.shuffledOptions.map((optionText, optIdx) => {
+                    const letter = OPTION_LETTERS[optIdx] || String(optIdx + 1);
+                    const currArr = Array.isArray(currentItem.userAnswer)
+                      ? currentItem.userAnswer
+                      : [];
+                    const isSelected = currArr.includes(optionText);
+                    return (
+                      <button
+                        key={optIdx}
+                        type="button"
+                        onClick={() => handleToggleMultiAnswer(optionText)}
+                        className={`w-full text-left p-4 border flex items-start gap-4 transition-colors cursor-pointer ${isSelected
+                          ? 'bg-[#FDF2F8] border-[#BE185D]'
+                          : 'bg-[#F4F4F6] border-[#D4D4D8] hover:border-[#18181B]'
+                          }`}
+                      >
+                        <span
+                          className={`w-8 h-6 rounded-full border-2 font-mono-code text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${isSelected
+                            ? 'bg-[#BE185D] border-[#BE185D] text-white'
+                            : 'bg-white border-[#3F3F46] text-[#3F3F46]'
+                            }`}
+                        >
+                          {letter}
+                        </span>
+                        <span className="text-sm sm:text-base text-[#18181B] leading-snug">
+                          <MathText text={optionText} />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Numerical or Parametric Calculation Input */}
+              {(currentItem.type === 'numerical' ||
+                currentItem.type === 'parametric') && (
+                  <div className="p-5 bg-[#F4F4F6] border border-[#18181B] space-y-3 max-w-lg">
+                    <label
+                      htmlFor="numeric-exam-answer"
+                      className="font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-2"
+                    >
+                      <Calculator className="w-4 h-4 text-[#BE185D]" />
+                      ENTER NUMERICAL CALCULATION RESULT
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="numeric-exam-answer"
+                        type="text"
+                        inputMode="decimal"
+                        value={String(currentItem.userAnswer ?? '')}
+                        onChange={(e) => handleSelectSingleAnswer(e.target.value)}
+                        placeholder="e.g. 42.5"
+                        className="flex-1 px-4 py-2.5 bg-white border border-[#18181B] font-mono-code text-base font-bold text-[#18181B]"
+                      />
+                      {currentItem.unit && (
+                        <span className="px-3.5 py-3 bg-[#E4E4E7] border border-[#D4D4D8] font-mono-code text-sm font-bold text-[#3F3F46]">
+                          {currentItem.unit}
+                        </span>
+                      )}
+                    </div>
+                    <div className="space-y-1 pt-0.5">
+                      <p className="font-mono-code text-[11px] text-[#52525B]">
+                        Precision tolerance: ±
+                        {Math.round((currentItem.tolerance ?? 0.05) * 100)}% accepted.
+                        {currentItem.decimals !== undefined
+                          ? ` • Round to ${currentItem.decimals} decimal place${currentItem.decimals === 1 ? '' : 's'
+                          }.`
+                          : ''}
+                      </p>
+                      {currentItem.answerRemark && (
+                        <p className="text-xs text-[#3F3F46] bg-white px-2.5 py-1.5 border border-[#D4D4D8] leading-snug">
+                          <strong className="font-mono-code text-[11px] text-[#BE185D]">
+                            REMARK:
+                          </strong>{' '}
+                          <MathText text={currentItem.answerRemark} />
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+              {/* Toggleable Per-Question Rough Work / Scratchpad */}
+              {(showScratchpad || Boolean(currentItem.scratchpad?.trim())) && (
+                <div className="p-4 bg-[#FFFBEB] border border-[#B45309] space-y-2 max-w-2xl">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono-code text-xs font-bold text-[#B45309] flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5" />
+                      ROUGH WORK & CALCULATION SCRATCHPAD (SAVED AUTOMATICALLY)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowScratchpad(false)}
+                      className="font-mono-code text-[11px] text-[#B45309] underline cursor-pointer"
+                    >
+                      Hide
+                    </button>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={currentItem.scratchpad ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setItems((prev) =>
+                        prev.map((it, idx) =>
+                          idx === currentIndex ? { ...it, scratchpad: val } : it
+                        )
+                      );
+                    }}
+                    placeholder="Jot down intermediate values, formula substitutions, or unit conversions here..."
+                    className="w-full p-2.5 bg-white border border-[#D4D4D8] font-mono-code text-xs text-[#18181B] resize-y"
+                  />
+                </div>
+              )}
+
+              {/* Untimed Practice Mode: Instant Step-by-Step Verification */}
+              {session.mode === 'practice' && (
+                <div className="pt-2 space-y-4">
+                  <button
+                    type="button"
+                    onClick={handleCheckInPractice}
+                    className="px-4 py-2 bg-[#18181B] hover:bg-[#3F3F46] text-white font-mono-code text-xs font-bold flex items-center gap-2 cursor-pointer"
+                  >
+                    <Eye className="w-4 h-4 text-[#F472B6]" />
+                    Check Answer & Reveal Derivation
+                  </button>
+
+                  {currentItem.checkedInPractice && (
+                    <div className="border border-[#18181B] formula-grid-surface p-5 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4D4D8]">
+                        <div className="flex items-center gap-2">
+                          {currentItem.isCorrect ? (
+                            <CheckCircle2 className="w-5 h-5 text-[#15803D]" />
+                          ) : (
+                            <XCircle className="w-5 h-5 text-[#B91C1C]" />
+                          )}
+                          <span
+                            className={`font-bold text-sm ${currentItem.isCorrect
+                              ? 'text-[#15803D]'
+                              : 'text-[#B91C1C]'
+                              }`}
+                          >
+                            {currentItem.isCorrect
+                              ? 'CORRECT — Verified Against Derivation'
+                              : 'INCORRECT — Review Step-by-Step Calculation Below'}
+                          </span>
+                        </div>
+                        <span className="font-mono-code text-xs font-bold px-2.5 py-1 bg-white border border-[#18181B] text-[#18181B]">
+                          Correct Answer:{' '}
+                          {Array.isArray(currentItem.resolvedCorrectAnswer)
+                            ? currentItem.resolvedCorrectAnswer.join('; ')
+                            : `${currentItem.resolvedCorrectAnswer}${currentItem.unit ? ` ${currentItem.unit}` : ''
+                            }`}
+                        </span>
+                      </div>
+
+                      <div className="space-y-3">
+                        {currentItem.renderedSteps.map((step, sIdx) => (
+                          <div
+                            key={sIdx}
+                            className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5"
+                          >
+                            <div className="font-bold text-xs text-[#18181B] font-mono-code">
+                              {step.title}
+                            </div>
+                            {step.formula && (
+                              <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
+                                <MathText text={`$${step.formula}$`} />
+                              </div>
+                            )}
+                            <p className="text-sm text-[#3F3F46] leading-relaxed">
+                              <MathText text={step.explanation} />
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+
+                      {currentItem.eli5Spec && (
+                        <Eli5IntuitionCard spec={currentItem.eli5Spec} />
+                      )}
+
+                      {currentItem.playgroundSpec && (
+                        <InteractivePlaygroundCanvas
+                          spec={currentItem.playgroundSpec}
+                          initialVariables={currentItem.mutatedVariables}
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </ScrollArea>
+
+          {/* Bottom Booklet Pagination Bar */}
+          <div className="px-4 sm:px-6 py-3.5 bg-[#E4E4E7] border-t border-[#18181B] flex items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={currentIndex === 0}
+              onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+              className="px-3.5 py-2 bg-white border border-[#18181B] disabled:opacity-40 font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              <span>Previous</span>
+            </button>
+
+            <span className="font-mono-code text-xs font-semibold text-[#3F3F46] text-center">
+              {answeredCount} of {items.length} answered
+            </span>
+
+            {currentIndex < items.length - 1 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setCurrentIndex((i) => Math.min(items.length - 1, i + 1))
+                }
+                className="px-3.5 py-2 bg-[#18181B] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>Next</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleFinalizeExam(false)}
+                className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Submit exam</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Right Column: Sticky Optical Answer Sheet (OMR) Navigator & Timer Rail (4 cols) */}
+        {!railHidden && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            title="Drag to resize · double-click to reset"
+            onPointerDown={startRailDrag}
+            onDoubleClick={() => setRailWidth(RAIL_DEFAULT)}
+            className="hidden lg:block w-1.5 shrink-0 cursor-col-resize bg-[#18181B] hover:bg-[#BE185D] transition-colors touch-none"
+          />
+        )}
+        <div
+          className={`${mobileSheetOpen ? 'flex' : 'hidden'} ${railHidden ? 'lg:hidden' : 'lg:flex'
+            } lg:w-[var(--rail)] shrink-0 bg-[#F4F4F6] flex-col justify-between lg:min-h-0 border-t lg:border-t-0 border-[#18181B]`}
+        >
+          <div className="flex flex-col lg:flex-1 lg:min-h-0">
+            {/* Timer & Session Mode Box (Desktop only, since Mobile has sticky top clock) */}
+            <div className="hidden lg:flex px-5 py-4 bg-[#18181B] text-[#F4F4F6] border-b border-[#3F3F46] items-center justify-between">
+              <div>
+                <span className="font-mono-code text-[11px] text-[#E4E4E7] block">
+                  {session.mode === 'timed'
+                    ? 'Time remaining'
+                    : 'Time elapsed'}
+                </span>
+                <span className="font-mono-code text-2xl font-bold tabular-nums tracking-tight">
+                  {session.mode === 'timed'
+                    ? formatClock(remainingSec)
+                    : formatClock(elapsedSec)}
+                </span>
+              </div>
+              <Clock
+                className={`w-6 h-6 ${session.mode === 'timed' && remainingSec < 120
+                  ? 'text-[#F87171] animate-pulse'
+                  : 'text-[#F472B6]'
+                  }`}
+              />
+            </div>
+
+            {/* Optical Answer Sheet (OMR) Header */}
+            <div className="px-4 sm:px-5 py-2.5 bg-[#E4E4E7] border-b border-[#D4D4D8] flex items-center justify-between">
+              <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                Answer sheet ({answeredCount}/{items.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileSheetOpen(false)}
+                className="lg:hidden font-mono-code text-xs text-[#BE185D] font-bold cursor-pointer"
+              >
+                Hide
+              </button>
+            </div>
+
+            {/* High-Density Scantron Bubble Rows */}
+            <ScrollArea className="max-h-[360px] lg:max-h-none lg:flex-1 lg:min-h-0 bg-white border-b border-[#D4D4D8]">
+              <div className="divide-y divide-[#D4D4D8]">
+              {items.map((item, idx) => {
+                const isCurrent = idx === currentIndex;
+                const hasAnswer = Array.isArray(item.userAnswer)
+                  ? item.userAnswer.length > 0
+                  : item.userAnswer !== undefined &&
+                  String(item.userAnswer).trim() !== '';
+
+                return (
+                  <div
+                    key={item.questionId + '-' + idx}
+                    onClick={() => {
+                      setCurrentIndex(idx);
+                      setMobileSheetOpen(false);
+                    }}
+                    className={`px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${isCurrent ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
+                      }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`font-mono-code text-xs font-bold w-6 text-right ${isCurrent ? 'text-[#BE185D]' : 'text-[#18181B]'
+                          }`}
+                      >
+                        {String(idx + 1).padStart(2, '0')}.
+                      </span>
+                      {item.flagged && (
+                        <Bookmark className="w-3.5 h-3.5 text-[#B91C1C] fill-[#B91C1C]" />
+                      )}
+                    </div>
+
+                    {/* Render OMR Bubbles for MCQ / TF or Numeric Value Pill */}
+                    {item.type === 'numerical' || item.type === 'parametric' ? (
+                      <span
+                        className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold ${hasAnswer
+                          ? 'bg-[#BE185D] border-[#BE185D] text-white'
+                          : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
+                          }`}
+                      >
+                        {hasAnswer ? String(item.userAnswer) : '—'}
+                      </span>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        {item.shuffledOptions.map((opt, oIdx) => {
+                          const letter =
+                            item.type === 'true_false'
+                              ? opt === 'True'
+                                ? 'T'
+                                : 'F'
+                              : OPTION_LETTERS[oIdx] || String(oIdx + 1);
+                          const filled = Array.isArray(item.userAnswer)
+                            ? item.userAnswer.includes(opt)
+                            : item.userAnswer === opt;
+                          return (
+                            <span
+                              key={oIdx}
+                              className={`w-6 h-4 rounded-full border font-mono-code text-[10px] font-bold flex items-center justify-center ${filled
+                                ? 'bg-[#BE185D] border-[#BE185D] text-white'
+                                : 'bg-white border-[#3F3F46]/60 text-[#3F3F46]'
+                                }`}
+                            >
+                              {letter}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              </div>
+            </ScrollArea>
+          </div>
+
+          {/* Submit & Exit Controls */}
+          <div className="p-4 space-y-2 bg-[#E4E4E7]">
+            <button
+              type="button"
+              onClick={() => handleFinalizeExam(false)}
+              className="w-full py-2.5 px-4 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+              Submit exam ({answeredCount}/{items.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowExitConfirm(true)}
+              className="w-full py-2 px-4 bg-white border border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] hover:text-[#18181B] cursor-pointer"
+            >
+              Exit exam
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <ConfirmModal
+        open={showExitConfirm}
+        title="Leave exam session?"
+        description="Are you sure you want to leave this exam? You can return to your question banks now or stay and finish grading your answer sheet."
+        details={`Progress: ${answeredCount} of ${items.length} questions answered • Time: ${session.mode === 'timed' ? formatClock(remainingSec) + ' remaining' : formatClock(elapsedSec) + ' elapsed'
+          }`}
+        confirmLabel="Leave Exam"
+        cancelLabel="Continue Exam"
+        variant="danger"
+        onConfirm={() => {
+          setShowExitConfirm(false);
+          onExitSession();
+        }}
+        onCancel={() => setShowExitConfirm(false)}
+      />
+    </div>
+  );
+};

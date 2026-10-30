@@ -1,0 +1,432 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Link,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams
+} from 'react-router-dom';
+import { ArrowLeft, Settings } from 'lucide-react';
+import {
+  db,
+  type ExamSessionRecord,
+  type QuestionBankRecord,
+  type SelectionStrategy
+} from './db/database';
+import { loadExampleBank } from './lib/seedBanks';
+import { selectQuestionsForExam } from './lib/parametricEngine';
+import { HomeView } from './components/HomeView';
+import { BankView } from './components/BankView';
+import { ExamSetupView } from './components/ExamSetupView';
+import { GeneratorStudioView } from './components/GeneratorStudioView';
+import { ExamSessionView } from './components/ExamSessionView';
+import { ExamReviewView } from './components/ExamReviewView';
+import { SettingsView } from './components/SettingsView';
+import { Logo } from './components/Logo';
+import { ScrollArea } from '@/components/ui/scroll-area';
+
+function HomeRoute() {
+  const navigate = useNavigate();
+  const [banks, setBanks] = useState<QuestionBankRecord[]>([]);
+
+  const loadBanks = async () => {
+    setBanks(await db.questionBanks.orderBy('updatedAt').reverse().toArray());
+  };
+
+  useEffect(() => {
+    loadBanks();
+  }, []);
+
+  return (
+    <HomeView
+      banks={banks}
+      onOpenBank={(id) => navigate(`/banks/${id}`)}
+      onCreate={() => navigate('/create')}
+      onRefresh={loadBanks}
+      onLoadExample={async () => {
+        const id = await loadExampleBank();
+        await loadBanks();
+        navigate(`/banks/${id}`);
+      }}
+    />
+  );
+}
+
+function CreateBankRoute() {
+  const navigate = useNavigate();
+  return (
+    <GeneratorStudioView
+      onCancel={() => navigate('/')}
+      onBankCreated={(id) => navigate(`/banks/${id}`)}
+    />
+  );
+}
+
+function BankDetailRoute() {
+  const { bankId } = useParams<{ bankId: string }>();
+  const navigate = useNavigate();
+  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(
+    undefined
+  );
+
+  useEffect(() => {
+    if (!bankId) {
+      setBank(null);
+      return;
+    }
+    db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
+  }, [bankId]);
+
+  if (bank === undefined) return null;
+  if (bank === null) return <Navigate to="/" replace />;
+
+  return (
+    <BankView
+      bank={bank}
+      onBack={() => navigate('/')}
+      onTakeExam={() => navigate(`/banks/${bank.id}/setup`)}
+      onExpandBank={() => navigate(`/banks/${bank.id}/expand`)}
+      onReview={(s) => navigate(`/exams/${s.id}/review`)}
+      onDeleted={() => navigate('/')}
+    />
+  );
+}
+
+function ExpandBankRoute() {
+  const { bankId } = useParams<{ bankId: string }>();
+  const navigate = useNavigate();
+  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(
+    undefined
+  );
+
+  useEffect(() => {
+    if (!bankId) {
+      setBank(null);
+      return;
+    }
+    db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
+  }, [bankId]);
+
+  if (bank === undefined) return null;
+  if (bank === null) return <Navigate to="/" replace />;
+
+  return (
+    <GeneratorStudioView
+      appendToBank={bank}
+      onCancel={() => navigate(`/banks/${bank.id}`)}
+      onBankCreated={(id) => navigate(`/banks/${id}`)}
+    />
+  );
+}
+
+function ExamSetupRoute() {
+  const { bankId } = useParams<{ bankId: string }>();
+  const navigate = useNavigate();
+  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(
+    undefined
+  );
+
+  useEffect(() => {
+    if (!bankId) {
+      setBank(null);
+      return;
+    }
+    db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
+  }, [bankId]);
+
+  if (bank === undefined) return null;
+  if (bank === null) return <Navigate to="/" replace />;
+
+  return (
+    <ExamSetupView
+      bank={bank}
+      onBack={() => navigate(`/banks/${bank.id}`)}
+      onStart={(s) => navigate(`/exams/${s.id}`)}
+    />
+  );
+}
+
+function ExamSessionRoute() {
+  const { sessionId } = useParams<{ sessionId: string }>();
+  const navigate = useNavigate();
+  const [session, setSession] = useState<ExamSessionRecord | null | undefined>(
+    undefined
+  );
+
+  useEffect(() => {
+    if (!sessionId) {
+      setSession(null);
+      return;
+    }
+    db.examSessions.get(sessionId).then((record) => setSession(record ?? null));
+  }, [sessionId]);
+
+  if (session === undefined) return null;
+  if (session === null) return <Navigate to="/" replace />;
+
+  return (
+    <ExamSessionView
+      session={session}
+      onSessionCompleted={(completed) =>
+        navigate(`/exams/${completed.id}/review`)
+      }
+      onExitSession={() => navigate(`/banks/${session.bankId}`)}
+    />
+  );
+}
+
+function ExamReviewRoute() {
+  const { sessionId } = useParams<{ sessionId: string }>();
+  const navigate = useNavigate();
+  const [session, setSession] = useState<ExamSessionRecord | null | undefined>(
+    undefined
+  );
+
+  useEffect(() => {
+    if (!sessionId) {
+      setSession(null);
+      return;
+    }
+    db.examSessions.get(sessionId).then((record) => setSession(record ?? null));
+  }, [sessionId]);
+
+  if (session === undefined) return null;
+  if (session === null) return <Navigate to="/" replace />;
+
+  const handleRetake = async (strategy: SelectionStrategy) => {
+    const qs = await db.questions
+      .where('bankId')
+      .equals(session.bankId)
+      .toArray();
+    const items = selectQuestionsForExam(qs, session.totalQuestions, strategy);
+    const next: ExamSessionRecord = {
+      ...session,
+      id: `exam-${Date.now()}`,
+      selectionStrategy: strategy,
+      elapsedSec: 0,
+      startedAt: Date.now(),
+      completedAt: undefined,
+      status: 'in_progress',
+      score: 0,
+      totalQuestions: items.length,
+      items
+    };
+    await db.examSessions.put(next);
+    navigate(`/exams/${next.id}`);
+  };
+
+  return (
+    <ExamReviewView
+      session={session}
+      onRetakeRandomized={handleRetake}
+      onBackToDashboard={() => navigate(`/banks/${session.bankId}`)}
+    />
+  );
+}
+
+function SettingsRoute() {
+  const navigate = useNavigate();
+  return <SettingsView onBack={() => navigate('/')} />;
+}
+
+interface HeaderContextInfo {
+  backLabel: string;
+  backTo: string;
+  title: string;
+}
+
+export function App() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [scrolledPastBack, setScrolledPastBack] = useState(false);
+  const [headerContext, setHeaderContext] = useState<HeaderContextInfo | null>(
+    null
+  );
+
+  const isActiveExamPage = /^\/exams\/[^/]+\/?$/.test(location.pathname);
+
+  // Reset body scroll position & resolve route title/back target when route changes
+  useEffect(() => {
+    setScrolledPastBack(false);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTo({ top: 0 });
+    }
+
+    const path = location.pathname;
+    if (path === '/create') {
+      setHeaderContext({
+        backLabel: 'Cancel',
+        backTo: '/',
+        title: 'Add your study materials'
+      });
+      return;
+    }
+    if (path === '/create/configure') {
+      setHeaderContext({
+        backLabel: 'Back to materials',
+        backTo: '/create',
+        title: 'Choose question types'
+      });
+      return;
+    }
+    if (path === '/settings') {
+      setHeaderContext({
+        backLabel: 'Back',
+        backTo: '/',
+        title: 'Settings'
+      });
+      return;
+    }
+
+    const setupMatch = path.match(/^\/banks\/([^/]+)\/setup\/?$/);
+    if (setupMatch) {
+      const bId = setupMatch[1];
+      db.questionBanks.get(bId).then((b) => {
+        setHeaderContext({
+          backLabel: 'Back',
+          backTo: `/banks/${bId}`,
+          title: b ? `Set up your exam — ${b.title}` : 'Set up your exam'
+        });
+      });
+      return;
+    }
+
+    const bankMatch = path.match(/^\/banks\/([^/]+)\/?$/);
+    if (bankMatch) {
+      const bId = bankMatch[1];
+      db.questionBanks.get(bId).then((b) => {
+        setHeaderContext({
+          backLabel: 'All banks',
+          backTo: '/',
+          title: b ? b.title : 'Question Bank'
+        });
+      });
+      return;
+    }
+
+    const reviewMatch = path.match(/^\/exams\/([^/]+)\/review\/?$/);
+    if (reviewMatch) {
+      const sId = reviewMatch[1];
+      db.examSessions.get(sId).then((s) => {
+        setHeaderContext({
+          backLabel: 'All Banks',
+          backTo: s ? `/banks/${s.bankId}` : '/',
+          title: s ? `Exam Results — ${s.bankTitle}` : 'Exam Results'
+        });
+      });
+      return;
+    }
+
+    setHeaderContext(null);
+  }, [location.pathname]);
+
+  const handleBodyScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const top = e.currentTarget.scrollTop;
+    const shouldShow = top > 44;
+    if (shouldShow !== scrolledPastBack) {
+      setScrolledPastBack(shouldShow);
+    }
+  };
+
+  if (isActiveExamPage) {
+    return (
+      <ScrollArea className="h-screen bg-[#F4F4F6] text-[#18181B]">
+        <Routes>
+          <Route path="/exams/:sessionId" element={<ExamSessionRoute />} />
+        </Routes>
+      </ScrollArea>
+    );
+  }
+
+  const showContextualHeader = Boolean(headerContext && scrolledPastBack);
+
+  return (
+    <div className="h-screen flex flex-col overflow-hidden bg-[#F4F4F6] text-[#18181B]">
+      {/* Fixed Top Header — Never Overlapped by Body Scrollbar */}
+      <header className="shrink-0 bg-[#18181B] text-white border-b border-[#3F3F46] z-30">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          {/* Animated Morph Slot: [Logo + Practice Exam] <-> [Back Button + Page/Form Title] */}
+          <div className="relative h-9 flex-1 min-w-0 overflow-hidden flex items-center">
+            {/* Layer 1: Default Brand Logo & Title */}
+            <div
+              className={`absolute inset-0 flex items-center transition-all duration-300 ease-out ${
+                showContextualHeader
+                  ? '-translate-y-full opacity-0 pointer-events-none'
+                  : 'translate-y-0 opacity-100'
+              }`}
+            >
+              <Link
+                to="/"
+                className="font-serif-exam text-lg font-bold cursor-pointer inline-flex items-center gap-2.5 sm:gap-3 text-white"
+              >
+                <Logo />
+                <span>Practice Exam</span>
+              </Link>
+            </div>
+
+            {/* Layer 2: Contextual Back Button + Page/Form Title (When Scrolled Past Back Button) */}
+            <div
+              className={`absolute inset-0 flex items-center gap-2.5 sm:gap-3 min-w-0 transition-all duration-300 ease-out ${
+                showContextualHeader
+                  ? 'translate-y-0 opacity-100'
+                  : 'translate-y-full opacity-0 pointer-events-none'
+              }`}
+            >
+              {headerContext && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => navigate(headerContext.backTo)}
+                    className="px-2.5 py-1 bg-[#27272A] hover:bg-[#BE185D] border border-[#52525B] hover:border-[#BE185D] text-xs font-mono-code font-bold text-[#F4F4F6] inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>{headerContext.backLabel}</span>
+                  </button>
+                  <span
+                    aria-hidden="true"
+                    className="h-4 w-px bg-[#3F3F46] shrink-0"
+                  />
+                  <span className="font-serif-exam text-sm sm:text-base font-bold text-[#F4F4F6] truncate">
+                    {headerContext.title}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <Link
+            to="/settings"
+            className="text-sm text-[#E4E4E7] hover:text-white inline-flex items-center gap-1.5 py-1 cursor-pointer shrink-0"
+          >
+            <Settings className="w-4 h-4" /> Settings
+          </Link>
+        </div>
+      </header>
+
+      {/* Body Scroll Container — Scrollbar lives strictly inside the body below the fixed header */}
+      <ScrollArea
+        viewportRef={scrollContainerRef}
+        onViewportScroll={handleBodyScroll}
+        className="flex-1 min-h-0"
+      >
+        <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8">
+          <Routes>
+            <Route path="/" element={<HomeRoute />} />
+            <Route path="/create/*" element={<CreateBankRoute />} />
+            <Route path="/banks/:bankId" element={<BankDetailRoute />} />
+            <Route path="/banks/:bankId/expand/*" element={<ExpandBankRoute />} />
+            <Route path="/banks/:bankId/setup" element={<ExamSetupRoute />} />
+            <Route path="/exams/:sessionId/review" element={<ExamReviewRoute />} />
+            <Route path="/settings" element={<SettingsRoute />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </main>
+      </ScrollArea>
+    </div>
+  );
+}
+
+export default App;

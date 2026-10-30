@@ -1,0 +1,208 @@
+---
+name: Standardized Exam Booklet & Parametric Compiler
+description: Local-first final exam preparation platform with optical answer sheet (OMR) navigation, dynamic parametric number mutation, and KaTeX step-by-step grading.
+colors:
+  omr-magenta: "#BE185D"
+  omr-magenta-deep: "#9D174D"
+  omr-magenta-tint: "#FDF2F8"
+  graphite-ink: "#18181B"
+  pencil-slate: "#3F3F46"
+  muted-graphite: "#52525B"
+  booklet-paper: "#F4F4F6"
+  sheet-white: "#FFFFFF"
+  panel-gray: "#E4E4E7"
+  hairline-rule: "#D4D4D8"
+  grading-emerald: "#15803D"
+  grading-emerald-tint: "#F0FDF4"
+  grading-crimson: "#B91C1C"
+  grading-crimson-tint: "#FEF2F2"
+  parametric-amber: "#B45309"
+  parametric-amber-tint: "#FFFBEB"
+typography:
+  display:
+    fontFamily: "Source Serif 4, Georgia, serif"
+    fontSize: "1.25rem"
+    fontWeight: 700
+    lineHeight: 1.3
+  headline:
+    fontFamily: "Source Serif 4, Georgia, serif"
+    fontSize: "1.125rem"
+    fontWeight: 700
+    lineHeight: 1.4
+  body:
+    fontFamily: "Atkinson Hyperlegible, -apple-system, BlinkMacSystemFont, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 400
+    lineHeight: 1.6
+  label:
+    fontFamily: "JetBrains Mono, monospace"
+    fontSize: "0.75rem"
+    fontWeight: 700
+    lineHeight: 1.4
+  caption:
+    fontFamily: "JetBrains Mono, monospace"
+    fontSize: "11px"
+    fontWeight: 600
+    lineHeight: 1.35
+  micro:
+    fontFamily: "JetBrains Mono, monospace"
+    fontSize: "10px"
+    fontWeight: 700
+    lineHeight: 1.2
+rounded:
+  none: "0px"
+  scrollbar: "3px"
+  pill: "9999px"
+spacing:
+  xs: "6px"
+  sm: "12px"
+  md: "16px"
+  lg: "24px"
+components:
+  button-primary:
+    backgroundColor: "{colors.omr-magenta}"
+    textColor: "{colors.sheet-white}"
+    rounded: "{rounded.none}"
+    padding: "10px 18px"
+  button-primary-hover:
+    backgroundColor: "{colors.omr-magenta-deep}"
+  button-ink:
+    backgroundColor: "{colors.graphite-ink}"
+    textColor: "{colors.sheet-white}"
+    rounded: "{rounded.none}"
+    padding: "8px 16px"
+---
+
+# Design System: Standardized Exam Booklet & Parametric Compiler
+
+## Overview
+
+**Creative North Star: "The Standardized Exam Booklet & Optical Answer Sheet"**
+
+This platform rejects generic SaaS card grids and conversational AI chat wrappers in favor of the high-focus, tactile authority of an university examination booklet paired with a precision Scantron Optical Answer Sheet (OMR). Raised by Japanese high-density hairline module discipline, every screen organizes dense academic content—question banks, parametric variable inspectors, timers, and multi-step KaTeX derivations—into crisp, edge-to-edge ruled work planes with zero wasted whitespace.
+
+**Key Characteristics:**
+- Tactile examination hierarchy combining editorial serif question stems (`Source Serif 4`), high-legibility UI copy (`Atkinson Hyperlegible`), and tabular monospace serial codes and timers (`JetBrains Mono`).
+- Scantron Optical Magenta (`#BE185D`) interactive oval bubbles and primary submission triggers contrasted against Deep Graphite Ink (`#18181B`) headers and neutral Booklet Paper (`#F4F4F6`).
+- Dedicated semantic ink stamps for grading and dynamic compilation: Emerald Grading Ink (`#15803D`) for verified derivations, Crimson Ink (`#B91C1C`) for errors and flagged items, and Parametric Amber (`#B45309`) for live variable mutations.
+
+## Colors
+
+The palette pairs high-contrast examination inks with archival neutral paper surfaces and functional grading stamps.
+
+### Primary
+- **Scantron Optical Magenta** (`#BE185D`): Used for OMR answer bubble fills, active navigation tabs, and primary exam submission/compilation actions.
+- **Deep Optical Magenta** (`#9D174D`): Hover and active state for primary magenta triggers.
+- **Optical Rose Tint** (`#FDF2F8`): Selected row and active question highlight background.
+
+### Secondary
+- **Parametric Amber Stamp** (`#B45309`): Reserved exclusively for dynamic parametric variable badges, formula mutation triggers, and live sandbox borders (`#FFFBEB` tint).
+
+### Tertiary
+- **Emerald Grading Ink** (`#15803D`): Marks verified correct answers, high topic mastery badges, and completed compiler steps (`#F0FDF4` tint).
+- **Crimson Grading Ink** (`#B91C1C`): Marks incorrect answers, flagged/bookmarked exam items, and validation alerts (`#FEF2F2` tint).
+
+### Neutral
+- **Deep Graphite Ink** (`#18181B`): Primary text, structural container borders (`1px solid`), and the top examination utility bar.
+- **Number-2 Pencil Slate** (`#3F3F46`): Secondary copy, unselected OMR bubble strokes, and subheaders.
+- **Booklet Paper Ground** (`#F4F4F6`): Outer application canvas background.
+- **Pure Sheet White** (`#FFFFFF`): Active exam booklet sheet and primary module work surfaces.
+- **Panel Header Gray** (`#E4E4E7`): Module subheaders, status footers, and control strips.
+- **Hairline Rule** (`#D4D4D8`): Internal table dividers and step-by-step derivation card borders.
+
+### Named Rules
+**The Structural Ink Border Rule.** Primary workspace modules are framed with crisp `1px solid #18181B` borders and subdivided internally with `1px solid #D4D4D8` hairlines, never soft drop shadows.
+**The Semantic Stamp Rule.** Emerald, Crimson, and Amber appear only where they encode grading truth, item flags, or parametric variable mutation.
+
+## Typography
+
+**Display & Question Stem Font:** `Source Serif 4` (with `Georgia, serif` fallback)
+**UI & Explanation Body Font:** `Atkinson Hyperlegible` (with system sans-serif fallback)
+**Serial Code, Timer & Variable Font:** `JetBrains Mono` (with `tabular-nums` enforced)
+
+**Character:** Scholarly and authoritative on exam prompts, effortlessly scannable on bilingual English/Myanmar explanations, and mathematically exact on timers and variable pills.
+
+### Hierarchy
+- **Display / Exam Prompt** (`600-700`, `1.125rem–1.25rem`, `1.5` line-height): Used for question stems and section titles, capped at `70ch` measure for optimal reading speed during timed exams.
+- **Headline / Module Header** (`700`, `1.125rem`, `1.35` line-height): Identifies active workspaces (Question Bank Library, Compiler Studio, Graded Examination Ledger).
+- **Body / Derivation Explanation** (`400`, `0.875rem–0.9375rem`, `1.6` line-height): Carries English and Myanmar Unicode step-by-step explanations alongside inline KaTeX formulas.
+- **Label / OMR & Telemetry** (`600–700`, `0.6875rem–0.75rem`, `tabular-nums`): Powers question serial codes (`Q-301-P01`), countdown timers (`24:52`), and parametric variable badges (`x0=20`).
+
+### Named Rules
+**The Tabular Numeral Rule.** Every countdown clock, score fraction, and parametric variable pill must enforce `font-variant-numeric: tabular-nums` so digits never jitter during live countdowns or variable mutations.
+
+## Layout
+
+**Page model.** The app is a set of single-purpose pages (Home, Bank, Exam setup, Create bank, Settings, Exam, Result). Each page shows only what its task needs, with one primary action. Examples are never shown by default; the empty Home page is plain and offers an opt-in "Load an example bank" link.
+
+**Exam page is a framed full-screen sheet.** No app header or footer. On desktop the page fills the viewport (`100vh`) inside a `20px` margin of Booklet Paper, with the exam as one `1px` Graphite-Ink framed sheet (not edge-to-edge). The question column and the answer-sheet rail scroll independently, so the timer and Submit stay visible. Question content is centered in a `max-w-3xl` column.
+
+**Fixed Header & Body-Only Scroll with Contextual Morph.**
+- `html, body, #root` are locked to `height: 100%; overflow: hidden` so the document window never renders a scrollbar over the top `<header>`.
+- The top `<header>` (`shrink-0 h-14`) stays permanently fixed at the top, while the body container (`flex-1 overflow-y-auto`) scrolls independently underneath it.
+- When the user scrolls down past a page's inline back button (`scrollTop > 44`), the left slot of the fixed header smoothly transitions (`transition-all duration-300 ease-out`) from `[Logo] Practice Exam` to `[← Back Button] | [Page or Form Title]`.
+
+**Answer-sheet rail is resizable and hideable (desktop) & collapsible sticky drawer (mobile).** Default `360px`, minimum `340px`, maximum `520px` (so bubbles, numeric slots and the Submit button never break). A `6px` drag handle sits between the sheet and the rail (hover turns Magenta; double-click resets to 360). A "Hide sheet / Show sheet" button in the sheet's top bar collapses the rail; while hidden, the countdown timer moves into that top bar so time is never lost. Width and hidden state persist in `localStorage` (`exam-rail-width`, `exam-rail-hidden`). On mobile (`<1024px`), a sticky top exam bar displays the live countdown timer, an `Answer Sheet (answered/total)` toggle button, and an `Exit` button so students can jump to any question or submit without scrolling past the question stem.
+
+**Mobile responsiveness across all pages.**
+- Inner container padding adapts from `16px` (`p-4`) on mobile viewports (`<640px`) to `32px` (`sm:p-8`) on tablet/desktop so inputs, options, and equations retain maximum horizontal reading width.
+- Primary action triggers (`Create question bank`, `Take an exam`, `Start`, `Next`, `Save`) expand to full width (`w-full sm:w-auto`) on mobile screens with touch-friendly vertical padding (`py-2.5` to `py-3`).
+- Inline and block KaTeX mathematical expressions wrap in `max-w-full overflow-x-auto` containers so long derivations scroll cleanly inside their formula box without causing horizontal page overflow.
+
+**Breathing room (spacing rules).**
+- Form pages use `max-w-lg` to `max-w-2xl` centered columns; page content has `16px` (`p-4`) mobile / `32px` (`sm:p-8`) desktop inner padding and `24px–32px` (`space-y-6 sm:space-y-8`) between field groups.
+- Every field label sits `8px` (`mb-2`) above its input, is `text-sm` bold sentence case in Graphite Ink, and is never set in tiny uppercase mono. Helper text sits `8px` below the field.
+- Inputs and textareas use `14px × 10px` minimum padding (`px-3.5 py-2.5`), `16px` for textareas; drop zones use `24px–32px` (`p-6 sm:p-8`) padding.
+- Never stack a label, a control and its neighbour with less than `8px` between them.
+
+
+The interface uses a 12-column hairline-ruled split workspace (`max-w-7xl` centered container) that divides primary authoring/answering sheets (7–8 columns) from persistent control/navigation rails (4–5 columns). On mobile viewports (`<1024px`), the two planes stack vertically with full-width hairline dividers.
+
+## Elevation & Depth
+
+This system is intentionally flat and structural (`0px` blur shadows). Depth and hierarchy are communicated through contrast between the `#18181B` top header, `#E4E4E7` module subheaders, `#FFFFFF` active sheets, and `#FDF2F8` active row highlights.
+
+### Named Rules
+**The Flat-Sheet Rule.** Never apply diffuse drop shadows or glassmorphism to exam sheets; boundaries are defined strictly by `1px` ink and hairline rules.
+
+## Shapes
+
+All structural containers, inputs, and buttons use crisp `0px` square corners (`rounded: 0px`) echoing trimmed paper sheets and ruled index tables. Only Scantron Optical Answer Sheet bubbles use pill geometry (`9999px` radius, `24px × 16px` oval proportions) to distinguish clickable OMR bubbles from structural chrome.
+
+## Components
+
+### Logo
+- **Mark:** A `32 × 32` square in Scantron Optical Magenta (`#BE185D`) holding three stacked white OMR ovals (`rx 9, ry 3.2`), the middle one filled — an answer sheet with one bubble marked. Square corners, no gradient, no shadow.
+- **Files:** `public/logo.svg` (favicon) and `src/components/Logo.tsx` (inline, size prop). Used at `28px` in the header next to the "Practice Exam" wordmark (Source Serif 4, bold) and at `56px` on the empty Home page.
+- **Don't** recolor the mark, round the square, or add text inside it.
+
+### Buttons
+- **Shape:** Crisp rectangular (`0px` radius).
+- **Primary:** Scantron Optical Magenta (`#BE185D`) background with white bold text, shifting to `#9D174D` on hover.
+- **Secondary / Utility:** White (`#FFFFFF`) or Panel Gray (`#E4E4E7`) background with a `1px solid #18181B` border and `#18181B` monospace label.
+
+### Optical Answer Sheet (OMR) Navigator
+- **Character:** Persistent right-hand Scantron rail displaying all exam items in a compact scrollable ledger.
+- **States:** Unanswered items show hollow `#3F3F46` oval bubbles (`A`, `B`, `C`, `D` or `T`, `F`) or `----` numeric slots; answered items fill solid `#BE185D` with white text; flagged items display a `#B91C1C` bookmark icon.
+
+### Parametric Variable Stamp & Sandbox
+- **Character:** Amber-bordered (`#B45309` on `#FFFBEB`) interactive bar that displays the current mutated variable values (`R1 = 40`, `R2 = 30`, `Vs = 108`) and lets students roll fresh numbers and recompute the step-by-step derivation on the spot without calling AI.
+
+### Custom Modals, Dropdowns & Context Action Menus
+- **No Native Browser Popups:** Native `<select>`, `window.confirm()`, and `window.alert()` are forbidden. All dropdowns, confirmation dialogs, and context menus use custom components framed with `1px` or `2px solid #18181B` borders and `0px` square corners.
+- **Custom Select (`src/components/ui/CustomSelect.tsx`):** Displays selected option label + optional monospace pricing/status badge (`#E4E4E7` fill), opening a hairline-ruled listbox with `#FDF2F8` active row tint and `#BE185D` checkmark.
+- **Confirm Modal (`src/components/ui/ConfirmModal.tsx`):** Used when exiting an active exam session (`Leave exam session?`), deleting a question bank, or reporting import errors. Features a `#18181B` header bar, optional monospace progress summary box, and `#E4E4E7` footer action strip.
+- **Action & Context Menu (`src/components/ui/ActionMenu.tsx`):** Supports both button-triggered dropdown actions and right-click (`onContextMenu`) context menus on Question Bank rows (`Open Bank`, `Export JSON File`, `Delete Bank`).
+
+### AI Token & Cost Estimator (Minimum 100 Questions)
+- **Character:** Before compiling a Question Bank, Step 2 displays a live token and cost ledger (`src/lib/aiPricing.ts`) calculating estimated Input Tokens (from uploaded files + pasted text + batch system prompts), Output Tokens (`~185` tokens per question across a minimum of `100` questions or any custom user count `100–1000`), and total one-time USD cost based on the selected OpenRouter model's per-1M rates.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** render every mathematical expression and step-by-step formula through KaTeX and display step-by-step derivations for both correct and incorrect answers.
+- **Do** keep all Question Banks, Parametric Templates, and Exam Sessions stored locally in IndexedDB (`Dexie.js`) with one-click `.json` Export/Import.
+
+### Don't:
+- **Don't** invoke OpenRouter AI during an active exam session or retry; runtime randomization and parametric variable mutation must execute 100% client-side.
+- **Don't** use rounded SaaS cards, decorative gradients, or floating drop shadows.

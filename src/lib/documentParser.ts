@@ -1,0 +1,426 @@
+import mammoth from 'mammoth';
+import * as pdfjsLib from 'pdfjs-dist';
+
+// Configure PDF.js worker via CDN matching installed version or fallback
+pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+
+export interface ParsedSourceMaterial {
+  id: string;
+  fileName: string;
+  fileType: 'pdf' | 'docx' | 'html' | 'markdown' | 'text' | 'image';
+  extractedText: string;
+  imageDataUrl?: string;
+  charCount: number;
+  pageCount?: number;
+  pagesText?: string[];
+  selectedPageRange?: [number, number];
+  youtubeVideoIds?: string[];
+}
+
+/**
+ * Extracts unique 11-character YouTube video IDs from any text, URL list, or HTML snippet
+ */
+export function extractYouTubeVideoIds(input: string): string[] {
+  if (!input) return [];
+  const ids = new Set<string>();
+  const regex =
+    /(?:youtube(?:-nocookie)?\.com\/(?:[^/\n\s]+\/\S+\/|(?:v|e(?:mbed)?|shorts|live)\/|\S*?[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/gi;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(input)) !== null) {
+    if (match[1]) {
+      ids.add(match[1]);
+    }
+  }
+  return Array.from(ids);
+}
+
+/**
+ * Extracts YouTube Playlist IDs (e.g. ?list=PL...) from text or URLs
+ */
+export function extractYouTubePlaylistUrls(input: string): string[] {
+  if (!input) return [];
+  const urls = new Set<string>();
+  const regex = /https?:\/\/(?:www\.)?youtube\.com\/[^\s"'<>]*[?&]list=([a-zA-Z0-9_-]{10,})[^\s"'<>]*/gi;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(input)) !== null) {
+    if (match[0]) {
+      urls.add(match[0]);
+    }
+  }
+  return Array.from(urls);
+}
+
+/**
+ * Cleans Table-of-Contents dot leaders ("Chapter 1 ............ 12") and repetitive headers
+ * from large textbook pages so AI token budget is spent on real academic content.
+ */
+function cleanTextbookPageText(rawPage: string): string {
+  return rawPage
+    .replace(/\.{4,}\s*\d+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Safely parses an HTML document (e.g. saved Moodle/Canvas/UoPeople course page),
+ * extracts embedded/linked YouTube video IDs, and returns clean readable text.
+ */
+export function parseHtmlContent(rawHtml: string): {
+  cleanText: string;
+  youtubeVideoIds: string[];
+} {
+  const youtubeIds = new Set<string>(extractYouTubeVideoIds(rawHtml));
+
+  // Parse in an inert DOM document to inspect iframe/anchor URLs before sanitization
+  const domParser = new DOMParser();
+  const rawDoc = domParser.parseFromString(rawHtml, 'text/html');
+
+  rawDoc
+    .querySelectorAll('iframe[src], embed[src], object[data], a[href]')
+    .forEach((el) => {
+      const url =
+        el.getAttribute('src') ||
+        el.getAttribute('data') ||
+        el.getAttribute('href') ||
+        '';
+      for (const id of extractYouTubeVideoIds(url)) {
+        youtubeIds.add(id);
+      }
+    });
+
+  // Use native Document.parseHTML when available (Sanitizer API) or inert DOMParser cleanup
+  let safeDoc: Document;
+  if ('parseHTML' in Document && typeof (Document as any).parseHTML === 'function') {
+    safeDoc = (Document as any).parseHTML(rawHtml);
+  } else {
+    safeDoc = rawDoc;
+    safeDoc
+      .querySelectorAll('script, style, noscript, svg, nav, footer, header, form, button')
+      .forEach((el) => el.remove());
+  }
+
+  // Add line breaks around block elements so headings and paragraphs stay separated
+  safeDoc
+    .querySelectorAll('h1, h2, h3, h4, h5, h6, p, li, tr, div, section, article, br')
+    .forEach((el) => {
+      if (el.tagName === 'BR') {
+        el.replaceWith('\n');
+      } else {
+        el.append('\n');
+      }
+    });
+
+  const titleText = rawDoc.querySelector('title')?.textContent?.trim();
+  const bodyText = (safeDoc.body?.textContent || '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n\s*\n+/g, '\n\n')
+    .trim();
+
+  const cleanText = [titleText ? `# ${titleText}` : '', bodyText]
+    .filter(Boolean)
+    .join('\n\n')
+    .trim();
+
+  return {
+    cleanText,
+    youtubeVideoIds: Array.from(youtubeIds)
+  };
+}
+
+export async function parseUploadedFile(file: File): Promise<ParsedSourceMaterial> {
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  const id = `src-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+    const dataUrl = await readFileAsDataUrl(file);
+    return {
+      id,
+      fileName: file.name,
+      fileType: 'image',
+      extractedText: `[Uploaded Image Note/Quiz Screenshot: ${file.name}]`,
+      imageDataUrl: dataUrl,
+      charCount: 0
+    };
+  }
+
+  if (ext === 'pdf' || file.type === 'application/pdf') {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const pages: string[] = [];
+    const discoveredYtIds = new Set<string>();
+
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+      const page = await pdf.getPage(pageNum);
+      const [content, annotations] = await Promise.all([
+        page.getTextContent(),
+        page.getAnnotations().catch(() => [])
+      ]);
+
+      const strings = content.items.map((item) => ('str' in item ? item.str : ''));
+      const cleanedPage = cleanTextbookPageText(strings.join(' '));
+      pages.push(cleanedPage);
+
+      for (const ytId of extractYouTubeVideoIds(cleanedPage)) {
+        discoveredYtIds.add(ytId);
+      }
+
+      // Also inspect PDF hyperlink annotations (catches clickable "Watch Video" links!)
+      if (Array.isArray(annotations)) {
+        for (const ann of annotations) {
+          const linkTarget = String(ann?.url || ann?.unsafeUrl || '');
+          if (linkTarget) {
+            for (const ytId of extractYouTubeVideoIds(linkTarget)) {
+              discoveredYtIds.add(ytId);
+            }
+          }
+        }
+      }
+    }
+
+    const fullText = pages
+      .map((p, idx) => (p ? `[Page ${idx + 1}] ${p}` : ''))
+      .filter(Boolean)
+      .join('\n\n')
+      .trim();
+
+    return {
+      id,
+      fileName: file.name,
+      fileType: 'pdf',
+      extractedText: fullText,
+      charCount: fullText.length,
+      pageCount: pdf.numPages,
+      pagesText: pages,
+      selectedPageRange: [1, pdf.numPages],
+      youtubeVideoIds: Array.from(discoveredYtIds)
+    };
+  }
+
+  if (
+    ext === 'docx' ||
+    file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  ) {
+    const arrayBuffer = await file.arrayBuffer();
+    const [rawResult, htmlResult] = await Promise.all([
+      mammoth.extractRawText({ arrayBuffer }),
+      mammoth.convertToHtml({ arrayBuffer }).catch(() => ({ value: '' }))
+    ]);
+    const fullText = (rawResult.value || '').trim();
+    const ytIds = new Set<string>([
+      ...extractYouTubeVideoIds(fullText),
+      ...extractYouTubeVideoIds(htmlResult.value || '')
+    ]);
+    return {
+      id,
+      fileName: file.name,
+      fileType: 'docx',
+      extractedText: fullText,
+      charCount: fullText.length,
+      youtubeVideoIds: Array.from(ytIds)
+    };
+  }
+
+  if (ext === 'html' || ext === 'htm' || file.type === 'text/html') {
+    const rawHtml = await file.text();
+    const { cleanText, youtubeVideoIds } = parseHtmlContent(rawHtml);
+    return {
+      id,
+      fileName: file.name,
+      fileType: 'html',
+      extractedText: cleanText,
+      charCount: cleanText.length,
+      youtubeVideoIds
+    };
+  }
+
+  // Markdown / Plain Text fallback
+  const text = (await file.text()).trim();
+  return {
+    id,
+    fileName: file.name,
+    fileType: ext === 'md' ? 'markdown' : 'text',
+    extractedText: text,
+    charCount: text.length,
+    youtubeVideoIds: extractYouTubeVideoIds(text)
+  };
+}
+
+/**
+ * Dynamically slices a parsed PDF textbook to a user-selected page range (e.g., Pages 15..280)
+ * without re-reading the binary file.
+ */
+export function slicePdfPageRange(
+  material: ParsedSourceMaterial,
+  startPage: number,
+  endPage: number
+): ParsedSourceMaterial {
+  if (!material.pagesText || material.pagesText.length === 0) {
+    return material;
+  }
+  const total = material.pagesText.length;
+  const safeStart = Math.max(1, Math.min(total, startPage));
+  const safeEnd = Math.max(safeStart, Math.min(total, endPage));
+
+  const slicedText = material.pagesText
+    .slice(safeStart - 1, safeEnd)
+    .map((p, idx) => (p ? `[Page ${safeStart + idx}] ${p}` : ''))
+    .filter(Boolean)
+    .join('\n\n')
+    .trim();
+
+  return {
+    ...material,
+    selectedPageRange: [safeStart, safeEnd],
+    extractedText: slicedText,
+    charCount: slicedText.length
+  };
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = (err) => reject(err);
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Splits large textbook/quiz text into clean ~3,500 character chunks along paragraph boundaries
+ */
+export function chunkMaterialText(fullText: string, maxChunkChars = 3500): string[] {
+  const clean = fullText.trim();
+  if (!clean) return [];
+  if (clean.length <= maxChunkChars) return [clean];
+
+  // Split by paragraph breaks first, then subdivide any oversized block by single newlines or sentences
+  const rawParagraphs = clean.split(/\n{2,}/);
+  const atomicBlocks: string[] = [];
+
+  for (const para of rawParagraphs) {
+    if (para.length <= maxChunkChars) {
+      atomicBlocks.push(para);
+    } else {
+      const lines = para.split(/\n+/);
+      for (const line of lines) {
+        if (line.length <= maxChunkChars) {
+          atomicBlocks.push(line);
+        } else {
+          for (let i = 0; i < line.length; i += maxChunkChars) {
+            atomicBlocks.push(line.slice(i, i + maxChunkChars));
+          }
+        }
+      }
+    }
+  }
+
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const block of atomicBlocks) {
+    if ((current + '\n\n' + block).length > maxChunkChars && current.length > 0) {
+      chunks.push(current.trim());
+      current = block;
+    } else {
+      current = current ? `${current}\n\n${block}` : block;
+    }
+  }
+  if (current.trim()) {
+    chunks.push(current.trim());
+  }
+  return chunks;
+}
+
+export interface StratifiedSourceInput {
+  label: string;
+  category: 'document' | 'youtube' | 'notes';
+  text: string;
+}
+
+/**
+ * Stratified Full-Syllabus Sampler for Final Exams:
+ * Ensures that even if a student uploads a 500-page textbook, 8 unit documents, and 15 YouTube videos,
+ * EVERY batch receives an evenly stratified cross-section across ALL documents, chapters (start, middle, end),
+ * and YouTube transcripts instead of only reading the first few pages of the first file.
+ */
+export function buildStratifiedBatchChunks(
+  sources: StratifiedSourceInput[],
+  totalBatches: number,
+  maxBatchChars = 4800
+): {
+  batchChunks: string[];
+  totalSubChunks: number;
+  coveredSourcesCount: number;
+} {
+  const validSources = sources.filter((s) => s.text && s.text.trim().length > 0);
+  const safeBatches = Math.max(1, totalBatches);
+
+  if (validSources.length === 0) {
+    return {
+      batchChunks: [],
+      totalSubChunks: 0,
+      coveredSourcesCount: 0
+    };
+  }
+
+  // Break each source into smaller ~1,000-char segments labeled with its source title
+  const perSourceSegments: Array<Array<{ header: string; body: string }>> = validSources.map(
+    (src) => {
+      const rawSegs = chunkMaterialText(src.text, 1000);
+      return rawSegs.map((seg, idx) => ({
+        header: `[${src.category.toUpperCase()}: ${src.label} (Part ${idx + 1}/${rawSegs.length})]`,
+        body: seg
+      }));
+    }
+  );
+
+  const totalSubChunks = perSourceSegments.reduce((acc, arr) => acc + arr.length, 0);
+
+  // Interleave segments round-robin across all sources and across early/middle/late positions
+  const interleavedPool: Array<{ header: string; body: string }> = [];
+  const maxLen = Math.max(...perSourceSegments.map((arr) => arr.length), 1);
+
+  for (let step = 0; step < maxLen; step++) {
+    for (const srcArr of perSourceSegments) {
+      if (srcArr.length === 0) continue;
+      // Spread index across early, middle, and late chapters of each source
+      const spreadIdx =
+        srcArr.length <= 3
+          ? step % srcArr.length
+          : Math.floor((step * Math.max(1, Math.floor(srcArr.length / 3)) + Math.floor(step / 3)) % srcArr.length);
+      if (step < srcArr.length || maxLen <= validSources.length) {
+        interleavedPool.push(srcArr[spreadIdx]);
+      }
+    }
+  }
+
+  // Partition the interleaved pool across `safeBatches` using contiguous windows so every batch
+  // walks sequentially across [Document 1, Document 2, YouTube 1, YouTube 2, ...]
+  const batchChunks: string[] = [];
+  const totalPool = interleavedPool.length;
+
+  for (let b = 0; b < safeBatches; b++) {
+    const pickedBlocks: string[] = [];
+    let currentChars = 0;
+    const startOffset = Math.floor((b * totalPool) / safeBatches);
+
+    for (let k = 0; k < totalPool; k++) {
+      const poolIdx = (startOffset + k) % totalPool;
+      const seg = interleavedPool[poolIdx];
+      const formatted = `${seg.header}\n${seg.body}`;
+      if (currentChars + formatted.length > maxBatchChars && pickedBlocks.length > 0) {
+        break;
+      }
+      pickedBlocks.push(formatted);
+      currentChars += formatted.length;
+    }
+
+    batchChunks.push(pickedBlocks.join('\n\n'));
+  }
+
+  return {
+    batchChunks,
+    totalSubChunks,
+    coveredSourcesCount: validSources.length
+  };
+}
