@@ -647,7 +647,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   </button>
 
                   {currentItem.checkedInPractice && (
-                    <div className="formula-grid-surface space-y-4">
+                    <div className="space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4D4D8]">
                         <div className="flex items-center gap-2">
                           {currentItem.isCorrect ? (
