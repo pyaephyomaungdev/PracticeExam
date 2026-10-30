@@ -1330,41 +1330,43 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               </div>
             )}
 
-            {/* Bank Metadata Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-              <div className="sm:col-span-1">
-                <label
-                  htmlFor="course-code-input"
-                  className="block text-sm font-bold text-[#18181B] mb-2"
-                >
-                  Course code
-                </label>
-                <input
-                  id="course-code-input"
-                  type="text"
-                  value={subjectCode}
-                  onChange={(e) => setSubjectCode(e.target.value)}
-                  placeholder="CS-301"
-                  className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] font-mono-code text-sm font-bold text-[#18181B]"
-                />
+            {/* Bank Metadata Row - Only shown when creating a new bank, hidden in Append / Expand mode */}
+            {!appendToBank && (
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <div className="sm:col-span-1">
+                  <label
+                    htmlFor="course-code-input"
+                    className="block text-sm font-bold text-[#18181B] mb-2"
+                  >
+                    Course code
+                  </label>
+                  <input
+                    id="course-code-input"
+                    type="text"
+                    value={subjectCode}
+                    onChange={(e) => setSubjectCode(e.target.value)}
+                    placeholder="CS-301"
+                    className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] font-mono-code text-sm font-bold text-[#18181B]"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label
+                    htmlFor="bank-title-input"
+                    className="block text-sm font-bold text-[#18181B] mb-2"
+                  >
+                    Title
+                  </label>
+                  <input
+                    id="bank-title-input"
+                    type="text"
+                    value={bankTitle}
+                    onChange={(e) => setBankTitle(e.target.value)}
+                    placeholder="e.g. Organic Chemistry & Reaction Kinetics Final Exam Bank"
+                    className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] text-sm font-semibold text-[#18181B]"
+                  />
+                </div>
               </div>
-              <div className="sm:col-span-3">
-                <label
-                  htmlFor="bank-title-input"
-                  className="block text-sm font-bold text-[#18181B] mb-2"
-                >
-                  Title
-                </label>
-                <input
-                  id="bank-title-input"
-                  type="text"
-                  value={bankTitle}
-                  onChange={(e) => setBankTitle(e.target.value)}
-                  placeholder="e.g. Organic Chemistry & Reaction Kinetics Final Exam Bank"
-                  className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] text-sm font-semibold text-[#18181B]"
-                />
-              </div>
-            </div>
+            )}
 
             {/* Multi-Format File & Folder Dropzone */}
             <div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Download, ExternalLink, Play, PlusCircle, Trash2 } from 'lucide-react';
+import { ArrowLeft, Download, Edit3, ExternalLink, Play, PlusCircle, Trash2, X } from 'lucide-react';
 import {
   db,
   type ExamSessionRecord,
@@ -31,37 +31,77 @@ export const BankView: React.FC<BankViewProps> = ({
   onReview,
   onDeleted
 }) => {
+  const [currentBank, setCurrentBank] = useState<QuestionBankRecord>(bank);
   const [questions, setQuestions] = useState<QuestionRecord[]>([]);
   const [sessions, setSessions] = useState<ExamSessionRecord[]>([]);
   const [showQuestions, setShowQuestions] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
+  // Separate Edit Bank Details state
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editCode, setEditCode] = useState(bank.code);
+  const [editTitle, setEditTitle] = useState(bank.title);
+  const [editSubject, setEditSubject] = useState(bank.subject || '');
+  const [editDescription, setEditDescription] = useState(bank.description || '');
+
   useEffect(() => {
-    db.questions.where('bankId').equals(bank.id).toArray().then(setQuestions);
+    setCurrentBank(bank);
+    setEditCode(bank.code);
+    setEditTitle(bank.title);
+    setEditSubject(bank.subject || '');
+    setEditDescription(bank.description || '');
+  }, [bank]);
+
+  useEffect(() => {
+    db.questions.where('bankId').equals(currentBank.id).toArray().then(setQuestions);
     db.examSessions
       .where('bankId')
-      .equals(bank.id)
+      .equals(currentBank.id)
       .toArray()
       .then((l) => setSessions(l.filter((s) => s.status === 'completed').sort((a, b) => b.startedAt - a.startedAt)));
-  }, [bank.id]);
+  }, [currentBank.id]);
+
+  const openEditModal = () => {
+    setEditCode(currentBank.code);
+    setEditTitle(currentBank.title);
+    setEditSubject(currentBank.subject || '');
+    setEditDescription(currentBank.description || '');
+    setShowEditModal(true);
+  };
+
+  const handleSaveBankDetails = async () => {
+    const trimmedTitle = editTitle.trim() || currentBank.title;
+    const trimmedCode = (editCode.trim() || currentBank.code).toUpperCase();
+    const updated: QuestionBankRecord = {
+      ...currentBank,
+      code: trimmedCode,
+      title: trimmedTitle,
+      subject: editSubject.trim(),
+      description: editDescription.trim(),
+      updatedAt: Date.now()
+    };
+    await db.questionBanks.put(updated);
+    setCurrentBank(updated);
+    setShowEditModal(false);
+  };
 
   const exportBank = () => {
-    const blob = new Blob([JSON.stringify({ schemaVersion: 1, bank, questions }, null, 2)], {
+    const blob = new Blob([JSON.stringify({ schemaVersion: 1, bank: currentBank, questions }, null, 2)], {
       type: 'application/json'
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${bank.code.toLowerCase()}-question-bank.json`;
+    a.download = `${currentBank.code.toLowerCase()}-question-bank.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const confirmRemove = async () => {
     await db.transaction('rw', db.questionBanks, db.questions, db.examSessions, async () => {
-      await db.questionBanks.delete(bank.id);
-      await db.questions.where('bankId').equals(bank.id).delete();
-      await db.examSessions.where('bankId').equals(bank.id).delete();
+      await db.questionBanks.delete(currentBank.id);
+      await db.questions.where('bankId').equals(currentBank.id).delete();
+      await db.examSessions.where('bankId').equals(currentBank.id).delete();
     });
     setShowDeleteConfirm(false);
     onDeleted();
@@ -81,6 +121,12 @@ export const BankView: React.FC<BankViewProps> = ({
               label: 'Take an Exam',
               icon: <Play className="w-3.5 h-3.5" />,
               onClick: onTakeExam
+            },
+            {
+              id: 'edit',
+              label: 'Edit Bank Details',
+              icon: <Edit3 className="w-3.5 h-3.5" />,
+              onClick: openEditModal
             },
             {
               id: 'expand',
@@ -105,21 +151,37 @@ export const BankView: React.FC<BankViewProps> = ({
         />
       </div>
 
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#18181B] text-white">
-            {bank.code}
-          </span>
-          {bank.webSearchEnabled && (
-            <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D]">
-              WEB PAST PAPERS INTEGRATED
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#18181B] text-white">
+              {currentBank.code}
             </span>
-          )}
+            {currentBank.webSearchEnabled && (
+              <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D]">
+                WEB PAST PAPERS INTEGRATED
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={openEditModal}
+            className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] flex items-center gap-1.5 cursor-pointer"
+          >
+            <Edit3 className="w-3.5 h-3.5 text-[#BE185D]" />
+            Edit details
+          </button>
         </div>
-        <h1 className="font-serif-exam text-xl sm:text-2xl font-bold break-words">{bank.title}</h1>
+        <h1 className="font-serif-exam text-xl sm:text-2xl font-bold break-words">{currentBank.title}</h1>
         <p className="text-sm text-[#52525B]">
-          {questions.length} questions • {bank.parametricCount} parametric templates
+          {questions.length} questions • {currentBank.parametricCount} parametric templates
+          {currentBank.subject ? ` • ${currentBank.subject}` : ''}
         </p>
+        {currentBank.description && (
+          <p className="text-xs text-[#3F3F46] leading-relaxed pt-1">
+            {currentBank.description}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">
@@ -141,16 +203,16 @@ export const BankView: React.FC<BankViewProps> = ({
       </div>
 
       <FormulaCheatSheetPanel
-        formulas={synthesizeFormulaSheet(bank, questions)}
+        formulas={synthesizeFormulaSheet(currentBank, questions)}
       />
 
-      {bank.webSources && bank.webSources.length > 0 && (
+      {currentBank.webSources && currentBank.webSources.length > 0 && (
         <section className="space-y-2">
           <h2 className="font-bold text-sm text-[#18181B]">
-            Online past exam & academic references ({bank.webSources.length})
+            Online past exam & academic references ({currentBank.webSources.length})
           </h2>
           <ul className="border border-[#D4D4D8] bg-white divide-y divide-[#D4D4D8]">
-            {bank.webSources.map((src, idx) => (
+            {currentBank.webSources.map((src, idx) => (
               <li key={idx} className="px-4 py-2.5 text-xs flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="font-semibold text-[#18181B] truncate">{src.title}</div>
@@ -241,10 +303,105 @@ export const BankView: React.FC<BankViewProps> = ({
         </button>
       </div>
 
+      {/* Edit Bank Details Modal */}
+      {showEditModal && (
+        <div className="fixed inset-0 z-50 bg-[#18181B]/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border-2 border-[#18181B] w-full max-w-lg p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-[#D4D4D8]">
+              <div className="flex items-center gap-2">
+                <Edit3 className="w-4 h-4 text-[#BE185D]" />
+                <h3 className="font-serif-exam text-lg font-bold text-[#18181B]">
+                  Edit Question Bank Details
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEditModal(false)}
+                className="text-[#52525B] hover:text-[#18181B] p-1 cursor-pointer"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+                  Course Code
+                </label>
+                <input
+                  type="text"
+                  value={editCode}
+                  onChange={(e) => setEditCode(e.target.value)}
+                  placeholder="e.g. EXAM-401 or CS-301"
+                  className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-sm font-bold text-[#18181B]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+                  Bank Title
+                </label>
+                <input
+                  type="text"
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  placeholder="e.g. Organic Chemistry & Kinetics Final Bank"
+                  className="w-full px-3 py-2 bg-white border border-[#18181B] text-sm font-semibold text-[#18181B]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+                  Subject / Department (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={editSubject}
+                  onChange={(e) => setEditSubject(e.target.value)}
+                  placeholder="e.g. Chemistry & Chemical Engineering"
+                  className="w-full px-3 py-2 bg-white border border-[#D4D4D8] text-sm text-[#18181B]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+                  Description (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  placeholder="Add notes, syllabus coverage, or exam session info..."
+                  className="w-full px-3 py-2 bg-white border border-[#D4D4D8] text-xs text-[#18181B] resize-y"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#D4D4D8]">
+              <button
+                type="button"
+                onClick={() => setShowEditModal(false)}
+                className="px-4 py-2 bg-white border border-[#D4D4D8] text-xs font-semibold text-[#3F3F46] hover:border-[#18181B] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveBankDetails}
+                className="px-5 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold cursor-pointer"
+              >
+                Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfirmModal
         open={showDeleteConfirm}
         title="Delete question bank?"
-        description={`Are you sure you want to delete "${bank.title}"? This action cannot be undone.`}
+        description={`Are you sure you want to delete "${currentBank.title}"? This action cannot be undone.`}
         confirmLabel="Delete Bank"
         cancelLabel="Cancel"
         variant="danger"
