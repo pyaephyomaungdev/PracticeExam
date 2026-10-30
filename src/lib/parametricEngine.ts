@@ -5,6 +5,7 @@ import type {
   SelectionStrategy,
   SolutionStep
 } from '../db/database';
+import { sanitizeAcademicBurmeseTone } from '../tools/eli5Intuition';
 
 /**
  * Safely evaluates a mathematical formula with variables (e.g. "0.5 * m * v * v" or "(v - u) / t")
@@ -188,10 +189,10 @@ export function instantiateQuestionItem(q: QuestionRecord): InstantiatedExamItem
 
     const interpolatedEli5 = q.eli5Spec
       ? {
-          analogyTitle: interpolateTemplate(q.eli5Spec.analogyTitle, interpolationMap),
-          analogyBody: interpolateTemplate(q.eli5Spec.analogyBody, interpolationMap),
-          mentalModel: interpolateTemplate(q.eli5Spec.mentalModel || '', interpolationMap),
-          commonTrap: interpolateTemplate(q.eli5Spec.commonTrap, interpolationMap)
+          analogyTitle: sanitizeAcademicBurmeseTone(interpolateTemplate(q.eli5Spec.analogyTitle, interpolationMap)),
+          analogyBody: sanitizeAcademicBurmeseTone(interpolateTemplate(q.eli5Spec.analogyBody, interpolationMap)),
+          mentalModel: sanitizeAcademicBurmeseTone(interpolateTemplate(q.eli5Spec.mentalModel || '', interpolationMap)),
+          commonTrap: sanitizeAcademicBurmeseTone(interpolateTemplate(q.eli5Spec.commonTrap, interpolationMap))
         }
       : undefined;
 

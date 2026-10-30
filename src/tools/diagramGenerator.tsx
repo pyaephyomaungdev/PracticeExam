@@ -512,19 +512,19 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
     const nodes = spec.nodes?.length
       ? spec.nodes
       : [
-          { id: 'n1', label: 'Start', x: 75, y: 90 },
-          { id: 'n2', label: 'Branch A', x: 220, y: 45 },
-          { id: 'n3', label: 'Branch B', x: 220, y: 135 },
-          { id: 'n4', label: 'Target', x: 365, y: 90 }
-        ];
+        { id: 'n1', label: 'Start', x: 75, y: 90 },
+        { id: 'n2', label: 'Branch A', x: 220, y: 45 },
+        { id: 'n3', label: 'Branch B', x: 220, y: 135 },
+        { id: 'n4', label: 'Target', x: 365, y: 90 }
+      ];
     const edges = spec.edges?.length
       ? spec.edges
       : [
-          { from: 'n1', to: 'n2', label: 'w₁' },
-          { from: 'n1', to: 'n3', label: 'w₂' },
-          { from: 'n2', to: 'n4', label: 'e₁' },
-          { from: 'n3', to: 'n4', label: 'e₂' }
-        ];
+        { from: 'n1', to: 'n2', label: 'w₁' },
+        { from: 'n1', to: 'n3', label: 'w₂' },
+        { from: 'n2', to: 'n4', label: 'e₁' },
+        { from: 'n3', to: 'n4', label: 'e₂' }
+      ];
 
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
@@ -611,17 +611,17 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           FIGURE: {renderTitle}
         </figcaption>
         <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#B45309] font-bold">
-          DYNAMIC SVG DIAGRAM
+          DIAGRAM
         </span>
       </div>
       <div className="flex justify-center">
         {spec.kind === 'vector_forces'
           ? renderVectorForces()
           : spec.kind === 'geometry_triangle'
-          ? renderGeometryTriangle()
-          : spec.kind === 'node_graph'
-          ? renderNodeGraph()
-          : renderFunctionPlot()}
+            ? renderGeometryTriangle()
+            : spec.kind === 'node_graph'
+              ? renderNodeGraph()
+              : renderFunctionPlot()}
       </div>
     </figure>
   );

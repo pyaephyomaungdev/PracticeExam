@@ -18,7 +18,7 @@ export const FALLBACK_MODELS: ModelPricingInfo[] = [
     id: 'google/gemini-2.5-flash',
     name: 'Google: Gemini 2.5 Flash',
     provider: 'Google',
-    costTier: '$0.30 in / $2.50 out per 1M',
+    costTier: '$0.30 in / $2.50 out',
     inputPer1M: 0.3,
     outputPer1M: 2.5,
     contextLength: 1048576,
@@ -29,7 +29,7 @@ export const FALLBACK_MODELS: ModelPricingInfo[] = [
     id: 'google/gemini-2.0-flash-001',
     name: 'Google: Gemini 2.0 Flash',
     provider: 'Google',
-    costTier: '$0.10 in / $0.40 out per 1M',
+    costTier: '$0.10 in / $0.40 out',
     inputPer1M: 0.1,
     outputPer1M: 0.4,
     contextLength: 1048576,
@@ -40,7 +40,7 @@ export const FALLBACK_MODELS: ModelPricingInfo[] = [
     id: 'deepseek/deepseek-chat',
     name: 'DeepSeek: V3',
     provider: 'DeepSeek',
-    costTier: '$0.14 in / $0.28 out per 1M',
+    costTier: '$0.14 in / $0.28 out',
     inputPer1M: 0.14,
     outputPer1M: 0.28,
     contextLength: 65536,
@@ -51,7 +51,7 @@ export const FALLBACK_MODELS: ModelPricingInfo[] = [
     id: 'openai/gpt-4o-mini',
     name: 'OpenAI: GPT-4o Mini',
     provider: 'OpenAI',
-    costTier: '$0.15 in / $0.60 out per 1M',
+    costTier: '$0.15 in / $0.60 out',
     inputPer1M: 0.15,
     outputPer1M: 0.6,
     contextLength: 128000,
@@ -112,7 +112,7 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
           cachedLiveModels = parsed;
         }
       }
-    } catch {}
+    } catch { }
   }
 
   try {
@@ -164,7 +164,7 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
         provider,
         costTier: isFree
           ? 'Free ($0.00)'
-          : `$${inputPer1M.toFixed(2)} in / $${outputPer1M.toFixed(2)} out per 1M`,
+          : `$${inputPer1M.toFixed(2)} in / $${outputPer1M.toFixed(2)} out`,
         inputPer1M,
         outputPer1M,
         contextLength: item.context_length,
@@ -191,7 +191,7 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
     if (typeof window !== 'undefined' && window.localStorage) {
       try {
         localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(cachedLiveModels));
-      } catch {}
+      } catch { }
     }
 
     return cachedLiveModels;
@@ -227,7 +227,7 @@ export function resolveModelInfo(
     id: normalizedId,
     name: normalizedId,
     provider: rawProvider.charAt(0).toUpperCase() + rawProvider.slice(1),
-    costTier: isFree ? 'Free ($0.00)' : 'Custom (~$0.15 in / $0.50 out per 1M)',
+    costTier: isFree ? 'Free ($0.00)' : 'Custom (~$0.15 in / $0.50 out)',
     inputPer1M: isFree ? 0 : 0.15,
     outputPer1M: isFree ? 0 : 0.5,
     supportsVision: true

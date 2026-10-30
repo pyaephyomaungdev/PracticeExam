@@ -9,6 +9,7 @@ import {
   XCircle,
   Send,
   Eye,
+  EyeOff,
   Calculator,
   BookOpen,
   FileText,
@@ -275,6 +276,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     setItems((prev) =>
       prev.map((it, idx) => {
         if (idx !== currentIndex) return it;
+        if (it.checkedInPractice) {
+          return { ...it, checkedInPractice: false };
+        }
         const correct = gradeExamItem(it);
         return { ...it, isCorrect: correct, checkedInPractice: true };
       })
@@ -383,95 +387,95 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         <div className={`${mobileSheetOpen ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 flex-col justify-between lg:min-h-0`}>
           {/* Booklet Subheader Bar — Always Sticky at Top */}
           <div className="px-4 sm:px-6 py-3 bg-[#E4E4E7] border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2 shrink-0 z-10 shadow-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono-code text-xs font-bold px-2.5 py-1 bg-[#18181B] text-[#F4F4F6]">
-                  ITEM {currentIndex + 1} OF {items.length}
-                </span>
-                <span className="font-mono-code text-xs text-[#3F3F46]">
-                  [{currentItem.serialCode}]
-                </span>
-                <span className="font-mono-code text-xs px-2 py-0.5 bg-white border border-[#D4D4D8] text-[#18181B] max-w-[200px] sm:max-w-none truncate">
-                  {currentItem.topic}
-                </span>
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono-code text-xs font-bold px-2.5 py-1 bg-[#18181B] text-[#F4F4F6]">
+                ITEM {currentIndex + 1} OF {items.length}
+              </span>
+              <span className="font-mono-code text-xs text-[#3F3F46]">
+                [{currentItem.serialCode}]
+              </span>
+              <span className="font-mono-code text-xs px-2 py-0.5 bg-white border border-[#D4D4D8] text-[#18181B] max-w-[200px] sm:max-w-none truncate">
+                {currentItem.topic}
+              </span>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {railHidden && (
-                  <>
-                    <span className="hidden lg:inline font-mono-code text-sm font-bold tabular-nums px-2">
-                      {session.mode === 'timed' ? formatClock(remainingSec) : formatClock(elapsedSec)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowExitConfirm(true)}
-                      className="hidden lg:inline-flex px-2.5 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] cursor-pointer"
-                    >
-                      Exit
-                    </button>
-                  </>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowFormulaSheet((v) => !v)}
-                  className={`px-2.5 py-1 border font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer ${showFormulaSheet
-                    ? 'bg-[#18181B] border-[#18181B] text-[#F472B6]'
-                    : 'bg-white border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
-                    }`}
-                  title="Open Official Course Formula & Constants Reference Sheet"
-                >
-                  <BookOpen className="w-3.5 h-3.5 text-[#BE185D]" />
-                  Formula Sheet ({formulas.length})
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowScratchpad((v) => !v)}
-                  className={`px-2.5 py-1 border font-mono-code text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${showScratchpad || Boolean(currentItem.scratchpad?.trim())
-                    ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]'
-                    : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
-                    }`}
-                  title="Open Rough Work / Calculation Scratchpad"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  Scratchpad
-                </button>
-
-                {currentItem.type === 'parametric' && (
+            <div className="flex flex-wrap items-center gap-2">
+              {railHidden && (
+                <>
+                  <span className="hidden lg:inline font-mono-code text-sm font-bold tabular-nums px-2">
+                    {session.mode === 'timed' ? formatClock(remainingSec) : formatClock(elapsedSec)}
+                  </span>
                   <button
                     type="button"
-                    onClick={handleMutateCurrentParametric}
-                    className="px-2.5 py-1 bg-white hover:bg-[#FFFBEB] border border-[#B45309] font-mono-code text-xs font-semibold text-[#B45309] flex items-center gap-1.5 cursor-pointer"
-                    title="Re-roll dynamic variable values and recompute exact formula solution"
+                    onClick={() => setShowExitConfirm(true)}
+                    className="hidden lg:inline-flex px-2.5 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] cursor-pointer"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Mutate Numbers
+                    Exit
                   </button>
-                )}
+                </>
+              )}
 
+              <button
+                type="button"
+                onClick={() => setShowFormulaSheet((v) => !v)}
+                className={`px-2.5 py-1 border font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer ${showFormulaSheet
+                  ? 'bg-[#18181B] border-[#18181B] text-[#F472B6]'
+                  : 'bg-white border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
+                  }`}
+                title="Open Official Course Formula & Constants Reference Sheet"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#BE185D]" />
+                Formula Sheet ({formulas.length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowScratchpad((v) => !v)}
+                className={`px-2.5 py-1 border font-mono-code text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${showScratchpad || Boolean(currentItem.scratchpad?.trim())
+                  ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]'
+                  : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
+                  }`}
+                title="Open Rough Work / Calculation Scratchpad"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Scratchpad
+              </button>
+
+              {currentItem.type === 'parametric' && (
                 <button
                   type="button"
-                  onClick={handleToggleFlag}
-                  className={`px-2.5 py-1 border font-mono-code text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${currentItem.flagged
-                    ? 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
-                    : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
-                    }`}
+                  onClick={handleMutateCurrentParametric}
+                  className="px-2.5 py-1 bg-white hover:bg-[#FFFBEB] border border-[#B45309] font-mono-code text-xs font-semibold text-[#B45309] flex items-center gap-1.5 cursor-pointer"
+                  title="Re-roll dynamic variable values and recompute exact formula solution"
                 >
-                  <Bookmark className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-[#B91C1C]' : ''}`} />
-                  {currentItem.flagged ? 'Flagged' : 'Flag Item'}
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Mutate Numbers
                 </button>
+              )}
 
-                <button
-                  type="button"
-                  onClick={() => setRailHidden((h) => !h)}
-                  className="hidden lg:inline-flex px-2.5 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] items-center gap-1.5 cursor-pointer"
-                  title={railHidden ? 'Show answer sheet' : 'Hide answer sheet'}
-                >
-                  {railHidden ? <PanelRightOpen className="w-3.5 h-3.5" /> : <PanelRightClose className="w-3.5 h-3.5" />}
-                  {railHidden ? 'Show sheet' : 'Hide sheet'}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleToggleFlag}
+                className={`px-2.5 py-1 border font-mono-code text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${currentItem.flagged
+                  ? 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
+                  : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
+                  }`}
+              >
+                <Bookmark className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-[#B91C1C]' : ''}`} />
+                {currentItem.flagged ? 'Flagged' : 'Flag'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setRailHidden((h) => !h)}
+                className="hidden lg:inline-flex px-2.5 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] items-center gap-1.5 cursor-pointer"
+                title={railHidden ? 'Show answer sheet' : 'Hide answer sheet'}
+              >
+                {railHidden ? <PanelRightOpen className="w-3.5 h-3.5" /> : <PanelRightClose className="w-3.5 h-3.5" />}
+                {railHidden ? 'Show sheet' : 'Hide sheet'}
+              </button>
             </div>
+          </div>
 
           <ScrollArea className="flex-1 lg:min-h-0">
             {/* Collapsible Official Exam Formula & Constants Reference Sheet */}
@@ -653,45 +657,110 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               )}
 
               {/* Untimed Practice Mode: Instant Step-by-Step Verification */}
-              {session.mode === 'practice' && (
-                <div className="pt-2 space-y-4">
-                  <button
-                    type="button"
-                    onClick={handleCheckInPractice}
-                    className="px-4 py-2 bg-[#18181B] hover:bg-[#3F3F46] text-white font-mono-code text-xs font-bold flex items-center gap-2 cursor-pointer"
-                  >
-                    <Eye className="w-4 h-4 text-[#F472B6]" />
-                    Check Answer & Reveal Derivation
-                  </button>
+              {session.mode === 'practice' && (() => {
+                const hasAnswer =
+                  currentItem.userAnswer !== undefined &&
+                  currentItem.userAnswer !== '' &&
+                  (!Array.isArray(currentItem.userAnswer) || currentItem.userAnswer.length > 0);
 
-                  {currentItem.checkedInPractice && (
-                    <div className="space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4D4D8]">
-                        <div className="flex items-center gap-2">
-                          {currentItem.isCorrect ? (
-                            <CheckCircle2 className="w-5 h-5 text-[#15803D]" />
-                          ) : (
-                            <XCircle className="w-5 h-5 text-[#B91C1C]" />
-                          )}
-                          <span
-                            className={`font-bold text-sm ${currentItem.isCorrect
-                              ? 'text-[#15803D]'
-                              : 'text-[#B91C1C]'
-                              }`}
-                          >
-                            {currentItem.isCorrect
-                              ? 'CORRECT — Verified Against Derivation'
-                              : 'INCORRECT — Review Step-by-Step Calculation Below'}
-                          </span>
-                        </div>
-                        <span className="font-mono-code text-xs font-bold px-2.5 py-1 bg-white border border-[#18181B] text-[#18181B]">
-                          Correct Answer:{' '}
-                          {Array.isArray(currentItem.resolvedCorrectAnswer)
-                            ? currentItem.resolvedCorrectAnswer.join('; ')
-                            : `${currentItem.resolvedCorrectAnswer}${currentItem.unit ? ` ${currentItem.unit}` : ''
+                return (
+                  <div className="pt-2 space-y-4">
+                    <button
+                      type="button"
+                      onClick={handleCheckInPractice}
+                      className="px-4 py-2 bg-[#18181B] hover:bg-[#3F3F46] text-white font-mono-code text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                    >
+                      {currentItem.checkedInPractice ? (
+                        <>
+                          <EyeOff className="w-4 h-4 text-[#F472B6]" />
+                          Hide Derivation
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="w-4 h-4 text-[#F472B6]" />
+                          Check Answer & Reveal Derivation
+                        </>
+                      )}
+                    </button>
+
+                    {currentItem.checkedInPractice && (
+                      <div className="space-y-4 pt-1">
+                        {/* Detailed User vs Verified Answer Comparison Grid */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3 border-b border-[#D4D4D8]">
+                          <div
+                            className={`p-3.5 border ${
+                              currentItem.isCorrect
+                                ? 'bg-[#F0FDF4] border-[#15803D]'
+                                : 'bg-[#FEF2F2] border-[#B91C1C]'
                             }`}
-                        </span>
-                      </div>
+                          >
+                            <span className="font-mono-code text-[11px] font-bold text-[#52525B] block">
+                              YOUR SUBMITTED ANSWER
+                            </span>
+                            <div
+                              className={`font-mono-code text-sm font-bold mt-1 break-words ${
+                                currentItem.isCorrect ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                              }`}
+                            >
+                              {!hasAnswer ? (
+                                <span className="text-[#B91C1C]">[No Answer Submitted Yet]</span>
+                              ) : Array.isArray(currentItem.userAnswer) ? (
+                                currentItem.userAnswer.join(' | ')
+                              ) : (
+                                <MathText
+                                  text={`${currentItem.userAnswer}${
+                                    currentItem.unit ? ` ${currentItem.unit}` : ''
+                                  }`}
+                                />
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="p-3.5 bg-[#F0FDF4] border border-[#15803D]">
+                            <span className="font-mono-code text-[11px] font-bold text-[#15803D] block">
+                              VERIFIED CORRECT ANSWER
+                            </span>
+                            <div className="font-mono-code text-sm font-bold text-[#18181B] mt-1 break-words">
+                              {Array.isArray(currentItem.resolvedCorrectAnswer) ? (
+                                currentItem.resolvedCorrectAnswer.join(' | ')
+                              ) : (
+                                <MathText
+                                  text={`${currentItem.resolvedCorrectAnswer}${
+                                    currentItem.unit ? ` ${currentItem.unit}` : ''
+                                  }`}
+                                />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Status & Tolerance Details */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            {currentItem.isCorrect ? (
+                              <CheckCircle2 className="w-5 h-5 text-[#15803D]" />
+                            ) : (
+                              <XCircle className="w-5 h-5 text-[#B91C1C]" />
+                            )}
+                            <span
+                              className={`font-bold text-sm ${
+                                currentItem.isCorrect ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                              }`}
+                            >
+                              {currentItem.isCorrect
+                                ? 'CORRECT — Verified Against Derivation'
+                                : hasAnswer
+                                ? 'INCORRECT — Review Detailed Steps & Formulation Below'
+                                : 'UNANSWERED — Review Formulation Below'}
+                            </span>
+                          </div>
+                          {currentItem.tolerance !== undefined &&
+                            (currentItem.type === 'parametric' || currentItem.type === 'numerical') && (
+                              <span className="font-mono-code text-xs text-[#52525B]">
+                                Tolerance: ±{((currentItem.tolerance ?? 0.05) * 100).toFixed(0)}% accepted
+                              </span>
+                            )}
+                        </div>
 
                       <div className="space-y-3">
                         {normalizeSolutionSteps(currentItem.renderedSteps).map((step, sIdx) => {
@@ -733,8 +802,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       )}
                     </div>
                   )}
-                </div>
-              )}
+                  </div>
+                );
+              })()}
             </div>
           </ScrollArea>
 

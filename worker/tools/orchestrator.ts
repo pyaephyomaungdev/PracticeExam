@@ -45,8 +45,8 @@ export function buildDefaultEli5Spec(
   const isMyOrBi = outputLanguage === 'my' || outputLanguage === 'bilingual';
   return {
     analogyTitle: isMyOrBi
-      ? 'Real-World Analogy'
-      : 'Zero-to-Hero Real-World Intuition',
+      ? 'လက်တွေ့ဘဝ ဥပမာဖြင့် သဘောတရား ရှင်းလင်းချက်'
+      : 'Real-World Concept Intuition',
     analogyBody: isMyOrBi
       ? `${topic} ကို လက်တွေ့ဘဝက ရေတိုင်ကီ သို့မဟုတ် ကားအရှိန်နှုန်းနဲ့ နှိုင်းယှဉ်ကြည့်နိုင်ပါတယ်— ကနဦးအခြေအနေ (Baseline) ပေါ်မှာ ပြောင်းလဲနှုန်း (${keyTerm}) က အချိန်နဲ့အမျှ ပေါင်းထည့်ပေးသွားတဲ့ သဘောဖြစ်ပါတယ်။ Formula ကို အလွတ်ကျက်စရာမလိုဘဲ "အစတန်ဖိုး + ပြောင်းလဲသွားသောပမာဏ" လို့ မြင်ကြည့်လိုက်ရင် ချက်ချင်း သဘောပေါက်နိုင်ပါတယ်။`
       : `Think of ${topic} like filling a water tank or tracking a car's odometer: you start at an initial baseline state, and "${keyTerm}" acts as the steady rate of change accumulating over time.`,
@@ -475,9 +475,9 @@ export async function runOrchestratedQuestionGeneration(params: {
   if (activeKey) {
     const langInstruction =
       body.outputLanguage === 'my'
-        ? 'Write all question stems, options, and step-by-step explanations in natural Burmese (Myanmar Unicode), keeping standard mathematical symbols and formulas in LaTeX.'
+        ? 'Write all question stems, options, and step-by-step explanations in formal, polite Burmese (Myanmar Unicode), keeping standard mathematical symbols and formulas in LaTeX. IMPORTANT: NEVER use crude or informal slang such as "လူပိန်း" or "လူပြိန်း" (e.g. NEVER write "လူပိန်းနားလည်အောင်"). Always write formal educational phrases like "အခြေခံမှစ၍ သဘောတရား အလွယ်ရှင်းပြချက်".'
         : body.outputLanguage === 'bilingual'
-          ? 'Keep technical terms and question stems in clear English, and write the step-by-step explanations and ELI5 analogies in Bilingual English + Burmese (Myanmar Unicode) so even a complete beginner deeply understands every step.'
+          ? 'Keep technical terms and question stems in clear English, and write the step-by-step explanations and conceptual analogies in Bilingual English + polite, formal Burmese (Myanmar Unicode). IMPORTANT: NEVER use crude or informal slang such as "လူပိန်း" or "လူပြိန်း" (e.g. NEVER write "လူပိန်းနားလည်အောင်"). Always write formal educational phrases like "အခြေခံမှစ၍ သဘောတရား အလွယ်ရှင်းပြချက်".'
           : 'Write all questions, options, and step-by-step explanations in clear academic English.';
 
     const webSearchInstruction = body.enableWebSearch
@@ -490,8 +490,8 @@ export async function runOrchestratedQuestionGeneration(params: {
     if (activeTools.has('eli5_intuition')) {
       toolInstructions.push(`- Include "eli5Spec" on every question:
       "eli5Spec": {
-        "analogyTitle": "Zero-to-Hero Real-World Intuition",
-        "analogyBody": "Explain the core concept using an everyday real-world analogy so even a student with zero background immediately gets it",
+        "analogyTitle": "Real-World Concept Intuition",
+        "analogyBody": "Explain the core concept using an everyday real-world analogy with respectful, clear educational phrasing",
         "mentalModel": "One-line visual rule of thumb",
         "commonTrap": "The #1 mistake or trap students fall into on exams for this question"
       }`);

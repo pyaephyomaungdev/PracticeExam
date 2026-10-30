@@ -66,8 +66,8 @@ export const TOOL_REGISTRY: ToolCatalogEntry[] = [
   },
   {
     id: 'eli5_intuition',
-    name: 'Zero-to-Hero ELI5 Analogy & Trap Alert',
-    badge: 'BEGINNER INTUITION',
+    name: 'Concept Intuition & Common Exam Traps',
+    badge: 'CONCEPT INTUITION',
     category: 'pedagogy_intuition',
     description:
       'Translates abstract formulas into everyday real-world analogies and highlights the #1 Common Exam Trap so any student understands immediately.',
