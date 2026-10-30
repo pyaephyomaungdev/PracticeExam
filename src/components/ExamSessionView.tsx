@@ -386,7 +386,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         {/* Left / Main Exam Booklet Sheet (8 cols) */}
         <div className={`${mobileSheetOpen ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 flex-col justify-between lg:min-h-0`}>
           {/* Booklet Subheader Bar — Always Sticky at Top */}
-          <div className="px-4 sm:px-6 py-3 bg-[#E4E4E7] border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2 shrink-0 z-10 shadow-xs">
+          <div className="px-4 sm:px-6 py-3 bg-[#E4E4E7] border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2 shrink-0 z-10">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono-code text-xs font-bold px-2.5 py-1 bg-[#18181B] text-[#F4F4F6]">
                 ITEM {currentIndex + 1} OF {items.length}

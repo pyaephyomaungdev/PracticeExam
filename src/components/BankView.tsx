@@ -316,8 +316,8 @@ export const BankView: React.FC<BankViewProps> = ({
 
       {/* Edit Bank Details Modal */}
       {showEditModal && (
-        <div className="fixed inset-0 z-50 bg-[#18181B]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border-2 border-[#18181B] w-full max-w-lg p-6 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 bg-[#18181B]/60 flex items-center justify-center p-4">
+          <div className="bg-white border-2 border-[#18181B] w-full max-w-lg p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#D4D4D8]">
               <div className="flex items-center gap-2">
                 <Edit3 className="w-4 h-4 text-[#BE185D]" />

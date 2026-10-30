@@ -1566,7 +1566,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
                   <label
                     htmlFor="material-folder-upload"
-                    className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors shadow-sm select-none"
+                    className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors select-none"
                   >
                     <FolderUp className="w-4 h-4" />
                     <span>Upload Entire Folder (with Subfolders)</span>
@@ -2099,7 +2099,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               <button
                 type="button"
                 onClick={handleProceedToStep2}
-                className="w-full sm:w-auto px-6 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold text-sm cursor-pointer transition-colors shadow-xs"
+                className="w-full sm:w-auto px-6 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold text-sm cursor-pointer transition-colors"
               >
                 Next &rarr;
               </button>
@@ -2352,11 +2352,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               <div className="border border-[#18181B] bg-[#18181B] text-[#F4F4F6] overflow-hidden">
                 <div className="p-2.5 bg-[#27272A] border-b border-[#3F3F46] flex items-center justify-between font-mono-code text-xs">
                   <div className="flex items-center gap-2.5">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#EF4444]" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#10B981]" />
-                    </div>
                     <span className="font-bold text-[#F4F4F6] flex items-center gap-1.5 ml-1">
                       <Terminal className="w-3.5 h-3.5 text-[#BE185D]" />
                       compiler-cli &bull; live stream ({compileLogs.length} events)
@@ -2828,11 +2823,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <span className="font-bold block">Compilation Notice:</span>
-                      <p className="whitespace-pre-line leading-relaxed text-[#7F1D1D]">{errorMsg}</p>
+                      <p className="whitespace-pre-line leading-relaxed text-[#18181B]">{errorMsg}</p>
                     </div>
                   </div>
                   {(errorMsg.includes('429') || errorMsg.toLowerCase().includes('rate limit')) && (
-                    <div className="pt-2 border-t border-[#FCA5A5] flex flex-wrap items-center gap-2">
+                    <div className="pt-2 border-t border-[#D4D4D8] flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => {

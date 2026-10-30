@@ -77,7 +77,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       </button>
 
       {open && (
-        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-[#18181B] shadow-lg">
+        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-[#18181B]">
           <ScrollArea className="max-h-64">
             <ul
               role="listbox"
