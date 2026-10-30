@@ -166,7 +166,7 @@ export function buildDefaultPlaygroundSpec(
       })
     );
     return {
-      title: 'Interactive Canvas Playground — Drag Sliders to See Live Changes',
+      title: 'Interactive Canvas Playground',
       description:
         'Move any parameter slider below to watch the function curve, target point, and computed output respond in real time.',
       sliders,
