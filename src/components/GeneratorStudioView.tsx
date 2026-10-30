@@ -1163,6 +1163,16 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         }
 
         if (!batchData) {
+          // Graceful Partial-Save: If earlier batches already produced verified questions,
+          // DO NOT crash and discard them! Save the questions compiled so far so no user money is wasted.
+          if (compiledQuestions.length > 0) {
+            setCompileLogs((prev) => [
+              ...prev,
+              `⚠️ Notice: Batch ${i + 1}/${totalBatches} returned no questions (${lastBatchErr.replace(/^OpenRouter API error \(\d+\): /i, '')}). Gracefully saving ${compiledQuestions.length} verified questions generated from earlier batches.`
+            ]);
+            break;
+          }
+
           if (
             lastBatchErr.includes('unavailable for free') ||
             (lastBatchErr.includes('404') && isFreeModel)
@@ -1177,7 +1187,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             lastBatchErr.toLowerCase().includes('rate limit')
           ) {
             throw new Error(
-              `OpenRouter Rate Limit (429): Upstream provider for '${normalizedModel}' is temporarily rate-limited. Switch to 'Google: Gemini 2.5 Flash' (which costs ~$0.05 with zero rate limits), or add your free Google AI Studio key at openrouter.ai/settings/integrations.`
+              `OpenRouter Rate Limit (429): Upstream provider for '${normalizedModel}' is temporarily rate-limited. Switch to 'Google: Gemini 2.5 Flash Lite' or 'Google: Gemini 2.0 Flash' (which costs ~$0.01 with zero rate limits), or add your free Google AI Studio key at openrouter.ai/settings/integrations.`
             );
           }
           throw new Error(lastBatchErr);
@@ -1332,6 +1342,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       ]);
 
       compiledQuestions = verifiedQuestions;
+
+      if (compiledQuestions.length === 0) {
+        throw new Error('No usable questions could be compiled from the selected materials. Please try a different model or adjust your study materials.');
+      }
 
       const parametricTotal = compiledQuestions.filter((q) => q.type === 'parametric').length;
       const pastExamTotal = compiledQuestions.filter(

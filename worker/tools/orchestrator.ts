@@ -317,16 +317,16 @@ export async function runOrchestratedQuestionGeneration(params: {
 
   const toolInstructions: string[] = [];
   if (activeTools.has('eli5_intuition')) {
-    toolInstructions.push(`- Include "eli5Spec" on every question:
+    toolInstructions.push(`- Include concise "eli5Spec" on questions where an intuitive analogy helps clarify difficult concepts:
       "eli5Spec": {
         "analogyTitle": "Real-World Concept Intuition",
-        "analogyBody": "Explain the core concept using an everyday real-world analogy with respectful, clear educational phrasing",
+        "analogyBody": "Concise 1-2 sentence everyday real-world analogy",
         "mentalModel": "One-line visual rule of thumb",
-        "commonTrap": "The #1 mistake or trap students fall into on exams for this question"
+        "commonTrap": "The #1 student exam trap for this question"
       }`);
   }
   if (activeTools.has('diagram_generator')) {
-    toolInstructions.push(`- For questions involving functions, graphs, geometry, forces, or state structures, include "diagramSpec":
+    toolInstructions.push(`- Token-Efficient Visuals: Include "diagramSpec" on ~25-35% of quantitative/graphical questions that genuinely benefit from a diagram (do NOT attach to simple definitions or pure text MCQs):
       "diagramSpec": {
         "kind": "function_plot" | "geometry_triangle" | "vector_forces" | "node_graph",
         "title": "Figure caption",
@@ -337,7 +337,7 @@ export async function runOrchestratedQuestionGeneration(params: {
       }`);
   }
   if (activeTools.has('interactive_playground')) {
-    toolInstructions.push(`- Include "playgroundSpec" so students can drag interactive sliders in a Gemini Canvas-style visual lab:
+    toolInstructions.push(`- Token-Efficient Playgrounds: Include "playgroundSpec" on ~25-35% of parametric/functional questions where interactive sliders provide hands-on visual intuition:
       "playgroundSpec": {
         "title": "Interactive Concept Playground",
         "description": "Drag the sliders to see how each variable changes the graph and result in real time.",
@@ -395,6 +395,9 @@ CRITICAL REQUIREMENTS:
 4. Active Pedagogical & Visual Tools:
 ${toolInstructions.join('\n')}
 ${webSearchInstruction}
+5. MANDATORY QUESTION SYNTHESIS GUARANTEE:
+   - You MUST ALWAYS generate and return questions. NEVER output an empty "questions" array.
+   - If the provided Source Material Chunk is brief, conceptual, a syllabus outline, a reading checklist, or references/bibliography, synthesize rigorous examination problems grounded in the core course topic ("${body.subjectTitle || 'Course Material'}") and past exam patterns. Treat the course topic as your primary syllabus anchor.
 Output STRICT JSON with keys "questions" (array) and "formulaSheet" (array of 3-4 key course formulas: { "name", "latex", "whenToUse", "variablesMeaning" }).`;
 
   const pastExamContextBlock =
@@ -434,6 +437,29 @@ Output STRICT JSON with keys "questions" (array) and "formulaSheet" (array of 3-
   const usableQuestions = (Array.isArray(parsed.questions) ? parsed.questions : []).filter(
     (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
   );
+  if (usableQuestions.length === 0) {
+    // Empty chunk fallback: synthesize directly from course title rather than throwing a fatal error
+    try {
+      const fallbackPrompt = `You are an examination compiler. Generate ${Math.min(requestedCount, 4)} standard examination questions with multiple choice options and step-by-step solutions for: "${body.subjectTitle || 'Course Principles'}". Output STRICT JSON: {"questions": [...]}.`;
+      const fallbackResult = await callOpenRouterWithRetry(
+        activeKey,
+        chosenModel,
+        fallbackPrompt,
+        [{ type: 'text', text: `Generate questions for subject: ${body.subjectTitle || 'General Principles'}` }]
+      );
+      const fallbackRaw = fallbackResult.data.choices?.[0]?.message?.content || '{"questions":[]}';
+      const fallbackParsed = safeParseQuestionsJson(fallbackRaw);
+      const fallbackUsable = (Array.isArray(fallbackParsed.questions) ? fallbackParsed.questions : []).filter(
+        (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
+      );
+      if (fallbackUsable.length > 0) {
+        usableQuestions.push(...fallbackUsable);
+      }
+    } catch {
+      // ignore fallback error and evaluate usableQuestions below
+    }
+  }
+
   if (usableQuestions.length === 0) {
     throw new HttpError(502, 'The AI model returned no usable questions. Try again or choose another model.');
   }

@@ -244,26 +244,30 @@ export function estimateBankCompilationCost(params: {
 }): TokenCostEstimate {
   const model = resolveModelInfo(params.modelId, params.catalog);
 
-  const safeQuestions = Math.max(100, params.targetQuestionCount || 100);
-  // Roughly 1 token per 4 characters of English/mixed text, plus ~900 tokens per image
-  const rawTextTokens = Math.ceil(Math.max(params.charCount, 400) / 4);
-  const imageTokens = params.imageCount * 900;
+  const safeQuestions = Math.max(1, params.targetQuestionCount || 20);
+  const batchCount = Math.max(1, Math.ceil(safeQuestions / 10));
+
+  // The stratified balancer caps each batch chunk at 4,800 characters (~1,200 tokens)
+  const maxChunkTokensPerBatch = 1200;
+  const rawTextTokens = Math.min(
+    Math.ceil(Math.max(params.charCount, 400) / 4),
+    batchCount * maxChunkTokensPerBatch
+  );
+  const imageTokens = Math.min(params.imageCount * 900, 3 * 900);
   const sourceTokens = rawTextTokens + imageTokens;
 
-  // Number of batch calls (10 questions per batch chunk to prevent JSON output truncation)
-  const batchCount = Math.max(1, Math.ceil(safeQuestions / 10));
-  const systemPromptTokensPerBatch = 480;
+  const systemPromptTokensPerBatch = 650;
 
   // Single pre-compilation web research pass ("Search Once, Compile Batches")
-  const webSearchInputTokens = params.enableWebSearch ? 1200 + batchCount * 350 : 0;
-  const webSearchOutputTokens = params.enableWebSearch ? 650 : 0;
+  const webSearchInputTokens = params.enableWebSearch ? 1200 + batchCount * 250 : 0;
+  const webSearchOutputTokens = params.enableWebSearch ? 500 : 0;
   const webSearchTokens = webSearchInputTokens + webSearchOutputTokens;
 
-  // Input tokens = source tokens distributed across chunks + system prompt per batch + web research context
+  // Input tokens = chunk source tokens + system prompt per batch + web research context
   const inputTokens = sourceTokens + batchCount * systemPromptTokensPerBatch + webSearchInputTokens;
 
-  // Output tokens: ~185 tokens per structured JSON question (prompt + options + 3-step derivation) + research digest
-  const outputTokens = safeQuestions * 185 + webSearchOutputTokens;
+  // Output tokens: ~180 tokens per question + research digest
+  const outputTokens = safeQuestions * 180 + webSearchOutputTokens;
   const totalTokens = inputTokens + outputTokens;
 
   const inputCostUsd = (inputTokens / 1_000_000) * model.inputPer1M;
