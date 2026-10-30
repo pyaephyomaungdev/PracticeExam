@@ -89,37 +89,37 @@ const QUESTION_TYPE_OPTIONS: Array<{
   badge: string;
   desc: string;
 }> = [
-  {
-    id: 'parametric',
-    label: 'Parametric Variable Templates',
-    badge: 'DYNAMIC MUTATION',
-    desc: 'Generates formula-driven templates ({{var}}) that mutate numbers and recompute steps on every retry without AI.'
-  },
-  {
-    id: 'mcq_single',
-    label: 'Multiple Choice (Single Select)',
-    badge: 'OMR A/B/C/D',
-    desc: 'Standard 4-option exam items with shuffled distractors and step-by-step rationale.'
-  },
-  {
-    id: 'mcq_multi',
-    label: 'Multiple Choice (Multi-Select)',
-    badge: 'SELECT ALL THAT APPLY',
-    desc: 'Rigorous analytical questions requiring 2–3 exact valid statements.'
-  },
-  {
-    id: 'numerical',
-    label: 'Numerical / Calculation Input',
-    badge: 'TOLERANCE GRADED',
-    desc: 'Direct numeric entry graded within ±3–5% precision tolerance with full formula derivation.'
-  },
-  {
-    id: 'true_false',
-    label: 'True / False Verification',
-    badge: 'CONCEPT CHECK',
-    desc: 'Rapid conceptual verification against core theorems and definitions.'
-  }
-];
+    {
+      id: 'parametric',
+      label: 'Parametric Variable Templates',
+      badge: 'DYNAMIC MUTATION',
+      desc: 'Generates formula-driven templates ({{var}}) that mutate numbers and recompute steps on every retry without AI.'
+    },
+    {
+      id: 'mcq_single',
+      label: 'Multiple Choice (Single Select)',
+      badge: 'OMR A/B/C/D',
+      desc: 'Standard 4-option exam items with shuffled distractors and step-by-step rationale.'
+    },
+    {
+      id: 'mcq_multi',
+      label: 'Multiple Choice (Multi-Select)',
+      badge: 'SELECT ALL THAT APPLY',
+      desc: 'Rigorous analytical questions requiring 2–3 exact valid statements.'
+    },
+    {
+      id: 'numerical',
+      label: 'Numerical / Calculation Input',
+      badge: 'TOLERANCE GRADED',
+      desc: 'Direct numeric entry graded within ±3–5% precision tolerance with full formula derivation.'
+    },
+    {
+      id: 'true_false',
+      label: 'True / False Verification',
+      badge: 'CONCEPT CHECK',
+      desc: 'Rapid conceptual verification against core theorems and definitions.'
+    }
+  ];
 
 export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   onBankCreated,
@@ -269,30 +269,30 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     compileProgress.stage === 'balancing'
       ? 'active'
       : ['generating', 'saving', 'done'].includes(compileProgress.stage)
-      ? 'done'
-      : 'pending';
+        ? 'done'
+        : 'pending';
 
   const step2Status: 'done' | 'active' | 'pending' = !enableWebSearch
     ? 'done'
     : compileProgress.stage === 'researching'
-    ? 'active'
-    : ['balancing', 'generating', 'saving', 'done'].includes(compileProgress.stage)
-    ? 'done'
-    : 'pending';
+      ? 'active'
+      : ['balancing', 'generating', 'saving', 'done'].includes(compileProgress.stage)
+        ? 'done'
+        : 'pending';
 
   const step3Status: 'done' | 'active' | 'pending' =
     compileProgress.stage === 'generating'
       ? 'active'
       : ['saving', 'done'].includes(compileProgress.stage)
-      ? 'done'
-      : 'pending';
+        ? 'done'
+        : 'pending';
 
   const step4Status: 'done' | 'active' | 'pending' =
     compileProgress.stage === 'saving'
       ? 'active'
       : compileProgress.stage === 'done'
-      ? 'done'
-      : 'pending';
+        ? 'done'
+        : 'pending';
 
   const progressPercent = (() => {
     if (compileProgress.stage === 'done') return 100;
@@ -313,36 +313,45 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
   const getStep1Description = () => {
     if (step1Status === 'done') {
-      return `တင်ထားသော စာအုပ်/မှတ်စု ${compileProgress.coveredSourcesCount || parsedFiles.length} ခုမှ အကြောင်းအရာ ${compileProgress.totalSegmentsCount || '3,500+'} ပိုင်းကို batch များအလိုက် ညီမျှစွာ ခွဲဝေပြင်ဆင်ပြီးပါပြီ။`;
+      const sourceCount =
+        compileProgress.coveredSourcesCount ||
+        parsedFiles.length ||
+        (youtubeTranscripts.length > 0 ? youtubeTranscripts.length : 0) ||
+        (pastedText.trim() ? 1 : 0);
+      const segmentCount = compileProgress.totalSegmentsCount
+        ? `${compileProgress.totalSegmentsCount.toLocaleString()} segments`
+        : 'all segments';
+      return `Balanced ${sourceCount > 0 ? `${sourceCount} source(s)` : 'course material'} (${segmentCount}) evenly across ${compileProgress.totalBatches} compilation batch(es).`;
     }
-    return 'တင်ထားသော သင်ရိုးဖိုင်များ၊ စာအုပ်များနှင့် YouTube lecture မှတ်စုများကို မေးခွန်းထုတ်ရန် သင်ရိုးတစ်ခုလုံး လွှမ်းခြုံနိုင်အောင် အချိုးကျ ခွဲဝေပြင်ဆင်နေပါသည်...';
+    return 'Analyzing uploaded files, textbooks, and lecture transcripts across all batches to ensure balanced syllabus coverage...';
   };
 
   const getStep2Description = () => {
     if (!enableWebSearch) {
-      return 'Online search ပိတ်ထားသဖြင့် တင်ထားသော စာရွက်စာတမ်းမှတ်စုများမှ တိုက်ရိုက် မေးခွန်းထုတ်လုပ်ပါမည်။';
+      return 'Web search disabled. Generating exam questions directly from your uploaded course notes and documents.';
     }
     if (step2Status === 'done') {
-      return `အင်တာနက်မှ စာမေးပွဲ မေးခွန်းဟောင်း reference ${compileProgress.discoveredWebSourcesCount || discoveredWebSources.length} ခုကို ရှာဖွေတွေ့ရှိပြီး သင်ရိုးနှင့် ပေါင်းစပ်လိုက်ပါပြီ။`;
+      const count = compileProgress.discoveredWebSourcesCount || discoveredWebSources.length;
+      return `Discovered ${count} online past-exam reference(s). Integrated problem patterns and syllabus benchmarks.`;
     }
-    return 'အင်တာနက်နှင့် academic index များမှ တက္ကသိုလ်စာမေးပွဲ မေးခွန်းဟောင်းများနှင့် standard format များကို ရှာဖွေလေ့လာနေပါသည်...';
+    return 'Searching university exam archives and past paper problem banks online to match authentic test formats...';
   };
 
   const getStep3Description = () => {
     if (step3Status === 'done') {
-      return `မေးခွန်းပေါင်း ${compileProgress.generatedCount} ခုစလုံးကို အဖြေတွက်ချက်ပုံအဆင့်ဆင့်၊ Formula Cheat Sheet၊ Diagrams များနှင့်တကွ အောင်မြင်စွာ ထုတ်လုပ်ပြီးပါပြီ။`;
+      return `All ${compileProgress.generatedCount} questions verified with step-by-step logic, formula cheat sheets, and diagrams.`;
     }
     if (step3Status === 'active') {
-      return `Batch ${compileProgress.currentBatch}/${compileProgress.totalBatches} ကို ${normalizeOpenRouterModelId(selectedModel)} ဖြင့် ထုတ်လုပ်နေပါသည် (${compileProgress.generatedCount} / ${safeQuestionCount} မေးခွန်း အဆင်သင့်ဖြစ်ပါပြီ)...`;
+      return `Compiling Batch ${compileProgress.currentBatch} of ${compileProgress.totalBatches} via ${normalizeOpenRouterModelId(selectedModel)} (${compileProgress.generatedCount} / ${safeQuestionCount} questions ready)...`;
     }
-    return `သတ်မှတ်ထားသော မေးခွန်း ${safeQuestionCount} ခုကို အဖြေမှန်စိစစ်ချက်များ၊ ELI5 ရှင်းပြချက်များနှင့်တကွ AI ဖြင့် ထုတ်လုပ်ပါမည်။`;
+    return `Synthesizing ${safeQuestionCount} exam-level questions with step-by-step verified derivations and pedagogical tools.`;
   };
 
   const getStep4Description = () => {
     if (step4Status === 'done') {
-      return 'မေးခွန်းများအားလုံးကို browser ထဲရှိ offline database (IndexedDB) သို့ အောင်မြင်စွာ သိမ်းဆည်းပြီးပါပြီ။ အင်တာနက်မလိုဘဲ အခမဲ့ အချိန်မရွေး လေ့ကျင့်နိုင်ပါပြီ။';
+      return 'All questions, formulas, and references saved to local browser storage (IndexedDB). Ready for 100% offline practice.';
     }
-    return 'ထုတ်လုပ်ပြီးသော မေးခွန်းများကို browser ထဲရှိ offline database (IndexedDB) သို့ သိမ်းဆည်းနေပါသည်...';
+    return 'Compiling questions, formula cheat sheets, and offline assets into local browser storage...';
   };
 
   const handleUpdatePdfPageRange = (
@@ -448,9 +457,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       collectedIds.size > 0
         ? Array.from(collectedIds)
         : raw
-            .split(/[\s,;\n]+/)
-            .map((s) => s.trim())
-            .filter(Boolean);
+          .split(/[\s,;\n]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
 
     await transcribeYouTubeVideoIds(
       targets,
@@ -923,12 +932,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         })),
         ...(pastedText.trim()
           ? [
-              {
-                label: 'Pasted Study Notes & Discussions',
-                category: 'notes' as const,
-                text: pastedText.trim()
-              }
-            ]
+            {
+              label: 'Pasted Study Notes & Discussions',
+              category: 'notes' as const,
+              text: pastedText.trim()
+            }
+          ]
           : [])
       ];
 
@@ -971,11 +980,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       const activeToolsForRun: ToolId[] =
         toolOrchestrationMode === 'auto'
           ? autoRecommendTools({
-              subjectCode,
-              subjectTitle: finalTitle,
-              hasYoutubeLinks: youtubeTranscripts.length > 0,
-              enableWebSearch
-            })
+            subjectCode,
+            subjectTitle: finalTitle,
+            hasYoutubeLinks: youtubeTranscripts.length > 0,
+            enableWebSearch
+          })
           : enabledTools;
 
       setCompileLogs((prev) => [
@@ -1049,19 +1058,19 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             raw.type === 'parametric'
               ? 'P'
               : raw.type === 'numerical'
-              ? 'N'
-              : raw.type === 'true_false'
-              ? 'T'
-              : 'M';
+                ? 'N'
+                : raw.type === 'true_false'
+                  ? 'T'
+                  : 'M';
 
           const rawSourceType: QuestionSourceType | undefined =
             raw.sourceType === 'past_exam_web' ||
-            raw.sourceType === 'hybrid' ||
-            raw.sourceType === 'notes'
+              raw.sourceType === 'hybrid' ||
+              raw.sourceType === 'notes'
               ? raw.sourceType
               : enableWebSearch && idx % 2 === 0
-              ? 'past_exam_web'
-              : 'notes';
+                ? 'past_exam_web'
+                : 'notes';
 
           const fallbackWebRef =
             enableWebSearch && activeWebSources.length > 0
@@ -1071,14 +1080,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           const resolvedSourceRef =
             raw.sourceReference && raw.sourceReference.title
               ? {
-                  title: String(raw.sourceReference.title),
-                  url: raw.sourceReference.url
-                    ? String(raw.sourceReference.url)
-                    : fallbackWebRef?.url
-                }
+                title: String(raw.sourceReference.title),
+                url: raw.sourceReference.url
+                  ? String(raw.sourceReference.url)
+                  : fallbackWebRef?.url
+              }
               : rawSourceType !== 'notes' && fallbackWebRef
-              ? { title: fallbackWebRef.title, url: fallbackWebRef.url }
-              : undefined;
+                ? { title: fallbackWebRef.title, url: fallbackWebRef.url }
+                : undefined;
 
           compiledQuestions.push({
             id: `q-${bankId}-${Date.now()}-${serialNum}`,
@@ -1100,11 +1109,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             steps: Array.isArray(raw.steps)
               ? raw.steps
               : [
-                  {
-                    title: 'Step 1 — Principle Verification',
-                    explanation: 'Derived directly from the uploaded course material.'
-                  }
-                ],
+                {
+                  title: 'Step 1 — Principle Verification',
+                  explanation: 'Derived directly from the uploaded course material.'
+                }
+              ],
             stats: {
               timesSeen: 0,
               timesCorrect: 0,
@@ -1159,38 +1168,37 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
       const newBank: QuestionBankRecord = appendToBank
         ? {
-            ...appendToBank,
-            code: (subjectCode || appendToBank.code).toUpperCase(),
-            title: finalTitle,
-            outputLanguage,
-            sourceSummary: `${appendToBank.sourceSummary} + ${newSourceLabel}`,
-            questionCount: baseSerialOffset + compiledQuestions.length,
-            parametricCount: (appendToBank.parametricCount || 0) + parametricTotal,
-            webSearchEnabled: Boolean(appendToBank.webSearchEnabled || enableWebSearch),
-            webSources: mergedWebSources,
-            enabledTools: activeToolsForRun,
-            formulaSheet: mergedFormulaSheet,
-            updatedAt: Date.now()
-          }
+          ...appendToBank,
+          code: (subjectCode || appendToBank.code).toUpperCase(),
+          title: finalTitle,
+          outputLanguage,
+          sourceSummary: `${appendToBank.sourceSummary} + ${newSourceLabel}`,
+          questionCount: baseSerialOffset + compiledQuestions.length,
+          parametricCount: (appendToBank.parametricCount || 0) + parametricTotal,
+          webSearchEnabled: Boolean(appendToBank.webSearchEnabled || enableWebSearch),
+          webSources: mergedWebSources,
+          enabledTools: activeToolsForRun,
+          formulaSheet: mergedFormulaSheet,
+          updatedAt: Date.now()
+        }
         : {
-            id: bankId,
-            code: (subjectCode || 'EXAM-101').toUpperCase(),
-            title: finalTitle,
-            subject: subjectCode || 'General Course',
-            description: `Compiled from ${parsedFiles.length} file(s), ${youtubeTranscripts.length} YouTube lecture(s), ${combinedText.length.toLocaleString()} chars${
-              enableWebSearch ? `, and ${activeWebSources.length} online past-exam source(s)` : ''
+          id: bankId,
+          code: (subjectCode || 'EXAM-101').toUpperCase(),
+          title: finalTitle,
+          subject: subjectCode || 'General Course',
+          description: `Compiled from ${parsedFiles.length} file(s), ${youtubeTranscripts.length} YouTube lecture(s), ${combinedText.length.toLocaleString()} chars${enableWebSearch ? `, and ${activeWebSources.length} online past-exam source(s)` : ''
             } via ${usedSourceLabel}.`,
-            outputLanguage,
-            sourceSummary: newSourceLabel,
-            questionCount: compiledQuestions.length,
-            parametricCount: parametricTotal,
-            webSearchEnabled: enableWebSearch,
-            webSources: activeWebSources,
-            enabledTools: activeToolsForRun,
-            formulaSheet: compiledFormulaSheet,
-            createdAt: Date.now(),
-            updatedAt: Date.now()
-          };
+          outputLanguage,
+          sourceSummary: newSourceLabel,
+          questionCount: compiledQuestions.length,
+          parametricCount: parametricTotal,
+          webSearchEnabled: enableWebSearch,
+          webSources: activeWebSources,
+          enabledTools: activeToolsForRun,
+          formulaSheet: compiledFormulaSheet,
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        };
 
       setCompileProgress((prev) => ({
         ...prev,
@@ -1231,1411 +1239,1397 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         type="button"
         disabled={isCompiling}
         onClick={step === 1 ? onCancel : () => setStep(1)}
-        className={`text-sm text-[#3F3F46] hover:text-[#18181B] cursor-pointer transition-opacity ${
-          isCompiling ? 'opacity-0 pointer-events-none' : ''
-        }`}
+        className={`text-sm text-[#3F3F46] hover:text-[#18181B] cursor-pointer transition-opacity ${isCompiling ? 'opacity-0 pointer-events-none' : ''
+          }`}
       >
         ← {step === 1 ? 'Cancel' : 'Back to materials'}
       </button>
       <div className="border border-[#18181B] bg-white">
-      {/* Left Column: Source Material Ingestion (7 cols) */}
-      <div className={`${step === 1 ? 'flex' : 'hidden'} flex-col justify-between`}>
-        <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-5 sm:pb-6 border-b border-[#D4D4D8]">
-            <div>
-              <h2 className="font-serif-exam text-lg sm:text-xl font-bold text-[#18181B]">
-                {appendToBank
-                  ? `Expand bank — ${appendToBank.title}`
-                  : 'Add your study materials'}
-              </h2>
-              <p className="text-sm text-[#3F3F46]">
-                {appendToBank
-                  ? `Step 1 of 2. Upload additional unit files, textbook chapters, or YouTube playlists to append to your existing ${appendToBank.questionCount} questions.`
-                  : 'Step 1 of 2. Upload multiple textbooks, unit docs, HTML pages, or YouTube playlists.'}
-              </p>
-            </div>
-            {!appendToBank && (
-              <button
-                type="button"
-                onClick={loadSampleMaterial}
-                className="text-sm text-[#BE185D] underline underline-offset-2 cursor-pointer"
-              >
-                Use sample notes
-              </button>
-            )}
-          </div>
-
-          {appendToBank && (
-            <div className="p-3.5 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-2 text-xs">
+        {/* Left Column: Source Material Ingestion (7 cols) */}
+        <div className={`${step === 1 ? 'flex' : 'hidden'} flex-col justify-between`}>
+          <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-5 sm:pb-6 border-b border-[#D4D4D8]">
               <div>
-                <span className="font-mono-code font-bold text-[#B45309] block">
-                  INCREMENTAL FINAL EXAM EXPANSION MODE
-                </span>
-                <span className="text-[#18181B]">
-                  New questions will be added directly to <strong>{appendToBank.code}</strong> (currently {appendToBank.questionCount} questions).
-                </span>
+                <h2 className="font-serif-exam text-lg sm:text-xl font-bold text-[#18181B]">
+                  {appendToBank
+                    ? `Expand bank — ${appendToBank.title}`
+                    : 'Add your study materials'}
+                </h2>
+                <p className="text-sm text-[#3F3F46]">
+                  {appendToBank
+                    ? `Step 1 of 2. Upload additional unit files, textbook chapters, or YouTube playlists to append to your existing ${appendToBank.questionCount} questions.`
+                    : 'Step 1 of 2. Upload multiple textbooks, unit docs, HTML pages, or YouTube playlists.'}
+                </p>
               </div>
-              <span className="font-mono-code text-[10px] px-2 py-0.5 bg-white border border-[#B45309] text-[#B45309] font-bold">
-                APPEND MODE
-              </span>
-            </div>
-          )}
-
-          {/* Bank Metadata Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="sm:col-span-1">
-              <label
-                htmlFor="course-code-input"
-                className="block text-sm font-bold text-[#18181B] mb-2"
-              >
-                Course code
-              </label>
-              <input
-                id="course-code-input"
-                type="text"
-                value={subjectCode}
-                onChange={(e) => setSubjectCode(e.target.value)}
-                placeholder="CS-301"
-                className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] font-mono-code text-sm font-bold text-[#18181B]"
-              />
-            </div>
-            <div className="sm:col-span-3">
-              <label
-                htmlFor="bank-title-input"
-                className="block text-sm font-bold text-[#18181B] mb-2"
-              >
-                Title
-              </label>
-              <input
-                id="bank-title-input"
-                type="text"
-                value={bankTitle}
-                onChange={(e) => setBankTitle(e.target.value)}
-                placeholder="e.g. Organic Chemistry & Reaction Kinetics Final Exam Bank"
-                className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] text-sm font-semibold text-[#18181B]"
-              />
-            </div>
-          </div>
-
-          {/* Multi-Format File & Folder Dropzone */}
-          <div>
-            <div
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              className={`p-6 sm:p-8 border-2 border-dashed transition-all text-center ${
-                isDragging
-                  ? 'border-[#BE185D] bg-[#FDF2F8]'
-                  : 'border-[#18181B] bg-[#F4F4F6] hover:bg-[#FDF2F8]/40'
-              }`}
-            >
-              <div className="flex justify-center items-center gap-2 mb-2">
-                <FolderUp className="w-8 h-8 text-[#BE185D]" />
-                <FileUp className="w-6 h-6 text-[#18181B]" />
-              </div>
-              <span className="font-bold text-sm sm:text-base text-[#18181B] block">
-                {isDragging
-                  ? 'Drop folder or files here to upload'
-                  : 'Drag & drop study folder or files here'}
-              </span>
-              <p className="font-mono-code text-xs text-[#52525B] mt-1 max-w-lg mx-auto">
-                Upload an entire course folder with all subfolders (Unit 1, Lecture slides, Textbooks)
-                or individual files. Automatically scans PDF, Word, HTML (.html), Markdown, text & images.
-              </p>
-
-              {/* Parsing status banner */}
-              {isParsing && (
-                <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 bg-[#FFFBEB] border border-[#B45309] text-xs font-mono-code text-[#B45309]">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  <span>
-                    {parsingProgress
-                      ? `Scanning (${parsingProgress.current}/${parsingProgress.total}): ${parsingProgress.currentFileName}`
-                      : 'Reading files…'}
-                  </span>
-                </div>
-              )}
-
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-                <label
-                  htmlFor="material-folder-upload"
-                  className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors shadow-sm select-none"
-                >
-                  <FolderUp className="w-4 h-4" />
-                  <span>Upload Entire Folder (with Subfolders)</span>
-                </label>
-
-                <label
-                  htmlFor="material-file-upload"
-                  className="px-4 py-2 bg-white hover:bg-[#F4F4F6] border border-[#18181B] text-[#18181B] font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors select-none"
-                >
-                  <FileUp className="w-4 h-4" />
-                  <span>Upload Files</span>
-                </label>
-              </div>
-
-              <input
-                id="material-file-upload"
-                type="file"
-                multiple
-                accept=".pdf,.docx,.doc,.html,.htm,.xhtml,.md,.markdown,.txt,.tex,.rtf,.json,.csv,.png,.jpg,.jpeg,.webp"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-              <input
-                ref={folderInputRef}
-                id="material-folder-upload"
-                type="file"
-                multiple
-                {...({ webkitdirectory: '', directory: '' } as any)}
-                onChange={handleFolderChange}
-                className="hidden"
-              />
-            </div>
-
-            {errorMsg && (
-              <div className="mt-4 p-3 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#B91C1C] flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <div className="space-y-0.5">
-                  <div className="font-bold">Notice:</div>
-                  <div>{errorMsg}</div>
-                </div>
-              </div>
-            )}
-
-            {parsedFiles.length > 0 && (
-              <div className="mt-4 space-y-2">
-                {/* Summary bar across folders */}
-                <div className="px-3.5 py-2 bg-[#18181B] text-[#F4F4F6] flex flex-wrap items-center justify-between gap-2 text-xs font-mono-code">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <FolderTree className="w-4 h-4 text-[#F472B6] shrink-0" />
-                    <span className="font-bold">
-                      {parsedFiles.length} FILE{parsedFiles.length > 1 ? 'S' : ''} INGESTED
-                    </span>
-                    {(() => {
-                      const folderSet = new Set(
-                        parsedFiles.map((f) => f.folderPath).filter(Boolean)
-                      );
-                      if (folderSet.size > 0) {
-                        return (
-                          <span className="px-1.5 py-0.5 bg-[#3F3F46] text-[#E4E4E7]">
-                            ACROSS {folderSet.size} FOLDER{folderSet.size > 1 ? 'S' : ''} / UNITS
-                          </span>
-                        );
-                      }
-                      return null;
-                    })()}
-                    <span className="text-[#A1A1AA]">
-                      ({parsedFiles.reduce((sum, f) => sum + f.charCount, 0).toLocaleString()} chars total)
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setParsedFiles([])}
-                    className="text-[#F87171] hover:text-white underline underline-offset-2 cursor-pointer font-bold"
-                  >
-                    Clear all files
-                  </button>
-                </div>
-
-                <div className="border border-[#D4D4D8] bg-[#F4F4F6]">
-                  <ScrollArea className="max-h-[380px]">
-                    <div className="divide-y divide-[#D4D4D8]">
-                      {parsedFiles.map((f) => (
-                        <div
-                          key={f.id}
-                          className="px-3.5 py-2.5 space-y-2 text-xs"
-                        >
-                          {f.folderPath && (
-                            <div className="flex items-center gap-1.5 font-mono-code text-[11px] text-[#52525B]">
-                              <Folder className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
-                              <span className="truncate">{f.folderPath}/</span>
-                            </div>
-                          )}
-
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2 min-w-0">
-                              {f.fileType === 'image' ? (
-                                <ImageIcon className="w-4 h-4 text-[#BE185D] shrink-0" />
-                              ) : (
-                                <FileText className="w-4 h-4 text-[#18181B] shrink-0" />
-                              )}
-                              <span className="font-semibold text-[#18181B] truncate max-w-[200px] sm:max-w-xs">
-                                {f.fileName}
-                              </span>
-                              <span className="font-mono-code text-[#52525B] uppercase">
-                                [{f.fileType}
-                                {f.pageCount ? ` • ${f.pageCount} pp` : ''}]
-                              </span>
-                              {f.charCount > 0 && (
-                                <span className="font-mono-code text-[#15803D]">
-                                  {f.charCount.toLocaleString()} chars
-                                </span>
-                              )}
-                              {f.youtubeVideoIds && f.youtubeVideoIds.length > 0 && (
-                                <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
-                                  {f.youtubeVideoIds.length} YT VIDEO
-                                  {f.youtubeVideoIds.length > 1 ? 'S' : ''} FOUND
-                                </span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setParsedFiles((prev) =>
-                                  prev.filter((item) => item.id !== f.id)
-                                )
-                              }
-                              className="text-[#B91C1C] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              Remove
-                            </button>
-                          </div>
-
-                          {/* Textbook Page-Range Slicer for Multi-Page PDFs */}
-                          {f.fileType === 'pdf' && f.pageCount && f.pageCount > 1 && (
-                            <div className="pt-1.5 border-t border-[#E4E4E7] flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px]">
-                              <span className="text-[#3F3F46]">
-                                Textbook Page Range Filter (1–{f.pageCount}):
-                              </span>
-                              <div className="flex items-center gap-1.5">
-                                <span>Page</span>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={f.pageCount}
-                                  value={f.selectedPageRange?.[0] ?? 1}
-                                  onChange={(e) =>
-                                    handleUpdatePdfPageRange(
-                                      f.id,
-                                      Number(e.target.value) || 1,
-                                      f.selectedPageRange?.[1] ?? f.pageCount!
-                                    )
-                                  }
-                                  className="w-16 px-2 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]"
-                                />
-                                <span>to</span>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={f.pageCount}
-                                  value={f.selectedPageRange?.[1] ?? f.pageCount}
-                                  onChange={(e) =>
-                                    handleUpdatePdfPageRange(
-                                      f.id,
-                                      f.selectedPageRange?.[0] ?? 1,
-                                      Number(e.target.value) || f.pageCount!
-                                    )
-                                  }
-                                  className="w-16 px-2 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]"
-                                />
-                                <span className="text-[#52525B]">
-                                  of {f.pageCount}
-                                </span>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                    <ScrollBar orientation="vertical" />
-                  </ScrollArea>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* YouTube Lecture Auto-Transcriber & Transcript Viewer */}
-          <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Video className="w-4 h-4 text-[#BE185D]" />
-                <span className="font-bold text-sm text-[#18181B]">
-                  YouTube Lecture Transcriber
-                </span>
-                <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#3F3F46] font-bold">
-                  AUTO-DETECTS FROM HTML/FILES
-                </span>
-              </div>
-              {extractYouTubeVideoIds(pastedText).length > 0 && (
+              {!appendToBank && (
                 <button
                   type="button"
-                  disabled={isTranscribingYt}
-                  onClick={handleScanPastedForYouTube}
-                  className="font-mono-code text-xs text-[#BE185D] underline underline-offset-2 cursor-pointer"
+                  onClick={loadSampleMaterial}
+                  className="text-sm text-[#BE185D] underline underline-offset-2 cursor-pointer"
                 >
-                  Transcribe {extractYouTubeVideoIds(pastedText).length} link(s) from notes
+                  Use sample notes
                 </button>
               )}
             </div>
 
-            <p className="text-xs text-[#3F3F46] leading-relaxed">
-              Uploads (<code>.html</code>, <code>.pdf</code> including clickable hyperlinks, and <code>.docx</code>) are scanned for YouTube videos automatically. You can also paste <strong>multiple YouTube URLs</strong> or a <strong>YouTube Playlist URL (<code>?list=PL...</code>)</strong> below to transcribe all lectures in parallel.
-            </p>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={youtubeUrlInput}
-                onChange={(e) => setYoutubeUrlInput(e.target.value)}
-                placeholder="Paste 1 or more YouTube URLs or a Playlist link (?list=PL...)"
-                className="flex-1 px-3 py-2 bg-white border border-[#18181B] text-xs font-semibold text-[#18181B]"
-              />
-              <button
-                type="button"
-                disabled={isTranscribingYt || !youtubeUrlInput.trim()}
-                onClick={handleAddYouTubeUrl}
-                className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <Video className="w-3.5 h-3.5 text-[#F472B6]" />
-                {isTranscribingYt ? 'Transcribing Batch…' : 'Transcribe Video(s) / Playlist'}
-              </button>
-            </div>
-
-            {isTranscribingYt && (
-              <div className="px-3 py-2 bg-white border border-[#D4D4D8] font-mono-code text-xs text-[#BE185D] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  <span>
-                    {ytProgress
-                      ? `Parallel Batch Transcriber: ${ytProgress.done} / ${ytProgress.total} lecture video(s) completed…`
-                      : 'Resolving YouTube playlist & timed lecture captions…'}
-                  </span>
-                </div>
-                {ytProgress && (
-                  <span className="font-bold">
-                    {Math.round((ytProgress.done / Math.max(ytProgress.total, 1)) * 100)}%
-                  </span>
-                )}
-              </div>
-            )}
-
-            {youtubeTranscripts.length > 0 && (
-              <div className="bg-white border border-[#18181B] divide-y divide-[#D4D4D8]">
-                <div className="px-3 py-1.5 bg-[#E4E4E7] flex items-center justify-between">
-                  <span className="font-mono-code text-[10px] font-bold text-[#18181B]">
-                    TRANSCRIBED YOUTUBE LECTURES ({youtubeTranscripts.length})
-                  </span>
-                  <span className="font-mono-code text-[10px] text-[#15803D] font-bold">
-                    {youtubeTranscripts.reduce((a, b) => a + b.charCount, 0).toLocaleString()} CHARS ADDED
-                  </span>
-                </div>
-
-                {youtubeTranscripts.map((yt) => {
-                  const isOpen = Boolean(expandedYtIds[yt.videoId]);
-                  return (
-                    <div key={yt.videoId} className="p-3 space-y-2 text-xs">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="font-bold text-[#18181B] break-words">
-                            {yt.title}
-                          </div>
-                          <div className="font-mono-code text-[11px] text-[#52525B] flex flex-wrap items-center gap-2 mt-0.5">
-                            <span>{yt.author}</span>
-                            <span>•</span>
-                            <span>{yt.language}</span>
-                            <span>•</span>
-                            <span className="text-[#15803D] font-bold">
-                              {yt.charCount.toLocaleString()} chars
-                            </span>
-                            {yt.detectedFrom && (
-                              <span className="px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[10px]">
-                                via {yt.detectedFrom}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedYtIds((prev) => ({
-                                ...prev,
-                                [yt.videoId]: !prev[yt.videoId]
-                              }))
-                            }
-                            className="px-2.5 py-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-mono-code text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            {isOpen ? (
-                              <>
-                                <EyeOff className="w-3 h-3" /> Hide Transcript
-                              </>
-                            ) : (
-                              <>
-                                <Eye className="w-3 h-3" /> View Transcript
-                              </>
-                            )}
-                          </button>
-                          <a
-                            href={yt.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-2 py-1 bg-[#F4F4F6] border border-[#D4D4D8] text-[#18181B] font-mono-code text-[11px] inline-flex items-center gap-1"
-                            title="Open video on YouTube"
-                          >
-                            YT <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setYoutubeTranscripts((prev) =>
-                                prev.filter((item) => item.videoId !== yt.videoId)
-                              )
-                            }
-                            className="text-[#B91C1C] hover:underline font-mono-code text-[11px] cursor-pointer"
-                            title="Remove transcript"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {isOpen && (
-                        <ScrollArea className="mt-2 bg-[#F4F4F6] border border-[#D4D4D8] max-h-60">
-                          <div className="p-3 space-y-2">
-                            {yt.segments.length > 0 ? (
-                              yt.segments.map((seg, sIdx) => (
-                                <div key={sIdx} className="flex items-start gap-2.5 text-xs leading-relaxed">
-                                  <span className="font-mono-code text-[10px] font-bold px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#BE185D] shrink-0 mt-0.5 tabular-nums">
-                                    {seg.timestamp}
-                                  </span>
-                                  <span className="text-[#18181B]">{seg.text}</span>
-                                </div>
-                              ))
-                            ) : (
-                              <pre className="whitespace-pre-wrap font-sans text-xs text-[#18181B]">
-                                {yt.fullTranscript}
-                              </pre>
-                            )}
-                          </div>
-                        </ScrollArea>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Direct Webpage & Online Syllabus Reader Tool */}
-          <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Link2 className="w-4 h-4 text-[#BE185D]" />
-                <span className="font-bold text-sm text-[#18181B]">
-                  Direct Webpage & Syllabus URL Reader
-                </span>
-                <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#3F3F46] font-bold">
-                  URL_WEBPAGE_READER TOOL
-                </span>
-              </div>
-            </div>
-            <p className="text-xs text-[#3F3F46] leading-relaxed">
-              Have an online syllabus page, OpenStax chapter, or university lecture article? Paste the webpage URL below to extract its clean text and any embedded YouTube lectures automatically.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="url"
-                value={webpageUrlInput}
-                onChange={(e) => setWebpageUrlInput(e.target.value)}
-                placeholder="https://en.wikipedia.org/wiki/Quadratic_function or course syllabus URL..."
-                className="flex-1 px-3 py-2 bg-white border border-[#18181B] text-xs font-semibold text-[#18181B]"
-              />
-              <button
-                type="button"
-                disabled={isReadingWebpage || !webpageUrlInput.trim()}
-                onClick={handleReadWebpageUrl}
-                className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <Link2 className="w-3.5 h-3.5 text-[#F472B6]" />
-                {isReadingWebpage ? 'Reading URL…' : 'Extract Webpage'}
-              </button>
-            </div>
-          </div>
-
-          {/* Direct Paste Discussion / Quiz Text */}
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <label
-                htmlFor="raw-notes-textarea"
-                className="text-sm font-bold text-[#18181B]"
-              >
-                Or paste notes, quizzes or discussions
-              </label>
-              <span className="font-mono-code text-xs text-[#52525B]">
-                {pastedText.length.toLocaleString()} chars
-              </span>
-            </div>
-            <textarea
-              id="raw-notes-textarea"
-              rows={6}
-              value={pastedText}
-              onChange={(e) => setPastedText(e.target.value)}
-              placeholder="Paste raw quiz questions, professor forum discussions, formulas, or syllabus study guides here..."
-              className="w-full p-3.5 sm:p-4 bg-white border border-[#18181B] text-sm leading-relaxed text-[#18181B]"
-            />
-          </div>
-
-          {/* Online Past Exam Web Search Integration Panel */}
-          <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setEnableWebSearch((v) => !v)}
-                className="flex items-start gap-3 text-left cursor-pointer"
-              >
-                <div className="mt-0.5 text-[#BE185D]">
-                  {enableWebSearch ? (
-                    <CheckSquare className="w-4 h-4" />
-                  ) : (
-                    <Square className="w-4 h-4 text-[#52525B]" />
-                  )}
-                </div>
+            {appendToBank && (
+              <div className="p-3.5 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-sm text-[#18181B]">
-                      Search & blend online past exam questions
-                    </span>
-                    <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
-                      WEB SEARCH + PAST PAPERS
+                  <span className="font-mono-code font-bold text-[#B45309] block">
+                    INCREMENTAL FINAL EXAM EXPANSION MODE
+                  </span>
+                  <span className="text-[#18181B]">
+                    New questions will be added directly to <strong>{appendToBank.code}</strong> (currently {appendToBank.questionCount} questions).
+                  </span>
+                </div>
+                <span className="font-mono-code text-[10px] px-2 py-0.5 bg-white border border-[#B45309] text-[#B45309] font-bold">
+                  APPEND MODE
+                </span>
+              </div>
+            )}
+
+            {/* Bank Metadata Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div className="sm:col-span-1">
+                <label
+                  htmlFor="course-code-input"
+                  className="block text-sm font-bold text-[#18181B] mb-2"
+                >
+                  Course code
+                </label>
+                <input
+                  id="course-code-input"
+                  type="text"
+                  value={subjectCode}
+                  onChange={(e) => setSubjectCode(e.target.value)}
+                  placeholder="CS-301"
+                  className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] font-mono-code text-sm font-bold text-[#18181B]"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label
+                  htmlFor="bank-title-input"
+                  className="block text-sm font-bold text-[#18181B] mb-2"
+                >
+                  Title
+                </label>
+                <input
+                  id="bank-title-input"
+                  type="text"
+                  value={bankTitle}
+                  onChange={(e) => setBankTitle(e.target.value)}
+                  placeholder="e.g. Organic Chemistry & Reaction Kinetics Final Exam Bank"
+                  className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] text-sm font-semibold text-[#18181B]"
+                />
+              </div>
+            </div>
+
+            {/* Multi-Format File & Folder Dropzone */}
+            <div>
+              <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={`p-6 sm:p-8 border-2 border-dashed transition-all text-center ${isDragging
+                    ? 'border-[#BE185D] bg-[#FDF2F8]'
+                    : 'border-[#18181B] bg-[#F4F4F6] hover:bg-[#FDF2F8]/40'
+                  }`}
+              >
+                <div className="flex justify-center items-center gap-2 mb-2">
+                  <FolderUp className="w-8 h-8 text-[#BE185D]" />
+                  <FileUp className="w-6 h-6 text-[#18181B]" />
+                </div>
+                <span className="font-bold text-sm sm:text-base text-[#18181B] block">
+                  {isDragging
+                    ? 'Drop folder or files here to upload'
+                    : 'Drag & drop study folder or files here'}
+                </span>
+                <p className="font-mono-code text-xs text-[#52525B] mt-1 max-w-lg mx-auto">
+                  Upload an entire course folder with all subfolders (Unit 1, Lecture slides, Textbooks)
+                  or individual files. Automatically scans PDF, Word, HTML (.html), Markdown, text & images.
+                </p>
+
+                {/* Parsing status banner */}
+                {isParsing && (
+                  <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 bg-[#FFFBEB] border border-[#B45309] text-xs font-mono-code text-[#B45309]">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span>
+                      {parsingProgress
+                        ? `Scanning (${parsingProgress.current}/${parsingProgress.total}): ${parsingProgress.currentFileName}`
+                        : 'Reading files…'}
                     </span>
                   </div>
-                  <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
-                    Finds real university past papers, worked problem archetypes, and common exam distractors online for your syllabus topics and converts them into parametric & exam-level items.
-                  </p>
-                </div>
-              </button>
-            </div>
+                )}
 
-            {enableWebSearch && (
-              <div className="pt-3 border-t border-[#D4D4D8] space-y-3">
-                <div>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
                   <label
-                    htmlFor="past-exam-search-query"
-                    className="block text-xs font-bold text-[#18181B] mb-1.5"
+                    htmlFor="material-folder-upload"
+                    className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors shadow-sm select-none"
                   >
-                    Optional target exam or university search keywords
+                    <FolderUp className="w-4 h-4" />
+                    <span>Upload Entire Folder (with Subfolders)</span>
                   </label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      id="past-exam-search-query"
-                      type="text"
-                      value={customSearchQuery}
-                      onChange={(e) => setCustomSearchQuery(e.target.value)}
-                      placeholder="e.g. MIT OCW Thermodynamics past exam, FE Mechanical, AP Calculus"
-                      className="flex-1 px-3 py-2 bg-white border border-[#18181B] text-xs font-semibold text-[#18181B]"
-                    />
+
+                  <label
+                    htmlFor="material-file-upload"
+                    className="px-4 py-2 bg-white hover:bg-[#F4F4F6] border border-[#18181B] text-[#18181B] font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors select-none"
+                  >
+                    <FileUp className="w-4 h-4" />
+                    <span>Upload Files</span>
+                  </label>
+                </div>
+
+                <input
+                  id="material-file-upload"
+                  type="file"
+                  multiple
+                  accept=".pdf,.docx,.doc,.html,.htm,.xhtml,.md,.markdown,.txt,.tex,.rtf,.json,.csv,.png,.jpg,.jpeg,.webp"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                <input
+                  ref={folderInputRef}
+                  id="material-folder-upload"
+                  type="file"
+                  multiple
+                  {...({ webkitdirectory: '', directory: '' } as any)}
+                  onChange={handleFolderChange}
+                  className="hidden"
+                />
+              </div>
+
+              {errorMsg && (
+                <div className="mt-4 p-3 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#B91C1C] flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="font-bold">Notice:</div>
+                    <div>{errorMsg}</div>
+                  </div>
+                </div>
+              )}
+
+              {parsedFiles.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  {/* Summary bar across folders */}
+                  <div className="px-3.5 py-2 bg-[#18181B] text-[#F4F4F6] flex flex-wrap items-center justify-between gap-2 text-xs font-mono-code">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <FolderTree className="w-4 h-4 text-[#F472B6] shrink-0" />
+                      <span className="font-bold">
+                        {parsedFiles.length} FILE{parsedFiles.length > 1 ? 'S' : ''} INGESTED
+                      </span>
+                      {(() => {
+                        const folderSet = new Set(
+                          parsedFiles.map((f) => f.folderPath).filter(Boolean)
+                        );
+                        if (folderSet.size > 0) {
+                          return (
+                            <span className="px-1.5 py-0.5 bg-[#3F3F46] text-[#E4E4E7]">
+                              ACROSS {folderSet.size} FOLDER{folderSet.size > 1 ? 'S' : ''} / UNITS
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
+                      <span className="text-[#A1A1AA]">
+                        ({parsedFiles.reduce((sum, f) => sum + f.charCount, 0).toLocaleString()} chars total)
+                      </span>
+                    </div>
+
                     <button
                       type="button"
-                      disabled={isSearchingWeb}
-                      onClick={handlePreviewWebSearch}
-                      className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-50 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                      onClick={() => setParsedFiles([])}
+                      className="text-[#F87171] hover:text-white underline underline-offset-2 cursor-pointer font-bold"
                     >
-                      <Search className="w-3.5 h-3.5 text-[#F472B6]" />
-                      {isSearchingWeb ? 'Searching Web…' : 'Check Online Sources'}
+                      Clear all files
+                    </button>
+                  </div>
+
+                  <div className="border border-[#D4D4D8] bg-[#F4F4F6]">
+                    <ScrollArea className="max-h-[380px]">
+                      <div className="divide-y divide-[#D4D4D8]">
+                        {parsedFiles.map((f) => (
+                          <div
+                            key={f.id}
+                            className="px-3.5 py-2.5 space-y-2 text-xs"
+                          >
+                            {f.folderPath && (
+                              <div className="flex items-center gap-1.5 font-mono-code text-[11px] text-[#52525B]">
+                                <Folder className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
+                                <span className="truncate">{f.folderPath}/</span>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                {f.fileType === 'image' ? (
+                                  <ImageIcon className="w-4 h-4 text-[#BE185D] shrink-0" />
+                                ) : (
+                                  <FileText className="w-4 h-4 text-[#18181B] shrink-0" />
+                                )}
+                                <span className="font-semibold text-[#18181B] truncate max-w-[200px] sm:max-w-xs">
+                                  {f.fileName}
+                                </span>
+                                <span className="font-mono-code text-[#52525B] uppercase">
+                                  [{f.fileType}
+                                  {f.pageCount ? ` • ${f.pageCount} pp` : ''}]
+                                </span>
+                                {f.charCount > 0 && (
+                                  <span className="font-mono-code text-[#15803D]">
+                                    {f.charCount.toLocaleString()} chars
+                                  </span>
+                                )}
+                                {f.youtubeVideoIds && f.youtubeVideoIds.length > 0 && (
+                                  <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                                    {f.youtubeVideoIds.length} YT VIDEO
+                                    {f.youtubeVideoIds.length > 1 ? 'S' : ''} FOUND
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setParsedFiles((prev) =>
+                                    prev.filter((item) => item.id !== f.id)
+                                  )
+                                }
+                                className="text-[#B91C1C] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Remove
+                              </button>
+                            </div>
+
+                            {/* Textbook Page-Range Slicer for Multi-Page PDFs */}
+                            {f.fileType === 'pdf' && f.pageCount && f.pageCount > 1 && (
+                              <div className="pt-1.5 border-t border-[#E4E4E7] flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px]">
+                                <span className="text-[#3F3F46]">
+                                  Textbook Page Range Filter (1–{f.pageCount}):
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <span>Page</span>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={f.pageCount}
+                                    value={f.selectedPageRange?.[0] ?? 1}
+                                    onChange={(e) =>
+                                      handleUpdatePdfPageRange(
+                                        f.id,
+                                        Number(e.target.value) || 1,
+                                        f.selectedPageRange?.[1] ?? f.pageCount!
+                                      )
+                                    }
+                                    className="w-16 px-2 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]"
+                                  />
+                                  <span>to</span>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={f.pageCount}
+                                    value={f.selectedPageRange?.[1] ?? f.pageCount}
+                                    onChange={(e) =>
+                                      handleUpdatePdfPageRange(
+                                        f.id,
+                                        f.selectedPageRange?.[0] ?? 1,
+                                        Number(e.target.value) || f.pageCount!
+                                      )
+                                    }
+                                    className="w-16 px-2 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]"
+                                  />
+                                  <span className="text-[#52525B]">
+                                    of {f.pageCount}
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <ScrollBar orientation="vertical" />
+                    </ScrollArea>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* YouTube Lecture Auto-Transcriber & Transcript Viewer */}
+            <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Video className="w-4 h-4 text-[#BE185D]" />
+                  <span className="font-bold text-sm text-[#18181B]">
+                    YouTube Lecture Transcriber
+                  </span>
+                  <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#3F3F46] font-bold">
+                    AUTO-DETECTS FROM HTML/FILES
+                  </span>
+                </div>
+                {extractYouTubeVideoIds(pastedText).length > 0 && (
+                  <button
+                    type="button"
+                    disabled={isTranscribingYt}
+                    onClick={handleScanPastedForYouTube}
+                    className="font-mono-code text-xs text-[#BE185D] underline underline-offset-2 cursor-pointer"
+                  >
+                    Transcribe {extractYouTubeVideoIds(pastedText).length} link(s) from notes
+                  </button>
+                )}
+              </div>
+
+              <p className="text-xs text-[#3F3F46] leading-relaxed">
+                Uploads (<code>.html</code>, <code>.pdf</code> including clickable hyperlinks, and <code>.docx</code>) are scanned for YouTube videos automatically. You can also paste <strong>multiple YouTube URLs</strong> or a <strong>YouTube Playlist URL (<code>?list=PL...</code>)</strong> below to transcribe all lectures in parallel.
+              </p>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={youtubeUrlInput}
+                  onChange={(e) => setYoutubeUrlInput(e.target.value)}
+                  placeholder="Paste 1 or more YouTube URLs or a Playlist link (?list=PL...)"
+                  className="flex-1 px-3 py-2 bg-white border border-[#18181B] text-xs font-semibold text-[#18181B]"
+                />
+                <button
+                  type="button"
+                  disabled={isTranscribingYt || !youtubeUrlInput.trim()}
+                  onClick={handleAddYouTubeUrl}
+                  className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Video className="w-3.5 h-3.5 text-[#F472B6]" />
+                  {isTranscribingYt ? 'Transcribing Batch…' : 'Transcribe Video(s) / Playlist'}
+                </button>
+              </div>
+
+              {isTranscribingYt && (
+                <div className="px-3 py-2 bg-white border border-[#D4D4D8] font-mono-code text-xs text-[#BE185D] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span>
+                      {ytProgress
+                        ? `Parallel Batch Transcriber: ${ytProgress.done} / ${ytProgress.total} lecture video(s) completed…`
+                        : 'Resolving YouTube playlist & timed lecture captions…'}
+                    </span>
+                  </div>
+                  {ytProgress && (
+                    <span className="font-bold">
+                      {Math.round((ytProgress.done / Math.max(ytProgress.total, 1)) * 100)}%
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {youtubeTranscripts.length > 0 && (
+                <div className="bg-white border border-[#18181B] divide-y divide-[#D4D4D8]">
+                  <div className="px-3 py-1.5 bg-[#E4E4E7] flex items-center justify-between">
+                    <span className="font-mono-code text-[10px] font-bold text-[#18181B]">
+                      TRANSCRIBED YOUTUBE LECTURES ({youtubeTranscripts.length})
+                    </span>
+                    <span className="font-mono-code text-[10px] text-[#15803D] font-bold">
+                      {youtubeTranscripts.reduce((a, b) => a + b.charCount, 0).toLocaleString()} CHARS ADDED
+                    </span>
+                  </div>
+
+                  {youtubeTranscripts.map((yt) => {
+                    const isOpen = Boolean(expandedYtIds[yt.videoId]);
+                    return (
+                      <div key={yt.videoId} className="p-3 space-y-2 text-xs">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-[#18181B] break-words">
+                              {yt.title}
+                            </div>
+                            <div className="font-mono-code text-[11px] text-[#52525B] flex flex-wrap items-center gap-2 mt-0.5">
+                              <span>{yt.author}</span>
+                              <span>•</span>
+                              <span>{yt.language}</span>
+                              <span>•</span>
+                              <span className="text-[#15803D] font-bold">
+                                {yt.charCount.toLocaleString()} chars
+                              </span>
+                              {yt.detectedFrom && (
+                                <span className="px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[10px]">
+                                  via {yt.detectedFrom}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedYtIds((prev) => ({
+                                  ...prev,
+                                  [yt.videoId]: !prev[yt.videoId]
+                                }))
+                              }
+                              className="px-2.5 py-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-mono-code text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              {isOpen ? (
+                                <>
+                                  <EyeOff className="w-3 h-3" /> Hide Transcript
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="w-3 h-3" /> View Transcript
+                                </>
+                              )}
+                            </button>
+                            <a
+                              href={yt.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2 py-1 bg-[#F4F4F6] border border-[#D4D4D8] text-[#18181B] font-mono-code text-[11px] inline-flex items-center gap-1"
+                              title="Open video on YouTube"
+                            >
+                              YT <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setYoutubeTranscripts((prev) =>
+                                  prev.filter((item) => item.videoId !== yt.videoId)
+                                )
+                              }
+                              className="text-[#B91C1C] hover:underline font-mono-code text-[11px] cursor-pointer"
+                              title="Remove transcript"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isOpen && (
+                          <ScrollArea className="mt-2 bg-[#F4F4F6] border border-[#D4D4D8] max-h-60">
+                            <div className="p-3 space-y-2">
+                              {yt.segments.length > 0 ? (
+                                yt.segments.map((seg, sIdx) => (
+                                  <div key={sIdx} className="flex items-start gap-2.5 text-xs leading-relaxed">
+                                    <span className="font-mono-code text-[10px] font-bold px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#BE185D] shrink-0 mt-0.5 tabular-nums">
+                                      {seg.timestamp}
+                                    </span>
+                                    <span className="text-[#18181B]">{seg.text}</span>
+                                  </div>
+                                ))
+                              ) : (
+                                <pre className="whitespace-pre-wrap font-sans text-xs text-[#18181B]">
+                                  {yt.fullTranscript}
+                                </pre>
+                              )}
+                            </div>
+                          </ScrollArea>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Direct Webpage & Online Syllabus Reader Tool */}
+            <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-[#BE185D]" />
+                  <span className="font-bold text-sm text-[#18181B]">
+                    Direct Webpage & Syllabus URL Reader
+                  </span>
+                  <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#3F3F46] font-bold">
+                    URL_WEBPAGE_READER TOOL
+                  </span>
+                </div>
+              </div>
+              <p className="text-xs text-[#3F3F46] leading-relaxed">
+                Have an online syllabus page, OpenStax chapter, or university lecture article? Paste the webpage URL below to extract its clean text and any embedded YouTube lectures automatically.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={webpageUrlInput}
+                  onChange={(e) => setWebpageUrlInput(e.target.value)}
+                  placeholder="https://en.wikipedia.org/wiki/Quadratic_function or course syllabus URL..."
+                  className="flex-1 px-3 py-2 bg-white border border-[#18181B] text-xs font-semibold text-[#18181B]"
+                />
+                <button
+                  type="button"
+                  disabled={isReadingWebpage || !webpageUrlInput.trim()}
+                  onClick={handleReadWebpageUrl}
+                  className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Link2 className="w-3.5 h-3.5 text-[#F472B6]" />
+                  {isReadingWebpage ? 'Reading URL…' : 'Extract Webpage'}
+                </button>
+              </div>
+            </div>
+
+            {/* Direct Paste Discussion / Quiz Text */}
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <label
+                  htmlFor="raw-notes-textarea"
+                  className="text-sm font-bold text-[#18181B]"
+                >
+                  Or paste notes, quizzes or discussions
+                </label>
+                <span className="font-mono-code text-xs text-[#52525B]">
+                  {pastedText.length.toLocaleString()} chars
+                </span>
+              </div>
+              <textarea
+                id="raw-notes-textarea"
+                rows={6}
+                value={pastedText}
+                onChange={(e) => setPastedText(e.target.value)}
+                placeholder="Paste raw quiz questions, professor forum discussions, formulas, or syllabus study guides here..."
+                className="w-full p-3.5 sm:p-4 bg-white border border-[#18181B] text-sm leading-relaxed text-[#18181B]"
+              />
+            </div>
+
+            {/* Online Past Exam Web Search Integration Panel */}
+            <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setEnableWebSearch((v) => !v)}
+                  className="flex items-start gap-3 text-left cursor-pointer"
+                >
+                  <div className="mt-0.5 text-[#BE185D]">
+                    {enableWebSearch ? (
+                      <CheckSquare className="w-4 h-4" />
+                    ) : (
+                      <Square className="w-4 h-4 text-[#52525B]" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-sm text-[#18181B]">
+                        Search & blend online past exam questions
+                      </span>
+                      <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                        WEB SEARCH + PAST PAPERS
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
+                      Finds real university past papers, worked problem archetypes, and common exam distractors online for your syllabus topics and converts them into parametric & exam-level items.
+                    </p>
+                  </div>
+                </button>
+              </div>
+
+              {enableWebSearch && (
+                <div className="pt-3 border-t border-[#D4D4D8] space-y-3">
+                  <div>
+                    <label
+                      htmlFor="past-exam-search-query"
+                      className="block text-xs font-bold text-[#18181B] mb-1.5"
+                    >
+                      Optional target exam or university search keywords
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        id="past-exam-search-query"
+                        type="text"
+                        value={customSearchQuery}
+                        onChange={(e) => setCustomSearchQuery(e.target.value)}
+                        placeholder="e.g. MIT OCW Thermodynamics past exam, FE Mechanical, AP Calculus"
+                        className="flex-1 px-3 py-2 bg-white border border-[#18181B] text-xs font-semibold text-[#18181B]"
+                      />
+                      <button
+                        type="button"
+                        disabled={isSearchingWeb}
+                        onClick={handlePreviewWebSearch}
+                        className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-50 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <Search className="w-3.5 h-3.5 text-[#F472B6]" />
+                        {isSearchingWeb ? 'Searching Web…' : 'Check Online Sources'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {discoveredWebSources.length > 0 && (
+                    <div className="bg-white border border-[#D4D4D8] divide-y divide-[#D4D4D8]">
+                      <div className="px-3 py-1.5 bg-[#E4E4E7] flex items-center justify-between">
+                        <span className="font-mono-code text-[10px] font-bold text-[#18181B]">
+                          DISCOVERED ONLINE PAST EXAM & ACADEMIC REFERENCES ({discoveredWebSources.length})
+                        </span>
+                        <span className="font-mono-code text-[10px] text-[#15803D] font-bold">
+                          READY TO BLEND
+                        </span>
+                      </div>
+                      {discoveredWebSources.map((src, idx) => (
+                        <div key={idx} className="px-3 py-2 text-xs space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-[#18181B] truncate">
+                              {src.title}
+                            </span>
+                            {src.url && (
+                              <a
+                                href={src.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-mono-code text-[10px] text-[#BE185D] hover:underline inline-flex items-center gap-1 shrink-0"
+                              >
+                                Source <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            )}
+                          </div>
+                          {src.snippet && (
+                            <p className="text-[11px] text-[#52525B] line-clamp-1">
+                              {src.snippet}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="px-4 sm:px-6 py-4 bg-[#E4E4E7] border-t border-[#D4D4D8] flex justify-end">
+            <button
+              type="button"
+              disabled={
+                !pastedText.trim() &&
+                parsedFiles.length === 0 &&
+                youtubeTranscripts.length === 0 &&
+                !(enableWebSearch && (bankTitle.trim() || customSearchQuery.trim()))
+              }
+              onClick={() => setStep(2)}
+              className="w-full sm:w-auto px-6 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 text-white font-bold text-sm cursor-pointer"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+
+        {/* Right Column: Script Configuration & Question Type Selection (5 cols) */}
+        <div className={`${step === 2 ? 'flex' : 'hidden'} flex-col justify-between bg-[#F4F4F6]`}>
+          {isCompiling ? (
+            <div className="p-4 sm:p-8 space-y-6">
+              {/* Header */}
+              <div className="pb-5 border-b border-[#D4D4D8]">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <span className="font-mono-code text-[11px] font-bold px-2.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] flex items-center gap-1.5 uppercase tracking-wide">
+                    <Sparkles className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    COMPILATION IN PROGRESS
+                  </span>
+                  <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                    {compileProgress.stage === 'done'
+                      ? '100% COMPLETE'
+                      : `BATCH ${Math.max(1, compileProgress.currentBatch)} OF ${compileProgress.totalBatches}`}
+                  </span>
+                </div>
+                <h2 className="font-serif-exam text-xl sm:text-2xl font-bold text-[#18181B]">
+                  {finalTitle}
+                </h2>
+                <p className="text-sm text-[#3F3F46] mt-1 leading-relaxed">
+                  AI is generating exam-level questions with step-by-step verified solutions, formula cheat sheets, and diagrams based on your uploaded materials.
+                </p>
+              </div>
+
+              {/* Primary Overall Progress Bar Card */}
+              <div className="p-4 bg-white border border-[#18181B] space-y-3">
+                <div className="flex items-center justify-between font-mono-code text-xs">
+                  <span className="font-bold text-[#18181B] flex items-center gap-2 min-w-0">
+                    <Loader2 className="w-3.5 h-3.5 text-[#BE185D] animate-spin shrink-0" />
+                    <span className="truncate">{compileProgress.statusMessage || 'Preparing compilation script...'}</span>
+                  </span>
+                  <span className="font-bold text-[#BE185D] tabular-nums text-sm shrink-0 ml-2">
+                    {progressPercent}%
+                  </span>
+                </div>
+
+                {/* Progress track & bar */}
+                <div className="w-full h-3 bg-[#E4E4E7] border border-[#18181B] overflow-hidden">
+                  <div
+                    className="h-full bg-[#BE185D] transition-all duration-500 ease-out"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px] text-[#52525B]">
+                  <span>
+                    Generated: <strong className="text-[#18181B]">{compileProgress.generatedCount}</strong> / {safeQuestionCount} Questions Ready
+                  </span>
+                  <span>
+                    Active Model: <strong className="text-[#18181B]">{normalizeOpenRouterModelId(selectedModel)}</strong>
+                  </span>
+                </div>
+              </div>
+
+              {/* Step-by-Step Progress Pipeline */}
+              <div className="space-y-3">
+                <span className="font-mono-code text-xs font-bold text-[#18181B] block uppercase tracking-wide">
+                  COMPILATION PIPELINE
+                </span>
+
+                {/* Step 1: Materials & Syllabus Balancing */}
+                <div className={`p-4 border transition-all ${step1Status === 'active'
+                    ? 'bg-[#FDF2F8] border-[#BE185D]'
+                    : step1Status === 'done'
+                      ? 'bg-white border-[#18181B]'
+                      : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
+                  }`}>
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 shrink-0">
+                      {step1Status === 'done' ? (
+                        <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
+                      ) : step1Status === 'active' ? (
+                        <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
+                      ) : (
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">1</div>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-3">
+                        <h4 className="font-bold text-sm text-[#18181B] truncate">
+                          1. Syllabus & Material Balancing
+                        </h4>
+                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${step1Status === 'done'
+                            ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                            : step1Status === 'active'
+                              ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
+                              : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                          }`}>
+                          {step1Status === 'done' ? '✓ Balanced' : step1Status === 'active' ? 'Balancing...' : 'Pending'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#3F3F46] mt-1.5 leading-relaxed">
+                        {getStep1Description()}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Step 2: Past Exam Papers Research */}
+                <div className={`p-4 border transition-all ${step2Status === 'active'
+                    ? 'bg-[#FDF2F8] border-[#BE185D]'
+                    : step2Status === 'done'
+                      ? 'bg-white border-[#18181B]'
+                      : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
+                  }`}>
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 shrink-0">
+                      {step2Status === 'done' ? (
+                        <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
+                      ) : step2Status === 'active' ? (
+                        <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
+                      ) : (
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">2</div>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-3">
+                        <h4 className="font-bold text-sm text-[#18181B] truncate">
+                          2. Past Exam Paper Research
+                        </h4>
+                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${!enableWebSearch
+                            ? 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
+                            : step2Status === 'done'
+                              ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                              : step2Status === 'active'
+                                ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
+                                : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                          }`}>
+                          {!enableWebSearch ? 'Direct Notes' : step2Status === 'done' ? '✓ Grounded' : step2Status === 'active' ? 'Searching...' : 'Pending'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#3F3F46] mt-1.5 leading-relaxed">
+                        {getStep2Description()}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Step 3: AI Question Synthesis & Verification */}
+                <div className={`p-4 border transition-all ${step3Status === 'active'
+                    ? 'bg-[#FDF2F8] border-[#BE185D]'
+                    : step3Status === 'done'
+                      ? 'bg-white border-[#18181B]'
+                      : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
+                  }`}>
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 shrink-0">
+                      {step3Status === 'done' ? (
+                        <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
+                      ) : step3Status === 'active' ? (
+                        <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
+                      ) : (
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">3</div>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-3">
+                        <h4 className="font-bold text-sm text-[#18181B] truncate">
+                          3. AI Question & Solution Synthesis
+                        </h4>
+                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${step3Status === 'done'
+                            ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                            : step3Status === 'active'
+                              ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D] flex items-center gap-1'
+                              : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                          }`}>
+                          {step3Status === 'done'
+                            ? '✓ Generated'
+                            : step3Status === 'active'
+                              ? `Batch ${compileProgress.currentBatch}/${compileProgress.totalBatches}`
+                              : 'Pending'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#3F3F46] mt-1.5 leading-relaxed">
+                        {getStep3Description()}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Step 4: Offline Bank Indexing */}
+                <div className={`p-4 border transition-all ${step4Status === 'active'
+                    ? 'bg-[#FDF2F8] border-[#BE185D]'
+                    : step4Status === 'done'
+                      ? 'bg-white border-[#18181B]'
+                      : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
+                  }`}>
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 shrink-0">
+                      {step4Status === 'done' ? (
+                        <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
+                      ) : step4Status === 'active' ? (
+                        <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
+                      ) : (
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">4</div>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-3">
+                        <h4 className="font-bold text-sm text-[#18181B] truncate">
+                          4. Offline Library Indexing
+                        </h4>
+                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${step4Status === 'done'
+                            ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                            : step4Status === 'active'
+                              ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
+                              : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                          }`}>
+                          {step4Status === 'done' ? '✓ Saved' : step4Status === 'active' ? 'Saving...' : 'Pending'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#3F3F46] mt-1.5 leading-relaxed">
+                        {getStep4Description()}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Study Tools Overview */}
+              <div className="p-3 bg-white border border-[#18181B]">
+                <div className="flex items-center gap-1.5 font-mono-code text-[11px] font-bold text-[#18181B] mb-2">
+                  <Wrench className="w-3.5 h-3.5 text-[#BE185D]" />
+                  <span>ACTIVE STUDY SUITE ({enabledTools.length} TOOLS)</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {enabledTools.map((tid) => {
+                    const toolDef = TOOL_REGISTRY.find((t) => t.id === tid);
+                    return (
+                      <span
+                        key={tid}
+                        className="font-mono-code text-[10px] px-2 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#18181B] font-medium"
+                      >
+                        {toolDef ? toolDef.name : tid}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Technical Developer Logs (Collapsible) */}
+              <div className="border border-[#18181B] bg-white">
+                <button
+                  type="button"
+                  onClick={() => setShowCliLogs(!showCliLogs)}
+                  className="w-full p-2.5 bg-[#E4E4E7] hover:bg-[#D4D4D8] text-left flex items-center justify-between font-mono-code text-xs font-bold text-[#18181B] cursor-pointer"
+                >
+                  <div className="flex items-center gap-2">
+                    <Terminal className="w-4 h-4 text-[#BE185D]" />
+                    <span>Logs ({compileLogs.length} events)</span>
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px] text-[#52525B]">
+                    <span>{showCliLogs ? 'Hide Logs' : 'Show Logs'}</span>
+                    {showCliLogs ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </div>
+                </button>
+
+                {showCliLogs && (
+                  <ScrollArea className="bg-[#18181B] text-[#F4F4F6] font-mono-code text-xs max-h-56 border-t border-[#18181B]">
+                    <div className="p-3 space-y-1">
+                      {compileLogs.map((log, i) => (
+                        <div key={i} className="flex items-start gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#4ADE80] shrink-0 mt-0.5" />
+                          <span className="leading-relaxed">{log}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </ScrollArea>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
+              <div className="pb-5 sm:pb-6 border-b border-[#D4D4D8]">
+                <h2 className="font-serif-exam text-lg sm:text-xl font-bold text-[#18181B] flex items-center gap-2">
+                  <Sliders className="w-5 h-5 text-[#BE185D]" />
+                  Choose question types
+                </h2>
+                <p className="text-sm text-[#3F3F46]">Step 2 of 2.</p>
+              </div>
+
+              {/* Explicit Question Type Checkboxes */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                    Question types ({selectedTypes.length} selected)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedTypes(QUESTION_TYPE_OPTIONS.map((o) => o.id))
+                    }
+                    className="font-mono-code text-xs text-[#BE185D] hover:underline cursor-pointer"
+                  >
+                    Select all
+                  </button>
+                </div>
+
+                <div className="divide-y divide-[#D4D4D8] border border-[#18181B] bg-white">
+                  {QUESTION_TYPE_OPTIONS.map((opt) => {
+                    const active = selectedTypes.includes(opt.id);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => toggleQuestionType(opt.id)}
+                        className={`w-full text-left p-3 flex items-start gap-3 transition-colors cursor-pointer ${active ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
+                          }`}
+                      >
+                        <div className="mt-0.5 text-[#BE185D]">
+                          {active ? (
+                            <CheckSquare className="w-4 h-4" />
+                          ) : (
+                            <Square className="w-4 h-4 text-[#52525B]" />
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span className="font-bold text-sm text-[#18181B]">
+                              {opt.label}
+                            </span>
+                            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46]">
+                              {opt.badge}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#3F3F46] mt-0.5 leading-snug">
+                            {opt.desc}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Modular AI Toolbelt & Pedagogical Suite Selector (src/tools/registry.ts) */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Wrench className="w-4 h-4 text-[#BE185D]" />
+                    <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                      MODULAR AI TOOLBELT ({enabledTools.length} OF {TOOL_REGISTRY.length} ACTIVE)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 font-mono-code text-xs">
+                    <button
+                      type="button"
+                      onClick={handleSetAutoTools}
+                      className={`px-2 py-0.5 border font-bold cursor-pointer ${toolOrchestrationMode === 'auto'
+                          ? 'bg-[#18181B] border-[#18181B] text-white'
+                          : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
+                        }`}
+                    >
+                      Auto-Orchestrate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolOrchestrationMode('manual');
+                        setEnabledTools(ALL_TOOL_IDS);
+                      }}
+                      className="text-[#BE185D] hover:underline cursor-pointer"
+                    >
+                      Enable all 8
                     </button>
                   </div>
                 </div>
 
-                {discoveredWebSources.length > 0 && (
-                  <div className="bg-white border border-[#D4D4D8] divide-y divide-[#D4D4D8]">
-                    <div className="px-3 py-1.5 bg-[#E4E4E7] flex items-center justify-between">
-                      <span className="font-mono-code text-[10px] font-bold text-[#18181B]">
-                        DISCOVERED ONLINE PAST EXAM & ACADEMIC REFERENCES ({discoveredWebSources.length})
-                      </span>
-                      <span className="font-mono-code text-[10px] text-[#15803D] font-bold">
-                        READY TO BLEND
-                      </span>
-                    </div>
-                    {discoveredWebSources.map((src, idx) => (
-                      <div key={idx} className="px-3 py-2 text-xs space-y-0.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-[#18181B] truncate">
-                            {src.title}
-                          </span>
-                          {src.url && (
-                            <a
-                              href={src.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="font-mono-code text-[10px] text-[#BE185D] hover:underline inline-flex items-center gap-1 shrink-0"
-                            >
-                              Source <ExternalLink className="w-2.5 h-2.5" />
-                            </a>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {TOOL_REGISTRY.map((tool) => {
+                    const isChecked = enabledTools.includes(tool.id);
+                    return (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        role="switch"
+                        aria-checked={isChecked}
+                        onClick={() => toggleToolId(tool.id)}
+                        className={`p-3 border text-left flex items-start gap-2.5 transition-colors cursor-pointer ${isChecked
+                            ? 'bg-white border-[#18181B]'
+                            : 'bg-[#E4E4E7]/60 border-[#D4D4D8] opacity-75'
+                          }`}
+                      >
+                        <div className="mt-0.5 text-[#BE185D] shrink-0">
+                          {isChecked ? (
+                            <CheckSquare className="w-4 h-4" />
+                          ) : (
+                            <Square className="w-4 h-4 text-[#52525B]" />
                           )}
                         </div>
-                        {src.snippet && (
-                          <p className="text-[11px] text-[#52525B] line-clamp-1">
-                            {src.snippet}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span className="font-bold text-xs text-[#18181B]">
+                              {tool.name}
+                            </span>
+                            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                              {tool.badge}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#3F3F46] mt-1 leading-snug">
+                            {tool.description}
                           </p>
-                        )}
-                      </div>
-                    ))}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Output Language & Difficulty Custom Dropdowns */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-bold text-[#18181B] mb-2 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-[#BE185D]" />
+                    Explanation language
+                  </label>
+                  <CustomSelect
+                    id="compiler-lang-select"
+                    value={outputLanguage}
+                    onChange={(val) => setOutputLanguage(val as OutputLanguage)}
+                    options={[
+                      {
+                        value: 'bilingual',
+                        label: 'Bilingual (English + Myanmar)'
+                      },
+                      {
+                        value: 'en',
+                        label: 'Academic English Only'
+                      },
+                      {
+                        value: 'my',
+                        label: 'Myanmar Unicode (မြန်မာဘာသာ)'
+                      }
+                    ]}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-bold text-[#18181B] mb-2 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-[#BE185D]" />
+                    Difficulty
+                  </label>
+                  <CustomSelect
+                    id="compiler-difficulty-select"
+                    value={difficulty}
+                    onChange={(val) =>
+                      setDifficulty(val as DifficultyLevel | 'mixed')
+                    }
+                    options={[
+                      {
+                        value: 'mixed',
+                        label: 'Balanced Final Exam Mix'
+                      },
+                      {
+                        value: 'exam_level',
+                        label: 'Standard Final Exam Rigor'
+                      },
+                      {
+                        value: 'challenging',
+                        label: 'Advanced / Challenging Derivations'
+                      },
+                      {
+                        value: 'foundation',
+                        label: 'Foundation Concept Check'
+                      }
+                    ]}
+                  />
+                </div>
+              </div>
+
+              {/* Online Past Exam Web Search & Blend Ratio Control */}
+              <div className="p-4 bg-white border border-[#18181B] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEnableWebSearch((v) => !v)}
+                    className="flex items-center gap-2.5 text-left cursor-pointer"
+                  >
+                    <div className="text-[#BE185D]">
+                      {enableWebSearch ? (
+                        <CheckSquare className="w-4 h-4" />
+                      ) : (
+                        <Square className="w-4 h-4 text-[#52525B]" />
+                      )}
+                    </div>
+                    <span className="font-bold text-sm text-[#18181B]">
+                      Online Past Exam Web Search Integration
+                    </span>
+                  </button>
+                  <span
+                    className={`font-mono-code text-[10px] font-bold px-2 py-0.5 border ${enableWebSearch
+                        ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
+                        : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
+                      }`}
+                  >
+                    {enableWebSearch
+                      ? `ACTIVE (${pastExamBlendRatio}% PAST PAPER BLEND)`
+                      : 'OFF (SYLLABUS NOTES ONLY)'}
+                  </span>
+                </div>
+
+                {enableWebSearch && (
+                  <div className="pt-2 border-t border-[#D4D4D8] space-y-2.5">
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { ratio: 30, label: '30% Past Papers', sub: '70% Your Notes' },
+                        { ratio: 50, label: '50% Hybrid Mix', sub: 'Balanced Exam' },
+                        { ratio: 70, label: '70% Past Papers', sub: 'Past Exam Heavy' }
+                      ].map((opt) => (
+                        <button
+                          key={opt.ratio}
+                          type="button"
+                          onClick={() => setPastExamBlendRatio(opt.ratio)}
+                          className={`p-2 border text-left cursor-pointer ${pastExamBlendRatio === opt.ratio
+                              ? 'bg-[#FDF2F8] border-[#BE185D] text-[#18181B]'
+                              : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
+                            }`}
+                        >
+                          <span className="font-mono-code text-xs font-bold block">
+                            {opt.label}
+                          </span>
+                          <span className="text-[11px] text-[#52525B] block">
+                            {opt.sub}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-xs text-[#52525B]">
+                      Runs 1 pre-compilation web research pass across university problem archives, then blends past-paper patterns into all {costEstimate.batchCount} compilation batches.
+                    </p>
                   </div>
                 )}
               </div>
-            )}
-          </div>
-        </div>
 
-        <div className="px-4 sm:px-6 py-4 bg-[#E4E4E7] border-t border-[#D4D4D8] flex justify-end">
-          <button
-            type="button"
-            disabled={
-              !pastedText.trim() &&
-              parsedFiles.length === 0 &&
-              youtubeTranscripts.length === 0 &&
-              !(enableWebSearch && (bankTitle.trim() || customSearchQuery.trim()))
-            }
-            onClick={() => setStep(2)}
-            className="w-full sm:w-auto px-6 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 text-white font-bold text-sm cursor-pointer"
-          >
-            Next
-          </button>
-        </div>
-      </div>
-
-      {/* Right Column: Script Configuration & Question Type Selection (5 cols) */}
-      <div className={`${step === 2 ? 'flex' : 'hidden'} flex-col justify-between bg-[#F4F4F6]`}>
-        {isCompiling ? (
-          <div className="p-4 sm:p-8 space-y-6">
-            {/* Header */}
-            <div className="pb-5 border-b border-[#D4D4D8]">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <span className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] flex items-center gap-1.5 uppercase tracking-wide">
-                  <Sparkles className="w-3.5 h-3.5 animate-spin" />
-                  Compilation in Progress • လုပ်ဆောင်နေပါသည်
-                </span>
-                <span className="font-mono-code text-xs text-[#52525B]">
-                  {compileProgress.stage === 'done'
-                    ? 'Completed'
-                    : `Batch ${Math.max(1, compileProgress.currentBatch)} of ${compileProgress.totalBatches}`}
-                </span>
-              </div>
-              <h2 className="font-serif-exam text-xl sm:text-2xl font-bold text-[#18181B]">
-                {finalTitle}
-              </h2>
-              <p className="text-sm text-[#3F3F46] mt-1 leading-relaxed">
-                AI မှ သင်ရိုးညွှန်းတမ်းနှင့် အချက်အလက်များကို အခြေခံ၍ စာမေးပွဲ မေးခွန်းများ စုစည်းထုတ်လုပ်နေပါသည်။ ခေတ္တစောင့်ဆိုင်းပေးပါ။
-              </p>
-            </div>
-
-            {/* Primary Overall Progress Bar Card */}
-            <div className="p-4 bg-white border border-[#18181B] space-y-3">
-              <div className="flex items-center justify-between font-mono-code text-xs">
-                <span className="font-bold text-[#18181B] flex items-center gap-1.5 min-w-0">
-                  <Loader2 className="w-3.5 h-3.5 text-[#BE185D] animate-spin shrink-0" />
-                  <span className="truncate">{compileProgress.statusMessage || 'Preparing compilation script...'}</span>
-                </span>
-                <span className="font-bold text-[#BE185D] tabular-nums text-sm shrink-0 ml-2">
-                  {progressPercent}%
-                </span>
-              </div>
-
-              {/* Progress track & bar */}
-              <div className="w-full h-3 bg-[#E4E4E7] border border-[#18181B] overflow-hidden">
-                <div
-                  className="h-full bg-[#BE185D] transition-all duration-500 ease-out"
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px] text-[#52525B]">
-                <span>
-                  Generated: <strong className="text-[#18181B]">{compileProgress.generatedCount}</strong> / {safeQuestionCount} Questions Ready
-                </span>
-                <span>
-                  Active Model: <strong className="text-[#18181B]">{normalizeOpenRouterModelId(selectedModel)}</strong>
-                </span>
-              </div>
-            </div>
-
-            {/* Step-by-Step Progress Pipeline */}
-            <div className="space-y-3">
-              <span className="font-mono-code text-xs font-bold text-[#18181B] block uppercase tracking-wide">
-                Compilation Pipeline (အဆင့်ဆင့် ဆောင်ရွက်ချက်များ)
-              </span>
-
-              {/* Step 1: Materials & Syllabus Balancing */}
-              <div className={`p-3.5 border transition-all ${
-                step1Status === 'active'
-                  ? 'bg-[#FDF2F8] border-[#BE185D]'
-                  : step1Status === 'done'
-                  ? 'bg-white border-[#18181B]'
-                  : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-75'
-              }`}>
-                <div className="flex items-start gap-3">
-                  <div className="mt-0.5 shrink-0">
-                    {step1Status === 'done' ? (
-                      <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
-                    ) : step1Status === 'active' ? (
-                      <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
-                    ) : (
-                      <div className="w-5 h-5 border border-[#A1A1AA] text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">1</div>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-bold text-sm text-[#18181B]">
-                        1. သင်ရိုးနှင့် မှတ်စုများ စစ်ဆေးစုစည်းခြင်း (Syllabus & Material Balancing)
-                      </h4>
-                      <span className={`font-mono-code text-[10px] px-1.5 py-0.5 border ${
-                        step1Status === 'done'
-                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
-                          : step1Status === 'active'
-                          ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D]'
-                          : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
-                      }`}>
-                        {step1Status === 'done' ? '✓ Balanced' : step1Status === 'active' ? 'Balancing...' : 'Pending'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
-                      {getStep1Description()}
-                    </p>
-                  </div>
+              {/* Question Bank Size (Minimum 100 for new banks, Minimum 25 when expanding) */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="custom-question-count-input"
+                    className="text-sm font-bold text-[#18181B]"
+                  >
+                    {appendToBank
+                      ? `Additional questions to append (minimum ${minAllowedQuestions})`
+                      : `Total questions to generate (minimum ${minAllowedQuestions})`}
+                  </label>
+                  <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D]">
+                    {safeQuestionCount} questions
+                  </span>
                 </div>
-              </div>
 
-              {/* Step 2: Past Exam Papers Research */}
-              <div className={`p-3.5 border transition-all ${
-                step2Status === 'active'
-                  ? 'bg-[#FDF2F8] border-[#BE185D]'
-                  : step2Status === 'done'
-                  ? 'bg-white border-[#18181B]'
-                  : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-75'
-              }`}>
-                <div className="flex items-start gap-3">
-                  <div className="mt-0.5 shrink-0">
-                    {step2Status === 'done' ? (
-                      <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
-                    ) : step2Status === 'active' ? (
-                      <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
-                    ) : (
-                      <div className="w-5 h-5 border border-[#A1A1AA] text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">2</div>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-bold text-sm text-[#18181B]">
-                        2. ယခင်နှစ် မေးခွန်းဟောင်းများ ရှာဖွေပေါင်းစပ်ခြင်း (Past Exam Grounding)
-                      </h4>
-                      <span className={`font-mono-code text-[10px] px-1.5 py-0.5 border ${
-                        step2Status === 'done'
-                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
-                          : step2Status === 'active'
-                          ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D]'
-                          : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
-                      }`}>
-                        {!enableWebSearch ? 'Direct Syllabus' : step2Status === 'done' ? '✓ Grounded' : step2Status === 'active' ? 'Searching...' : 'Pending'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
-                      {getStep2Description()}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 3: AI Question Synthesis & Verification */}
-              <div className={`p-3.5 border transition-all ${
-                step3Status === 'active'
-                  ? 'bg-[#FDF2F8] border-[#BE185D]'
-                  : step3Status === 'done'
-                  ? 'bg-white border-[#18181B]'
-                  : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-75'
-              }`}>
-                <div className="flex items-start gap-3">
-                  <div className="mt-0.5 shrink-0">
-                    {step3Status === 'done' ? (
-                      <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
-                    ) : step3Status === 'active' ? (
-                      <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
-                    ) : (
-                      <div className="w-5 h-5 border border-[#A1A1AA] text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">3</div>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-bold text-sm text-[#18181B]">
-                        3. AI မေးခွန်းနှင့် အဖြေအဆင့်ဆင့် ထုတ်လုပ်ခြင်း (AI Question Synthesis & Verification)
-                      </h4>
-                      <span className={`font-mono-code text-[10px] px-1.5 py-0.5 border ${
-                        step3Status === 'done'
-                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
-                          : step3Status === 'active'
-                          ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]'
-                          : 'bg-white border-[#D4D4D8] text-[#52525B]'
-                      }`}>
-                        {step3Status === 'done'
-                          ? 'Done'
-                          : step3Status === 'active'
-                          ? `Batch ${compileProgress.currentBatch}/${compileProgress.totalBatches}`
-                          : 'Pending'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
-                      {getStep3Description()}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 4: Offline Bank Indexing */}
-              <div className={`p-3.5 border transition-all ${
-                step4Status === 'active'
-                  ? 'bg-[#FDF2F8] border-[#BE185D]'
-                  : step4Status === 'done'
-                  ? 'bg-white border-[#18181B]'
-                  : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-75'
-              }`}>
-                <div className="flex items-start gap-3">
-                  <div className="mt-0.5 shrink-0">
-                    {step4Status === 'done' ? (
-                      <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
-                    ) : step4Status === 'active' ? (
-                      <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
-                    ) : (
-                      <div className="w-5 h-5 border border-[#A1A1AA] text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">4</div>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-bold text-sm text-[#18181B]">
-                        4. Offline စာမေးပွဲစနစ်ထဲသို့ သိမ်းဆည်းခြင်း (Offline Library Indexing)
-                      </h4>
-                      <span className={`font-mono-code text-[10px] px-1.5 py-0.5 border ${
-                        step4Status === 'done'
-                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
-                          : step4Status === 'active'
-                          ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D]'
-                          : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
-                      }`}>
-                        {step4Status === 'done' ? '✓ Saved' : step4Status === 'active' ? 'Saving...' : 'Pending'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
-                      {getStep4Description()}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Active Study Tools Overview */}
-            <div className="p-3 bg-white border border-[#18181B]">
-              <div className="flex items-center gap-1.5 font-mono-code text-[11px] font-bold text-[#18181B] mb-2">
-                <Wrench className="w-3.5 h-3.5 text-[#BE185D]" />
-                <span>ACTIVE STUDY SUITE ({enabledTools.length} TOOLS)</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {enabledTools.map((tid) => {
-                  const toolDef = TOOL_REGISTRY.find((t) => t.id === tid);
-                  return (
-                    <span
-                      key={tid}
-                      className="font-mono-code text-[10px] px-2 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#18181B] font-medium"
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {(appendToBank ? [25, 50, 100, 150] : [100, 150, 200, 300]).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setTargetQuestionCount(preset);
+                        setCustomCountInput(String(preset));
+                      }}
+                      className={`py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer ${safeQuestionCount === preset
+                          ? 'bg-[#18181B] border-[#18181B] text-white'
+                          : 'bg-white border-[#D4D4D8] text-[#18181B] hover:border-[#18181B]'
+                        }`}
                     >
-                      {toolDef ? toolDef.name : tid}
-                    </span>
-                  );
-                })}
+                      {appendToBank ? `+${preset} Qs` : `${preset} Qs`}
+                    </button>
+                  ))}
+                  <div className="col-span-2 sm:col-span-1">
+                    <input
+                      id="custom-question-count-input"
+                      type="number"
+                      min={minAllowedQuestions}
+                      max={1000}
+                      step={10}
+                      value={customCountInput}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setCustomCountInput(raw);
+                        const parsed = parseInt(raw, 10);
+                        if (!Number.isNaN(parsed)) {
+                          setTargetQuestionCount(
+                            Math.max(minAllowedQuestions, Math.min(1000, parsed))
+                          );
+                        }
+                      }}
+                      onBlur={() => {
+                        const clamped = Math.max(
+                          minAllowedQuestions,
+                          Math.min(1000, parseInt(customCountInput, 10) || minAllowedQuestions)
+                        );
+                        setTargetQuestionCount(clamped);
+                        setCustomCountInput(String(clamped));
+                      }}
+                      placeholder={`Custom (≥${minAllowedQuestions})`}
+                      className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
+                      title={`Enter custom question count (minimum ${minAllowedQuestions})`}
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-[#52525B]">
+                  Uses <strong>Stratified Full-Syllabus Sampling</strong> so every uploaded textbook chapter, document, and YouTube lecture is evenly represented across all compilation batches.
+                </p>
               </div>
-            </div>
 
-            {/* Technical Developer Logs (Collapsible) */}
-            <div className="border border-[#18181B] bg-white">
-              <button
-                type="button"
-                onClick={() => setShowCliLogs(!showCliLogs)}
-                className="w-full p-2.5 bg-[#E4E4E7] hover:bg-[#D4D4D8] text-left flex items-center justify-between font-mono-code text-xs font-bold text-[#18181B] cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <Terminal className="w-4 h-4 text-[#BE185D]" />
-                  <span>Technical CLI / Console Logs ({compileLogs.length} events)</span>
+              {/* AI Model Selector & Real-Time Token + Cost Estimator */}
+              <div className="p-4 sm:p-5 bg-white border border-[#18181B] space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4D4D8]">
+                  <div className="flex items-center gap-2">
+                    <Coins className="w-4 h-4 text-[#BE185D]" />
+                    <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                      AI TOKEN & COST ESTIMATE
+                    </span>
+                  </div>
+                  <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D]">
+                    Est. Total: ${costEstimate.totalCostUsd.toFixed(4)} USD
+                  </span>
                 </div>
-                <div className="flex items-center gap-1 text-[11px] text-[#52525B]">
-                  <span>{showCliLogs ? 'Hide Logs' : 'Show Logs'}</span>
-                  {showCliLogs ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </div>
-              </button>
 
-              {showCliLogs && (
-                <ScrollArea className="bg-[#18181B] text-[#F4F4F6] font-mono-code text-xs max-h-56 border-t border-[#18181B]">
+                <div>
+                  <label className="block text-xs font-bold text-[#3F3F46] mb-1.5">
+                    OpenRouter AI Model (Search 300+ models or enter custom ID)
+                  </label>
+                  <ModelPicker
+                    value={selectedModel}
+                    onChange={(id, cat) => {
+                      setSelectedModel(id);
+                      setModelCatalog(cat);
+                    }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono-code text-xs">
+                  <div className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8]">
+                    <span className="text-[10px] text-[#52525B] block">
+                      EST. INPUT TOKENS
+                    </span>
+                    <span className="font-bold text-[#18181B] tabular-nums">
+                      ~{costEstimate.inputTokens.toLocaleString()}
+                    </span>
+                    <span className="text-[10px] text-[#52525B] block mt-0.5">
+                      ${costEstimate.inputCostUsd.toFixed(5)} ({costEstimate.batchCount} batches)
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8]">
+                    <span className="text-[10px] text-[#52525B] block">
+                      EST. OUTPUT TOKENS
+                    </span>
+                    <span className="font-bold text-[#18181B] tabular-nums">
+                      ~{costEstimate.outputTokens.toLocaleString()}
+                    </span>
+                    <span className="text-[10px] text-[#52525B] block mt-0.5">
+                      ${costEstimate.outputCostUsd.toFixed(5)} ({safeQuestionCount} Qs + steps)
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 bg-[#FDF2F8] border border-[#BE185D]">
+                    <span className="text-[10px] text-[#BE185D] font-bold block">
+                      TOTAL TOKENS & COST
+                    </span>
+                    <span className="font-bold text-[#18181B] tabular-nums">
+                      ~{costEstimate.totalTokens.toLocaleString()} tok
+                    </span>
+                    <span className="text-[10px] text-[#BE185D] font-bold block mt-0.5">
+                      ${costEstimate.totalCostUsd.toFixed(4)} USD one-time
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-xs text-[#52525B] leading-relaxed">
+                  AI is only called once to build this {safeQuestionCount}-question bank. All exam sessions, randomized retries, and parametric number mutations run 100% offline in your browser at <strong>$0.00</strong> cost.
+                </p>
+              </div>
+
+              {errorMsg && (
+                <div className="p-3 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#B91C1C] flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
+              {compileLogs.length > 0 && (
+                <ScrollArea className="bg-[#18181B] text-[#F4F4F6] font-mono-code text-xs max-h-40">
                   <div className="p-3 space-y-1">
                     {compileLogs.map((log, i) => (
                       <div key={i} className="flex items-start gap-1.5">
                         <CheckCircle2 className="w-3.5 h-3.5 text-[#4ADE80] shrink-0 mt-0.5" />
-                        <span className="leading-relaxed">{log}</span>
+                        <span>{log}</span>
                       </div>
                     ))}
                   </div>
                 </ScrollArea>
               )}
             </div>
-          </div>
-        ) : (
-        <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
-          <div className="pb-5 sm:pb-6 border-b border-[#D4D4D8]">
-            <h2 className="font-serif-exam text-lg sm:text-xl font-bold text-[#18181B] flex items-center gap-2">
-              <Sliders className="w-5 h-5 text-[#BE185D]" />
-              Choose question types
-            </h2>
-            <p className="text-sm text-[#3F3F46]">Step 2 of 2.</p>
-          </div>
+          )}
 
-          {/* Explicit Question Type Checkboxes */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-mono-code text-xs font-bold text-[#18181B]">
-                Question types ({selectedTypes.length} selected)
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedTypes(QUESTION_TYPE_OPTIONS.map((o) => o.id))
-                }
-                className="font-mono-code text-xs text-[#BE185D] hover:underline cursor-pointer"
-              >
-                Select all
-              </button>
-            </div>
-
-            <div className="divide-y divide-[#D4D4D8] border border-[#18181B] bg-white">
-              {QUESTION_TYPE_OPTIONS.map((opt) => {
-                const active = selectedTypes.includes(opt.id);
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => toggleQuestionType(opt.id)}
-                    className={`w-full text-left p-3 flex items-start gap-3 transition-colors cursor-pointer ${
-                      active ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
-                    }`}
-                  >
-                    <div className="mt-0.5 text-[#BE185D]">
-                      {active ? (
-                        <CheckSquare className="w-4 h-4" />
-                      ) : (
-                        <Square className="w-4 h-4 text-[#52525B]" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="font-bold text-sm text-[#18181B]">
-                          {opt.label}
-                        </span>
-                        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46]">
-                          {opt.badge}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#3F3F46] mt-0.5 leading-snug">
-                        {opt.desc}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Modular AI Toolbelt & Pedagogical Suite Selector (src/tools/registry.ts) */}
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Wrench className="w-4 h-4 text-[#BE185D]" />
-                <span className="font-mono-code text-xs font-bold text-[#18181B]">
-                  MODULAR AI TOOLBELT ({enabledTools.length} OF {TOOL_REGISTRY.length} ACTIVE)
-                </span>
-              </div>
-              <div className="flex items-center gap-2 font-mono-code text-xs">
-                <button
-                  type="button"
-                  onClick={handleSetAutoTools}
-                  className={`px-2 py-0.5 border font-bold cursor-pointer ${
-                    toolOrchestrationMode === 'auto'
-                      ? 'bg-[#18181B] border-[#18181B] text-white'
-                      : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
-                  }`}
-                >
-                  Auto-Orchestrate
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setToolOrchestrationMode('manual');
-                    setEnabledTools(ALL_TOOL_IDS);
-                  }}
-                  className="text-[#BE185D] hover:underline cursor-pointer"
-                >
-                  Enable all 8
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {TOOL_REGISTRY.map((tool) => {
-                const isChecked = enabledTools.includes(tool.id);
-                return (
-                  <button
-                    key={tool.id}
-                    type="button"
-                    role="switch"
-                    aria-checked={isChecked}
-                    onClick={() => toggleToolId(tool.id)}
-                    className={`p-3 border text-left flex items-start gap-2.5 transition-colors cursor-pointer ${
-                      isChecked
-                        ? 'bg-white border-[#18181B]'
-                        : 'bg-[#E4E4E7]/60 border-[#D4D4D8] opacity-75'
-                    }`}
-                  >
-                    <div className="mt-0.5 text-[#BE185D] shrink-0">
-                      {isChecked ? (
-                        <CheckSquare className="w-4 h-4" />
-                      ) : (
-                        <Square className="w-4 h-4 text-[#52525B]" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="font-bold text-xs text-[#18181B]">
-                          {tool.name}
-                        </span>
-                        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
-                          {tool.badge}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#3F3F46] mt-1 leading-snug">
-                        {tool.description}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Output Language & Difficulty Custom Dropdowns */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-bold text-[#18181B] mb-2 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-[#BE185D]" />
-                Explanation language
-              </label>
-              <CustomSelect
-                id="compiler-lang-select"
-                value={outputLanguage}
-                onChange={(val) => setOutputLanguage(val as OutputLanguage)}
-                options={[
-                  {
-                    value: 'bilingual',
-                    label: 'Bilingual (English + Myanmar)'
-                  },
-                  {
-                    value: 'en',
-                    label: 'Academic English Only'
-                  },
-                  {
-                    value: 'my',
-                    label: 'Myanmar Unicode (မြန်မာဘာသာ)'
-                  }
-                ]}
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-bold text-[#18181B] mb-2 flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-[#BE185D]" />
-                Difficulty
-              </label>
-              <CustomSelect
-                id="compiler-difficulty-select"
-                value={difficulty}
-                onChange={(val) =>
-                  setDifficulty(val as DifficultyLevel | 'mixed')
-                }
-                options={[
-                  {
-                    value: 'mixed',
-                    label: 'Balanced Final Exam Mix'
-                  },
-                  {
-                    value: 'exam_level',
-                    label: 'Standard Final Exam Rigor'
-                  },
-                  {
-                    value: 'challenging',
-                    label: 'Advanced / Challenging Derivations'
-                  },
-                  {
-                    value: 'foundation',
-                    label: 'Foundation Concept Check'
-                  }
-                ]}
-              />
-            </div>
-          </div>
-
-          {/* Online Past Exam Web Search & Blend Ratio Control */}
-          <div className="p-4 bg-white border border-[#18181B] space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setEnableWebSearch((v) => !v)}
-                className="flex items-center gap-2.5 text-left cursor-pointer"
-              >
-                <div className="text-[#BE185D]">
-                  {enableWebSearch ? (
-                    <CheckSquare className="w-4 h-4" />
-                  ) : (
-                    <Square className="w-4 h-4 text-[#52525B]" />
-                  )}
-                </div>
-                <span className="font-bold text-sm text-[#18181B]">
-                  Online Past Exam Web Search Integration
-                </span>
-              </button>
-              <span
-                className={`font-mono-code text-[10px] font-bold px-2 py-0.5 border ${
-                  enableWebSearch
-                    ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
-                    : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
-                }`}
-              >
-                {enableWebSearch
-                  ? `ACTIVE (${pastExamBlendRatio}% PAST PAPER BLEND)`
-                  : 'OFF (SYLLABUS NOTES ONLY)'}
-              </span>
-            </div>
-
-            {enableWebSearch && (
-              <div className="pt-2 border-t border-[#D4D4D8] space-y-2.5">
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { ratio: 30, label: '30% Past Papers', sub: '70% Your Notes' },
-                    { ratio: 50, label: '50% Hybrid Mix', sub: 'Balanced Exam' },
-                    { ratio: 70, label: '70% Past Papers', sub: 'Past Exam Heavy' }
-                  ].map((opt) => (
-                    <button
-                      key={opt.ratio}
-                      type="button"
-                      onClick={() => setPastExamBlendRatio(opt.ratio)}
-                      className={`p-2 border text-left cursor-pointer ${
-                        pastExamBlendRatio === opt.ratio
-                          ? 'bg-[#FDF2F8] border-[#BE185D] text-[#18181B]'
-                          : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
-                      }`}
-                    >
-                      <span className="font-mono-code text-xs font-bold block">
-                        {opt.label}
-                      </span>
-                      <span className="text-[11px] text-[#52525B] block">
-                        {opt.sub}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <p className="text-xs text-[#52525B]">
-                  Runs 1 pre-compilation web research pass across university problem archives, then blends past-paper patterns into all {costEstimate.batchCount} compilation batches.
-                </p>
-              </div>
+          <div className="p-4 sm:p-8 border-t border-[#D4D4D8] bg-[#E4E4E7]">
+            <button
+              type="button"
+              disabled={isCompiling}
+              onClick={handleCompileBank}
+              className="w-full py-3 px-5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-85 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            >
+              {isCompiling ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <span>
+                    Compiling Question Bank ({progressPercent}%)… Please wait
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4" />
+                  {appendToBank
+                    ? `Append +${safeQuestionCount} questions to ${appendToBank.code}`
+                    : 'Create question bank'}
+                </>
+              )}
+            </button>
+            {isCompiling && (
+              <p className="text-[11px] text-center text-[#71717A] mt-2 font-mono-code">
+                Please do not close or navigate away from this tab while AI compiles your questions.
+              </p>
             )}
           </div>
-
-          {/* Question Bank Size (Minimum 100 for new banks, Minimum 25 when expanding) */}
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label
-                htmlFor="custom-question-count-input"
-                className="text-sm font-bold text-[#18181B]"
-              >
-                {appendToBank
-                  ? `Additional questions to append (minimum ${minAllowedQuestions})`
-                  : `Total questions to generate (minimum ${minAllowedQuestions})`}
-              </label>
-              <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D]">
-                {safeQuestionCount} questions
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {(appendToBank ? [25, 50, 100, 150] : [100, 150, 200, 300]).map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => {
-                    setTargetQuestionCount(preset);
-                    setCustomCountInput(String(preset));
-                  }}
-                  className={`py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer ${
-                    safeQuestionCount === preset
-                      ? 'bg-[#18181B] border-[#18181B] text-white'
-                      : 'bg-white border-[#D4D4D8] text-[#18181B] hover:border-[#18181B]'
-                  }`}
-                >
-                  {appendToBank ? `+${preset} Qs` : `${preset} Qs`}
-                </button>
-              ))}
-              <div className="col-span-2 sm:col-span-1">
-                <input
-                  id="custom-question-count-input"
-                  type="number"
-                  min={minAllowedQuestions}
-                  max={1000}
-                  step={10}
-                  value={customCountInput}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    setCustomCountInput(raw);
-                    const parsed = parseInt(raw, 10);
-                    if (!Number.isNaN(parsed)) {
-                      setTargetQuestionCount(
-                        Math.max(minAllowedQuestions, Math.min(1000, parsed))
-                      );
-                    }
-                  }}
-                  onBlur={() => {
-                    const clamped = Math.max(
-                      minAllowedQuestions,
-                      Math.min(1000, parseInt(customCountInput, 10) || minAllowedQuestions)
-                    );
-                    setTargetQuestionCount(clamped);
-                    setCustomCountInput(String(clamped));
-                  }}
-                  placeholder={`Custom (≥${minAllowedQuestions})`}
-                  className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
-                  title={`Enter custom question count (minimum ${minAllowedQuestions})`}
-                />
-              </div>
-            </div>
-            <p className="text-xs text-[#52525B]">
-              Uses <strong>Stratified Full-Syllabus Sampling</strong> so every uploaded textbook chapter, document, and YouTube lecture is evenly represented across all compilation batches.
-            </p>
-          </div>
-
-          {/* AI Model Selector & Real-Time Token + Cost Estimator */}
-          <div className="p-4 sm:p-5 bg-white border border-[#18181B] space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4D4D8]">
-              <div className="flex items-center gap-2">
-                <Coins className="w-4 h-4 text-[#BE185D]" />
-                <span className="font-mono-code text-xs font-bold text-[#18181B]">
-                  AI TOKEN & COST ESTIMATE
-                </span>
-              </div>
-              <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D]">
-                Est. Total: ${costEstimate.totalCostUsd.toFixed(4)} USD
-              </span>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#3F3F46] mb-1.5">
-                OpenRouter AI Model (Search 300+ models or enter custom ID)
-              </label>
-              <ModelPicker
-                value={selectedModel}
-                onChange={(id, cat) => {
-                  setSelectedModel(id);
-                  setModelCatalog(cat);
-                }}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono-code text-xs">
-              <div className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8]">
-                <span className="text-[10px] text-[#52525B] block">
-                  EST. INPUT TOKENS
-                </span>
-                <span className="font-bold text-[#18181B] tabular-nums">
-                  ~{costEstimate.inputTokens.toLocaleString()}
-                </span>
-                <span className="text-[10px] text-[#52525B] block mt-0.5">
-                  ${costEstimate.inputCostUsd.toFixed(5)} ({costEstimate.batchCount} batches)
-                </span>
-              </div>
-
-              <div className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8]">
-                <span className="text-[10px] text-[#52525B] block">
-                  EST. OUTPUT TOKENS
-                </span>
-                <span className="font-bold text-[#18181B] tabular-nums">
-                  ~{costEstimate.outputTokens.toLocaleString()}
-                </span>
-                <span className="text-[10px] text-[#52525B] block mt-0.5">
-                  ${costEstimate.outputCostUsd.toFixed(5)} ({safeQuestionCount} Qs + steps)
-                </span>
-              </div>
-
-              <div className="p-2.5 bg-[#FDF2F8] border border-[#BE185D]">
-                <span className="text-[10px] text-[#BE185D] font-bold block">
-                  TOTAL TOKENS & COST
-                </span>
-                <span className="font-bold text-[#18181B] tabular-nums">
-                  ~{costEstimate.totalTokens.toLocaleString()} tok
-                </span>
-                <span className="text-[10px] text-[#BE185D] font-bold block mt-0.5">
-                  ${costEstimate.totalCostUsd.toFixed(4)} USD one-time
-                </span>
-              </div>
-            </div>
-
-            <p className="text-xs text-[#52525B] leading-relaxed">
-              AI is only called once to build this {safeQuestionCount}-question bank. All exam sessions, randomized retries, and parametric number mutations run 100% offline in your browser at <strong>$0.00</strong> cost.
-            </p>
-          </div>
-
-          {errorMsg && (
-            <div className="p-3 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#B91C1C] flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {compileLogs.length > 0 && (
-            <ScrollArea className="bg-[#18181B] text-[#F4F4F6] font-mono-code text-xs max-h-40">
-              <div className="p-3 space-y-1">
-                {compileLogs.map((log, i) => (
-                  <div key={i} className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#4ADE80] shrink-0 mt-0.5" />
-                    <span>{log}</span>
-                  </div>
-                ))}
-              </div>
-            </ScrollArea>
-          )}
         </div>
-        )}
-
-        <div className="p-4 sm:p-8 border-t border-[#D4D4D8] bg-[#E4E4E7]">
-          <button
-            type="button"
-            disabled={isCompiling}
-            onClick={handleCompileBank}
-            className="w-full py-3 px-5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-85 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-          >
-            {isCompiling ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                <span>
-                  Compiling Question Bank ({progressPercent}%)… Please wait
-                </span>
-              </>
-            ) : (
-              <>
-                <Play className="w-4 h-4" />
-                {appendToBank
-                  ? `Append +${safeQuestionCount} questions to ${appendToBank.code}`
-                  : 'Create question bank'}
-              </>
-            )}
-          </button>
-          {isCompiling && (
-            <p className="text-[11px] text-center text-[#71717A] mt-2 font-mono-code">
-              Please do not close or navigate away from this tab while AI compiles your questions.
-            </p>
-          )}
-        </div>
-      </div>
       </div>
     </div>
   );
