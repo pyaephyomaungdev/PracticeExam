@@ -135,15 +135,32 @@ export function parseHtmlContent(rawHtml: string): {
 export const SUPPORTED_STUDY_EXTENSIONS = new Set([
   'pdf',
   'docx',
+  'doc',
   'html',
   'htm',
+  'xhtml',
   'md',
   'markdown',
+  'mdown',
+  'markdn',
   'txt',
+  'text',
+  'tex',
+  'latex',
+  'rtf',
+  'rst',
+  'adoc',
+  'asciidoc',
+  'json',
+  'csv',
+  'tsv',
+  'xml',
   'png',
   'jpg',
   'jpeg',
-  'webp'
+  'webp',
+  'gif',
+  'svg'
 ]);
 
 export function filterSupportedStudyFiles(files: File[] | FileList): File[] {
@@ -157,12 +174,24 @@ export function filterSupportedStudyFiles(files: File[] | FileList): File[] {
       name.startsWith('~') ||
       name.startsWith('._') ||
       name === 'Thumbs.db' ||
-      name === 'desktop.ini'
+      name === 'desktop.ini' ||
+      name === '.DS_Store'
     ) {
       continue;
     }
+    // Skip zero-byte files that cannot be parsed
+    if (f.size === 0) {
+      continue;
+    }
     const ext = name.split('.').pop()?.toLowerCase() || '';
-    if (SUPPORTED_STUDY_EXTENSIONS.has(ext) || f.type.startsWith('image/')) {
+    if (
+      SUPPORTED_STUDY_EXTENSIONS.has(ext) ||
+      f.type.startsWith('image/') ||
+      f.type.startsWith('text/') ||
+      f.type === 'application/pdf' ||
+      f.type === 'application/json' ||
+      f.type.includes('wordprocessingml')
+    ) {
       result.push(f);
     }
   }
@@ -186,6 +215,7 @@ export async function extractFilesFromDataTransfer(
         entry.file(resolve, reject);
       });
       const relativePath = currentPath ? `${currentPath}/${file.name}` : file.name;
+      (file as any).customRelativePath = relativePath;
       try {
         Object.defineProperty(file, 'webkitRelativePath', {
           value: relativePath,
@@ -272,6 +302,7 @@ export async function pickDirectoryFilesViaFileSystemAccess(): Promise<{
         if (entry.kind === 'file') {
           const file: File = await entry.getFile();
           const relativePath = `${currentPath}/${file.name}`;
+          (file as any).customRelativePath = relativePath;
           try {
             Object.defineProperty(file, 'webkitRelativePath', {
               value: relativePath,
@@ -300,12 +331,16 @@ export async function parseUploadedFile(
 ): Promise<ParsedSourceMaterial> {
   const ext = file.name.split('.').pop()?.toLowerCase() || '';
   const id = `src-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const relativePath = relativePathOverride || file.webkitRelativePath || file.name;
+  const relativePath =
+    relativePathOverride ||
+    (file as any).customRelativePath ||
+    file.webkitRelativePath ||
+    file.name;
   const folderPath = relativePath.includes('/')
     ? relativePath.substring(0, relativePath.lastIndexOf('/'))
     : undefined;
 
-  if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+  if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)) {
     const dataUrl = await readFileAsDataUrl(file);
     return {
       id,
@@ -424,18 +459,33 @@ export async function parseUploadedFile(
     };
   }
 
-  // Markdown / Plain Text fallback
-  const text = (await file.text()).trim();
-  return {
-    id,
-    fileName: file.name,
-    relativePath,
-    folderPath,
-    fileType: ext === 'md' ? 'markdown' : 'text',
-    extractedText: text,
-    charCount: text.length,
-    youtubeVideoIds: extractYouTubeVideoIds(text)
-  };
+  // Markdown / Plain Text / Code / LaTeX fallback
+  try {
+    const rawText = await file.text();
+    const text = rawText.trim();
+    return {
+      id,
+      fileName: file.name,
+      relativePath,
+      folderPath,
+      fileType: ext === 'md' || ext === 'markdown' || ext === 'mdown' ? 'markdown' : 'text',
+      extractedText: text,
+      charCount: text.length,
+      youtubeVideoIds: extractYouTubeVideoIds(text)
+    };
+  } catch (textErr) {
+    console.warn(`[documentParser] Failed to read ${file.name} as text:`, textErr);
+    return {
+      id,
+      fileName: file.name,
+      relativePath,
+      folderPath,
+      fileType: 'text',
+      extractedText: '',
+      charCount: 0,
+      youtubeVideoIds: []
+    };
+  }
 }
 
 /**
