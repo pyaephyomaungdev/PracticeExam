@@ -26,7 +26,11 @@ import {
   Eye,
   EyeOff,
   Wrench,
-  Link2
+  Link2,
+  Terminal,
+  Loader2,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import {
   db,
@@ -207,6 +211,31 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [compileLogs, setCompileLogs] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  interface CompileProgressState {
+    stage: 'idle' | 'researching' | 'balancing' | 'generating' | 'saving' | 'done';
+    currentBatch: number;
+    totalBatches: number;
+    generatedCount: number;
+    targetCount: number;
+    coveredSourcesCount: number;
+    totalSegmentsCount: number;
+    discoveredWebSourcesCount: number;
+    statusMessage: string;
+  }
+
+  const [compileProgress, setCompileProgress] = useState<CompileProgressState>({
+    stage: 'idle',
+    currentBatch: 0,
+    totalBatches: 1,
+    generatedCount: 0,
+    targetCount: 100,
+    coveredSourcesCount: 0,
+    totalSegmentsCount: 0,
+    discoveredWebSourcesCount: 0,
+    statusMessage: ''
+  });
+  const [showCliLogs, setShowCliLogs] = useState(false);
+
   useEffect(() => {
     getOrCreateSettings().then((s) => {
       if (!appendToBank) {
@@ -230,6 +259,91 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     minAllowedQuestions,
     targetQuestionCount || minAllowedQuestions
   );
+
+  const finalTitle =
+    bankTitle.trim() ||
+    customSearchQuery.trim() ||
+    'Custom Course Final Question Bank';
+
+  const step1Status: 'done' | 'active' | 'pending' =
+    compileProgress.stage === 'balancing'
+      ? 'active'
+      : ['generating', 'saving', 'done'].includes(compileProgress.stage)
+      ? 'done'
+      : 'pending';
+
+  const step2Status: 'done' | 'active' | 'pending' = !enableWebSearch
+    ? 'done'
+    : compileProgress.stage === 'researching'
+    ? 'active'
+    : ['balancing', 'generating', 'saving', 'done'].includes(compileProgress.stage)
+    ? 'done'
+    : 'pending';
+
+  const step3Status: 'done' | 'active' | 'pending' =
+    compileProgress.stage === 'generating'
+      ? 'active'
+      : ['saving', 'done'].includes(compileProgress.stage)
+      ? 'done'
+      : 'pending';
+
+  const step4Status: 'done' | 'active' | 'pending' =
+    compileProgress.stage === 'saving'
+      ? 'active'
+      : compileProgress.stage === 'done'
+      ? 'done'
+      : 'pending';
+
+  const progressPercent = (() => {
+    if (compileProgress.stage === 'done') return 100;
+    if (compileProgress.stage === 'saving') return 96;
+    if (compileProgress.stage === 'researching') return 6;
+    if (compileProgress.stage === 'balancing') return 12;
+    if (compileProgress.stage === 'generating') {
+      const total = compileProgress.targetCount || safeQuestionCount || 100;
+      const questionPortion = (compileProgress.generatedCount / total) * 80;
+      const batchPortion =
+        compileProgress.totalBatches > 0
+          ? ((compileProgress.currentBatch - 1) / compileProgress.totalBatches) * (80 / compileProgress.totalBatches)
+          : 0;
+      return Math.min(95, Math.max(15, Math.round(14 + questionPortion + batchPortion)));
+    }
+    return 0;
+  })();
+
+  const getStep1Description = () => {
+    if (step1Status === 'done') {
+      return `တင်ထားသော စာအုပ်/မှတ်စု ${compileProgress.coveredSourcesCount || parsedFiles.length} ခုမှ အကြောင်းအရာ ${compileProgress.totalSegmentsCount || '3,500+'} ပိုင်းကို batch များအလိုက် ညီမျှစွာ ခွဲဝေပြင်ဆင်ပြီးပါပြီ။`;
+    }
+    return 'တင်ထားသော သင်ရိုးဖိုင်များ၊ စာအုပ်များနှင့် YouTube lecture မှတ်စုများကို မေးခွန်းထုတ်ရန် သင်ရိုးတစ်ခုလုံး လွှမ်းခြုံနိုင်အောင် အချိုးကျ ခွဲဝေပြင်ဆင်နေပါသည်...';
+  };
+
+  const getStep2Description = () => {
+    if (!enableWebSearch) {
+      return 'Online search ပိတ်ထားသဖြင့် တင်ထားသော စာရွက်စာတမ်းမှတ်စုများမှ တိုက်ရိုက် မေးခွန်းထုတ်လုပ်ပါမည်။';
+    }
+    if (step2Status === 'done') {
+      return `အင်တာနက်မှ စာမေးပွဲ မေးခွန်းဟောင်း reference ${compileProgress.discoveredWebSourcesCount || discoveredWebSources.length} ခုကို ရှာဖွေတွေ့ရှိပြီး သင်ရိုးနှင့် ပေါင်းစပ်လိုက်ပါပြီ။`;
+    }
+    return 'အင်တာနက်နှင့် academic index များမှ တက္ကသိုလ်စာမေးပွဲ မေးခွန်းဟောင်းများနှင့် standard format များကို ရှာဖွေလေ့လာနေပါသည်...';
+  };
+
+  const getStep3Description = () => {
+    if (step3Status === 'done') {
+      return `မေးခွန်းပေါင်း ${compileProgress.generatedCount} ခုစလုံးကို အဖြေတွက်ချက်ပုံအဆင့်ဆင့်၊ Formula Cheat Sheet၊ Diagrams များနှင့်တကွ အောင်မြင်စွာ ထုတ်လုပ်ပြီးပါပြီ။`;
+    }
+    if (step3Status === 'active') {
+      return `Batch ${compileProgress.currentBatch}/${compileProgress.totalBatches} ကို ${normalizeOpenRouterModelId(selectedModel)} ဖြင့် ထုတ်လုပ်နေပါသည် (${compileProgress.generatedCount} / ${safeQuestionCount} မေးခွန်း အဆင်သင့်ဖြစ်ပါပြီ)...`;
+    }
+    return `သတ်မှတ်ထားသော မေးခွန်း ${safeQuestionCount} ခုကို အဖြေမှန်စိစစ်ချက်များ၊ ELI5 ရှင်းပြချက်များနှင့်တကွ AI ဖြင့် ထုတ်လုပ်ပါမည်။`;
+  };
+
+  const getStep4Description = () => {
+    if (step4Status === 'done') {
+      return 'မေးခွန်းများအားလုံးကို browser ထဲရှိ offline database (IndexedDB) သို့ အောင်မြင်စွာ သိမ်းဆည်းပြီးပါပြီ။ အင်တာနက်မလိုဘဲ အခမဲ့ အချိန်မရွေး လေ့ကျင့်နိုင်ပါပြီ။';
+    }
+    return 'ထုတ်လုပ်ပြီးသော မေးခွန်းများကို browser ထဲရှိ offline database (IndexedDB) သို့ သိမ်းဆည်းနေပါသည်...';
+  };
 
   const handleUpdatePdfPageRange = (
     fileId: string,
@@ -705,6 +819,21 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       'Custom Course Final Question Bank';
     setIsCompiling(true);
     setCompileLogs(['Initializing Question Bank Compiler Script...']);
+    const batchSize = 10;
+    const plannedBatches = Math.max(1, Math.ceil(safeQuestionCount / batchSize));
+    setCompileProgress({
+      stage: enableWebSearch ? 'researching' : 'balancing',
+      currentBatch: 0,
+      totalBatches: plannedBatches,
+      generatedCount: 0,
+      targetCount: safeQuestionCount,
+      coveredSourcesCount: 0,
+      totalSegmentsCount: 0,
+      discoveredWebSourcesCount: 0,
+      statusMessage: enableWebSearch
+        ? 'Searching online past exam papers and problem banks...'
+        : 'Balancing course syllabus and notes across compilation batches...'
+    });
 
     try {
       const decryptedApiKey = await getDecryptedOpenRouterApiKey();
@@ -747,17 +876,33 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               ...prev,
               `✓ Discovered ${activeWebSources.length} online past-exam reference(s) via ${researchData.searchEngine || 'Web Search'}.`
             ]);
+            setCompileProgress((prev) => ({
+              ...prev,
+              discoveredWebSourcesCount: activeWebSources.length,
+              statusMessage: `Discovered ${activeWebSources.length} past exam reference(s). Balancing curriculum materials...`
+            }));
           }
         } catch {
           setCompileLogs((prev) => [
             ...prev,
             `! Online search timed out; continuing compilation with syllabus material.`
           ]);
+          setCompileProgress((prev) => ({
+            ...prev,
+            statusMessage: 'Online past exam search skipped; proceeding with course notes...'
+          }));
         }
       }
 
-      const batchSize = 25;
+      const batchSize = 10;
       const totalBatches = Math.max(1, Math.ceil(safeQuestionCount / batchSize));
+
+      setCompileProgress((prev) => ({
+        ...prev,
+        stage: 'balancing',
+        totalBatches,
+        statusMessage: 'Stratifying and balancing all course files and lectures evenly across batches...'
+      }));
 
       // Build Stratified Full-Syllabus Chunks across all uploaded textbooks, documents, notes, and YouTube lectures
       const stratifiedInputs: StratifiedSourceInput[] = [
@@ -805,6 +950,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         `Estimated Tokens: ~${costEstimate.totalTokens.toLocaleString()} (${costEstimate.inputTokens.toLocaleString()} in + ${costEstimate.outputTokens.toLocaleString()} out) • Est. Cost: $${costEstimate.totalCostUsd.toFixed(4)} USD`
       ]);
 
+      setCompileProgress((prev) => ({
+        ...prev,
+        stage: 'generating',
+        totalBatches,
+        coveredSourcesCount: stratified.coveredSourcesCount,
+        totalSegmentsCount: stratified.totalSubChunks,
+        statusMessage: `Balanced ${stratified.coveredSourcesCount} source(s) into ${totalBatches} batch(es). Starting question synthesis...`
+      }));
+
       const bankId = appendToBank ? appendToBank.id : `bank-${Date.now()}`;
       const existingBankQuestions = appendToBank
         ? await db.questions.where('bankId').equals(appendToBank.id).toArray()
@@ -841,6 +995,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           ...prev,
           `Compiling Batch ${i + 1}/${totalBatches} (${currentBatchCount} questions${enableWebSearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${normalizedModel}...`
         ]);
+
+        setCompileProgress((prev) => ({
+          ...prev,
+          stage: 'generating',
+          currentBatch: i + 1,
+          statusMessage: `Compiling Batch ${i + 1}/${totalBatches} (${currentBatchCount} questions) via ${normalizedModel}...`
+        }));
 
         const { ok, status, data, error } = await safeFetchJson<any>('/api/generate-questions', {
           method: 'POST',
@@ -958,6 +1119,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           ...prev,
           `✓ Chunk ${i + 1} yielded ${rawList.length} verified questions with step-by-step derivations.`
         ]);
+
+        setCompileProgress((prev) => ({
+          ...prev,
+          generatedCount: compiledQuestions.length,
+          statusMessage: `Batch ${i + 1}/${totalBatches} complete (${compiledQuestions.length}/${safeQuestionCount} questions verified).`
+        }));
       }
 
       const parametricTotal = compiledQuestions.filter((q) => q.type === 'parametric').length;
@@ -1025,6 +1192,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             updatedAt: Date.now()
           };
 
+      setCompileProgress((prev) => ({
+        ...prev,
+        stage: 'saving',
+        statusMessage: `Saving ${compiledQuestions.length} questions, formulas & offline assets to local database...`
+      }));
+
       await db.transaction('rw', db.questionBanks, db.questions, async () => {
         await db.questionBanks.put(newBank);
         await db.questions.bulkPut(compiledQuestions);
@@ -1035,11 +1208,18 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         `COMPLETE: Saved ${compiledQuestions.length} questions (${parametricTotal} parametric, ${pastExamTotal} past-paper grounded) to local IndexedDB.`
       ]);
 
+      setCompileProgress((prev) => ({
+        ...prev,
+        stage: 'done',
+        statusMessage: `Complete! All ${compiledQuestions.length} questions ready for offline practice.`
+      }));
+
       setTimeout(() => {
         onBankCreated(bankId);
       }, 700);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Batch generation failed.');
+      setCompileProgress((prev) => ({ ...prev, stage: 'idle' }));
     } finally {
       setIsCompiling(false);
     }
@@ -1047,7 +1227,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
   return (
     <div className="max-w-2xl mx-auto space-y-4">
-      <button type="button" onClick={step === 1 ? onCancel : () => setStep(1)} className="text-sm text-[#3F3F46] hover:text-[#18181B] cursor-pointer">
+      <button
+        type="button"
+        disabled={isCompiling}
+        onClick={step === 1 ? onCancel : () => setStep(1)}
+        className={`text-sm text-[#3F3F46] hover:text-[#18181B] cursor-pointer transition-opacity ${
+          isCompiling ? 'opacity-0 pointer-events-none' : ''
+        }`}
+      >
         ← {step === 1 ? 'Cancel' : 'Back to materials'}
       </button>
       <div className="border border-[#18181B] bg-white">
@@ -1712,6 +1899,283 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
       {/* Right Column: Script Configuration & Question Type Selection (5 cols) */}
       <div className={`${step === 2 ? 'flex' : 'hidden'} flex-col justify-between bg-[#F4F4F6]`}>
+        {isCompiling ? (
+          <div className="p-4 sm:p-8 space-y-6">
+            {/* Header */}
+            <div className="pb-5 border-b border-[#D4D4D8]">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <span className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] flex items-center gap-1.5 uppercase tracking-wide">
+                  <Sparkles className="w-3.5 h-3.5 animate-spin" />
+                  Compilation in Progress • လုပ်ဆောင်နေပါသည်
+                </span>
+                <span className="font-mono-code text-xs text-[#52525B]">
+                  {compileProgress.stage === 'done'
+                    ? 'Completed'
+                    : `Batch ${Math.max(1, compileProgress.currentBatch)} of ${compileProgress.totalBatches}`}
+                </span>
+              </div>
+              <h2 className="font-serif-exam text-xl sm:text-2xl font-bold text-[#18181B]">
+                {finalTitle}
+              </h2>
+              <p className="text-sm text-[#3F3F46] mt-1 leading-relaxed">
+                AI မှ သင်ရိုးညွှန်းတမ်းနှင့် အချက်အလက်များကို အခြေခံ၍ စာမေးပွဲ မေးခွန်းများ စုစည်းထုတ်လုပ်နေပါသည်။ ခေတ္တစောင့်ဆိုင်းပေးပါ။
+              </p>
+            </div>
+
+            {/* Primary Overall Progress Bar Card */}
+            <div className="p-4 bg-white border border-[#18181B] space-y-3">
+              <div className="flex items-center justify-between font-mono-code text-xs">
+                <span className="font-bold text-[#18181B] flex items-center gap-1.5 min-w-0">
+                  <Loader2 className="w-3.5 h-3.5 text-[#BE185D] animate-spin shrink-0" />
+                  <span className="truncate">{compileProgress.statusMessage || 'Preparing compilation script...'}</span>
+                </span>
+                <span className="font-bold text-[#BE185D] tabular-nums text-sm shrink-0 ml-2">
+                  {progressPercent}%
+                </span>
+              </div>
+
+              {/* Progress track & bar */}
+              <div className="w-full h-3 bg-[#E4E4E7] border border-[#18181B] overflow-hidden">
+                <div
+                  className="h-full bg-[#BE185D] transition-all duration-500 ease-out"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px] text-[#52525B]">
+                <span>
+                  Generated: <strong className="text-[#18181B]">{compileProgress.generatedCount}</strong> / {safeQuestionCount} Questions Ready
+                </span>
+                <span>
+                  Active Model: <strong className="text-[#18181B]">{normalizeOpenRouterModelId(selectedModel)}</strong>
+                </span>
+              </div>
+            </div>
+
+            {/* Step-by-Step Progress Pipeline */}
+            <div className="space-y-3">
+              <span className="font-mono-code text-xs font-bold text-[#18181B] block uppercase tracking-wide">
+                Compilation Pipeline (အဆင့်ဆင့် ဆောင်ရွက်ချက်များ)
+              </span>
+
+              {/* Step 1: Materials & Syllabus Balancing */}
+              <div className={`p-3.5 border transition-all ${
+                step1Status === 'active'
+                  ? 'bg-[#FDF2F8] border-[#BE185D]'
+                  : step1Status === 'done'
+                  ? 'bg-white border-[#18181B]'
+                  : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-75'
+              }`}>
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 shrink-0">
+                    {step1Status === 'done' ? (
+                      <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
+                    ) : step1Status === 'active' ? (
+                      <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
+                    ) : (
+                      <div className="w-5 h-5 border border-[#A1A1AA] text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">1</div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-bold text-sm text-[#18181B]">
+                        1. သင်ရိုးနှင့် မှတ်စုများ စစ်ဆေးစုစည်းခြင်း (Syllabus & Material Balancing)
+                      </h4>
+                      <span className={`font-mono-code text-[10px] px-1.5 py-0.5 border ${
+                        step1Status === 'done'
+                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                          : step1Status === 'active'
+                          ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D]'
+                          : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                      }`}>
+                        {step1Status === 'done' ? '✓ Balanced' : step1Status === 'active' ? 'Balancing...' : 'Pending'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
+                      {getStep1Description()}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Step 2: Past Exam Papers Research */}
+              <div className={`p-3.5 border transition-all ${
+                step2Status === 'active'
+                  ? 'bg-[#FDF2F8] border-[#BE185D]'
+                  : step2Status === 'done'
+                  ? 'bg-white border-[#18181B]'
+                  : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-75'
+              }`}>
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 shrink-0">
+                    {step2Status === 'done' ? (
+                      <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
+                    ) : step2Status === 'active' ? (
+                      <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
+                    ) : (
+                      <div className="w-5 h-5 border border-[#A1A1AA] text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">2</div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-bold text-sm text-[#18181B]">
+                        2. ယခင်နှစ် မေးခွန်းဟောင်းများ ရှာဖွေပေါင်းစပ်ခြင်း (Past Exam Grounding)
+                      </h4>
+                      <span className={`font-mono-code text-[10px] px-1.5 py-0.5 border ${
+                        step2Status === 'done'
+                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                          : step2Status === 'active'
+                          ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D]'
+                          : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                      }`}>
+                        {!enableWebSearch ? 'Direct Syllabus' : step2Status === 'done' ? '✓ Grounded' : step2Status === 'active' ? 'Searching...' : 'Pending'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
+                      {getStep2Description()}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Step 3: AI Question Synthesis & Verification */}
+              <div className={`p-3.5 border transition-all ${
+                step3Status === 'active'
+                  ? 'bg-[#FDF2F8] border-[#BE185D]'
+                  : step3Status === 'done'
+                  ? 'bg-white border-[#18181B]'
+                  : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-75'
+              }`}>
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 shrink-0">
+                    {step3Status === 'done' ? (
+                      <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
+                    ) : step3Status === 'active' ? (
+                      <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
+                    ) : (
+                      <div className="w-5 h-5 border border-[#A1A1AA] text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">3</div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-bold text-sm text-[#18181B]">
+                        3. AI မေးခွန်းနှင့် အဖြေအဆင့်ဆင့် ထုတ်လုပ်ခြင်း (AI Question Synthesis & Verification)
+                      </h4>
+                      <span className={`font-mono-code text-[10px] px-1.5 py-0.5 border ${
+                        step3Status === 'done'
+                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                          : step3Status === 'active'
+                          ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]'
+                          : 'bg-white border-[#D4D4D8] text-[#52525B]'
+                      }`}>
+                        {step3Status === 'done'
+                          ? 'Done'
+                          : step3Status === 'active'
+                          ? `Batch ${compileProgress.currentBatch}/${compileProgress.totalBatches}`
+                          : 'Pending'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
+                      {getStep3Description()}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Step 4: Offline Bank Indexing */}
+              <div className={`p-3.5 border transition-all ${
+                step4Status === 'active'
+                  ? 'bg-[#FDF2F8] border-[#BE185D]'
+                  : step4Status === 'done'
+                  ? 'bg-white border-[#18181B]'
+                  : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-75'
+              }`}>
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 shrink-0">
+                    {step4Status === 'done' ? (
+                      <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
+                    ) : step4Status === 'active' ? (
+                      <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
+                    ) : (
+                      <div className="w-5 h-5 border border-[#A1A1AA] text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">4</div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-bold text-sm text-[#18181B]">
+                        4. Offline စာမေးပွဲစနစ်ထဲသို့ သိမ်းဆည်းခြင်း (Offline Library Indexing)
+                      </h4>
+                      <span className={`font-mono-code text-[10px] px-1.5 py-0.5 border ${
+                        step4Status === 'done'
+                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                          : step4Status === 'active'
+                          ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D]'
+                          : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                      }`}>
+                        {step4Status === 'done' ? '✓ Saved' : step4Status === 'active' ? 'Saving...' : 'Pending'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
+                      {getStep4Description()}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Active Study Tools Overview */}
+            <div className="p-3 bg-white border border-[#18181B]">
+              <div className="flex items-center gap-1.5 font-mono-code text-[11px] font-bold text-[#18181B] mb-2">
+                <Wrench className="w-3.5 h-3.5 text-[#BE185D]" />
+                <span>ACTIVE STUDY SUITE ({enabledTools.length} TOOLS)</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {enabledTools.map((tid) => {
+                  const toolDef = TOOL_REGISTRY.find((t) => t.id === tid);
+                  return (
+                    <span
+                      key={tid}
+                      className="font-mono-code text-[10px] px-2 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#18181B] font-medium"
+                    >
+                      {toolDef ? toolDef.name : tid}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Technical Developer Logs (Collapsible) */}
+            <div className="border border-[#18181B] bg-white">
+              <button
+                type="button"
+                onClick={() => setShowCliLogs(!showCliLogs)}
+                className="w-full p-2.5 bg-[#E4E4E7] hover:bg-[#D4D4D8] text-left flex items-center justify-between font-mono-code text-xs font-bold text-[#18181B] cursor-pointer"
+              >
+                <div className="flex items-center gap-2">
+                  <Terminal className="w-4 h-4 text-[#BE185D]" />
+                  <span>Technical CLI / Console Logs ({compileLogs.length} events)</span>
+                </div>
+                <div className="flex items-center gap-1 text-[11px] text-[#52525B]">
+                  <span>{showCliLogs ? 'Hide Logs' : 'Show Logs'}</span>
+                  {showCliLogs ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </div>
+              </button>
+
+              {showCliLogs && (
+                <ScrollArea className="bg-[#18181B] text-[#F4F4F6] font-mono-code text-xs max-h-56 border-t border-[#18181B]">
+                  <div className="p-3 space-y-1">
+                    {compileLogs.map((log, i) => (
+                      <div key={i} className="flex items-start gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#4ADE80] shrink-0 mt-0.5" />
+                        <span className="leading-relaxed">{log}</span>
+                      </div>
+                    ))}
+                  </div>
+                </ScrollArea>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
           <div className="pb-5 sm:pb-6 border-b border-[#D4D4D8]">
             <h2 className="font-serif-exam text-lg sm:text-xl font-bold text-[#18181B] flex items-center gap-2">
@@ -2140,18 +2604,21 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             </ScrollArea>
           )}
         </div>
+        )}
 
         <div className="p-4 sm:p-8 border-t border-[#D4D4D8] bg-[#E4E4E7]">
           <button
             type="button"
             disabled={isCompiling}
             onClick={handleCompileBank}
-            className="w-full py-3 px-5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full py-3 px-5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-85 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
           >
             {isCompiling ? (
               <>
-                <Sparkles className="w-4 h-4 animate-spin" />
-                {appendToBank ? 'Appending to bank…' : 'Creating…'}
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span>
+                  Compiling Question Bank ({progressPercent}%)… Please wait
+                </span>
               </>
             ) : (
               <>
@@ -2162,6 +2629,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               </>
             )}
           </button>
+          {isCompiling && (
+            <p className="text-[11px] text-center text-[#71717A] mt-2 font-mono-code">
+              Please do not close or navigate away from this tab while AI compiles your questions.
+            </p>
+          )}
         </div>
       </div>
       </div>

@@ -250,8 +250,8 @@ export function estimateBankCompilationCost(params: {
   const imageTokens = params.imageCount * 900;
   const sourceTokens = rawTextTokens + imageTokens;
 
-  // Number of batch calls (25 questions per batch chunk)
-  const batchCount = Math.max(1, Math.ceil(safeQuestions / 25));
+  // Number of batch calls (10 questions per batch chunk to prevent JSON output truncation)
+  const batchCount = Math.max(1, Math.ceil(safeQuestions / 10));
   const systemPromptTokensPerBatch = 480;
 
   // Single pre-compilation web research pass ("Search Once, Compile Batches")

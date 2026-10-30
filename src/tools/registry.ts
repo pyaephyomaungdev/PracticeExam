@@ -57,7 +57,7 @@ export const TOOL_REGISTRY: ToolCatalogEntry[] = [
   },
   {
     id: 'interactive_playground',
-    name: 'Gemini Canvas Interactive Playground',
+    name: 'Canvas Interactive Playground',
     badge: 'LIVE SLIDER SANDBOX',
     category: 'visual_interactive',
     description:
