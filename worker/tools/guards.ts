@@ -1,0 +1,514 @@
+import type { GenerateRequest, ResearchPastExamsRequest, ToolId, WebSearchSource } from './types';
+
+/* -------------------------------------------------------------------------- */
+/* Errors                                                                     */
+/* -------------------------------------------------------------------------- */
+
+export class HttpError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Model allowlist                                                            */
+/* -------------------------------------------------------------------------- */
+
+export function parseAllowedModels(envValue: string | undefined, defaults: readonly string[]): string[] {
+  const fromEnv = (envValue || '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  return fromEnv.length > 0 ? fromEnv : [...defaults];
+}
+
+export function isModelAllowed(model: string, allowed: readonly string[]): boolean {
+  return allowed.includes(model);
+}
+
+export function modelNotAllowedMessage(allowed: readonly string[]): string {
+  return `This model needs your own OpenRouter key. Models available with the shared key: ${allowed.join(', ')}.`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Rate limiting                                                              */
+/* -------------------------------------------------------------------------- */
+
+export interface RateLimiterBinding {
+  limit(opts: { key: string }): Promise<{ success: boolean }>;
+}
+
+export interface RateLimitContext {
+  req: { header(name: string): string | undefined };
+  env?: { RATE_LIMITER?: RateLimiterBinding } | undefined;
+}
+
+export interface RateLimitOptions {
+  max: number;
+  windowMs: number;
+  /**
+   * Set to `false` to skip the check (e.g. the caller is using their own API key).
+   * Defaults to enforcing the limit.
+   */
+  shared?: boolean;
+}
+
+export interface RateLimitRecord {
+  count: number;
+  resetAt: number;
+}
+
+export const RATE_LIMIT_PURGE_THRESHOLD = 500;
+
+const memoryStore = new Map<string, RateLimitRecord>();
+
+export function getClientKey(c: Pick<RateLimitContext, 'req'>): string {
+  const cf = c.req.header('CF-Connecting-IP')?.trim();
+  if (cf) return cf;
+  const forwarded = c.req.header('X-Forwarded-For')?.split(',')[0]?.trim();
+  if (forwarded) return forwarded;
+  return 'local';
+}
+
+/**
+ * Pure fixed-window counter. Mutates `store`; returns whether the hit is allowed and,
+ * when it is not, how many seconds remain until the window resets.
+ */
+export function consumeRateLimit(
+  store: Map<string, RateLimitRecord>,
+  key: string,
+  max: number,
+  windowMs: number,
+  now: number
+): { allowed: boolean; retryAfterSec: number } {
+  if (store.size > RATE_LIMIT_PURGE_THRESHOLD) {
+    for (const [k, rec] of store) {
+      if (rec.resetAt <= now) store.delete(k);
+    }
+  }
+
+  const record = store.get(key);
+  if (!record || record.resetAt <= now) {
+    store.set(key, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (record.count >= max) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((record.resetAt - now) / 1000)) };
+  }
+  record.count += 1;
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export function rateLimitMessage(bucket: string, max: number, windowMs: number): string {
+  const hours = windowMs / 3600_000;
+  const windowLabel = hours >= 1 ? `${hours} hour${hours === 1 ? '' : 's'}` : `${Math.round(windowMs / 1000)} seconds`;
+  return `Rate limit reached for ${bucket} (${max} requests per ${windowLabel}). Please try again later.`;
+}
+
+/**
+ * Returns a 429 `Response` when the caller is over the limit, otherwise `null`.
+ *
+ * Uses the Cloudflare Workers rate-limit binding (`RATE_LIMITER`) when present. That binding
+ * has its own fixed window configured in wrangler, so `max`/`windowMs` only apply to the
+ * in-memory fallback, which is per-isolate and best-effort.
+ */
+export async function checkRateLimit(
+  c: RateLimitContext,
+  bucket: string,
+  opts: RateLimitOptions,
+  message?: string
+): Promise<Response | null> {
+  if (opts.shared === false) return null;
+
+  const key = `${bucket}:${getClientKey(c)}`;
+  const text = message || rateLimitMessage(bucket, opts.max, opts.windowMs);
+  let retryAfterSec = Math.max(1, Math.ceil(opts.windowMs / 1000));
+
+  const limiter = c.env?.RATE_LIMITER;
+  if (limiter && typeof limiter.limit === 'function') {
+    const { success } = await limiter.limit({ key });
+    if (success) return null;
+  } else {
+    const result = consumeRateLimit(memoryStore, key, opts.max, opts.windowMs, Date.now());
+    if (result.allowed) return null;
+    retryAfterSec = result.retryAfterSec;
+  }
+
+  return new Response(JSON.stringify({ error: text }), {
+    status: 429,
+    headers: {
+      'Content-Type': 'application/json; charset=UTF-8',
+      'Retry-After': String(retryAfterSec)
+    }
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Origin / CORS                                                              */
+/* -------------------------------------------------------------------------- */
+
+export function isOriginAllowed(
+  origin: string | undefined,
+  requestUrl: string,
+  allowedOriginsEnv?: string
+): boolean {
+  if (!origin) return true;
+  let originUrl: URL;
+  try {
+    originUrl = new URL(origin);
+  } catch {
+    return false;
+  }
+  let requestHost = '';
+  try {
+    requestHost = new URL(requestUrl).host;
+  } catch {
+    // ignore: fall through to other checks
+  }
+  if (requestHost && originUrl.host === requestHost) return true;
+  if (originUrl.hostname === 'localhost' || originUrl.hostname === '127.0.0.1') return true;
+  const extra = (allowedOriginsEnv || '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  return extra.includes(origin.replace(/\/+$/, ''));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Request body reading                                                       */
+/* -------------------------------------------------------------------------- */
+
+export const MAX_GENERATE_BODY_BYTES = 20 * 1024 * 1024;
+export const MAX_SMALL_BODY_BYTES = 256 * 1024;
+
+export async function readJsonBody<T>(
+  c: { req: { header(name: string): string | undefined; text(): Promise<string> } },
+  maxBytes: number
+): Promise<T> {
+  const declared = Number(c.req.header('Content-Length'));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new HttpError(413, 'Request body is too large.');
+  }
+  const raw = await c.req.text();
+  // String length is a lower bound of the byte length, so this only catches clearly oversize bodies
+  // when Content-Length was missing (chunked uploads).
+  if (raw.length > maxBytes) {
+    throw new HttpError(413, 'Request body is too large.');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, 'Request body must be valid JSON.');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new HttpError(400, 'Request body must be a JSON object.');
+  }
+  return parsed as T;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Input sanitizers                                                           */
+/* -------------------------------------------------------------------------- */
+
+export const LIMITS = {
+  chunkText: 60_000,
+  subjectTitle: 200,
+  pastExamDigest: 8000,
+  maxLanguages: 20,
+  languageName: 60,
+  maxPastExamSources: 12,
+  sourceTitle: 200,
+  sourceUrl: 500,
+  sourceSnippet: 600,
+  maxImagesUsed: 3,
+  imageDataUrl: 6_000_000,
+  imageName: 200,
+  modelId: 120,
+  researchSampleText: 4000,
+  researchQuery: 300,
+  researchSubjectCode: 60
+} as const;
+
+const QUESTION_TYPES = ['mcq_single', 'mcq_multi', 'true_false', 'numerical', 'parametric'];
+const DIFFICULTIES = ['mixed', 'foundation', 'exam_level', 'challenging'] as const;
+const OUTPUT_LANGUAGES = ['en', 'my', 'bilingual'] as const;
+const TOOL_IDS: ToolId[] = [
+  'web_search',
+  'youtube_transcribe',
+  'document_ingestor',
+  'url_webpage_reader',
+  'diagram_generator',
+  'interactive_playground',
+  'eli5_intuition',
+  'formula_cheat_sheet'
+];
+const LANGUAGE_CODE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+const IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/;
+
+function optionalString(value: unknown, field: string, maxLen: number, oversizeStatus = 413): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') throw new HttpError(400, `"${field}" must be a string.`);
+  if (value.length > maxLen) {
+    throw new HttpError(oversizeStatus, `"${field}" is too long (max ${maxLen} characters).`);
+  }
+  return value;
+}
+
+function sanitizeSources(value: unknown): WebSearchSource[] {
+  if (!Array.isArray(value)) return [];
+  const out: WebSearchSource[] = [];
+  for (const item of value.slice(0, LIMITS.maxPastExamSources)) {
+    if (!item || typeof item !== 'object') continue;
+    const s = item as Record<string, unknown>;
+    if (typeof s.title !== 'string' || typeof s.url !== 'string') continue;
+    if (!/^https?:\/\//i.test(s.url)) continue;
+    const entry: WebSearchSource = {
+      title: s.title.slice(0, LIMITS.sourceTitle),
+      url: s.url.slice(0, LIMITS.sourceUrl)
+    };
+    if (typeof s.snippet === 'string' && s.snippet) entry.snippet = s.snippet.slice(0, LIMITS.sourceSnippet);
+    out.push(entry);
+  }
+  return out;
+}
+
+function sanitizeLanguages(value: unknown): Array<{ code: string; name: string }> {
+  if (!Array.isArray(value)) return [];
+  const out: Array<{ code: string; name: string }> = [];
+  for (const item of value.slice(0, LIMITS.maxLanguages)) {
+    if (!item || typeof item !== 'object') continue;
+    const l = item as Record<string, unknown>;
+    if (typeof l.code !== 'string' || typeof l.name !== 'string') continue;
+    const name = l.name.trim();
+    if (!LANGUAGE_CODE_RE.test(l.code) || !name || name.length > LIMITS.languageName) continue;
+    out.push({ code: l.code, name });
+  }
+  return out;
+}
+
+function sanitizeImages(value: unknown): Array<{ name: string; dataUrl: string }> {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new HttpError(400, '"images" must be an array.');
+  const out: Array<{ name: string; dataUrl: string }> = [];
+  for (const item of value.slice(0, LIMITS.maxImagesUsed)) {
+    const img = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const dataUrl = img.dataUrl;
+    if (typeof dataUrl !== 'string' || !IMAGE_DATA_URL_RE.test(dataUrl)) {
+      throw new HttpError(400, 'Images must be base64 data URLs (png, jpeg, webp or gif).');
+    }
+    if (dataUrl.length > LIMITS.imageDataUrl) {
+      throw new HttpError(413, 'An attached image is too large. Use an image under about 4 MB.');
+    }
+    out.push({
+      name: typeof img.name === 'string' ? img.name.slice(0, LIMITS.imageName) : 'image',
+      dataUrl
+    });
+  }
+  return out;
+}
+
+export function sanitizeModelId(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return trimmed.length > LIMITS.modelId ? '' : trimmed;
+}
+
+export function sanitizeGenerateRequest(raw: unknown): GenerateRequest {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new HttpError(400, 'Request body must be a JSON object.');
+  }
+  const b = raw as Record<string, unknown>;
+
+  const chunkText = optionalString(b.chunkText, 'chunkText', LIMITS.chunkText);
+  const subjectTitle = optionalString(b.subjectTitle, 'subjectTitle', LIMITS.subjectTitle);
+  const pastExamDigest = optionalString(b.pastExamDigest, 'pastExamDigest', LIMITS.pastExamDigest);
+
+  const questionTypes = Array.isArray(b.questionTypes)
+    ? Array.from(new Set(b.questionTypes.filter((t): t is string => typeof t === 'string' && QUESTION_TYPES.includes(t))))
+    : [];
+
+  const rawCount = Number(b.count);
+  const count = Number.isFinite(rawCount) ? Math.min(35, Math.max(1, Math.floor(rawCount))) : 25;
+
+  let difficulty: GenerateRequest['difficulty'] = 'mixed';
+  if (b.difficulty !== undefined && b.difficulty !== null) {
+    if (!DIFFICULTIES.includes(b.difficulty as (typeof DIFFICULTIES)[number])) {
+      throw new HttpError(400, '"difficulty" must be one of mixed, foundation, exam_level, challenging.');
+    }
+    difficulty = b.difficulty as GenerateRequest['difficulty'];
+  }
+
+  let outputLanguage: GenerateRequest['outputLanguage'] = 'en';
+  if (b.outputLanguage !== undefined && b.outputLanguage !== null) {
+    if (!OUTPUT_LANGUAGES.includes(b.outputLanguage as (typeof OUTPUT_LANGUAGES)[number])) {
+      throw new HttpError(400, '"outputLanguage" must be one of en, my, bilingual.');
+    }
+    outputLanguage = b.outputLanguage as GenerateRequest['outputLanguage'];
+  }
+
+  const rawBlend = Number(b.pastExamBlendRatio);
+  const pastExamBlendRatio = Number.isFinite(rawBlend) ? Math.min(100, Math.max(0, rawBlend)) : undefined;
+
+  const enabledTools = Array.isArray(b.enabledTools)
+    ? Array.from(new Set(b.enabledTools.filter((t): t is ToolId => TOOL_IDS.includes(t as ToolId))))
+    : undefined;
+
+  return {
+    chunkText,
+    images: sanitizeImages(b.images),
+    questionTypes,
+    count,
+    difficulty,
+    outputLanguage,
+    languages: sanitizeLanguages(b.languages),
+    subjectTitle,
+    model: sanitizeModelId(b.model) || undefined,
+    enableWebSearch: b.enableWebSearch === true,
+    pastExamBlendRatio,
+    pastExamDigest,
+    pastExamSources: sanitizeSources(b.pastExamSources),
+    enabledTools
+  };
+}
+
+export function sanitizeResearchRequest(raw: unknown): ResearchPastExamsRequest {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new HttpError(400, 'Request body must be a JSON object.');
+  }
+  const b = raw as Record<string, unknown>;
+  return {
+    subjectCode: optionalString(b.subjectCode, 'subjectCode', LIMITS.researchSubjectCode),
+    subjectTitle: optionalString(b.subjectTitle, 'subjectTitle', LIMITS.subjectTitle),
+    sampleText: optionalString(b.sampleText, 'sampleText', LIMITS.researchSampleText),
+    customSearchQuery: optionalString(b.customSearchQuery, 'customSearchQuery', LIMITS.researchQuery),
+    model: sanitizeModelId(b.model) || undefined
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* SSRF guard                                                                 */
+/* -------------------------------------------------------------------------- */
+
+const BLOCKED_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.corp', '.intranet'];
+
+function parseIPv4(host: string): number[] | null {
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return null;
+  const octets = m.slice(1).map(Number);
+  return octets.every((o) => o >= 0 && o <= 255) ? octets : null;
+}
+
+function isBlockedIPv4(o: number[]): boolean {
+  const [a, b, c] = o;
+  return (
+    a === 0 ||
+    a === 10 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
+  );
+}
+
+/** Parses an IPv6 literal (without brackets) into eight 16-bit groups. */
+function parseIPv6(host: string): number[] | null {
+  let text = host;
+  const zone = text.indexOf('%');
+  if (zone !== -1) text = text.slice(0, zone);
+
+  // Embedded dotted IPv4 tail, e.g. ::ffff:127.0.0.1
+  const lastColon = text.lastIndexOf(':');
+  if (lastColon !== -1 && text.includes('.', lastColon)) {
+    const v4 = parseIPv4(text.slice(lastColon + 1));
+    if (!v4) return null;
+    const hi = ((v4[0] << 8) | v4[1]).toString(16);
+    const lo = ((v4[2] << 8) | v4[3]).toString(16);
+    text = `${text.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const parseGroups = (part: string): number[] | null => {
+    if (part === '') return [];
+    const groups: number[] = [];
+    for (const g of part.split(':')) {
+      if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return null;
+      groups.push(parseInt(g, 16));
+    }
+    return groups;
+  };
+  const head = parseGroups(halves[0]);
+  const tail = halves.length === 2 ? parseGroups(halves[1]) : [];
+  if (!head || !tail) return null;
+
+  if (halves.length === 1) return head.length === 8 ? head : null;
+  const missing = 8 - head.length - tail.length;
+  if (missing < 1) return null;
+  return [...head, ...new Array<number>(missing).fill(0), ...tail];
+}
+
+function isBlockedIPv6(g: number[]): boolean {
+  const allZeroUntil = (n: number) => g.slice(0, n).every((x) => x === 0);
+  const embeddedV4 = (hi: number, lo: number) => [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff];
+
+  if (allZeroUntil(7) && (g[7] === 0 || g[7] === 1)) return true; // :: and ::1
+  if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7
+  if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10
+  if ((g[0] & 0xff00) === 0xff00) return true; // ff00::/8
+  if (allZeroUntil(5) && g[5] === 0xffff) return isBlockedIPv4(embeddedV4(g[6], g[7])); // ::ffff:a.b.c.d
+  if (allZeroUntil(6)) return isBlockedIPv4(embeddedV4(g[6], g[7])); // deprecated ::a.b.c.d
+  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) {
+    return isBlockedIPv4(embeddedV4(g[6], g[7])); // 64:ff9b::/96 NAT64
+  }
+  if (g[0] === 0x2002) return isBlockedIPv4(embeddedV4(g[1], g[2])); // 6to4
+  return false;
+}
+
+export function assertPublicHttpUrl(url: URL): void {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new HttpError(400, 'Only HTTP and HTTPS educational URLs are supported.');
+  }
+  if (url.username || url.password) {
+    throw new HttpError(400, 'URLs with embedded credentials are not allowed.');
+  }
+  if (url.port !== '' && url.port !== '80' && url.port !== '443') {
+    throw new HttpError(400, 'Only the default web ports (80 and 443) are allowed.');
+  }
+
+  const rawHost = url.hostname.toLowerCase();
+  const blocked = (): never => {
+    throw new HttpError(400, 'This URL points to a private or internal address and cannot be read.');
+  };
+
+  if (rawHost.startsWith('[') && rawHost.endsWith(']')) {
+    const groups = parseIPv6(rawHost.slice(1, -1));
+    if (!groups || isBlockedIPv6(groups)) blocked();
+    return;
+  }
+
+  const host = rawHost.replace(/\.+$/, '');
+  if (!host) throw new HttpError(400, 'Please enter a valid http:// or https:// webpage URL.');
+
+  const v4 = parseIPv4(host);
+  if (v4) {
+    if (isBlockedIPv4(v4)) blocked();
+    return;
+  }
+
+  if (
+    host === 'localhost' ||
+    BLOCKED_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix) || host === suffix.slice(1))
+  ) {
+    blocked();
+  }
+  if (!host.includes('.')) blocked();
+}

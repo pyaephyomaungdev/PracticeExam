@@ -46,7 +46,7 @@ function honoDevMiddleware(): Plugin {
             OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY || '',
             ALLOWED_MODELS:
               process.env.ALLOWED_MODELS ||
-              'google/gemini-2.0-flash-001,deepseek/deepseek-chat,meta-llama/llama-3.3-70b-instruct,google/gemini-2.0-flash-lite-preview-02-05:free'
+              'google/gemini-2.5-flash,google/gemini-2.0-flash-001,deepseek/deepseek-chat,meta-llama/llama-3.3-70b-instruct,openai/gpt-4o-mini,google/gemini-2.0-flash-lite-preview-02-05:free'
           };
 
           const response = await workerApp.fetch(fetchReq, env);

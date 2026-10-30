@@ -22,6 +22,17 @@ export interface ResearchPastExamsRequest {
   model?: string;
 }
 
+export interface GenerateResponse {
+  questions: any[];
+  formulaSheet: any[];
+  source: 'openrouter_byok' | 'openrouter_shared_proxy';
+  modelUsed: string;
+  /** Number of questions the client asked for (after clamping) */
+  requested: number;
+  /** requested - questions.length; > 0 means the model returned fewer questions than requested */
+  shortfall: number;
+}
+
 export interface YouTubeTranscriptSegment {
   startSec: number;
   timestamp: string;

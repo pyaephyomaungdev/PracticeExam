@@ -1,0 +1,157 @@
+import React, { useEffect, useState } from 'react';
+import { PageShell } from './PageShell';
+import { CONTACT_EMAIL, LEGAL_UPDATED } from '../lib/legal';
+
+export interface LegalSection {
+  id: string;
+  title: string;
+  content: React.ReactNode;
+}
+
+export const LegalP: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <p className="text-[#3F3F46] leading-relaxed max-w-[68ch]">{children}</p>
+);
+
+export const LegalList: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <ul className="list-disc pl-5 space-y-2 text-[#3F3F46] leading-relaxed max-w-[68ch] marker:text-[#BE185D]">
+    {children}
+  </ul>
+);
+
+function jumpTo(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+}
+
+interface LegalDocumentProps {
+  title: string;
+  intro: string;
+  sections: LegalSection[];
+}
+
+/**
+ * Long-form reading layout: a ruled contents list beside a single 68ch column.
+ * The contents list scrolls the section into view without touching the URL, so the
+ * app's route-change scroll reset never fights it.
+ */
+/** How far below the top of the scroll area a section counts as "being read". */
+const READING_LINE = 120;
+
+export const LegalDocument: React.FC<LegalDocumentProps> = ({ title, intro, sections }) => {
+  const all: LegalSection[] = CONTACT_EMAIL
+    ? [
+        ...sections,
+        {
+          id: 'contact',
+          title: 'Contact',
+          content: (
+            <LegalP>
+              Questions about this document can be sent to{' '}
+              <a
+                href={`mailto:${CONTACT_EMAIL}`}
+                className="text-[#BE185D] underline underline-offset-2"
+              >
+                {CONTACT_EMAIL}
+              </a>
+              .
+            </LegalP>
+          )
+        }
+      ]
+    : sections;
+
+  const [activeId, setActiveId] = useState<string>(all[0]?.id ?? '');
+
+  // Scroll-spy: the active section is the last one whose top has passed the reading line.
+  useEffect(() => {
+    const first = document.getElementById(all[0]?.id ?? '');
+    const viewport = first?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    if (!viewport) return;
+
+    const update = () => {
+      const top = viewport.getBoundingClientRect().top;
+      let current = all[0].id;
+      for (const s of all) {
+        const el = document.getElementById(s.id);
+        if (el && el.getBoundingClientRect().top - top <= READING_LINE) current = s.id;
+      }
+      const atBottom =
+        viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 4;
+      setActiveId(atBottom ? all[all.length - 1].id : current);
+    };
+
+    update();
+    viewport.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      viewport.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all.length]);
+
+  return (
+    <PageShell title={title} intro={intro}>
+      <p className="font-mono-code text-xs text-[#52525B]">Last updated {LEGAL_UPDATED}</p>
+
+      <div className="grid lg:grid-cols-[15rem_minmax(0,1fr)] gap-8 lg:gap-12 items-start">
+        <nav
+          aria-label={`${title} contents`}
+          className="lg:sticky lg:top-4 border border-[#18181B] bg-white"
+        >
+          <p className="px-4 py-2.5 bg-[#E4E4E7] border-b border-[#18181B] text-xs font-bold">
+            On this page
+          </p>
+          <ul className="divide-y divide-[#D4D4D8]">
+            {all.map((s) => {
+              const isActive = s.id === activeId;
+              return (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    aria-current={isActive ? 'location' : undefined}
+                    onClick={() => {
+                      setActiveId(s.id);
+                      jumpTo(s.id);
+                    }}
+                    className={`w-full text-left px-4 py-2.5 text-sm flex items-start gap-2.5 transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#FDF2F8] text-[#BE185D] font-bold'
+                        : 'text-[#3F3F46] hover:text-[#18181B] hover:bg-[#F4F4F6]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`mt-[7px] w-1.5 h-1.5 shrink-0 ${
+                        isActive ? 'bg-[#BE185D]' : 'bg-transparent'
+                      }`}
+                    />
+                    <span>{s.title}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        <div className="min-w-0 bg-white border border-[#18181B] px-5 sm:px-8 lg:px-10 divide-y divide-[#D4D4D8]">
+          {all.map((s) => (
+            <section
+              key={s.id}
+              id={s.id}
+              aria-labelledby={`${s.id}-title`}
+              className="scroll-mt-4 py-7 sm:py-9 space-y-3.5"
+            >
+              <h2 id={`${s.id}-title`} className="font-serif-exam text-xl sm:text-2xl font-bold">
+                {s.title}
+              </h2>
+              {s.content}
+            </section>
+          ))}
+        </div>
+      </div>
+    </PageShell>
+  );
+};

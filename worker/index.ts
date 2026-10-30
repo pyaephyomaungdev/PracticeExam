@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
-import { cors } from 'hono/cors';
-import type { GenerateRequest, ResearchPastExamsRequest } from './tools/types';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { ResearchPastExamsRequest } from './tools/types';
 import {
   runYouTubePlaylistTool,
   runYouTubeTranscribeTool
@@ -11,18 +11,73 @@ import {
   normalizeOpenRouterModelId,
   runOrchestratedQuestionGeneration
 } from './tools/orchestrator';
+import {
+  checkRateLimit,
+  HttpError,
+  isModelAllowed,
+  isOriginAllowed,
+  MAX_GENERATE_BODY_BYTES,
+  MAX_SMALL_BODY_BYTES,
+  modelNotAllowedMessage,
+  parseAllowedModels,
+  readJsonBody,
+  sanitizeGenerateRequest,
+  sanitizeModelId,
+  sanitizeResearchRequest,
+  type RateLimiterBinding
+} from './tools/guards';
 
 export interface Env {
   OPENROUTER_API_KEY?: string;
+  /** Comma-separated model ids usable with the shared key. Falls back to DEFAULT_ALLOWED_MODELS. */
   ALLOWED_MODELS?: string;
+  /** Comma-separated extra origins (e.g. https://example.com) allowed to call the API cross-origin. */
+  ALLOWED_ORIGINS?: string;
+  /** Optional Cloudflare Workers rate-limit binding; an in-memory limiter is used when absent. */
+  RATE_LIMITER?: RateLimiterBinding;
 }
+
+export const DEFAULT_ALLOWED_MODELS = [
+  'google/gemini-2.5-flash',
+  'google/gemini-2.0-flash-001',
+  'deepseek/deepseek-chat',
+  'meta-llama/llama-3.3-70b-instruct',
+  'openai/gpt-4o-mini',
+  'google/gemini-2.0-flash-lite-preview-02-05:free'
+];
+
+const DEFAULT_MODEL = 'google/gemini-2.0-flash-001';
+const HOUR_MS = 3600_000;
 
 export const app = new Hono<{ Bindings: Env }>();
 
-app.use('/api/*', cors());
+app.use('/api/*', async (c, next) => {
+  const origin = c.req.header('Origin');
+  if (!isOriginAllowed(origin, c.req.url, c.env?.ALLOWED_ORIGINS)) {
+    return c.json({ error: 'Origin not allowed' }, 403);
+  }
+  if (origin) {
+    c.header('Access-Control-Allow-Origin', origin);
+    c.header('Vary', 'Origin');
+    c.header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    c.header('Access-Control-Allow-Headers', 'Content-Type, X-OpenRouter-Key');
+  }
+  if (c.req.method === 'OPTIONS') {
+    return c.body(null, 204);
+  }
+  await next();
+});
 
-// Simple in-memory rate limiter for shared proxy key (per edge isolate)
-const ipRateMap = new Map<string, { count: number; resetAt: number }>();
+function failure(
+  err: unknown,
+  fallbackMessage: string,
+  defaultStatus: ContentfulStatusCode
+): { error: string; status: ContentfulStatusCode } {
+  if (err instanceof HttpError) {
+    return { error: err.message, status: err.status as ContentfulStatusCode };
+  }
+  return { error: err instanceof Error ? err.message : fallbackMessage, status: defaultStatus };
+}
 
 const CURATED_MODELS = [
   {
@@ -106,51 +161,86 @@ app.get('/api/models', async (c) => {
 // Tool 1: YouTube Lecture Transcriber (worker/tools/youtubeTranscribeTool.ts)
 app.post('/api/youtube-transcript', async (c) => {
   try {
-    const body = (await c.req.json()) as { videoInput?: string };
+    const limited = await checkRateLimit(c, 'youtube-transcript', { max: 60, windowMs: HOUR_MS });
+    if (limited) return limited;
+    const body = await readJsonBody<{ videoInput?: unknown }>(c, MAX_SMALL_BODY_BYTES);
+    if (body.videoInput !== undefined && typeof body.videoInput !== 'string') {
+      throw new HttpError(400, '"videoInput" must be a string.');
+    }
+    if ((body.videoInput || '').length > 500) {
+      throw new HttpError(413, '"videoInput" is too long.');
+    }
     const result = await runYouTubeTranscribeTool(body.videoInput || '');
     return c.json(result);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to transcribe YouTube video';
-    const status = message.includes('Invalid YouTube') ? 400 : 500;
-    return c.json({ error: message }, status);
+    const fallback = 'Failed to transcribe YouTube video';
+    const message = err instanceof Error ? err.message : fallback;
+    const { error, status } = failure(err, fallback, message.includes('Invalid YouTube') ? 400 : 500);
+    return c.json({ error }, status);
   }
 });
 
 // Tool 1b: YouTube Playlist Bulk Video ID Resolver (worker/tools/youtubeTranscribeTool.ts)
 app.post('/api/youtube-playlist', async (c) => {
   try {
-    const body = (await c.req.json()) as { playlistInput?: string };
+    const limited = await checkRateLimit(c, 'youtube-playlist', { max: 20, windowMs: HOUR_MS });
+    if (limited) return limited;
+    const body = await readJsonBody<{ playlistInput?: unknown }>(c, MAX_SMALL_BODY_BYTES);
+    if (body.playlistInput !== undefined && typeof body.playlistInput !== 'string') {
+      throw new HttpError(400, '"playlistInput" must be a string.');
+    }
+    if ((body.playlistInput || '').length > 500) {
+      throw new HttpError(413, '"playlistInput" is too long.');
+    }
     const result = await runYouTubePlaylistTool(body.playlistInput || '');
     return c.json(result);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to resolve YouTube playlist';
-    return c.json({ error: message }, 400);
+    const { error, status } = failure(err, 'Failed to resolve YouTube playlist', 400);
+    return c.json({ error }, status);
   }
 });
 
 // Tool 2: Direct Webpage & Online Syllabus Reader (worker/tools/urlWebpageReaderTool.ts)
 app.post('/api/read-webpage', async (c) => {
   try {
-    const body = (await c.req.json()) as { url?: string };
+    const limited = await checkRateLimit(c, 'read-webpage', { max: 60, windowMs: HOUR_MS });
+    if (limited) return limited;
+    const body = await readJsonBody<{ url?: unknown }>(c, MAX_SMALL_BODY_BYTES);
+    if (body.url !== undefined && typeof body.url !== 'string') {
+      throw new HttpError(400, '"url" must be a string.');
+    }
+    if ((body.url || '').length > 2048) {
+      throw new HttpError(413, '"url" is too long.');
+    }
     const result = await runUrlWebpageReaderTool(body.url || '');
     return c.json(result);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to read webpage URL';
-    return c.json({ error: message }, 400);
+    const { error, status } = failure(err, 'Failed to read webpage URL', 400);
+    return c.json({ error }, status);
   }
 });
 
 // Tool 3: Past Exam & Academic Web Search (worker/tools/webSearchTool.ts)
 app.post('/api/research-past-exams', async (c) => {
   try {
-    const body = (await c.req.json()) as ResearchPastExamsRequest;
     const userKey = c.req.header('X-OpenRouter-Key')?.trim();
     const sharedKey = c.env?.OPENROUTER_API_KEY?.trim();
     const activeKey = userKey || sharedKey;
-    const allowedList = (c.env?.ALLOWED_MODELS || CURATED_MODELS.map((m) => m.id).join(',')).split(',');
-    let chosenModel = body.model || 'google/gemini-2.0-flash-001';
-    if (!userKey && !allowedList.includes(chosenModel)) {
-      chosenModel = 'google/gemini-2.0-flash-001';
+
+    const limited = await checkRateLimit(c, 'research-past-exams', {
+      max: 10,
+      windowMs: HOUR_MS,
+      shared: !userKey
+    });
+    if (limited) return limited;
+
+    const body: ResearchPastExamsRequest = sanitizeResearchRequest(
+      await readJsonBody<unknown>(c, MAX_SMALL_BODY_BYTES)
+    );
+    const allowedList = parseAllowedModels(c.env?.ALLOWED_MODELS, DEFAULT_ALLOWED_MODELS);
+    let chosenModel = sanitizeModelId(body.model) || DEFAULT_MODEL;
+    if (!userKey && !isModelAllowed(chosenModel, allowedList)) {
+      chosenModel = DEFAULT_MODEL;
     }
 
     const result = await runWebSearchPastExamsTool({
@@ -160,40 +250,35 @@ app.post('/api/research-past-exams', async (c) => {
     });
     return c.json(result);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Past exam web research failed';
-    return c.json({ error: message }, 500);
+    const { error, status } = failure(err, 'Past exam web research failed', 500);
+    return c.json({ error }, status);
   }
 });
 
 // Tool 4..8 Orchestrator: Multi-Tool Question Compiler (worker/tools/orchestrator.ts)
 app.post('/api/generate-questions', async (c) => {
   try {
-    const body = (await c.req.json()) as GenerateRequest;
+    const body = sanitizeGenerateRequest(await readJsonBody<unknown>(c, MAX_GENERATE_BODY_BYTES));
     const userKey = c.req.header('X-OpenRouter-Key')?.trim();
     const sharedKey = c.env?.OPENROUTER_API_KEY?.trim();
     const activeKey = userKey || sharedKey;
 
-    if (!userKey && sharedKey) {
-      const clientIp = c.req.header('CF-Connecting-IP') || 'local-client';
-      const now = Date.now();
-      const record = ipRateMap.get(clientIp);
-      if (record && now < record.resetAt) {
-        if (record.count >= 25) {
-          return c.json(
-            {
-              error:
-                'Shared proxy rate limit reached (25 batches/hour). Add your own OpenRouter API Key in Settings for unlimited compilation.'
-            },
-            429
-          );
-        }
-        record.count += 1;
-      } else {
-        ipRateMap.set(clientIp, { count: 1, resetAt: now + 3600_000 });
+    const chosenModel = normalizeOpenRouterModelId(body.model || DEFAULT_MODEL);
+    if (!userKey) {
+      const allowedList = parseAllowedModels(c.env?.ALLOWED_MODELS, DEFAULT_ALLOWED_MODELS);
+      if (!isModelAllowed(chosenModel, allowedList)) {
+        return c.json({ error: modelNotAllowedMessage(allowedList) }, 400);
       }
     }
 
-    const chosenModel = normalizeOpenRouterModelId(body.model || 'google/gemini-2.0-flash-001');
+    const limited = await checkRateLimit(
+      c,
+      'generate-questions',
+      { max: 25, windowMs: HOUR_MS, shared: !userKey && Boolean(sharedKey) },
+      'Shared proxy rate limit reached (25 batches/hour). Add your own OpenRouter API Key in Settings for unlimited compilation.'
+    );
+    if (limited) return limited;
+
     const result = await runOrchestratedQuestionGeneration({
       body,
       activeKey,
@@ -203,8 +288,8 @@ app.post('/api/generate-questions', async (c) => {
 
     return c.json(result);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unexpected compiler error';
-    return c.json({ error: message }, 500);
+    const { error, status } = failure(err, 'Unexpected compiler error', 500);
+    return c.json({ error }, status);
   }
 });
 

@@ -24,8 +24,27 @@ import { GeneratorStudioView } from './components/GeneratorStudioView';
 import { ExamSessionView } from './components/ExamSessionView';
 import { ExamReviewView } from './components/ExamReviewView';
 import { SettingsView } from './components/SettingsView';
+import { FeaturesView } from './components/FeaturesView';
+import { PrivacyView } from './components/PrivacyView';
+import { TermsView } from './components/TermsView';
+import { LandingView } from './components/LandingView';
+import { MarketingLayout } from './components/MarketingLayout';
 import { Logo } from './components/Logo';
 import { ScrollArea } from '@/components/ui/scroll-area';
+
+/** Where the bank list lives. The marketing site owns `/`; everything the user operates lives outside it. */
+export const APP_HOME = '/app';
+
+/** Pages with the marketing header and footer. Every other route is the app and never shows a footer. */
+const MARKETING_PATHS = ['/', '/features', '/privacy', '/terms'];
+
+function MarketingPage({ children }: { children: React.ReactNode }) {
+  return (
+    <main id="main" className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
+      {children}
+    </main>
+  );
+}
 
 function HomeRoute() {
   const navigate = useNavigate();
@@ -58,7 +77,7 @@ function CreateBankRoute() {
   const navigate = useNavigate();
   return (
     <GeneratorStudioView
-      onCancel={() => navigate('/')}
+      onCancel={() => navigate(APP_HOME)}
       onBankCreated={(id) => navigate(`/banks/${id}`)}
     />
   );
@@ -80,16 +99,16 @@ function BankDetailRoute() {
   }, [bankId]);
 
   if (bank === undefined) return null;
-  if (bank === null) return <Navigate to="/" replace />;
+  if (bank === null) return <Navigate to={APP_HOME} replace />;
 
   return (
     <BankView
       bank={bank}
-      onBack={() => navigate('/')}
+      onBack={() => navigate(APP_HOME)}
       onTakeExam={() => navigate(`/banks/${bank.id}/setup`)}
       onExpandBank={() => navigate(`/banks/${bank.id}/expand`)}
       onReview={(s) => navigate(`/exams/${s.id}/review`)}
-      onDeleted={() => navigate('/')}
+      onDeleted={() => navigate(APP_HOME)}
     />
   );
 }
@@ -110,7 +129,7 @@ function ExpandBankRoute() {
   }, [bankId]);
 
   if (bank === undefined) return null;
-  if (bank === null) return <Navigate to="/" replace />;
+  if (bank === null) return <Navigate to={APP_HOME} replace />;
 
   return (
     <GeneratorStudioView
@@ -137,7 +156,7 @@ function ExamSetupRoute() {
   }, [bankId]);
 
   if (bank === undefined) return null;
-  if (bank === null) return <Navigate to="/" replace />;
+  if (bank === null) return <Navigate to={APP_HOME} replace />;
 
   return (
     <ExamSetupView
@@ -164,7 +183,7 @@ function ExamSessionRoute() {
   }, [sessionId]);
 
   if (session === undefined) return null;
-  if (session === null) return <Navigate to="/" replace />;
+  if (session === null) return <Navigate to={APP_HOME} replace />;
 
   return (
     <ExamSessionView
@@ -193,7 +212,7 @@ function ExamReviewRoute() {
   }, [sessionId]);
 
   if (session === undefined) return null;
-  if (session === null) return <Navigate to="/" replace />;
+  if (session === null) return <Navigate to={APP_HOME} replace />;
 
   const handleRetake = async (strategy: SelectionStrategy) => {
     const qs = await db.questions
@@ -228,7 +247,7 @@ function ExamReviewRoute() {
 
 function SettingsRoute() {
   const navigate = useNavigate();
-  return <SettingsView onBack={() => navigate('/')} />;
+  return <SettingsView onBack={() => navigate(APP_HOME)} />;
 }
 
 interface HeaderContextInfo {
@@ -236,6 +255,7 @@ interface HeaderContextInfo {
   backTo: string;
   title: string;
 }
+
 
 export function resetAllScrolls() {
   if (typeof window !== 'undefined') {
@@ -294,7 +314,7 @@ export function App() {
     if (path === '/create') {
       setHeaderContext({
         backLabel: 'Cancel',
-        backTo: '/',
+        backTo: APP_HOME,
         title: 'Add your study materials'
       });
       return () => {
@@ -318,7 +338,7 @@ export function App() {
     if (path === '/settings') {
       setHeaderContext({
         backLabel: 'Back',
-        backTo: '/',
+        backTo: APP_HOME,
         title: 'Settings'
       });
       return () => {
@@ -351,7 +371,7 @@ export function App() {
       db.questionBanks.get(bId).then((b) => {
         setHeaderContext({
           backLabel: 'All banks',
-          backTo: '/',
+          backTo: APP_HOME,
           title: b ? b.title : 'Question Bank'
         });
       });
@@ -395,6 +415,41 @@ export function App() {
     }
   };
 
+  const normalizedPath = location.pathname.replace(/\/+$/, '') || '/';
+  if (MARKETING_PATHS.includes(normalizedPath)) {
+    return (
+      <MarketingLayout>
+        <Routes>
+          <Route path="/" element={<LandingView />} />
+          <Route
+            path="/features"
+            element={
+              <MarketingPage>
+                <FeaturesView />
+              </MarketingPage>
+            }
+          />
+          <Route
+            path="/privacy"
+            element={
+              <MarketingPage>
+                <PrivacyView />
+              </MarketingPage>
+            }
+          />
+          <Route
+            path="/terms"
+            element={
+              <MarketingPage>
+                <TermsView />
+              </MarketingPage>
+            }
+          />
+        </Routes>
+      </MarketingLayout>
+    );
+  }
+
   if (isActiveExamPage) {
     return (
       <ScrollArea
@@ -426,7 +481,7 @@ export function App() {
               }`}
             >
               <Link
-                to="/"
+                to={APP_HOME}
                 className="font-serif-exam text-lg font-bold cursor-pointer inline-flex items-center gap-2.5 sm:gap-3 text-white"
               >
                 <Logo />
@@ -466,6 +521,7 @@ export function App() {
 
           <Link
             to="/settings"
+            aria-current={location.pathname === '/settings' ? 'page' : undefined}
             className="text-sm text-[#E4E4E7] hover:text-white inline-flex items-center gap-1.5 py-1 cursor-pointer shrink-0"
           >
             <Settings className="w-4 h-4" /> Settings
@@ -481,7 +537,7 @@ export function App() {
       >
         <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8">
           <Routes>
-            <Route path="/" element={<HomeRoute />} />
+            <Route path={APP_HOME} element={<HomeRoute />} />
             <Route path="/create/*" element={<CreateBankRoute />} />
             <Route path="/banks/:bankId" element={<BankDetailRoute />} />
             <Route path="/banks/:bankId/expand/*" element={<ExpandBankRoute />} />

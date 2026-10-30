@@ -56,7 +56,7 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 type ToolTone = 'neutral' | 'active' | 'accent' | 'danger' | 'warn';
 
 const TOOL_TONES: Record<ToolTone, string> = {
-  neutral: 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B] hover:text-[#18181B]',
+  neutral: 'bg-white border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]',
   active: 'bg-[#18181B] border-[#18181B] text-white',
   accent: 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]',
   danger: 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]',
@@ -538,7 +538,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     {items.length}
                   </span>
                   <div className="flex min-w-0 flex-col leading-tight">
-                    <span className="font-semibold text-sm text-[#18181B] truncate">
+                    <span className="font-serif-exam font-bold text-base text-[#18181B] truncate">
                       {currentItem.topic}
                     </span>
                     <span className="font-mono-code text-[11px] text-[#71717A]">
@@ -602,7 +602,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     <FileText className="w-3.5 h-3.5" />
                     Scratchpad
                     {Boolean(currentItem.scratchpad?.trim()) && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#BE185D]" aria-label="Has notes" />
+                      <span className="w-1.5 h-1.5 bg-[#BE185D]" aria-label="Has notes" />
                     )}
                   </ToolButton>
 
@@ -693,8 +693,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               {/* Multi-Select MCQ */}
               {currentItem.type === 'mcq_multi' && (
                 <div className="space-y-3 pt-2">
-                  <p className="font-mono-code text-xs font-bold text-[#BE185D]">
-                    MULTI-SELECT ITEM: Mark ALL valid options below.
+                  <p className="text-sm font-bold text-[#BE185D]">
+                    Select all that apply
                   </p>
                   {currentItem.shuffledOptions.map((optionText, optIdx) => {
                     const letter = OPTION_LETTERS[optIdx] || String(optIdx + 1);
@@ -724,15 +724,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               {/* Numerical or Parametric Calculation Input */}
               {(currentItem.type === 'numerical' ||
                 currentItem.type === 'parametric') && (
-                  <div className="p-5 bg-[#F4F4F6] border border-[#18181B] space-y-3 max-w-lg">
+                  <div className="p-5 bg-[#F4F4F6] border border-[#18181B] max-w-lg">
                     <label
                       htmlFor="numeric-exam-answer"
-                      className="font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-2"
+                      className="text-sm font-bold text-[#18181B] flex items-center gap-2 mb-2"
                     >
                       <Calculator className="w-4 h-4 text-[#BE185D]" />
-                      ENTER NUMERICAL CALCULATION RESULT
+                      Your calculated result
                     </label>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-stretch gap-2">
                       <input
                         id="numeric-exam-answer"
                         type="text"
@@ -740,15 +740,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                         value={String(currentItem.userAnswer ?? '')}
                         onChange={(e) => handleSelectSingleAnswer(e.target.value)}
                         placeholder="e.g. 42.5"
-                        className="flex-1 px-4 py-2.5 bg-white border border-[#18181B] font-mono-code text-base font-bold text-[#18181B]"
+                        className="flex-1 min-w-0 px-3.5 py-2.5 bg-white border border-[#18181B] font-mono-code text-base font-bold text-[#18181B]"
                       />
                       {currentItem.unit && (
-                        <span className="px-3.5 py-3 bg-[#E4E4E7] border border-[#D4D4D8] font-mono-code text-sm font-bold text-[#3F3F46]">
+                        <span className="px-3.5 flex items-center bg-[#E4E4E7] border border-[#D4D4D8] font-mono-code text-sm font-bold text-[#3F3F46]">
                           {currentItem.unit}
                         </span>
                       )}
                     </div>
-                    <div className="space-y-1 pt-0.5">
+                    <div className="space-y-2 mt-2">
                       <p className="font-mono-code text-[11px] text-[#52525B]">
                         Precision tolerance: ±
                         {Math.round((currentItem.tolerance ?? 0.05) * 100)}% accepted.
@@ -759,9 +759,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       </p>
                       {currentItem.answerRemark && (
                         <p className="text-xs text-[#3F3F46] bg-white px-2.5 py-1.5 border border-[#D4D4D8] leading-snug">
-                          <strong className="font-mono-code text-[11px] text-[#BE185D]">
-                            REMARK:
-                          </strong>{' '}
+                          <strong className="text-[#BE185D]">Remark:</strong>{' '}
                           <MathText text={currentItem.answerRemark} />
                         </p>
                       )}
@@ -771,21 +769,28 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
               {/* Toggleable Per-Question Rough Work / Scratchpad */}
               {(showScratchpad || Boolean(currentItem.scratchpad?.trim())) && (
-                <div className="p-4 bg-[#FFFBEB] border border-[#B45309] space-y-2 max-w-2xl">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono-code text-xs font-bold text-[#B45309] flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5" />
-                      ROUGH WORK & CALCULATION SCRATCHPAD (SAVED AUTOMATICALLY)
-                    </span>
+                <div className="p-4 bg-[#F4F4F6] border border-[#18181B] max-w-2xl">
+                  <div className="flex items-center justify-between gap-3 mb-2">
+                    <label
+                      htmlFor="exam-scratchpad"
+                      className="text-sm font-bold text-[#18181B] flex items-center gap-2"
+                    >
+                      <FileText className="w-4 h-4 text-[#BE185D]" />
+                      Scratchpad
+                      <span className="font-normal text-xs text-[#52525B]">
+                        Saved automatically
+                      </span>
+                    </label>
                     <button
                       type="button"
                       onClick={() => setShowScratchpad(false)}
-                      className="font-mono-code text-[11px] text-[#B45309] underline cursor-pointer"
+                      className="font-mono-code text-[11px] font-semibold text-[#3F3F46] hover:text-[#BE185D] underline cursor-pointer"
                     >
                       Hide
                     </button>
                   </div>
                   <textarea
+                    id="exam-scratchpad"
                     rows={3}
                     value={currentItem.scratchpad ?? ''}
                     onChange={(e) => {
@@ -797,7 +802,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       );
                     }}
                     placeholder="Jot down intermediate values, formula substitutions, or unit conversions here..."
-                    className="w-full p-2.5 bg-white border border-[#D4D4D8] font-mono-code text-xs text-[#18181B] resize-y"
+                    className="w-full px-3.5 py-2.5 bg-white border border-[#D4D4D8] focus:border-[#18181B] font-mono-code text-xs text-[#18181B] resize-y"
                   />
                 </div>
               )}
@@ -840,8 +845,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                                 : 'bg-[#FEF2F2] border-[#B91C1C]'
                             }`}
                           >
-                            <span className="font-mono-code text-[11px] font-bold text-[#52525B] block">
-                              YOUR SUBMITTED ANSWER
+                            <span className="text-xs font-bold text-[#52525B] block">
+                              Your answer
                             </span>
                             <div
                               className={`font-mono-code text-sm font-bold mt-1 break-words ${
@@ -863,8 +868,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           </div>
 
                           <div className="p-3.5 bg-[#F0FDF4] border border-[#15803D]">
-                            <span className="font-mono-code text-[11px] font-bold text-[#15803D] block">
-                              VERIFIED CORRECT ANSWER
+                            <span className="text-xs font-bold text-[#15803D] block">
+                              Correct answer
                             </span>
                             <div className="font-mono-code text-sm font-bold text-[#18181B] mt-1 break-words">
                               {Array.isArray(currentItem.resolvedCorrectAnswer) ? (
@@ -894,10 +899,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                               }`}
                             >
                               {currentItem.isCorrect
-                                ? 'CORRECT — Verified Against Derivation'
+                                ? 'Correct — verified against the derivation'
                                 : hasAnswer
-                                ? 'INCORRECT — Review Detailed Steps & Formulation Below'
-                                : 'UNANSWERED — Review Formulation Below'}
+                                ? 'Incorrect — review the steps below'
+                                : 'Unanswered — review the steps below'}
                             </span>
                           </div>
                           {currentItem.tolerance !== undefined &&
@@ -960,7 +965,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               type="button"
               disabled={currentIndex === 0}
               onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-              className="px-3.5 py-2 bg-white border border-[#18181B] disabled:opacity-40 font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2.5 bg-white border border-[#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 disabled:hover:bg-white disabled:cursor-not-allowed font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
               <span>Previous</span>
@@ -976,7 +981,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 onClick={() =>
                   setCurrentIndex((i) => Math.min(items.length - 1, i + 1))
                 }
-                className="px-3.5 py-2 bg-[#18181B] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2.5 bg-[#18181B] hover:bg-[#3F3F46] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <span>Next</span>
                 <ChevronRight className="w-4 h-4" />
@@ -985,7 +990,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleFinalizeExam(false)}
-                className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Submit exam</span>
@@ -1057,16 +1062,18 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     String(item.userAnswer).trim() !== '';
 
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={item.questionId + '-' + idx}
+                      aria-current={isCurrent ? 'true' : undefined}
                       onClick={() => {
                         setCurrentIndex(idx);
                         setMobileSheetOpen(false);
                       }}
-                      className={`px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${isCurrent ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
+                      className={`w-full text-left px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${isCurrent ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
                         }`}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <span className="flex items-center gap-2.5">
                         <span
                           className={`font-mono-code text-xs font-bold w-6 text-right ${isCurrent ? 'text-[#BE185D]' : 'text-[#18181B]'
                             }`}
@@ -1076,7 +1083,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                         {item.flagged && (
                           <Bookmark className="w-3.5 h-3.5 text-[#B91C1C] fill-[#B91C1C]" />
                         )}
-                      </div>
+                      </span>
 
                       {/* Render OMR Bubbles for MCQ / TF or Numeric Value Pill */}
                       {item.type === 'numerical' || item.type === 'parametric' ? (
@@ -1089,7 +1096,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           {hasAnswer ? String(item.userAnswer) : '—'}
                         </span>
                       ) : (
-                        <div className="flex items-center gap-1.5">
+                        <span className="flex items-center gap-1.5">
                           {item.shuffledOptions.map((opt, oIdx) => {
                             const letter =
                               item.type === 'true_false'
@@ -1112,9 +1119,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                               </span>
                             );
                           })}
-                        </div>
+                        </span>
                       )}
-                    </div>
+                    </button>
                   );
                 })}
               </div>

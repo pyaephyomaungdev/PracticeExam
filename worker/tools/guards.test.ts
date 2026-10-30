@@ -1,0 +1,301 @@
+import { describe, it, expect } from 'vitest';
+import {
+  assertPublicHttpUrl,
+  checkRateLimit,
+  consumeRateLimit,
+  getClientKey,
+  HttpError,
+  isModelAllowed,
+  isOriginAllowed,
+  modelNotAllowedMessage,
+  parseAllowedModels,
+  RATE_LIMIT_PURGE_THRESHOLD,
+  sanitizeGenerateRequest,
+  type RateLimitRecord
+} from './guards';
+
+function check(url: string) {
+  return () => assertPublicHttpUrl(new URL(url));
+}
+
+describe('assertPublicHttpUrl', () => {
+  it.each([
+    'https://example.com/',
+    'http://example.com/page?x=1',
+    'https://en.wikipedia.org/wiki/Quadratic_equation',
+    'https://example.com:443/path',
+    'http://example.com:80/',
+    'https://8.8.8.8/',
+    'https://[2606:4700:4700::1111]/',
+    'https://sub.domain.example.co.uk/a/b'
+  ])('allows %s', (url) => {
+    expect(check(url)).not.toThrow();
+  });
+
+  it.each([
+    'http://localhost/',
+    'http://localhost:80/',
+    'http://foo.localhost/',
+    'http://127.0.0.1/',
+    'http://127.1/',
+    'http://0.0.0.0/',
+    'http://10.0.0.5/',
+    'http://100.64.0.1/',
+    'http://172.16.0.1/',
+    'http://172.31.255.255/',
+    'http://192.168.1.1/',
+    'http://192.0.0.8/',
+    'http://198.18.0.1/',
+    'http://169.254.169.254/latest/meta-data/',
+    'http://224.0.0.1/',
+    'http://255.255.255.255/',
+    'http://[::1]/',
+    'http://[::]/',
+    'http://[fd00::1]/',
+    'http://[fe80::1]/',
+    'http://[ff02::1]/',
+    'http://[::ffff:127.0.0.1]/',
+    'http://[::ffff:10.0.0.1]/',
+    'http://[::ffff:169.254.169.254]/',
+    'http://2130706433/',
+    'http://0x7f000001/',
+    'http://017700000001/',
+    'http://intranet.local/',
+    'http://printer.lan/',
+    'http://service.internal/',
+    'http://router.home.arpa/',
+    'http://wiki.corp/',
+    'http://hr.intranet/',
+    'http://myserver/',
+    'http://localhost./',
+    'http://user:pw@example.com/',
+    'http://user@example.com/',
+    'ftp://example.com/',
+    'file:///etc/passwd',
+    'https://example.com:8080/',
+    'http://example.com:22/'
+  ])('blocks %s', (url) => {
+    expect(check(url)).toThrow(HttpError);
+  });
+
+  it('throws HttpError with status 400', () => {
+    try {
+      check('http://127.0.0.1/')();
+      throw new Error('expected to throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(HttpError);
+      expect((err as HttpError).status).toBe(400);
+    }
+  });
+
+  it('still allows public IPv4-mapped IPv6 addresses', () => {
+    expect(check('http://[::ffff:8.8.8.8]/')).not.toThrow();
+  });
+});
+
+describe('model allowlist', () => {
+  const defaults = ['google/gemini-2.5-flash', 'deepseek/deepseek-chat'];
+
+  it('uses defaults when env is empty or missing', () => {
+    expect(parseAllowedModels(undefined, defaults)).toEqual(defaults);
+    expect(parseAllowedModels('', defaults)).toEqual(defaults);
+    expect(parseAllowedModels(' , ', defaults)).toEqual(defaults);
+  });
+
+  it('parses and trims a comma separated env value', () => {
+    expect(parseAllowedModels(' a/b , c/d ,', defaults)).toEqual(['a/b', 'c/d']);
+  });
+
+  it('checks membership and builds the error message', () => {
+    expect(isModelAllowed('google/gemini-2.5-flash', defaults)).toBe(true);
+    expect(isModelAllowed('openai/gpt-4o', defaults)).toBe(false);
+    expect(modelNotAllowedMessage(defaults)).toBe(
+      'This model needs your own OpenRouter key. Models available with the shared key: google/gemini-2.5-flash, deepseek/deepseek-chat.'
+    );
+  });
+});
+
+describe('rate limiting', () => {
+  it('consumeRateLimit allows up to max then blocks until the window resets', () => {
+    const store = new Map<string, RateLimitRecord>();
+    expect(consumeRateLimit(store, 'k', 2, 1000, 0).allowed).toBe(true);
+    expect(consumeRateLimit(store, 'k', 2, 1000, 10).allowed).toBe(true);
+    const blocked = consumeRateLimit(store, 'k', 2, 1000, 500);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSec).toBe(1);
+    expect(consumeRateLimit(store, 'k', 2, 1000, 1000).allowed).toBe(true);
+  });
+
+  it('keeps separate counters per key', () => {
+    const store = new Map<string, RateLimitRecord>();
+    expect(consumeRateLimit(store, 'a', 1, 1000, 0).allowed).toBe(true);
+    expect(consumeRateLimit(store, 'b', 1, 1000, 0).allowed).toBe(true);
+    expect(consumeRateLimit(store, 'a', 1, 1000, 1).allowed).toBe(false);
+  });
+
+  it('purges expired entries once the store grows past the threshold', () => {
+    const store = new Map<string, RateLimitRecord>();
+    for (let i = 0; i <= RATE_LIMIT_PURGE_THRESHOLD; i++) {
+      store.set(`old-${i}`, { count: 1, resetAt: 100 });
+    }
+    store.set('live', { count: 1, resetAt: 10_000 });
+    consumeRateLimit(store, 'new', 5, 1000, 5000);
+    expect(store.has('old-0')).toBe(false);
+    expect(store.has('live')).toBe(true);
+    expect(store.has('new')).toBe(true);
+    expect(store.size).toBe(2);
+  });
+
+  const ctx = (headers: Record<string, string>, env?: object) => ({
+    req: { header: (name: string) => headers[name] },
+    env
+  });
+
+  it('derives the client key from CF-Connecting-IP, then X-Forwarded-For, then local', () => {
+    expect(getClientKey(ctx({ 'CF-Connecting-IP': '1.2.3.4', 'X-Forwarded-For': '5.6.7.8' }))).toBe('1.2.3.4');
+    expect(getClientKey(ctx({ 'X-Forwarded-For': '5.6.7.8, 9.9.9.9' }))).toBe('5.6.7.8');
+    expect(getClientKey(ctx({}))).toBe('local');
+  });
+
+  it('checkRateLimit (in-memory) returns a 429 with Retry-After once over the limit', async () => {
+    const c = ctx({ 'CF-Connecting-IP': '203.0.113.7' });
+    const opts = { max: 2, windowMs: 60_000 };
+    expect(await checkRateLimit(c, 'test-memory', opts)).toBeNull();
+    expect(await checkRateLimit(c, 'test-memory', opts)).toBeNull();
+    const res = await checkRateLimit(c, 'test-memory', opts, 'custom message');
+    expect(res).not.toBeNull();
+    expect(res!.status).toBe(429);
+    expect(Number(res!.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect(await res!.json()).toEqual({ error: 'custom message' });
+  });
+
+  it('checkRateLimit is skipped when shared is false', async () => {
+    const c = ctx({ 'CF-Connecting-IP': '203.0.113.8' });
+    for (let i = 0; i < 5; i++) {
+      expect(await checkRateLimit(c, 'test-skip', { max: 1, windowMs: 60_000, shared: false })).toBeNull();
+    }
+  });
+
+  it('checkRateLimit uses the RATE_LIMITER binding when present', async () => {
+    const keys: string[] = [];
+    const env = {
+      RATE_LIMITER: {
+        limit: async ({ key }: { key: string }) => {
+          keys.push(key);
+          return { success: keys.length <= 1 };
+        }
+      }
+    };
+    const c = ctx({ 'CF-Connecting-IP': '203.0.113.9' }, env);
+    expect(await checkRateLimit(c, 'bound', { max: 100, windowMs: 60_000 })).toBeNull();
+    const res = await checkRateLimit(c, 'bound', { max: 100, windowMs: 60_000 });
+    expect(res?.status).toBe(429);
+    expect(keys).toEqual(['bound:203.0.113.9', 'bound:203.0.113.9']);
+  });
+});
+
+describe('isOriginAllowed', () => {
+  const reqUrl = 'https://practiceexam.pages.dev/api/models';
+
+  it('allows requests without an Origin header', () => {
+    expect(isOriginAllowed(undefined, reqUrl)).toBe(true);
+  });
+
+  it('allows same-host and localhost origins', () => {
+    expect(isOriginAllowed('https://practiceexam.pages.dev', reqUrl)).toBe(true);
+    expect(isOriginAllowed('http://localhost:5173', reqUrl)).toBe(true);
+    expect(isOriginAllowed('http://127.0.0.1:3000', reqUrl)).toBe(true);
+  });
+
+  it('rejects other origins unless listed in ALLOWED_ORIGINS', () => {
+    expect(isOriginAllowed('https://evil.example', reqUrl)).toBe(false);
+    expect(isOriginAllowed('not a url', reqUrl)).toBe(false);
+    expect(isOriginAllowed('https://app.example.com', reqUrl, 'https://app.example.com, https://b.example')).toBe(true);
+  });
+});
+
+describe('sanitizeGenerateRequest', () => {
+  const base = { chunkText: 'notes', questionTypes: ['mcq_single'], count: 10, difficulty: 'mixed', outputLanguage: 'en' };
+
+  function status(fn: () => unknown): number | undefined {
+    try {
+      fn();
+    } catch (err) {
+      return (err as HttpError).status;
+    }
+    return undefined;
+  }
+
+  it('accepts a normal request and applies defaults', () => {
+    const out = sanitizeGenerateRequest(base);
+    expect(out.chunkText).toBe('notes');
+    expect(out.count).toBe(10);
+    expect(out.images).toEqual([]);
+  });
+
+  it('rejects oversize or malformed chunkText', () => {
+    expect(status(() => sanitizeGenerateRequest({ ...base, chunkText: 'x'.repeat(60_001) }))).toBe(413);
+    expect(status(() => sanitizeGenerateRequest({ ...base, chunkText: 42 }))).toBe(400);
+    expect(status(() => sanitizeGenerateRequest({ ...base, chunkText: 'x'.repeat(60_000) }))).toBeUndefined();
+  });
+
+  it('filters question types and clamps count', () => {
+    expect(sanitizeGenerateRequest({ ...base, questionTypes: ['mcq_single', 'bogus', 7] }).questionTypes).toEqual([
+      'mcq_single'
+    ]);
+    expect(sanitizeGenerateRequest({ ...base, questionTypes: ['bogus'] }).questionTypes).toEqual([]);
+    expect(sanitizeGenerateRequest({ ...base, count: 999 }).count).toBe(35);
+    expect(sanitizeGenerateRequest({ ...base, count: -4 }).count).toBe(1);
+    expect(sanitizeGenerateRequest({ ...base, count: 7.9 }).count).toBe(7);
+  });
+
+  it('validates difficulty and outputLanguage', () => {
+    expect(status(() => sanitizeGenerateRequest({ ...base, difficulty: 'hard' }))).toBe(400);
+    expect(status(() => sanitizeGenerateRequest({ ...base, outputLanguage: 'fr' }))).toBe(400);
+  });
+
+  it('drops invalid languages and caps the list', () => {
+    const languages = [
+      { code: 'my', name: 'Burmese' },
+      { code: 'ZZZZ', name: 'Bad code' },
+      { code: 'fr', name: 'x'.repeat(61) },
+      { code: 'zh-Hans', name: 'Chinese' }
+    ];
+    expect(sanitizeGenerateRequest({ ...base, languages }).languages).toEqual([
+      { code: 'my', name: 'Burmese' },
+      { code: 'zh-Hans', name: 'Chinese' }
+    ]);
+    const many = Array.from({ length: 30 }, () => ({ code: 'de', name: 'German' }));
+    expect(sanitizeGenerateRequest({ ...base, languages: many }).languages).toHaveLength(20);
+  });
+
+  it('limits past exam sources to http(s) and 12 entries', () => {
+    const pastExamSources = [
+      { title: 'ok', url: 'https://a.example/x', snippet: 's'.repeat(900) },
+      { title: 'bad', url: 'javascript:alert(1)' },
+      ...Array.from({ length: 20 }, (_, i) => ({ title: `t${i}`, url: `https://b.example/${i}` }))
+    ];
+    const out = sanitizeGenerateRequest({ ...base, pastExamSources }).pastExamSources!;
+    expect(out.length).toBeLessThanOrEqual(12);
+    expect(out[0].snippet).toHaveLength(600);
+    expect(out.some((s) => s.url.startsWith('javascript:'))).toBe(false);
+    expect(status(() => sanitizeGenerateRequest({ ...base, pastExamDigest: 'd'.repeat(8001) }))).toBe(413);
+    expect(status(() => sanitizeGenerateRequest({ ...base, subjectTitle: 't'.repeat(201) }))).toBe(413);
+  });
+
+  it('validates images', () => {
+    const ok = { name: 'a.png', dataUrl: 'data:image/png;base64,AAAA' };
+    expect(sanitizeGenerateRequest({ ...base, images: [ok, ok, ok, ok] }).images).toHaveLength(3);
+    expect(
+      status(() => sanitizeGenerateRequest({ ...base, images: [{ name: 'x', dataUrl: 'data:text/html;base64,AAAA' }] }))
+    ).toBe(400);
+    expect(
+      status(() =>
+        sanitizeGenerateRequest({
+          ...base,
+          images: [{ name: 'big', dataUrl: `data:image/png;base64,${'A'.repeat(6_000_000)}` }]
+        })
+      )
+    ).toBe(413);
+  });
+});
