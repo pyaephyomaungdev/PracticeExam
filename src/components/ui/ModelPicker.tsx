@@ -163,7 +163,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
               <div className="p-2.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[11px] text-[#3F3F46] flex items-start gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 text-[#BE185D] mt-0.5" />
                 <span className="leading-relaxed">
-                  <strong>Free Tier Notice:</strong> Free models share upstream community limits (Google AI Studio/Groq) and may return temporary 429 rate limits during multi-batch generation. For guaranteed 100-question compilation without rate limits, <strong>Google Gemini 2.5 Flash</strong> costs only ~$0.05.
+                  <strong>Free Tier Notice:</strong> OpenRouter allows 20 requests/minute and 50 requests/day (1,000/day after $10 lifetime credits); failed requests count too. Upstream providers may also return temporary 429s. For guaranteed 100-question compilation without rate limits, <strong>Google Gemini 2.5 Flash</strong> costs only ~$0.05.
                 </span>
               </div>
             )}

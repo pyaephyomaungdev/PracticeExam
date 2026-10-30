@@ -131,7 +131,9 @@ function renderCliProgressBar(current: number, total: number, barLength: number 
   return `[${bar}] ${String(pct).padStart(3, ' ')}% (${current}/${safeTotal} Qs)`;
 }
 
-const FREE_TIER_INTERVAL_SEC = 60;
+// OpenRouter free models: 20 req/min platform limit -> pace ~5s. Upstream 429s wait 60s.
+const FREE_TIER_INTERVAL_SEC = 5;
+const FREE_TIER_UPSTREAM_COOLDOWN_SEC = 60;
 
 export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   onBankCreated,
@@ -1057,12 +1059,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         const normalizedModel = normalizeOpenRouterModelId(selectedModel);
         const isFreeModel = normalizedModel.endsWith(':free');
 
-        // Free models: strictly 1 request per minute (user-selected model is always respected)
+        // Free models: pace requests to stay under OpenRouter's 20 req/min limit (selected model always respected)
         if (i > 0 && isFreeModel) {
           for (let remaining = FREE_TIER_INTERVAL_SEC; remaining > 0; remaining--) {
             setCompileProgress((prev) => ({
               ...prev,
-              statusMessage: `Free tier limit: 1 request/minute. Next batch (${i + 1}/${totalBatches}) in ${remaining}s...`
+              statusMessage: `Free tier pacing (OpenRouter 20 req/min). Next batch (${i + 1}/${totalBatches}) in ${remaining}s...`
             }));
             await new Promise((resolve) => setTimeout(resolve, 1000));
           }
@@ -1126,7 +1128,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 error.toLowerCase().includes('rate limit')));
 
           if (isRateLimit && attempt < 3) {
-            const cooldownSec = isFreeModel ? FREE_TIER_INTERVAL_SEC : attempt * 4;
+            const cooldownSec = isFreeModel ? FREE_TIER_UPSTREAM_COOLDOWN_SEC : attempt * 4;
             setCompileLogs((prev) => [
               ...prev,
               `⚠️ Upstream rate limit on ${normalizedModel}. Cooling down for ${cooldownSec}s before retrying Batch ${i + 1}/${totalBatches} (attempt ${attempt + 1}/3)...`

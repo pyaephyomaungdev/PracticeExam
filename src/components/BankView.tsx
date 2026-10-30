@@ -174,14 +174,6 @@ export const BankView: React.FC<BankViewProps> = ({
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={openEditModal}
-            className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] hover:text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Edit3 className="w-3.5 h-3.5 text-[#BE185D]" />
-            Edit details
-          </button>
         </div>
         <h1 className="font-serif-exam text-xl sm:text-2xl font-bold break-words">{currentBank.title}</h1>
         <p className="text-sm text-[#52525B]">
@@ -356,9 +348,8 @@ export const BankView: React.FC<BankViewProps> = ({
                     if (editError && e.target.value.trim()) setEditError(null);
                   }}
                   placeholder="e.g. CS-301 or MATH-201"
-                  className={`w-full px-3 py-2 bg-white border font-mono-code text-sm font-bold text-[#18181B] transition-colors ${
-                    editError && !editCode.trim() ? 'border-[#B91C1C] bg-[#FEF2F2]' : 'border-[#18181B]'
-                  }`}
+                  className={`w-full px-3 py-2 bg-white border font-mono-code text-sm font-bold text-[#18181B] transition-colors ${editError && !editCode.trim() ? 'border-[#B91C1C] bg-[#FEF2F2]' : 'border-[#18181B]'
+                    }`}
                 />
                 {editError && !editCode.trim() && (
                   <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">Course code is required</p>
@@ -378,9 +369,8 @@ export const BankView: React.FC<BankViewProps> = ({
                     if (editError && e.target.value.trim()) setEditError(null);
                   }}
                   placeholder="e.g. Organic Chemistry & Kinetics Final Bank"
-                  className={`w-full px-3 py-2 bg-white border text-sm font-semibold text-[#18181B] transition-colors ${
-                    editError && !editTitle.trim() ? 'border-[#B91C1C] bg-[#FEF2F2]' : 'border-[#18181B]'
-                  }`}
+                  className={`w-full px-3 py-2 bg-white border text-sm font-semibold text-[#18181B] transition-colors ${editError && !editTitle.trim() ? 'border-[#B91C1C] bg-[#FEF2F2]' : 'border-[#18181B]'
+                    }`}
                 />
                 {editError && !editTitle.trim() && (
                   <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">Bank title is required</p>
