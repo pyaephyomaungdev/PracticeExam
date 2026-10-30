@@ -2,23 +2,47 @@ import type {
   InstantiatedExamItem,
   QuestionRecord,
   QuestionType,
+  RenderedTranslation,
   SelectionStrategy,
   SolutionStep
 } from '../db/database';
 import { sanitizeAcademicBurmeseTone } from '../tools/eli5Intuition';
 
 /**
- * Safely evaluates a mathematical formula with variables (e.g. "0.5 * m * v * v" or "(v - u) / t")
+ * Safely evaluates a mathematical formula with variables (e.g. "0.5 * m * v * v", "(C - x^3)/(x^2)", or "cbrt(C)")
  */
 export function evaluateFormula(formula: string, vars: Record<string, number>): number {
+  if (!formula || typeof formula !== 'string') return 0;
   try {
+    // 1. Sanitize standard exponent notation: '^' -> '**'
+    // Also remove any LaTeX math delimiters if present ($...$)
+    let sanitized = formula
+      .replace(/^\$+|\$+$/g, '')
+      .replace(/\^/g, '**')
+      .replace(/\bcbrt\b/g, 'Math.cbrt')
+      .replace(/\bsqrt\b/g, 'Math.sqrt')
+      .replace(/\babs\b/g, 'Math.abs')
+      .replace(/\bpow\b/g, 'Math.pow')
+      .replace(/\bsin\b/g, 'Math.sin')
+      .replace(/\bcos\b/g, 'Math.cos')
+      .replace(/\btan\b/g, 'Math.tan')
+      .replace(/\blog\b/g, 'Math.log')
+      .replace(/\bexp\b/g, 'Math.exp')
+      .replace(/\bmin\b/g, 'Math.min')
+      .replace(/\bmax\b/g, 'Math.max')
+      .replace(/\bround\b/g, 'Math.round')
+      .replace(/\bfloor\b/g, 'Math.floor')
+      .replace(/\bceil\b/g, 'Math.ceil')
+      .replace(/\bPI\b/g, 'Math.PI')
+      .replace(/Math\.Math\./g, 'Math.');
+
     const keys = Object.keys(vars);
     const values = keys.map((k) => vars[k]);
     // Expose standard Math functions inside formula scope
     const mathFn = new Function(
       ...keys,
-      'const { sin, cos, tan, sqrt, abs, pow, log, exp, round, floor, ceil, PI } = Math; return (' +
-        formula +
+      'const { sin, cos, tan, sqrt, cbrt, abs, pow, log, exp, round, floor, ceil, min, max, PI } = Math; return (' +
+        sanitized +
         ');'
     );
     const res = Number(mathFn(...values));
@@ -124,6 +148,58 @@ export function normalizeSolutionSteps(
 }
 
 /**
+ * Builds display-ready translations for an instantiated item. Parametric items substitute the same
+ * mutated variables into every language so numbers always stay consistent.
+ */
+function buildRenderedTranslations(
+  q: QuestionRecord,
+  englishSteps: SolutionStep[],
+  interp?: Record<string, number | string>
+): Record<string, RenderedTranslation> | undefined {
+  if (!q.translations) return undefined;
+  const fill = (t?: string) => (t === undefined ? undefined : interp ? interpolateTemplate(t, interp) : t);
+  const out: Record<string, RenderedTranslation> = {};
+
+  for (const [lang, tr] of Object.entries(q.translations)) {
+    if (!tr || typeof tr !== 'object') continue;
+    const steps: SolutionStep[] | undefined = Array.isArray(tr.steps)
+      ? englishSteps.map((en, i) => ({
+          title: fill(tr.steps?.[i]?.title) || en.title,
+          formula: en.formula,
+          explanation: fill(tr.steps?.[i]?.explanation) || en.explanation
+        }))
+      : undefined;
+
+    let optionLabels: Record<string, string> | undefined;
+    if (Array.isArray(tr.options) && q.options?.length) {
+      optionLabels = {};
+      q.options.forEach((opt, i) => {
+        if (tr.options?.[i]) optionLabels![opt] = tr.options[i];
+      });
+    }
+
+    const eli5 = tr.eli5Spec
+      ? {
+          analogyTitle: fill(tr.eli5Spec.analogyTitle),
+          analogyBody: fill(tr.eli5Spec.analogyBody),
+          mentalModel: fill(tr.eli5Spec.mentalModel),
+          commonTrap: fill(tr.eli5Spec.commonTrap)
+        }
+      : undefined;
+
+    out[lang] = {
+      questionText: fill(tr.questionText),
+      steps,
+      answerRemark: fill(tr.answerRemark),
+      eli5Spec: eli5,
+      playground: tr.playground,
+      optionLabels
+    };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
  * Instantiates a QuestionRecord into an active exam item, mutating any parametric variables,
  * recomputing the exact answer & step-by-step derivations, and shuffling MCQ options.
  */
@@ -217,6 +293,7 @@ export function instantiateQuestionItem(q: QuestionRecord): InstantiatedExamItem
       diagramSpec: q.diagramSpec,
       playgroundSpec: syncedPlayground,
       eli5Spec: interpolatedEli5,
+      renderedTranslations: buildRenderedTranslations(q, renderedSteps, interpolationMap),
       sourceType: q.sourceType,
       sourceReference: q.sourceReference,
       flagged: Boolean(q.stats?.bookmarked)
@@ -252,6 +329,7 @@ export function instantiateQuestionItem(q: QuestionRecord): InstantiatedExamItem
     diagramSpec: q.diagramSpec,
     playgroundSpec: q.playgroundSpec,
     eli5Spec: q.eli5Spec,
+    renderedTranslations: buildRenderedTranslations(q, normalizeSolutionSteps(q.steps)),
     sourceType: q.sourceType,
     sourceReference: q.sourceReference,
     flagged: Boolean(q.stats?.bookmarked)

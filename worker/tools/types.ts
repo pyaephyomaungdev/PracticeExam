@@ -35,6 +35,8 @@ export interface GenerateRequest {
   count: number;
   difficulty: 'mixed' | 'foundation' | 'exam_level' | 'challenging';
   outputLanguage: 'en' | 'my' | 'bilingual';
+  /** Extra translation languages (code + English name) the model must add under "translations" */
+  languages?: Array<{ code: string; name: string }>;
   subjectTitle?: string;
   model?: string;
   enableWebSearch?: boolean;

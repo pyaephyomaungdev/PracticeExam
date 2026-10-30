@@ -30,8 +30,10 @@ import {
   Terminal,
   Loader2,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Languages
 } from 'lucide-react';
+import { SUPPORTED_LANGUAGES, languageInfo } from '../lib/languages';
 import {
   db,
   getDecryptedOpenRouterApiKey,
@@ -167,6 +169,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [difficulty, setDifficulty] = useState<DifficultyLevel | 'mixed'>('mixed');
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>(
     appendToBank?.outputLanguage || 'bilingual'
+  );
+  const [selectedLanguages, setSelectedLanguages] = useState<string[]>(
+    appendToBank?.languages && appendToBank.languages.length > 0
+      ? appendToBank.languages
+      : ['my']
   );
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_ID);
   const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
@@ -1099,6 +1106,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               count: currentBatchCount,
               difficulty,
               outputLanguage,
+              languages:
+                outputLanguage === 'en'
+                  ? []
+                  : selectedLanguages
+                      .map((c) => {
+                        const info = languageInfo(c);
+                        return info ? { code: info.code, name: info.name } : null;
+                      })
+                      .filter(Boolean),
               subjectTitle: finalTitle,
               model: normalizedModel,
               enableWebSearch,
@@ -1314,6 +1330,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           code: (subjectCode || appendToBank.code).toUpperCase(),
           title: finalTitle,
           outputLanguage,
+          languages:
+            outputLanguage === 'en'
+              ? []
+              : Array.from(new Set([...(appendToBank.languages || []), ...selectedLanguages])),
           sourceSummary: `${appendToBank.sourceSummary} + ${newSourceLabel}`,
           questionCount: baseSerialOffset + compiledQuestions.length,
           parametricCount: (appendToBank.parametricCount || 0) + parametricTotal,
@@ -1331,6 +1351,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           description: `Compiled from ${parsedFiles.length} file(s), ${youtubeTranscripts.length} YouTube lecture(s), ${combinedText.length.toLocaleString()} chars${enableWebSearch ? `, and ${activeWebSources.length} online past-exam source(s)` : ''
             } via ${usedSourceLabel}.`,
           outputLanguage,
+          languages: outputLanguage === 'en' ? [] : selectedLanguages,
           sourceSummary: newSourceLabel,
           questionCount: compiledQuestions.length,
           parametricCount: parametricTotal,
@@ -2567,7 +2588,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     options={[
                       {
                         value: 'bilingual',
-                        label: 'Bilingual (English + Myanmar)'
+                        label: 'Multilingual / Structured Translations'
                       },
                       {
                         value: 'en',
@@ -2575,7 +2596,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       },
                       {
                         value: 'my',
-                        label: 'Myanmar Unicode (မြန်မာဘာသာ)'
+                        label: 'Myanmar Unicode (မြန်မာဘာသာ သီးသန့်)'
                       }
                     ]}
                   />
@@ -2613,6 +2634,54 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   />
                 </div>
               </div>
+
+              {/* Translation Languages Selection for Multilingual Mode */}
+              {outputLanguage === 'bilingual' && (
+                <div className="p-3.5 bg-[#F4F4F6] border border-[#18181B] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5">
+                      <Languages className="w-3.5 h-3.5 text-[#BE185D]" />
+                      Translation Languages (Structured Fields)
+                    </span>
+                    <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#52525B]">
+                      Toggleable in Exam Mode
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#52525B] leading-relaxed">
+                    AI compiles primary questions in English and produces isolated translation fields for chosen languages so you can toggle between them cleanly without mixed sentences:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {SUPPORTED_LANGUAGES.map((lang) => {
+                      const isSelected = selectedLanguages.includes(lang.code);
+                      return (
+                        <button
+                          key={lang.code}
+                          type="button"
+                          onClick={() => {
+                            setSelectedLanguages((prev) =>
+                              isSelected
+                                ? prev.length > 1
+                                  ? prev.filter((c) => c !== lang.code)
+                                  : prev
+                                : [...prev, lang.code]
+                            );
+                          }}
+                          className={`px-2.5 py-1 text-xs font-mono-code flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#18181B] text-white border-[#18181B] font-bold'
+                              : 'bg-white text-[#18181B] border-[#D4D4D8] hover:border-[#18181B]'
+                          }`}
+                        >
+                          <span>{lang.flag}</span>
+                          <span>{lang.native}</span>
+                          <span className="text-[10px] opacity-75">({lang.name})</span>
+                          {isSelected && <span className="text-[#F472B6]">✓</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Online Past Exam Web Search & Blend Ratio Control */}
               <div className="p-4 bg-white border border-[#18181B] space-y-3">

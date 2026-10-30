@@ -14,7 +14,9 @@ import {
   BookOpen,
   FileText,
   PanelRightClose,
-  PanelRightOpen
+  PanelRightOpen,
+  Strikethrough,
+  Undo2
 } from 'lucide-react';
 import {
   db,
@@ -32,6 +34,7 @@ import { loadExampleBank } from '../lib/seedBanks';
 import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { MathText } from './MathText';
 import { LangToggle } from './LangToggle';
+import { availableTranslationLanguages, localizeItem, useDisplayLang } from '../lib/lang';
 import { ConfirmModal } from './ui/ConfirmModal';
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
@@ -50,6 +53,105 @@ interface ExamSessionViewProps {
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
+type ToolTone = 'neutral' | 'active' | 'accent' | 'danger' | 'warn';
+
+const TOOL_TONES: Record<ToolTone, string> = {
+  neutral: 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B] hover:text-[#18181B]',
+  active: 'bg-[#18181B] border-[#18181B] text-white',
+  accent: 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]',
+  danger: 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]',
+  warn: 'bg-white border-[#B45309] text-[#B45309] hover:bg-[#FFFBEB]'
+};
+
+interface ToolButtonProps {
+  tone?: ToolTone;
+  onClick: () => void;
+  title?: string;
+  pressed?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}
+
+const ToolButton: React.FC<ToolButtonProps> = ({
+  tone = 'neutral',
+  onClick,
+  title,
+  pressed,
+  className = '',
+  children
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    title={title}
+    aria-pressed={pressed}
+    className={`h-8 px-3 border font-mono-code text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${TOOL_TONES[tone]} ${className}`}
+  >
+    {children}
+  </button>
+);
+
+interface OptionRowProps {
+  letter: string;
+  isSelected: boolean;
+  isEliminated: boolean;
+  onSelect: () => void;
+  onToggleEliminate: () => void;
+  children: React.ReactNode;
+}
+
+const OptionRow: React.FC<OptionRowProps> = ({
+  letter,
+  isSelected,
+  isEliminated,
+  onSelect,
+  onToggleEliminate,
+  children
+}) => (
+  <div
+    className={`w-full border flex items-stretch transition-colors ${isSelected
+      ? 'bg-[#FDF2F8] border-[#BE185D]'
+      : 'bg-[#F4F4F6] border-[#D4D4D8] hover:border-[#18181B]'
+      }`}
+  >
+    <button
+      type="button"
+      onClick={onSelect}
+      className={`flex-1 min-w-0 text-left p-4 flex items-start gap-4 cursor-pointer transition-opacity ${isEliminated ? 'opacity-40' : ''
+        }`}
+    >
+      {/* Scantron OMR Oval Bubble */}
+      <span
+        className={`w-8 h-6 rounded-full border-2 font-mono-code text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${isSelected
+          ? 'bg-[#BE185D] border-[#BE185D] text-white'
+          : 'bg-white border-[#3F3F46] text-[#3F3F46]'
+          }`}
+      >
+        {letter}
+      </span>
+      <span
+        className={`text-sm sm:text-base text-[#18181B] leading-snug ${isEliminated ? 'line-through decoration-2' : ''
+          }`}
+      >
+        {children}
+      </span>
+    </button>
+    <button
+      type="button"
+      onClick={onToggleEliminate}
+      aria-pressed={isEliminated}
+      aria-label={isEliminated ? `Restore option ${letter}` : `Cross out option ${letter}`}
+      title={isEliminated ? 'Restore this option' : 'Cross out this option'}
+      className={`shrink-0 w-11 flex items-center justify-center border-l cursor-pointer transition-colors ${isEliminated
+        ? 'border-[#BE185D] text-[#BE185D] bg-[#FDF2F8]'
+        : 'border-[#D4D4D8] text-[#71717A] hover:text-[#BE185D] hover:bg-white'
+        }`}
+    >
+      {isEliminated ? <Undo2 className="w-4 h-4" /> : <Strikethrough className="w-4 h-4" />}
+    </button>
+  </div>
+);
+
 export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   session,
   onSessionCompleted,
@@ -65,6 +167,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const [formulas, setFormulas] = useState<FormulaSheetItem[]>([]);
   const [showFormulaSheet, setShowFormulaSheet] = useState(false);
   const [showScratchpad, setShowScratchpad] = useState(false);
+  const [eliminated, setEliminated] = useState<Record<number, string[]>>({});
 
   useEffect(() => {
     setItems(session.items);
@@ -166,7 +269,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     });
   }, [currentIndex]);
 
-  const currentItem = items[currentIndex];
+  const displayLang = useDisplayLang();
+  const translationLangs = availableTranslationLanguages(items);
+  const currentItem = localizeItem(items[currentIndex], translationLangs.includes(displayLang) ? displayLang : 'en');
 
   const RAIL_MIN = 340;
   const RAIL_MAX = 520;
@@ -245,6 +350,40 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           ? currArr.filter((v) => v !== val)
           : [...currArr, val];
         return { ...it, userAnswer: nextArr, checkedInPractice: false };
+      })
+    );
+  };
+
+  const eliminatedForCurrent = eliminated[currentIndex] ?? [];
+
+  const restoreOption = (val: string) => {
+    setEliminated((prev) => ({
+      ...prev,
+      [currentIndex]: (prev[currentIndex] ?? []).filter((v) => v !== val)
+    }));
+  };
+
+  const handleToggleEliminate = (val: string) => {
+    if (eliminatedForCurrent.includes(val)) {
+      restoreOption(val);
+      return;
+    }
+    setEliminated((prev) => ({
+      ...prev,
+      [currentIndex]: [...(prev[currentIndex] ?? []), val]
+    }));
+    // A crossed-out option can't also be the chosen answer.
+    setItems((prev) =>
+      prev.map((it, idx) => {
+        if (idx !== currentIndex) return it;
+        if (Array.isArray(it.userAnswer)) {
+          return it.userAnswer.includes(val)
+            ? { ...it, userAnswer: it.userAnswer.filter((v) => v !== val), checkedInPractice: false }
+            : it;
+        }
+        return it.userAnswer === val
+          ? { ...it, userAnswer: undefined, checkedInPractice: false }
+          : it;
       })
     );
   };
@@ -388,97 +527,117 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         {/* Left / Main Exam Booklet Sheet (8 cols) */}
         <div className={`${mobileSheetOpen ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 flex-col justify-between lg:min-h-0`}>
           {/* Booklet Subheader Bar — Always Sticky at Top */}
-          <div className="px-4 sm:px-6 py-3 bg-[#E4E4E7] border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2 shrink-0 z-10">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono-code text-xs font-bold px-2.5 py-1 bg-[#18181B] text-[#F4F4F6]">
-                ITEM {currentIndex + 1} OF {items.length}
-              </span>
-              <span className="font-mono-code text-xs text-[#3F3F46]">
-                [{currentItem.serialCode}]
-              </span>
-              <span className="font-mono-code text-xs px-2 py-0.5 bg-white border border-[#D4D4D8] text-[#18181B] max-w-[200px] sm:max-w-none truncate">
-                {currentItem.topic}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {railHidden && (
-                <>
-                  <span className="hidden lg:inline font-mono-code text-sm font-bold tabular-nums px-2">
-                    {session.mode === 'timed' ? formatClock(remainingSec) : formatClock(elapsedSec)}
+          <div className="relative bg-[#E4E4E7] border-b border-[#18181B] shrink-0 z-10">
+            <div className="px-4 sm:px-6 pt-3 pb-3 flex flex-col gap-3">
+              {/* Row 1 — where am I, plus per-item actions */}
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <span className="h-8 inline-flex items-center font-mono-code text-xs font-bold px-3 bg-[#18181B] text-[#F4F4F6] tabular-nums">
+                    ITEM {currentIndex + 1}
+                    <span className="mx-1.5 text-[#71717A]">/</span>
+                    {items.length}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowExitConfirm(true)}
-                    className="hidden lg:inline-flex px-2.5 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] cursor-pointer"
+                  <div className="flex min-w-0 flex-col leading-tight">
+                    <span className="font-semibold text-sm text-[#18181B] truncate">
+                      {currentItem.topic}
+                    </span>
+                    <span className="font-mono-code text-[11px] text-[#71717A]">
+                      {currentItem.serialCode}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {railHidden && (
+                    <>
+                      <span className="hidden lg:inline font-mono-code text-sm font-bold tabular-nums px-2">
+                        {session.mode === 'timed' ? formatClock(remainingSec) : formatClock(elapsedSec)}
+                      </span>
+                      <ToolButton
+                        onClick={() => setShowExitConfirm(true)}
+                        className="hidden lg:inline-flex"
+                      >
+                        Exit
+                      </ToolButton>
+                    </>
+                  )}
+                  <ToolButton
+                    tone={currentItem.flagged ? 'danger' : 'neutral'}
+                    onClick={handleToggleFlag}
+                    pressed={Boolean(currentItem.flagged)}
+                    title="Flag this item to review later"
                   >
-                    Exit
-                  </button>
-                </>
-              )}
+                    <Bookmark className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-[#B91C1C]' : ''}`} />
+                    {currentItem.flagged ? 'Flagged' : 'Flag'}
+                  </ToolButton>
+                </div>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setShowFormulaSheet((v) => !v)}
-                className={`px-2.5 py-1 border font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer ${showFormulaSheet
-                  ? 'bg-[#18181B] border-[#18181B] text-[#F472B6]'
-                  : 'bg-white border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
-                  }`}
-                title="Open Official Course Formula & Constants Reference Sheet"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-[#BE185D]" />
-                Formula Sheet ({formulas.length})
-              </button>
+              {/* Row 2 — reference tools (left) and view settings (right) */}
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <ToolButton
+                    tone={showFormulaSheet ? 'active' : 'neutral'}
+                    onClick={() => setShowFormulaSheet((v) => !v)}
+                    pressed={showFormulaSheet}
+                    title="Open Official Course Formula & Constants Reference Sheet"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[#BE185D]" />
+                    Formula Sheet
+                    <span className="px-1.5 py-px text-[10px] leading-4 bg-[#BE185D] text-white tabular-nums">
+                      {formulas.length}
+                    </span>
+                  </ToolButton>
 
-              <button
-                type="button"
-                onClick={() => setShowScratchpad((v) => !v)}
-                className={`px-2.5 py-1 border font-mono-code text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${showScratchpad || Boolean(currentItem.scratchpad?.trim())
-                  ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]'
-                  : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
-                  }`}
-                title="Open Rough Work / Calculation Scratchpad"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                Scratchpad
-              </button>
+                  <ToolButton
+                    tone={
+                      showScratchpad || Boolean(currentItem.scratchpad?.trim())
+                        ? 'accent'
+                        : 'neutral'
+                    }
+                    onClick={() => setShowScratchpad((v) => !v)}
+                    pressed={showScratchpad}
+                    title="Open Rough Work / Calculation Scratchpad"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    Scratchpad
+                    {Boolean(currentItem.scratchpad?.trim()) && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#BE185D]" aria-label="Has notes" />
+                    )}
+                  </ToolButton>
 
-              {currentItem.type === 'parametric' && (
-                <button
-                  type="button"
-                  onClick={handleMutateCurrentParametric}
-                  className="px-2.5 py-1 bg-white hover:bg-[#FFFBEB] border border-[#B45309] font-mono-code text-xs font-semibold text-[#B45309] flex items-center gap-1.5 cursor-pointer"
-                  title="Re-roll dynamic variable values and recompute exact formula solution"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Mutate Numbers
-                </button>
-              )}
+                  {currentItem.type === 'parametric' && (
+                    <ToolButton
+                      tone="warn"
+                      onClick={handleMutateCurrentParametric}
+                      title="Re-roll dynamic variable values and recompute exact formula solution"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Mutate Numbers
+                    </ToolButton>
+                  )}
+                </div>
 
-              <button
-                type="button"
-                onClick={handleToggleFlag}
-                className={`px-2.5 py-1 border font-mono-code text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${currentItem.flagged
-                  ? 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
-                  : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
-                  }`}
-              >
-                <Bookmark className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-[#B91C1C]' : ''}`} />
-                {currentItem.flagged ? 'Flagged' : 'Flag'}
-              </button>
-
-              <LangToggle />
-
-              <button
-                type="button"
-                onClick={() => setRailHidden((h) => !h)}
-                className="hidden lg:inline-flex px-2.5 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] items-center gap-1.5 cursor-pointer"
-                title={railHidden ? 'Show answer sheet' : 'Hide answer sheet'}
-              >
-                {railHidden ? <PanelRightOpen className="w-3.5 h-3.5" /> : <PanelRightClose className="w-3.5 h-3.5" />}
-                {railHidden ? 'Show sheet' : 'Hide sheet'}
-              </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <LangToggle languages={translationLangs} className="h-8" />
+                  <ToolButton
+                    onClick={() => setRailHidden((h) => !h)}
+                    className="hidden lg:inline-flex"
+                    title={railHidden ? 'Show answer sheet' : 'Hide answer sheet'}
+                  >
+                    {railHidden ? <PanelRightOpen className="w-3.5 h-3.5" /> : <PanelRightClose className="w-3.5 h-3.5" />}
+                    {railHidden ? 'Show sheet' : 'Hide sheet'}
+                  </ToolButton>
+                </div>
+              </div>
             </div>
+
+            {/* Progress through the exam */}
+            <div
+              className="absolute left-0 bottom-0 h-0.5 bg-[#BE185D] transition-[width] duration-300"
+              style={{ width: `${((currentIndex + 1) / Math.max(items.length, 1)) * 100}%` }}
+              aria-hidden="true"
+            />
           </div>
 
           <ScrollArea className="flex-1 lg:min-h-0">
@@ -513,28 +672,19 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       const letter = OPTION_LETTERS[optIdx] || String(optIdx + 1);
                       const isSelected = currentItem.userAnswer === optionText;
                       return (
-                        <button
+                        <OptionRow
                           key={optIdx}
-                          type="button"
-                          onClick={() => handleSelectSingleAnswer(optionText)}
-                          className={`w-full text-left p-4 border flex items-start gap-4 transition-colors cursor-pointer ${isSelected
-                            ? 'bg-[#FDF2F8] border-[#BE185D]'
-                            : 'bg-[#F4F4F6] border-[#D4D4D8] hover:border-[#18181B]'
-                            }`}
+                          letter={letter}
+                          isSelected={isSelected}
+                          isEliminated={eliminatedForCurrent.includes(optionText)}
+                          onSelect={() => {
+                            restoreOption(optionText);
+                            handleSelectSingleAnswer(optionText);
+                          }}
+                          onToggleEliminate={() => handleToggleEliminate(optionText)}
                         >
-                          {/* Scantron OMR Oval Bubble */}
-                          <span
-                            className={`w-8 h-6 rounded-full border-2 font-mono-code text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${isSelected
-                              ? 'bg-[#BE185D] border-[#BE185D] text-white'
-                              : 'bg-white border-[#3F3F46] text-[#3F3F46]'
-                              }`}
-                          >
-                            {letter}
-                          </span>
-                          <span className="text-sm sm:text-base text-[#18181B] leading-snug">
-                            <MathText text={optionText} />
-                          </span>
-                        </button>
+                          <MathText text={currentItem.optionLabels?.[optionText] ?? optionText} />
+                        </OptionRow>
                       );
                     })}
                   </div>
@@ -553,27 +703,19 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       : [];
                     const isSelected = currArr.includes(optionText);
                     return (
-                      <button
+                      <OptionRow
                         key={optIdx}
-                        type="button"
-                        onClick={() => handleToggleMultiAnswer(optionText)}
-                        className={`w-full text-left p-4 border flex items-start gap-4 transition-colors cursor-pointer ${isSelected
-                          ? 'bg-[#FDF2F8] border-[#BE185D]'
-                          : 'bg-[#F4F4F6] border-[#D4D4D8] hover:border-[#18181B]'
-                          }`}
+                        letter={letter}
+                        isSelected={isSelected}
+                        isEliminated={eliminatedForCurrent.includes(optionText)}
+                        onSelect={() => {
+                          restoreOption(optionText);
+                          handleToggleMultiAnswer(optionText);
+                        }}
+                        onToggleEliminate={() => handleToggleEliminate(optionText)}
                       >
-                        <span
-                          className={`w-8 h-6 rounded-full border-2 font-mono-code text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${isSelected
-                            ? 'bg-[#BE185D] border-[#BE185D] text-white'
-                            : 'bg-white border-[#3F3F46] text-[#3F3F46]'
-                            }`}
-                        >
-                          {letter}
-                        </span>
-                        <span className="text-sm sm:text-base text-[#18181B] leading-snug">
-                          <MathText text={optionText} />
-                        </span>
-                      </button>
+                        <MathText text={currentItem.optionLabels?.[optionText] ?? optionText} />
+                      </OptionRow>
                     );
                   })}
                 </div>

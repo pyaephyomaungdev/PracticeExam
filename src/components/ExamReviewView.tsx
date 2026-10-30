@@ -23,6 +23,7 @@ import {
 import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { MathText } from './MathText';
 import { LangToggle } from './LangToggle';
+import { availableTranslationLanguages, localizeItem, useDisplayLang } from '../lib/lang';
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
 import { Eli5IntuitionCard } from '../tools/eli5Intuition';
@@ -39,6 +40,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
   onRetakeRandomized,
   onBackToDashboard
 }) => {
+  const displayLang = useDisplayLang();
+  const translationLangs = availableTranslationLanguages(session.items);
+  const activeLang = translationLangs.includes(displayLang) ? displayLang : 'en';
   const [filter, setFilter] = useState<'all' | 'wrong' | 'correct' | 'flagged'>('all');
   const [sandboxItemMap, setSandboxItemMap] = useState<
     Record<string, InstantiatedExamItem>
@@ -112,7 +116,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
           </div>
 
           <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
-            <LangToggle />
+            <LangToggle languages={translationLangs} />
             <button
               type="button"
               onClick={() => onRetakeRandomized('unseen_wrong')}
@@ -258,8 +262,10 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
 
       {/* Detailed Question & Step-by-Step Solution Sheets */}
       <div className="space-y-5">
-        {filteredItems.map((item, idx) => {
-          const sandbox = sandboxItemMap[item.questionId];
+        {filteredItems.map((rawItem, idx) => {
+          const item = localizeItem(rawItem, activeLang);
+          const sandboxRaw = sandboxItemMap[item.questionId];
+          const sandbox = sandboxRaw ? localizeItem(sandboxRaw, activeLang) : undefined;
           return (
             <div
               key={item.questionId + '-' + idx}

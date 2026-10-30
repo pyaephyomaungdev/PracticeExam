@@ -127,6 +127,32 @@ export interface FormulaSheetItem {
   variablesMeaning: string;
 }
 
+export interface QuestionTranslation {
+  questionText?: string;
+  /** Same length/order as QuestionRecord.options */
+  options?: string[];
+  /** Same length/order as QuestionRecord.steps (formula stays language-neutral) */
+  steps?: Array<{ title?: string; explanation?: string }>;
+  answerRemark?: string;
+  eli5Spec?: Partial<Eli5IntuitionSpec>;
+  playground?: {
+    title?: string;
+    description?: string;
+    outputLabel?: string;
+    sliderLabels?: string[];
+  };
+}
+
+export interface RenderedTranslation {
+  questionText?: string;
+  steps?: SolutionStep[];
+  answerRemark?: string;
+  eli5Spec?: Partial<Eli5IntuitionSpec>;
+  playground?: QuestionTranslation['playground'];
+  /** English option text -> translated option text */
+  optionLabels?: Record<string, string>;
+}
+
 export interface QuestionRecord {
   id: string;
   bankId: string;
@@ -148,6 +174,8 @@ export interface QuestionRecord {
   diagramSpec?: DiagramSpec;
   playgroundSpec?: InteractivePlaygroundSpec;
   eli5Spec?: Eli5IntuitionSpec;
+  /** Per-language translations keyed by language code (see src/lib/languages.ts) */
+  translations?: Record<string, QuestionTranslation>;
   stats: QuestionStats;
   createdAt: number;
 }
@@ -159,6 +187,8 @@ export interface QuestionBankRecord {
   subject: string;
   description: string;
   outputLanguage: OutputLanguage;
+  /** Extra translation languages generated for this bank (language codes) */
+  languages?: string[];
   sourceSummary: string;
   questionCount: number;
   parametricCount: number;
@@ -192,6 +222,7 @@ export interface InstantiatedExamItem {
   diagramSpec?: DiagramSpec;
   playgroundSpec?: InteractivePlaygroundSpec;
   eli5Spec?: Eli5IntuitionSpec;
+  renderedTranslations?: Record<string, RenderedTranslation>;
   userAnswer?: string | string[];
   isCorrect?: boolean;
   flagged: boolean;

@@ -1,6 +1,12 @@
 import { useSyncExternalStore } from 'react';
+import type {
+  InstantiatedExamItem,
+  Eli5IntuitionSpec,
+  InteractivePlaygroundSpec
+} from '../db/database';
 
-export type DisplayLang = 'en' | 'my' | 'both';
+/** 'en' = primary English, language code = translation, 'both' = legacy mixed-text bilingual view */
+export type DisplayLang = string;
 
 const STORAGE_KEY = 'exam-display-lang';
 const EVENT_NAME = 'exam-display-lang-change';
@@ -8,7 +14,7 @@ const EVENT_NAME = 'exam-display-lang-change';
 export function getDisplayLang(): DisplayLang {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
-    if (v === 'en' || v === 'my' || v === 'both') return v;
+    if (v) return v;
   } catch {
     /* ignore */
   }
@@ -34,19 +40,18 @@ function subscribe(cb: () => void) {
 }
 
 export function useDisplayLang(): DisplayLang {
-  return useSyncExternalStore(subscribe, getDisplayLang, () => 'en' as DisplayLang);
+  return useSyncExternalStore(subscribe, getDisplayLang, () => 'en');
 }
 
 const MYANMAR = /[\u1000-\u109F\uAA60-\uAA7F]/;
 
 /**
- * Bilingual AI text is stored as one string ("မြန်မာ။ English sentence."). This keeps only the
- * sentences in the chosen language. Sentences without prose (pure math, numbers, short labels)
- * are language-neutral and always kept. Falls back to the original text if filtering would
- * remove everything (e.g. an English-only bank viewed in Myanmar mode).
+ * Legacy banks store bilingual text as one string ("မြန်မာ။ English sentence."). This keeps only
+ * the sentences in the chosen language (en | my). Sentences without prose (pure math, numbers,
+ * short labels) are language-neutral and always kept.
  */
 export function pickLang(text: string, lang: DisplayLang): string {
-  if (!text || lang === 'both') return text;
+  if (!text || (lang !== 'en' && lang !== 'my')) return text;
 
   const mathParts: string[] = [];
   const masked = text.replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+?\$/g, (m) => {
@@ -64,12 +69,65 @@ export function pickLang(text: string, lang: DisplayLang): string {
   };
 
   const kinds = sentences.map(kind);
-  const hasMy = kinds.includes('my');
-  const hasEn = kinds.includes('en');
-  if (!hasMy || !hasEn) return text; // already single-language
+  if (!kinds.includes('my') || !kinds.includes('en')) return text; // already single-language
 
   const kept = sentences.filter((_, i) => kinds[i] === 'neutral' || kinds[i] === lang);
   const joined = kept.join(' ').trim();
   if (!joined) return text;
   return joined.replace(/\u0001(\d+)\u0001/g, (_, i) => mathParts[Number(i)]);
+}
+
+/** Languages that have real translations stored on at least one of the items. */
+export function availableTranslationLanguages(items: InstantiatedExamItem[]): string[] {
+  const set = new Set<string>();
+  for (const it of items) {
+    for (const k of Object.keys(it.renderedTranslations || {})) set.add(k);
+  }
+  return Array.from(set);
+}
+
+export type LocalizedItem = InstantiatedExamItem & {
+  /** English option text -> translated option text (display only) */
+  optionLabels?: Record<string, string>;
+};
+
+/** Returns a display copy of the item in the requested language (falls back to English per field). */
+export function localizeItem(item: InstantiatedExamItem, lang: DisplayLang): LocalizedItem {
+  const tr = item.renderedTranslations?.[lang];
+  if (!tr) return item;
+
+  let eli5Spec: Eli5IntuitionSpec | undefined = item.eli5Spec;
+  if (item.eli5Spec && tr.eli5Spec) {
+    eli5Spec = {
+      analogyTitle: tr.eli5Spec.analogyTitle || item.eli5Spec.analogyTitle,
+      analogyBody: tr.eli5Spec.analogyBody || item.eli5Spec.analogyBody,
+      mentalModel: tr.eli5Spec.mentalModel || item.eli5Spec.mentalModel,
+      commonTrap: tr.eli5Spec.commonTrap || item.eli5Spec.commonTrap
+    };
+  }
+
+  let playgroundSpec: InteractivePlaygroundSpec | undefined = item.playgroundSpec;
+  if (item.playgroundSpec && tr.playground) {
+    const pg = tr.playground;
+    playgroundSpec = {
+      ...item.playgroundSpec,
+      title: pg.title || item.playgroundSpec.title,
+      description: pg.description || item.playgroundSpec.description,
+      outputLabel: pg.outputLabel || item.playgroundSpec.outputLabel,
+      sliders: item.playgroundSpec.sliders.map((sl, i) => ({
+        ...sl,
+        label: pg.sliderLabels?.[i] || sl.label
+      }))
+    };
+  }
+
+  return {
+    ...item,
+    renderedQuestionText: tr.questionText || item.renderedQuestionText,
+    renderedSteps: tr.steps && tr.steps.length > 0 ? tr.steps : item.renderedSteps,
+    answerRemark: tr.answerRemark || item.answerRemark,
+    eli5Spec,
+    playgroundSpec,
+    optionLabels: tr.optionLabels
+  };
 }

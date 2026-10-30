@@ -543,8 +543,32 @@ export async function runOrchestratedQuestionGeneration(params: {
   const activeTools = resolveActiveTools(body);
 
   if (activeKey) {
-    const langInstruction =
-      body.outputLanguage === 'my'
+    const extraLanguages =
+      body.languages && body.languages.length > 0
+        ? body.languages.filter((l) => l && l.code && l.name)
+        : body.outputLanguage === 'bilingual'
+          ? [{ code: 'my', name: 'Burmese' }]
+          : [];
+    const translationInstruction = extraLanguages.length
+      ? `Write ALL primary fields (questionText, options, steps, answerRemark, eli5Spec, playgroundSpec text) in clear academic English ONLY.
+   Additionally, EVERY question MUST include a "translations" object with one key per language code: ${extraLanguages
+     .map((l) => `"${l.code}" (${l.name})`)
+     .join(', ')}.
+   Each translation object has exactly this shape (translate prose only):
+   {
+     "questionText": "translated stem (keep {{placeholders}}, numbers, units and $LaTeX$ identical)",
+     "options": ["translated option 1", "..."],   // SAME length and order as the English options; [] for numerical/parametric/true_false
+     "steps": [ { "title": "translated title", "explanation": "translated explanation (keep $LaTeX$ identical)" } ],   // SAME length and order as English steps; do NOT include "formula"
+     "answerRemark": "translated remark or empty string",
+     "eli5Spec": { "analogyTitle": "...", "analogyBody": "...", "mentalModel": "...", "commonTrap": "..." },   // only if the English question has eli5Spec
+     "playground": { "title": "...", "description": "...", "outputLabel": "...", "sliderLabels": ["..."] }   // only if the English question has playgroundSpec; sliderLabels same order as sliders
+   }
+   Translation rules: natural, formal, polite educational register; never translate variable names, formulas, numbers or {{placeholders}}; keep standard technical terms understandable (you may keep the English term in parentheses once). For Burmese NEVER use crude slang such as "လူပိန်း" or "လူပြိန်း".`
+      : '';
+
+    const langInstruction = extraLanguages.length
+      ? translationInstruction
+      : body.outputLanguage === 'my'
         ? 'Write all question stems, options, and step-by-step explanations in formal, polite Burmese (Myanmar Unicode), keeping standard mathematical symbols and formulas in LaTeX. IMPORTANT: NEVER use crude or informal slang such as "လူပိန်း" or "လူပြိန်း" (e.g. NEVER write "လူပိန်းနားလည်အောင်"). Always write formal educational phrases like "အခြေခံမှစ၍ သဘောတရား အလွယ်ရှင်းပြချက်".'
         : body.outputLanguage === 'bilingual'
           ? 'Keep technical terms and question stems in clear English, and write the step-by-step explanations and conceptual analogies in Bilingual English + polite, formal Burmese (Myanmar Unicode). IMPORTANT: NEVER use crude or informal slang such as "လူပိန်း" or "လူပြိန်း" (e.g. NEVER write "လူပိန်းနားလည်အောင်"). Always write formal educational phrases like "အခြေခံမှစ၍ သဘောတရား အလွယ်ရှင်းပြချက်".'

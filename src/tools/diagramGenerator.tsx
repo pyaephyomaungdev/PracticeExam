@@ -1,6 +1,50 @@
 import React from 'react';
 import type { DiagramSpec } from '../db/database';
 import { evaluateFormula, interpolateTemplate } from '../lib/parametricEngine';
+import { MathText } from '../components/MathText';
+
+/**
+ * Converts LaTeX expressions into clean, legible Unicode mathematical typography for SVG <text> elements.
+ * E.g., "$h(x) = \frac{1000 - x^3}{x^2}$" -> "h(x) = (1000 - x³)/x²"
+ */
+export function formatMathForSvg(raw: string | undefined): string {
+  if (!raw) return '';
+  let s = String(raw).trim();
+  // Strip enclosing $ or $$
+  s = s.replace(/^\$+|\$+$/g, '').trim();
+  // Convert fractions: \frac{a}{b} -> (a)/(b)
+  s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)');
+  s = s.replace(/\\frac\s*([a-zA-Z0-9])\s*([a-zA-Z0-9])/g, '$1/$2');
+  // Convert superscripts: ^2 -> ², ^3 -> ³, etc.
+  const superscripts: Record<string, string> = {
+    '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
+    '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+    '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾',
+    'n': 'ⁿ', 'x': 'ˣ', 't': 'ᵗ'
+  };
+  s = s.replace(/\^([0-9+\-=()nxt])/g, (_, ch) => superscripts[ch] || `^${ch}`);
+  s = s.replace(/\^\{([0-9+\-=()nxt]+)\}/g, (_, chs) =>
+    chs.split('').map((c: string) => superscripts[c] || c).join('')
+  );
+  // Common math symbols
+  s = s.replace(/\\le\b|\\leq\b/g, '≤')
+       .replace(/\\ge\b|\\geq\b/g, '≥')
+       .replace(/\\neq\b/g, '≠')
+       .replace(/\\approx\b/g, '≈')
+       .replace(/\\times\b/g, '×')
+       .replace(/\\cdot\b/g, '·')
+       .replace(/\\pm\b/g, '±')
+       .replace(/\\infty\b/g, '∞')
+       .replace(/\\alpha\b/g, 'α')
+       .replace(/\\beta\b/g, 'β')
+       .replace(/\\theta\b/g, 'θ')
+       .replace(/\\pi\b/g, 'π')
+       .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
+       .replace(/\\text\{([^}]+)\}/g, '$1');
+  // Strip any remaining backslashes
+  s = s.replace(/\\/g, '');
+  return s.trim();
+}
 
 interface QuestionDiagramProps {
   spec: DiagramSpec;
@@ -178,7 +222,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
                 fontFamily="JetBrains Mono, monospace"
                 fontWeight="700"
               >
-                {p.lbl}
+                {formatMathForSvg(p.lbl)}
               </text>
             </g>
           ));
@@ -222,7 +266,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           fontSize="9"
           fontFamily="JetBrains Mono, monospace"
         >
-          {spec.labels?.xAxis || `x = ${xMax}`}
+          {formatMathForSvg(spec.labels?.xAxis || `x = ${xMax}`)}
         </text>
 
         {spec.labels?.equation && (
@@ -234,7 +278,9 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
             fontFamily="JetBrains Mono, monospace"
             fontWeight="700"
           >
-            {interpolateTemplate(spec.labels.equation, interpolationVars).replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, '$1')}
+            {formatMathForSvg(
+              interpolateTemplate(spec.labels.equation, interpolationVars).replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, '$1')
+            )}
           </text>
         )}
       </svg>
@@ -242,25 +288,20 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
   };
 
   const renderVectorForces = () => {
-    const bodyLabel = interpolateTemplate(
-      spec.labels?.body || 'System Mass m',
-      interpolationVars
+    const bodyLabel = formatMathForSvg(
+      interpolateTemplate(spec.labels?.body || 'System Mass m', interpolationVars)
     );
-    const rightLabel = interpolateTemplate(
-      spec.labels?.rightForce || 'F_applied',
-      interpolationVars
+    const rightLabel = formatMathForSvg(
+      interpolateTemplate(spec.labels?.rightForce || 'F_applied', interpolationVars)
     );
-    const leftLabel = interpolateTemplate(
-      spec.labels?.leftForce || 'f_damping',
-      interpolationVars
+    const leftLabel = formatMathForSvg(
+      interpolateTemplate(spec.labels?.leftForce || 'f_damping', interpolationVars)
     );
-    const topLabel = interpolateTemplate(
-      spec.labels?.topForce || 'N (Normal)',
-      interpolationVars
+    const topLabel = formatMathForSvg(
+      interpolateTemplate(spec.labels?.topForce || 'N (Normal)', interpolationVars)
     );
-    const bottomLabel = interpolateTemplate(
-      spec.labels?.bottomForce || 'W = m·g',
-      interpolationVars
+    const bottomLabel = formatMathForSvg(
+      interpolateTemplate(spec.labels?.bottomForce || 'W = m·g', interpolationVars)
     );
 
     return (
@@ -414,17 +455,14 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
   };
 
   const renderGeometryTriangle = () => {
-    const baseLbl = interpolateTemplate(
-      spec.labels?.base || 'Adjacent (x)',
-      interpolationVars
+    const baseLbl = formatMathForSvg(
+      interpolateTemplate(spec.labels?.base || 'Adjacent (x)', interpolationVars)
     );
-    const heightLbl = interpolateTemplate(
-      spec.labels?.height || 'Opposite (y)',
-      interpolationVars
+    const heightLbl = formatMathForSvg(
+      interpolateTemplate(spec.labels?.height || 'Opposite (y)', interpolationVars)
     );
-    const hypLbl = interpolateTemplate(
-      spec.labels?.hypotenuse || 'Resultant R',
-      interpolationVars
+    const hypLbl = formatMathForSvg(
+      interpolateTemplate(spec.labels?.hypotenuse || 'Resultant R', interpolationVars)
     );
 
     return (
@@ -565,7 +603,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
                   fontFamily="JetBrains Mono, monospace"
                   fontWeight="700"
                 >
-                  {interpolateTemplate(e.label, interpolationVars)}
+                  {formatMathForSvg(interpolateTemplate(e.label, interpolationVars))}
                 </text>
               )}
             </g>
@@ -595,7 +633,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
                 fontFamily="JetBrains Mono, monospace"
                 fontWeight="700"
               >
-                {interpolateTemplate(n.label, interpolationVars).slice(0, 12)}
+                {formatMathForSvg(interpolateTemplate(n.label, interpolationVars)).slice(0, 14)}
               </text>
             </g>
           );
@@ -604,16 +642,27 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
     );
   };
 
+  const equationSubtitle = spec.labels?.equation
+    ? interpolateTemplate(spec.labels.equation, interpolationVars)
+    : null;
+
   return (
     <figure className="p-3.5 bg-[#F4F4F6] border border-[#18181B] space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <figcaption className="font-mono-code text-xs font-bold text-[#18181B]">
-          FIGURE: {renderTitle}
+        <figcaption className="text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 flex-wrap">
+          <span className="font-mono-code uppercase tracking-wider text-[11px] text-[#52525B]">FIGURE:</span>
+          <MathText text={renderTitle} />
         </figcaption>
         <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#B45309] font-bold">
           DIAGRAM
         </span>
       </div>
+      {equationSubtitle && (
+        <div className="flex items-center gap-2 px-2.5 py-1 bg-white border border-[#D4D4D8] text-xs font-mono-code text-[#BE185D]">
+          <span className="text-[10px] text-[#71717A] uppercase font-bold tracking-wider">Governing Curve:</span>
+          <MathText text={equationSubtitle} />
+        </div>
+      )}
       <div className="flex justify-center">
         {spec.kind === 'vector_forces'
           ? renderVectorForces()
