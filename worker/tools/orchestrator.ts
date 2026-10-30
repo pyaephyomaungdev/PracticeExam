@@ -623,7 +623,15 @@ CRITICAL REQUIREMENTS:
        "unit": "N",
        "decimals": 2
      }
-2. Wrap inline math formulas in single dollar signs like $F = m \\cdot a$ and block formulas in $$...$$.
+2. LaTeX QUALITY RULES (strict):
+   - The "formula" field of every step and every formulaSheet "latex" field must be PURE LaTeX math only: no $ delimiters, no English sentences. If a label is needed, put it in "title" or "explanation", or wrap words as \\text{...}.
+   - Use single backslashes in the final JSON string meaning (e.g. "\\\\frac" in JSON text decodes to \\frac). Never emit double-escaped commands after decoding.
+   - Every { has a matching }. Use \\frac{a}{b}, \\sqrt{x}, x^{2}, \\implies, \\infty, \\in correctly.
+   - Show real numbers substituted into the formula in the step, and make sure every intermediate and final value is arithmetically correct. Re-verify the final answer against correctAnswer before output.
+   - For rational inequalities / domains: state critical points, excluded values (denominator = 0), and test each interval explicitly.
+   - Distractors in MCQs must be plausible common mistakes, exactly one option (or the stated number for mcq_multi) is correct, and correctAnswer must match an option string character-for-character.
+   - The question must be self-contained: include all given values and units.
+2b. Wrap inline math formulas in single dollar signs like $F = m \\cdot a$ and block formulas in $$...$$.
 3. Language Rule: ${langInstruction}
 4. Active Pedagogical & Visual Tools:
 ${toolInstructions.join('\n')}

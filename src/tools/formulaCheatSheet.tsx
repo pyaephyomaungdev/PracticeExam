@@ -6,6 +6,7 @@ import type {
   QuestionBankRecord,
   QuestionRecord
 } from '../db/database';
+import { sanitizeFormula } from '../lib/mathSanitize';
 import { MathText } from '../components/MathText';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
@@ -128,7 +129,7 @@ export const FormulaCheatSheetPanel: React.FC<FormulaCheatSheetPanelProps> = ({
                   {f.name}
                 </div>
                 <ScrollArea className="px-3 py-2 bg-[#FDF2F8] border border-[#BE185D] text-sm">
-                  <MathText text={`$${f.latex}$`} />
+                  <MathText text={`$${sanitizeFormula(f.latex)}$`} />
                 </ScrollArea>
                 <p className="text-xs text-[#3F3F46] leading-relaxed">
                   <strong className="text-[#18181B]">When to use:</strong>{' '}
@@ -279,7 +280,7 @@ export const ExamFormulaReferenceDrawer: React.FC<
                     )}
                   </div>
                   <ScrollArea className="px-3 py-2 bg-[#FDF2F8] border border-[#BE185D] text-sm">
-                    <MathText text={`$${f.latex}$`} />
+                    <MathText text={`$${sanitizeFormula(f.latex)}$`} />
                   </ScrollArea>
                   <p className="text-xs text-[#3F3F46] leading-snug">
                     <strong className="text-[#18181B]">Application:</strong>{' '}

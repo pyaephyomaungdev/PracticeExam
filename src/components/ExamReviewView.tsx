@@ -20,6 +20,7 @@ import {
   instantiateQuestionItem,
   normalizeSolutionSteps
 } from '../lib/parametricEngine';
+import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { MathText } from './MathText';
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
@@ -417,12 +418,12 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                           </div>
                           {stepFormula && (
                             <ScrollArea className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
-                              <MathText text={stepFormula.startsWith('$') ? stepFormula : `$${stepFormula}$`} />
+                              <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
                             </ScrollArea>
                           )}
                           {stepExpl && (
                             <p className="text-sm text-[#18181B] leading-relaxed break-words">
-                              <MathText text={stepExpl} />
+                              <MathText text={sanitizeExplanation(stepExpl)} />
                             </p>
                           )}
                         </div>
@@ -522,7 +523,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                               <strong className="text-[#18181B]">
                                 {st.title}:
                               </strong>{' '}
-                              {st.formula && <MathText text={`$${st.formula}$ — `} />}
+                              {st.formula && <MathText text={`$${sanitizeFormula(st.formula)}$ — `} />}
                               <MathText text={st.explanation} />
                             </div>
                           ))}

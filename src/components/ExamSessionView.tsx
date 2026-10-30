@@ -29,6 +29,7 @@ import {
   normalizeSolutionSteps
 } from '../lib/parametricEngine';
 import { loadExampleBank } from '../lib/seedBanks';
+import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { MathText } from './MathText';
 import { ConfirmModal } from './ui/ConfirmModal';
 import { QuestionDiagram } from '../tools/diagramGenerator';
@@ -777,12 +778,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                               </div>
                               {stepFormula && (
                                 <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
-                                  <MathText text={stepFormula.startsWith('$') ? stepFormula : `$${stepFormula}$`} />
+                                  <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
                                 </div>
                               )}
                               {stepExpl && (
                                 <p className="text-sm text-[#3F3F46] leading-relaxed">
-                                  <MathText text={stepExpl} />
+                                  <MathText text={sanitizeExplanation(stepExpl)} />
                                 </p>
                               )}
                             </div>
