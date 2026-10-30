@@ -1,5 +1,23 @@
 import type { GenerateRequest, ToolId } from './types';
 
+const MODEL_ALIASES: Record<string, string> = {
+  'google/gemini-2.5-flash-preview': 'google/gemini-2.5-flash',
+  'google/gemini-2.5-flash': 'google/gemini-2.5-flash',
+  'google/gemini-2.5-pro-preview-06-05': 'google/gemini-2.5-pro-preview',
+  'google/gemini-2.0-flash': 'google/gemini-2.0-flash-001',
+  'google/gemini-flash': 'google/gemini-2.0-flash-001',
+  'deepseek-r1': 'deepseek/deepseek-r1',
+  'deepseek-v3': 'deepseek/deepseek-chat',
+  'gpt-4o': 'openai/gpt-4o',
+  'gpt-4o-mini': 'openai/gpt-4o-mini'
+};
+
+export function normalizeOpenRouterModelId(modelId: string): string {
+  if (!modelId) return 'google/gemini-2.0-flash-001';
+  const trimmed = modelId.trim();
+  return MODEL_ALIASES[trimmed] || trimmed;
+}
+
 const DEFAULT_ENABLED_TOOLS: ToolId[] = [
   'web_search',
   'youtube_transcribe',
@@ -272,7 +290,8 @@ export async function runOrchestratedQuestionGeneration(params: {
   userKey?: string;
   chosenModel: string;
 }) {
-  const { body, activeKey, userKey, chosenModel } = params;
+  const { body, activeKey, userKey } = params;
+  const chosenModel = normalizeOpenRouterModelId(params.chosenModel || body.model || 'google/gemini-2.0-flash-001');
   const requestedCount = Math.min(Math.max(body.count || 25, 1), 35);
   const selectedTypes = body.questionTypes?.length
     ? body.questionTypes

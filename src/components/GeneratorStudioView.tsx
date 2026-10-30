@@ -62,9 +62,11 @@ import {
   autoRecommendTools
 } from '../tools/registry';
 import {
+  DEFAULT_MODEL_ID,
   MODEL_CATALOG,
   estimateBankCompilationCost,
   fetchOpenRouterModelCatalog,
+  normalizeOpenRouterModelId,
   type ModelPricingInfo
 } from '../lib/aiPricing';
 import { CustomSelect } from './ui/CustomSelect';
@@ -147,7 +149,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>(
     appendToBank?.outputLanguage || 'bilingual'
   );
-  const [selectedModel, setSelectedModel] = useState<string>('google/gemini-2.0-flash-001');
+  const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_ID);
   const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
 
   // Online Past Exam Web Search state
@@ -833,10 +835,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         if (currentBatchCount <= 0) break;
 
         const chunkForBatch = rawChunks[i % rawChunks.length];
+        const normalizedModel = normalizeOpenRouterModelId(selectedModel);
 
         setCompileLogs((prev) => [
           ...prev,
-          `Compiling Batch ${i + 1}/${totalBatches} (${currentBatchCount} questions${enableWebSearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${selectedModel}...`
+          `Compiling Batch ${i + 1}/${totalBatches} (${currentBatchCount} questions${enableWebSearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${normalizedModel}...`
         ]);
 
         const { ok, status, data, error } = await safeFetchJson<any>('/api/generate-questions', {
@@ -850,7 +853,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             difficulty,
             outputLanguage,
             subjectTitle: finalTitle,
-            model: selectedModel,
+            model: normalizedModel,
             enableWebSearch,
             pastExamBlendRatio,
             pastExamDigest: activePastExamDigest,

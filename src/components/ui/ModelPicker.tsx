@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, Sparkles } from 'lucide-react';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import {
   MODEL_CATALOG,
   fetchOpenRouterModelCatalog,
+  normalizeOpenRouterModelId,
   resolveModelInfo,
   type ModelPricingInfo
 } from '../../lib/aiPricing';
@@ -17,18 +18,23 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<'recommended' | 'free' | 'all' | 'custom'>('recommended');
+  const [tab, setTab] = useState<'recommended' | 'google' | 'deepseek' | 'openai' | 'free' | 'all' | 'custom'>('recommended');
   const [customId, setCustomId] = useState(value);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetchOpenRouterModelCatalog().then((models) => {
       setCatalog(models);
+      const normalized = normalizeOpenRouterModelId(value);
+      if (normalized !== value) {
+        onChange(normalized, models);
+      }
     });
-  }, []);
+  }, [value, onChange]);
 
   useEffect(() => {
-    setCustomId(value);
+    const normalized = normalizeOpenRouterModelId(value);
+    setCustomId(normalized);
   }, [value]);
 
   useEffect(() => {
@@ -66,9 +72,12 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
         }
         if (tab === 'recommended') return Boolean(m.recommended);
         if (tab === 'free') return m.inputPer1M === 0 && m.outputPer1M === 0;
+        if (tab === 'google') return m.provider.toLowerCase().includes('google') || m.id.startsWith('google/');
+        if (tab === 'deepseek') return m.provider.toLowerCase().includes('deepseek') || m.id.startsWith('deepseek/');
+        if (tab === 'openai') return m.provider.toLowerCase().includes('openai') || m.id.startsWith('openai/');
         return true;
       })
-      .slice(0, 80);
+      .slice(0, 300);
   }, [catalog, search, tab]);
 
   return (
@@ -90,6 +99,13 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
           <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#18181B] font-bold shrink-0">
             {selectedModel.costTier}
           </span>
+          {selectedModel.contextLength ? (
+            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#71717A] shrink-0">
+              {selectedModel.contextLength >= 1000000
+                ? `${(selectedModel.contextLength / 1000000).toFixed(1)}M ctx`
+                : `${Math.round(selectedModel.contextLength / 1000)}k ctx`}
+            </span>
+          ) : null}
         </div>
         <ChevronDown
           className={`w-4 h-4 text-[#18181B] shrink-0 transition-transform ${
@@ -99,7 +115,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
       </button>
 
       {open && (
-        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border-2 border-[#18181B]">
+        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border-2 border-[#18181B] shadow-lg">
           {/* Search & Filter Tabs */}
           <div className="p-2.5 bg-[#F4F4F6] border-b border-[#D4D4D8] space-y-2">
             <div className="relative">
@@ -108,7 +124,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={`Search ${catalog.length} OpenRouter models (e.g. gemini, deepseek, claude, gpt, llama, free)...`}
+                placeholder={`Search real-time OpenRouter catalog (${catalog.length} live models)...`}
                 className="w-full pl-8 pr-3 py-1.5 bg-white border border-[#18181B] text-xs text-[#18181B]"
               />
             </div>
@@ -117,9 +133,12 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
               {(
                 [
                   { id: 'recommended', label: 'Popular' },
+                  { id: 'google', label: 'Google / Gemini' },
+                  { id: 'deepseek', label: 'DeepSeek' },
+                  { id: 'openai', label: 'OpenAI' },
                   { id: 'free', label: 'Free ($0.00)' },
                   { id: 'all', label: `All (${catalog.length})` },
-                  { id: 'custom', label: 'Custom Model ID' }
+                  { id: 'custom', label: 'Custom' }
                 ] as const
               ).map((t) => (
                 <button
@@ -129,7 +148,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
                     setTab(t.id);
                     setSearch('');
                   }}
-                  className={`px-2.5 py-1 border font-bold cursor-pointer ${
+                  className={`px-2 py-0.5 border font-bold cursor-pointer text-[11px] ${
                     tab === t.id && !search
                       ? 'bg-[#18181B] border-[#18181B] text-white'
                       : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
@@ -151,7 +170,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
                   type="text"
                   value={customId}
                   onChange={(e) => setCustomId(e.target.value)}
-                  placeholder="e.g. anthropic/claude-3.7-sonnet or google/gemini-2.5-pro-preview"
+                  placeholder="e.g. google/gemini-2.5-flash or anthropic/claude-3.7-sonnet"
                   className="flex-1 px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
                 />
                 <button
@@ -159,7 +178,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
                   onClick={() => {
                     const trimmed = customId.trim();
                     if (trimmed) {
-                      onChange(trimmed, catalog);
+                      const normalized = normalizeOpenRouterModelId(trimmed);
+                      onChange(normalized, catalog);
                       setOpen(false);
                     }
                   }}
@@ -169,7 +189,16 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
                 </button>
               </div>
               <p className="text-[11px] text-[#52525B]">
-                Supports any model slug available on OpenRouter.ai.
+                Supports any live model slug from{' '}
+                <a
+                  href="https://openrouter.ai/models"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[#BE185D] underline underline-offset-2"
+                >
+                  openrouter.ai/models
+                </a>
+                .
               </p>
             </div>
           ) : (
@@ -206,6 +235,13 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
                           <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#18181B] font-bold">
                             {opt.costTier}
                           </span>
+                          {opt.contextLength ? (
+                            <span className="font-mono-code text-[10px] px-1 py-0.5 bg-white border border-[#D4D4D8] text-[#71717A]">
+                              {opt.contextLength >= 1000000
+                                ? `${(opt.contextLength / 1000000).toFixed(1)}M ctx`
+                                : `${Math.round(opt.contextLength / 1000)}k ctx`}
+                            </span>
+                          ) : null}
                           {opt.supportsVision && (
                             <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FFFBEB] border border-[#B45309]/40 text-[#B45309]">
                               VISION
@@ -232,14 +268,15 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
                     <button
                       type="button"
                       onClick={() => {
-                        onChange(search.trim(), catalog);
+                        const normalized = normalizeOpenRouterModelId(search.trim());
+                        onChange(normalized, catalog);
                         setOpen(false);
                       }}
                       className="w-full text-left px-3.5 py-2.5 bg-[#FDF2F8] hover:bg-[#FCE7F3] flex items-center justify-between gap-2 cursor-pointer"
                     >
                       <div className="flex items-center gap-2 text-xs font-bold text-[#BE185D]">
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>Use custom model ID: "{search.trim()}"</span>
+                        <span>Use model ID: "{search.trim()}"</span>
                       </div>
                       <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#BE185D] text-[#BE185D]">
                         CUSTOM
@@ -248,6 +285,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
                   </li>
                 )}
               </ul>
+              <ScrollBar orientation="vertical" />
             </ScrollArea>
           )}
         </div>

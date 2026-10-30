@@ -7,7 +7,10 @@ import {
 } from './tools/youtubeTranscribeTool';
 import { runWebSearchPastExamsTool } from './tools/webSearchTool';
 import { runUrlWebpageReaderTool } from './tools/urlWebpageReaderTool';
-import { runOrchestratedQuestionGeneration } from './tools/orchestrator';
+import {
+  normalizeOpenRouterModelId,
+  runOrchestratedQuestionGeneration
+} from './tools/orchestrator';
 
 export interface Env {
   OPENROUTER_API_KEY?: string;
@@ -79,7 +82,21 @@ const CURATED_MODELS = [
   }
 ];
 
-app.get('/api/models', (c) => {
+app.get('/api/models', async (c) => {
+  try {
+    const resp = await fetch('https://openrouter.ai/api/v1/models', {
+      headers: {
+        'HTTP-Referer': 'https://practiceexam.pages.dev',
+        'X-Title': 'PracticeExam Platform'
+      }
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      return c.json(data);
+    }
+  } catch (err) {
+    console.warn('Proxy models fetch failed:', err);
+  }
   return c.json({
     models: CURATED_MODELS,
     sharedProxyConfigured: Boolean(c.env?.OPENROUTER_API_KEY)
@@ -176,7 +193,7 @@ app.post('/api/generate-questions', async (c) => {
       }
     }
 
-    const chosenModel = (body.model || 'google/gemini-2.0-flash-001').trim();
+    const chosenModel = normalizeOpenRouterModelId(body.model || 'google/gemini-2.0-flash-001');
     const result = await runOrchestratedQuestionGeneration({
       body,
       activeKey,
