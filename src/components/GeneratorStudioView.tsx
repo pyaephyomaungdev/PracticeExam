@@ -131,6 +131,8 @@ function renderCliProgressBar(current: number, total: number, barLength: number 
   return `[${bar}] ${String(pct).padStart(3, ' ')}% (${current}/${safeTotal} Qs)`;
 }
 
+const FREE_TIER_INTERVAL_SEC = 60;
+
 export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   onBankCreated,
   onCancel,
@@ -1055,18 +1057,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         const normalizedModel = normalizeOpenRouterModelId(selectedModel);
         const isFreeModel = normalizedModel.endsWith(':free');
 
-        // Adaptive Cooldown Pacing for Free Models to prevent hitting upstream rate limits
+        // Free models: strictly 1 request per minute (user-selected model is always respected)
         if (i > 0 && isFreeModel) {
-          const paceDelaySec = 3.5;
-          setCompileLogs((prev) => [
-            ...prev,
-            `⏳ [Free Tier Pacing] Cooldown ${paceDelaySec}s before Batch ${i + 1}/${totalBatches} to prevent upstream rate limits...`
-          ]);
-          setCompileProgress((prev) => ({
-            ...prev,
-            statusMessage: `Free tier rate-limit pacing (${paceDelaySec}s)...`
-          }));
-          await new Promise((resolve) => setTimeout(resolve, paceDelaySec * 1000));
+          for (let remaining = FREE_TIER_INTERVAL_SEC; remaining > 0; remaining--) {
+            setCompileProgress((prev) => ({
+              ...prev,
+              statusMessage: `Free tier limit: 1 request/minute. Next batch (${i + 1}/${totalBatches}) in ${remaining}s...`
+            }));
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+          }
         }
 
         const currentQCount = compiledQuestions.length;
@@ -1127,7 +1126,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 error.toLowerCase().includes('rate limit')));
 
           if (isRateLimit && attempt < 3) {
-            const cooldownSec = attempt * 4;
+            const cooldownSec = isFreeModel ? FREE_TIER_INTERVAL_SEC : attempt * 4;
             setCompileLogs((prev) => [
               ...prev,
               `⚠️ Upstream rate limit on ${normalizedModel}. Cooling down for ${cooldownSec}s before retrying Batch ${i + 1}/${totalBatches} (attempt ${attempt + 1}/3)...`

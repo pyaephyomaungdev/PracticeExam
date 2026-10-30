@@ -471,7 +471,7 @@ async function callOpenRouterWithRetry(
   let lastStatus = 500;
 
   for (const candidate of candidateModels) {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 1; attempt++) {
       const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: {
