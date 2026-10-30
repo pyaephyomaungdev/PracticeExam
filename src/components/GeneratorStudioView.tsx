@@ -1069,34 +1069,80 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           statusMessage: `Compiling Batch ${i + 1}/${totalBatches} (${currentBatchCount} questions) via ${normalizedModel}...`
         }));
 
-        const { ok, status, data, error } = await safeFetchJson<any>('/api/generate-questions', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            chunkText: chunkForBatch,
-            images: i === 0 ? imageAttachments : [],
-            questionTypes: selectedTypes,
-            count: currentBatchCount,
-            difficulty,
-            outputLanguage,
-            subjectTitle: finalTitle,
-            model: normalizedModel,
-            enableWebSearch,
-            pastExamBlendRatio,
-            pastExamDigest: activePastExamDigest,
-            pastExamSources: activeWebSources,
-            enabledTools: activeToolsForRun
-          })
-        });
+        let batchData: any = null;
+        let lastBatchErr = '';
 
-        if (!ok) {
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          const { ok, status, data, error } = await safeFetchJson<any>('/api/generate-questions', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              chunkText: chunkForBatch,
+              images: i === 0 ? imageAttachments : [],
+              questionTypes: selectedTypes,
+              count: currentBatchCount,
+              difficulty,
+              outputLanguage,
+              subjectTitle: finalTitle,
+              model: normalizedModel,
+              enableWebSearch,
+              pastExamBlendRatio,
+              pastExamDigest: activePastExamDigest,
+              pastExamSources: activeWebSources,
+              enabledTools: activeToolsForRun
+            })
+          });
+
+          if (ok && data) {
+            batchData = data;
+            break;
+          }
+
           if (status === 405 || status === 404) {
             throw new Error(
               `Backend server error (HTTP ${status} ${status === 405 ? 'Method Not Allowed' : 'Not Found'}). Please make sure your OpenRouter API Key is entered in Settings (⚙️), or wait for the Cloudflare Pages Functions deployment to finish.`
             );
           }
-          throw new Error(error || `Chunk ${i + 1} failed to compile.`);
+
+          const isRateLimit =
+            status === 429 ||
+            (error &&
+              (error.includes('429') ||
+                error.toLowerCase().includes('rate-limit') ||
+                error.toLowerCase().includes('rate limit')));
+
+          if (isRateLimit && attempt < 3) {
+            const cooldownSec = attempt * 4;
+            setCompileLogs((prev) => [
+              ...prev,
+              `⚠️ Upstream rate limit on ${normalizedModel}. Cooling down for ${cooldownSec}s before retrying Batch ${i + 1}/${totalBatches} (attempt ${attempt + 1}/3)...`
+            ]);
+            setCompileProgress((prev) => ({
+              ...prev,
+              statusMessage: `Rate limit cooldown (${cooldownSec}s) — retrying Batch ${i + 1}/${totalBatches}...`
+            }));
+            await new Promise((r) => setTimeout(r, cooldownSec * 1000));
+            continue;
+          }
+
+          lastBatchErr = error || `Batch ${i + 1} failed to compile.`;
+          break;
         }
+
+        if (!batchData) {
+          if (
+            lastBatchErr.includes('429') ||
+            lastBatchErr.toLowerCase().includes('rate-limit') ||
+            lastBatchErr.toLowerCase().includes('rate limit')
+          ) {
+            throw new Error(
+              `OpenRouter Rate Limit (429): Upstream provider for '${normalizedModel}' is temporarily rate-limited. Switch to 'Google: Gemini 2.5 Flash' (which costs ~$0.05 with zero rate limits), or add your free Google AI Studio key at openrouter.ai/settings/integrations.`
+            );
+          }
+          throw new Error(lastBatchErr);
+        }
+
+        const data = batchData;
 
         usedSourceLabel = `${data.source} (${data.modelUsed})`;
         if (
@@ -2762,9 +2808,40 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               </div>
 
               {errorMsg && (
-                <div className="p-3 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#B91C1C] flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{errorMsg}</span>
+                <div className="p-4 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#B91C1C] space-y-2.5">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <span className="font-bold block">Compilation Notice:</span>
+                      <p className="whitespace-pre-line leading-relaxed text-[#7F1D1D]">{errorMsg}</p>
+                    </div>
+                  </div>
+                  {(errorMsg.includes('429') || errorMsg.toLowerCase().includes('rate limit')) && (
+                    <div className="pt-2 border-t border-[#FCA5A5] flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedModel('google/gemini-2.5-flash');
+                          setErrorMsg(null);
+                        }}
+                        className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        Switch to Gemini 2.5 Flash (~$0.05) & Clear Error
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setErrorMsg(null);
+                          handleCompileBank();
+                        }}
+                        className="px-3 py-1.5 bg-white border border-[#B91C1C] text-[#B91C1C] hover:bg-[#FEF2F2] font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        Retry Compilation
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

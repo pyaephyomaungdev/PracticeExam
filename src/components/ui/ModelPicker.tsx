@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Search, Sparkles } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, Search, Sparkles } from 'lucide-react';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import {
   MODEL_CATALOG,
@@ -158,6 +158,15 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
                 </button>
               ))}
             </div>
+
+            {tab === 'free' && !search && (
+              <div className="p-2.5 bg-[#FFFBEB] border border-[#FDE68A] text-[11px] text-[#92400E] flex items-start gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 text-[#D97706] mt-0.5" />
+                <span className="leading-relaxed">
+                  <strong>Free Tier Notice:</strong> Free models share upstream community limits (Google AI Studio/Groq) and may return temporary 429 rate limits during multi-batch generation. For guaranteed 100-question compilation without rate limits, <strong>Google Gemini 2.5 Flash</strong> costs only ~$0.05.
+                </span>
+              </div>
+            )}
           </div>
 
           {tab === 'custom' && !search ? (

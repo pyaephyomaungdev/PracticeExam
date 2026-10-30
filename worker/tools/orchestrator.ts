@@ -458,6 +458,83 @@ export function safeParseQuestionsJson(rawContent: string): {
   };
 }
 
+async function callOpenRouterWithRetry(
+  activeKey: string,
+  model: string,
+  systemPrompt: string,
+  userContent: Array<{ type: string; text?: string; image_url?: { url: string } }>
+): Promise<{ data: any; modelUsed: string }> {
+  const isFreeModel = model.endsWith(':free');
+  const candidateModels = isFreeModel
+    ? [
+        model,
+        'google/gemini-2.0-flash-exp:free',
+        'meta-llama/llama-3.3-70b-instruct:free',
+        'mistralai/mistral-small-24b-instruct-2501:free'
+      ].filter((m, idx, self) => self.indexOf(m) === idx)
+    : [model];
+
+  let lastErrorText = '';
+  let lastStatus = 500;
+
+  for (const candidate of candidateModels) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${activeKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'https://practiceexam.pages.dev',
+          'X-Title': 'PracticeExam Platform'
+        },
+        body: JSON.stringify({
+          model: candidate,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userContent }
+          ],
+          temperature: 0.4,
+          max_tokens: 16000
+        })
+      });
+
+      if (response.ok) {
+        const data = (await response.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+          model?: string;
+        };
+        return { data, modelUsed: data.model || candidate };
+      }
+
+      lastStatus = response.status;
+      lastErrorText = await response.text();
+      const isRateLimit =
+        response.status === 429 ||
+        lastErrorText.toLowerCase().includes('rate-limit') ||
+        lastErrorText.toLowerCase().includes('rate limit');
+
+      if (isRateLimit && attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        continue;
+      }
+      break;
+    }
+  }
+
+  let parsedErrorMsg = lastErrorText.slice(0, 300);
+  try {
+    const jsonErr = JSON.parse(lastErrorText);
+    if (jsonErr?.error?.metadata?.raw) {
+      parsedErrorMsg = jsonErr.error.metadata.raw;
+    } else if (jsonErr?.error?.message) {
+      parsedErrorMsg = jsonErr.error.message;
+    }
+  } catch { }
+
+  throw new Error(`OpenRouter API error (${lastStatus}): ${parsedErrorMsg}`);
+}
+
 export async function runOrchestratedQuestionGeneration(params: {
   body: GenerateRequest;
   activeKey?: string;
@@ -585,35 +662,13 @@ Output STRICT JSON with keys "questions" (array) and "formulaSheet" (array of 3-
       }
     }
 
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${activeKey}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://practiceexam.pages.dev',
-        'X-Title': 'PracticeExam Platform'
-      },
-      body: JSON.stringify({
-        model: chosenModel,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userContent }
-        ],
-        temperature: 0.4,
-        max_tokens: 16000
-      })
-    });
+    const { data, modelUsed } = await callOpenRouterWithRetry(
+      activeKey,
+      chosenModel,
+      systemPrompt,
+      userContent
+    );
 
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`OpenRouter API error (${response.status}): ${errText.slice(0, 300)}`);
-    }
-
-    const data = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      model?: string;
-    };
     const rawContent = data.choices?.[0]?.message?.content || '{"questions":[]}';
     const parsed = safeParseQuestionsJson(rawContent);
     const aiQuestions = Array.isArray(parsed.questions) ? parsed.questions : [];
@@ -637,7 +692,7 @@ Output STRICT JSON with keys "questions" (array) and "formulaSheet" (array of 3-
       questions: enrichedQuestions,
       formulaSheet,
       source: userKey ? 'openrouter_byok' : 'openrouter_shared_proxy',
-      modelUsed: data.model || chosenModel
+      modelUsed: data.model || modelUsed || chosenModel
     };
   }
 
