@@ -905,7 +905,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         open={showExitConfirm}
         title="Leave exam session?"
         description="Are you sure you want to leave this exam? You can return to your question banks now or stay and finish grading your answer sheet."
-        details={`Progress: ${answeredCount} of ${items.length} questions answered • Time: ${session.mode === 'timed' ? formatClock(remainingSec) + ' remaining' : formatClock(elapsedSec) + ' elapsed'
+        details={`Progress: ${answeredCount} of ${items.length} questions answered \n Time: ${session.mode === 'timed' ? formatClock(remainingSec) + ' remaining' : formatClock(elapsedSec) + ' elapsed'
           }`}
         confirmLabel="Leave Exam"
         cancelLabel="Continue Exam"
