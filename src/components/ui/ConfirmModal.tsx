@@ -5,7 +5,7 @@ interface ConfirmModalProps {
   open: boolean;
   title: string;
   description: string;
-  details?: string;
+  details?: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: 'primary' | 'danger';

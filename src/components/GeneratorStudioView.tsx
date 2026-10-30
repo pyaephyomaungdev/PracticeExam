@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { ConfirmModal } from './ui/ConfirmModal';
 import {
   FileUp,
   FolderUp,
@@ -49,6 +50,7 @@ import {
   extractYouTubeVideoIds,
   filterSupportedStudyFiles,
   parseUploadedFile,
+  pickDirectoryFilesViaFileSystemAccess,
   readWebpageUrl,
   resolveYouTubePlaylist,
   slicePdfPageRange,
@@ -191,6 +193,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     appendToBank?.enabledTools || ALL_TOOL_IDS
   );
 
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const [pendingFolderModal, setPendingFolderModal] = useState<{
+    files: File[];
+    folderName: string;
+    subfolderCount: number;
+    breakdownText: string;
+  } | null>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [parsingProgress, setParsingProgress] = useState<{
@@ -564,6 +573,73 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     }
   };
 
+  const promptFolderConfirmation = (files: File[], folderName: string) => {
+    const supportedFiles = filterSupportedStudyFiles(files);
+    if (supportedFiles.length === 0) {
+      setErrorMsg(
+        'No supported study documents (.pdf, .docx, .html, .md, .txt, images) found in the selected folder.'
+      );
+      return;
+    }
+
+    // If only 1 file is detected, process directly without interrupting
+    if (supportedFiles.length === 1) {
+      processSelectedFiles(supportedFiles, folderName);
+      return;
+    }
+
+    const subfolders = new Set<string>();
+    const extCounts: Record<string, number> = {};
+    for (const f of supportedFiles) {
+      const rel = f.webkitRelativePath || f.name;
+      if (rel.includes('/')) {
+        const parts = rel.split('/');
+        parts.pop();
+        subfolders.add(parts.join('/'));
+      }
+      const ext = f.name.split('.').pop()?.toUpperCase() || 'FILE';
+      extCounts[ext] = (extCounts[ext] || 0) + 1;
+    }
+
+    const breakdown = Object.entries(extCounts)
+      .map(([ext, count]) => `${count} ${ext}`)
+      .join(' • ');
+
+    setPendingFolderModal({
+      files: supportedFiles,
+      folderName:
+        folderName ||
+        supportedFiles[0]?.webkitRelativePath?.split('/')[0] ||
+        'Selected Folder',
+      subfolderCount: subfolders.size,
+      breakdownText: breakdown
+    });
+  };
+
+  const handleFolderUploadClick = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (
+      typeof window !== 'undefined' &&
+      'showDirectoryPicker' in window &&
+      typeof (window as any).showDirectoryPicker === 'function'
+    ) {
+      try {
+        const { files, folderName } = await pickDirectoryFilesViaFileSystemAccess();
+        if (files && files.length > 0) {
+          promptFolderConfirmation(files, folderName);
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          return;
+        }
+        console.warn('showDirectoryPicker failed, falling back to input:', err);
+        folderInputRef.current?.click();
+      }
+    } else {
+      folderInputRef.current?.click();
+    }
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -576,7 +652,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     if (!files || files.length === 0) return;
     const firstRel = files[0]?.webkitRelativePath || '';
     const folderName = firstRel.includes('/') ? firstRel.split('/')[0] : '';
-    await processSelectedFiles(files, folderName);
+    promptFolderConfirmation(Array.from(files), folderName);
     e.target.value = '';
   };
 
@@ -605,13 +681,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         );
         const firstRel = extractedFiles[0]?.webkitRelativePath || '';
         const folderName = firstRel.includes('/') ? firstRel.split('/')[0] : '';
-        await processSelectedFiles(extractedFiles, folderName);
+        setIsParsing(false);
+        promptFolderConfirmation(extractedFiles, folderName);
       } catch (err) {
         setErrorMsg('Failed to read dropped folder or files.');
         setIsParsing(false);
       }
     } else if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      await processSelectedFiles(e.dataTransfer.files);
+      promptFolderConfirmation(Array.from(e.dataTransfer.files), '');
     }
   };
 
@@ -1114,13 +1191,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               )}
 
               <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-                <label
-                  htmlFor="material-folder-upload"
+                <button
+                  type="button"
+                  onClick={handleFolderUploadClick}
                   className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors shadow-sm"
                 >
                   <FolderUp className="w-4 h-4" />
                   <span>Upload Entire Folder (with Subfolders)</span>
-                </label>
+                </button>
 
                 <label
                   htmlFor="material-file-upload"
@@ -1140,6 +1218,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 className="hidden"
               />
               <input
+                ref={folderInputRef}
                 id="material-folder-upload"
                 type="file"
                 multiple
@@ -2094,6 +2173,57 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         </div>
       </div>
       </div>
+
+      {/* Custom Folder Ingestion Confirmation Modal (replaces browser native prompt) */}
+      <ConfirmModal
+        open={Boolean(pendingFolderModal)}
+        title={pendingFolderModal ? `Ingest Folder: ${pendingFolderModal.folderName}` : 'Ingest Folder'}
+        description={
+          pendingFolderModal
+            ? `Found ${pendingFolderModal.files.length} study document(s) in this folder.`
+            : ''
+        }
+        details={
+          pendingFolderModal && (
+            <div className="space-y-2">
+              <div className="font-bold text-[#18181B] flex items-center justify-between">
+                <span>
+                  {pendingFolderModal.subfolderCount > 0
+                    ? `Spans ${pendingFolderModal.subfolderCount} subfolders / units:`
+                    : 'Folder contents:'}
+                </span>
+                <span className="font-mono-code text-xs px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                  {pendingFolderModal.files.length} files
+                </span>
+              </div>
+              <div className="text-[11px] font-mono-code text-[#52525B]">
+                {pendingFolderModal.breakdownText}
+              </div>
+              <div className="text-[11px] text-[#15803D] pt-2 border-t border-[#D4D4D8] flex items-center gap-1.5 font-medium">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#15803D]" />
+                <span>Documents will be processed locally and stratified across your final exam.</span>
+              </div>
+            </div>
+          )
+        }
+        confirmLabel={
+          pendingFolderModal
+            ? `Ingest ${pendingFolderModal.files.length} Files`
+            : 'Ingest Files'
+        }
+        cancelLabel="Cancel"
+        variant="primary"
+        onConfirm={() => {
+          if (pendingFolderModal) {
+            processSelectedFiles(
+              pendingFolderModal.files,
+              pendingFolderModal.folderName
+            );
+            setPendingFolderModal(null);
+          }
+        }}
+        onCancel={() => setPendingFolderModal(null)}
+      />
     </div>
   );
 };

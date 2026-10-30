@@ -247,6 +247,50 @@ export async function extractFilesFromDataTransfer(
   return files;
 }
 
+/**
+ * Uses the modern File System Access API (window.showDirectoryPicker) to allow
+ * folder selection directly without triggering Chromium's native "Upload X files to this site?" prompt.
+ */
+export async function pickDirectoryFilesViaFileSystemAccess(): Promise<{
+  files: File[];
+  folderName: string;
+}> {
+  if (
+    typeof window !== 'undefined' &&
+    'showDirectoryPicker' in window &&
+    typeof (window as any).showDirectoryPicker === 'function'
+  ) {
+    const dirHandle = await (window as any).showDirectoryPicker({ mode: 'read' });
+    const folderName = dirHandle.name;
+    const files: File[] = [];
+
+    async function traverseDir(handle: any, currentPath: string): Promise<void> {
+      for await (const entry of handle.values()) {
+        if (entry.kind === 'file') {
+          const file: File = await entry.getFile();
+          const relativePath = `${currentPath}/${file.name}`;
+          try {
+            Object.defineProperty(file, 'webkitRelativePath', {
+              value: relativePath,
+              writable: true,
+              configurable: true
+            });
+          } catch {
+            // Fallback if property is not configurable
+          }
+          files.push(file);
+        } else if (entry.kind === 'directory') {
+          await traverseDir(entry, `${currentPath}/${entry.name}`);
+        }
+      }
+    }
+
+    await traverseDir(dirHandle, folderName);
+    return { files, folderName };
+  }
+  throw new Error('FILE_SYSTEM_ACCESS_NOT_AVAILABLE');
+}
+
 export async function parseUploadedFile(
   file: File,
   relativePathOverride?: string
