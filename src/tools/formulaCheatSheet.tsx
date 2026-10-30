@@ -82,12 +82,14 @@ export function synthesizeFormulaSheet(
 
 interface FormulaCheatSheetPanelProps {
   formulas: FormulaSheetItem[];
+  defaultOpen?: boolean;
 }
 
 export const FormulaCheatSheetPanel: React.FC<FormulaCheatSheetPanelProps> = ({
-  formulas
+  formulas,
+  defaultOpen = false
 }) => {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(defaultOpen);
 
   if (!formulas || formulas.length === 0) return null;
 
