@@ -126,6 +126,25 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     }
   }, [items]);
 
+  // Scroll back to top whenever the current exam question changes
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    }
+    const viewports = document.querySelectorAll<HTMLElement>(
+      '[data-slot="scroll-area-viewport"], [data-radix-scroll-area-viewport]'
+    );
+    viewports.forEach((el) => {
+      el.scrollTop = 0;
+      el.scrollLeft = 0;
+      if (typeof el.scrollTo === 'function') {
+        el.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      }
+    });
+  }, [currentIndex]);
+
   const currentItem = items[currentIndex];
 
   const RAIL_MIN = 340;

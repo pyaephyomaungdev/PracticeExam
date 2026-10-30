@@ -236,6 +236,25 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   });
   const [showCliLogs, setShowCliLogs] = useState(false);
 
+  // Scroll to top whenever wizard step changes (e.g. Next / Back) or compilation starts
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    }
+    const viewports = document.querySelectorAll<HTMLElement>(
+      '[data-slot="scroll-area-viewport"], [data-radix-scroll-area-viewport]'
+    );
+    viewports.forEach((el) => {
+      el.scrollTop = 0;
+      el.scrollLeft = 0;
+      if (typeof el.scrollTo === 'function') {
+        el.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      }
+    });
+  }, [step, isCompiling]);
+
   useEffect(() => {
     getOrCreateSettings().then((s) => {
       if (!appendToBank) {

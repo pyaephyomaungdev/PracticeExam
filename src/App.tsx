@@ -237,10 +237,29 @@ interface HeaderContextInfo {
   title: string;
 }
 
+export function resetAllScrolls() {
+  if (typeof window !== 'undefined') {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }
+  const viewports = document.querySelectorAll<HTMLElement>(
+    '[data-slot="scroll-area-viewport"], [data-radix-scroll-area-viewport]'
+  );
+  viewports.forEach((el) => {
+    el.scrollTop = 0;
+    el.scrollLeft = 0;
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  });
+}
+
 export function App() {
   const location = useLocation();
   const navigate = useNavigate();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const examScrollContainerRef = useRef<HTMLDivElement>(null);
   const [scrolledPastBack, setScrolledPastBack] = useState(false);
   const [headerContext, setHeaderContext] = useState<HeaderContextInfo | null>(
     null
@@ -248,12 +267,28 @@ export function App() {
 
   const isActiveExamPage = /^\/exams\/[^/]+\/?$/.test(location.pathname);
 
+  // Set history scroll restoration to manual so the browser doesn't retain old scroll positions on navigation
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+  }, []);
+
   // Reset body scroll position & resolve route title/back target when route changes
   useEffect(() => {
     setScrolledPastBack(false);
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTo({ top: 0 });
-    }
+    resetAllScrolls();
+
+    // Re-verify scroll at top on next animation frame and after short microtasks for async view rendering
+    const rafId = requestAnimationFrame(() => {
+      resetAllScrolls();
+    });
+    const t1 = setTimeout(() => {
+      resetAllScrolls();
+    }, 40);
+    const t2 = setTimeout(() => {
+      resetAllScrolls();
+    }, 150);
 
     const path = location.pathname;
     if (path === '/create') {
@@ -262,7 +297,11 @@ export function App() {
         backTo: '/',
         title: 'Add your study materials'
       });
-      return;
+      return () => {
+        cancelAnimationFrame(rafId);
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
     }
     if (path === '/create/configure') {
       setHeaderContext({
@@ -270,7 +309,11 @@ export function App() {
         backTo: '/create',
         title: 'Choose question types'
       });
-      return;
+      return () => {
+        cancelAnimationFrame(rafId);
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
     }
     if (path === '/settings') {
       setHeaderContext({
@@ -278,7 +321,11 @@ export function App() {
         backTo: '/',
         title: 'Settings'
       });
-      return;
+      return () => {
+        cancelAnimationFrame(rafId);
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
     }
 
     const setupMatch = path.match(/^\/banks\/([^/]+)\/setup\/?$/);
@@ -291,7 +338,11 @@ export function App() {
           title: b ? `Set up your exam — ${b.title}` : 'Set up your exam'
         });
       });
-      return;
+      return () => {
+        cancelAnimationFrame(rafId);
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
     }
 
     const bankMatch = path.match(/^\/banks\/([^/]+)\/?$/);
@@ -304,7 +355,11 @@ export function App() {
           title: b ? b.title : 'Question Bank'
         });
       });
-      return;
+      return () => {
+        cancelAnimationFrame(rafId);
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
     }
 
     const reviewMatch = path.match(/^\/exams\/([^/]+)\/review\/?$/);
@@ -317,11 +372,20 @@ export function App() {
           title: s ? `Exam Results — ${s.bankTitle}` : 'Exam Results'
         });
       });
-      return;
+      return () => {
+        cancelAnimationFrame(rafId);
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
     }
 
     setHeaderContext(null);
-  }, [location.pathname]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [location.pathname, location.search, location.key]);
 
   const handleBodyScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const top = e.currentTarget.scrollTop;
@@ -333,7 +397,10 @@ export function App() {
 
   if (isActiveExamPage) {
     return (
-      <ScrollArea className="h-screen bg-[#F4F4F6] text-[#18181B]">
+      <ScrollArea
+        viewportRef={examScrollContainerRef}
+        className="h-screen bg-[#F4F4F6] text-[#18181B]"
+      >
         <Routes>
           <Route path="/exams/:sessionId" element={<ExamSessionRoute />} />
         </Routes>
