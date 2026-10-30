@@ -647,7 +647,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   </button>
 
                   {currentItem.checkedInPractice && (
-                    <div className="border border-[#18181B] formula-grid-surface p-5 space-y-4">
+                    <div className="formula-grid-surface space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4D4D8]">
                         <div className="flex items-center gap-2">
                           {currentItem.isCorrect ? (
@@ -808,74 +808,74 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             {/* High-Density Scantron Bubble Rows */}
             <ScrollArea className="max-h-[360px] lg:max-h-none lg:flex-1 lg:min-h-0 bg-white border-b border-[#D4D4D8]">
               <div className="divide-y divide-[#D4D4D8]">
-              {items.map((item, idx) => {
-                const isCurrent = idx === currentIndex;
-                const hasAnswer = Array.isArray(item.userAnswer)
-                  ? item.userAnswer.length > 0
-                  : item.userAnswer !== undefined &&
-                  String(item.userAnswer).trim() !== '';
+                {items.map((item, idx) => {
+                  const isCurrent = idx === currentIndex;
+                  const hasAnswer = Array.isArray(item.userAnswer)
+                    ? item.userAnswer.length > 0
+                    : item.userAnswer !== undefined &&
+                    String(item.userAnswer).trim() !== '';
 
-                return (
-                  <div
-                    key={item.questionId + '-' + idx}
-                    onClick={() => {
-                      setCurrentIndex(idx);
-                      setMobileSheetOpen(false);
-                    }}
-                    className={`px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${isCurrent ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
-                      }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className={`font-mono-code text-xs font-bold w-6 text-right ${isCurrent ? 'text-[#BE185D]' : 'text-[#18181B]'
-                          }`}
-                      >
-                        {String(idx + 1).padStart(2, '0')}.
-                      </span>
-                      {item.flagged && (
-                        <Bookmark className="w-3.5 h-3.5 text-[#B91C1C] fill-[#B91C1C]" />
+                  return (
+                    <div
+                      key={item.questionId + '-' + idx}
+                      onClick={() => {
+                        setCurrentIndex(idx);
+                        setMobileSheetOpen(false);
+                      }}
+                      className={`px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${isCurrent ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
+                        }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className={`font-mono-code text-xs font-bold w-6 text-right ${isCurrent ? 'text-[#BE185D]' : 'text-[#18181B]'
+                            }`}
+                        >
+                          {String(idx + 1).padStart(2, '0')}.
+                        </span>
+                        {item.flagged && (
+                          <Bookmark className="w-3.5 h-3.5 text-[#B91C1C] fill-[#B91C1C]" />
+                        )}
+                      </div>
+
+                      {/* Render OMR Bubbles for MCQ / TF or Numeric Value Pill */}
+                      {item.type === 'numerical' || item.type === 'parametric' ? (
+                        <span
+                          className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold ${hasAnswer
+                            ? 'bg-[#BE185D] border-[#BE185D] text-white'
+                            : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
+                            }`}
+                        >
+                          {hasAnswer ? String(item.userAnswer) : '—'}
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          {item.shuffledOptions.map((opt, oIdx) => {
+                            const letter =
+                              item.type === 'true_false'
+                                ? opt === 'True'
+                                  ? 'T'
+                                  : 'F'
+                                : OPTION_LETTERS[oIdx] || String(oIdx + 1);
+                            const filled = Array.isArray(item.userAnswer)
+                              ? item.userAnswer.includes(opt)
+                              : item.userAnswer === opt;
+                            return (
+                              <span
+                                key={oIdx}
+                                className={`w-6 h-4 rounded-full border font-mono-code text-[10px] font-bold flex items-center justify-center ${filled
+                                  ? 'bg-[#BE185D] border-[#BE185D] text-white'
+                                  : 'bg-white border-[#3F3F46]/60 text-[#3F3F46]'
+                                  }`}
+                              >
+                                {letter}
+                              </span>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
-
-                    {/* Render OMR Bubbles for MCQ / TF or Numeric Value Pill */}
-                    {item.type === 'numerical' || item.type === 'parametric' ? (
-                      <span
-                        className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold ${hasAnswer
-                          ? 'bg-[#BE185D] border-[#BE185D] text-white'
-                          : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
-                          }`}
-                      >
-                        {hasAnswer ? String(item.userAnswer) : '—'}
-                      </span>
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        {item.shuffledOptions.map((opt, oIdx) => {
-                          const letter =
-                            item.type === 'true_false'
-                              ? opt === 'True'
-                                ? 'T'
-                                : 'F'
-                              : OPTION_LETTERS[oIdx] || String(oIdx + 1);
-                          const filled = Array.isArray(item.userAnswer)
-                            ? item.userAnswer.includes(opt)
-                            : item.userAnswer === opt;
-                          return (
-                            <span
-                              key={oIdx}
-                              className={`w-6 h-4 rounded-full border font-mono-code text-[10px] font-bold flex items-center justify-center ${filled
-                                ? 'bg-[#BE185D] border-[#BE185D] text-white'
-                                : 'bg-white border-[#3F3F46]/60 text-[#3F3F46]'
-                                }`}
-                            >
-                              {letter}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                  );
+                })}
               </div>
             </ScrollArea>
           </div>

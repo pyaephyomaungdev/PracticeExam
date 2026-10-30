@@ -108,7 +108,7 @@ export async function loadExampleBank(): Promise<string> {
         }
       },
       eli5Spec: {
-        analogyTitle: 'လူပိန်းနားလည်အောင် အလွယ်ရှင်းပြချက် (Real-World Analogy)',
+        analogyTitle: 'Real-World Analogy',
         analogyBody:
           'ကားတစ်စီးကို အရှိန်မြှင့်တဲ့အခါ အင်ဂျင်က စိုက်ထုတ်လိုက်ရတဲ့ စုစုပေါင်းအလုပ် (Work) ဟာ ကားရဲ့ နောက်ဆုံးအရွေ့စွမ်းအင်ထဲက မူလအရွေ့စွမ်းအင်ကို နှုတ်ထားတာနဲ့ အတူတူပါပဲ။ အလျင် (Velocity) က နှစ်ထပ်ကိန်း ($v^2$) ဖြစ်လို့ အလျင် ၂ ဆ တိုးရင် စွမ်းအင် ၄ ဆ တက်သွားပါတယ်။',
         mentalModel: 'Net Work = Final Kinetic Energy (½mv²) − Initial Kinetic Energy (½mu²)',

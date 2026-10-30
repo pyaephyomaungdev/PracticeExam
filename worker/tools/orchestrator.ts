@@ -45,7 +45,7 @@ export function buildDefaultEli5Spec(
   const isMyOrBi = outputLanguage === 'my' || outputLanguage === 'bilingual';
   return {
     analogyTitle: isMyOrBi
-      ? 'လူပိန်းနားလည်အောင် အလွယ်ရှင်းပြချက် (Real-World Analogy)'
+      ? 'Real-World Analogy'
       : 'Zero-to-Hero Real-World Intuition',
     analogyBody: isMyOrBi
       ? `${topic} ကို လက်တွေ့ဘဝက ရေတိုင်ကီ သို့မဟုတ် ကားအရှိန်နှုန်းနဲ့ နှိုင်းယှဉ်ကြည့်နိုင်ပါတယ်— ကနဦးအခြေအနေ (Baseline) ပေါ်မှာ ပြောင်းလဲနှုန်း (${keyTerm}) က အချိန်နဲ့အမျှ ပေါင်းထည့်ပေးသွားတဲ့ သဘောဖြစ်ပါတယ်။ Formula ကို အလွတ်ကျက်စရာမလိုဘဲ "အစတန်ဖိုး + ပြောင်းလဲသွားသောပမာဏ" လို့ မြင်ကြည့်လိုက်ရင် ချက်ချင်း သဘောပေါက်နိုင်ပါတယ်။`
@@ -393,7 +393,7 @@ export function safeParseQuestionsJson(rawContent: string): {
               if (fObj && fObj.name && fObj.latex) {
                 recoveredFormulaSheet.push(fObj);
               }
-            } catch {}
+            } catch { }
             objStart = -1;
           }
         }
@@ -426,8 +426,8 @@ export async function runOrchestratedQuestionGeneration(params: {
       body.outputLanguage === 'my'
         ? 'Write all question stems, options, and step-by-step explanations in natural Burmese (Myanmar Unicode), keeping standard mathematical symbols and formulas in LaTeX.'
         : body.outputLanguage === 'bilingual'
-        ? 'Keep technical terms and question stems in clear English, and write the step-by-step explanations and ELI5 analogies in Bilingual English + Burmese (Myanmar Unicode) so even a complete beginner deeply understands every step.'
-        : 'Write all questions, options, and step-by-step explanations in clear academic English.';
+          ? 'Keep technical terms and question stems in clear English, and write the step-by-step explanations and ELI5 analogies in Bilingual English + Burmese (Myanmar Unicode) so even a complete beginner deeply understands every step.'
+          : 'Write all questions, options, and step-by-step explanations in clear academic English.';
 
     const webSearchInstruction = body.enableWebSearch
       ? `\n6. ONLINE PAST EXAM INTEGRATION (Web Search Enabled):
@@ -499,12 +499,11 @@ Output STRICT JSON with keys "questions" (array) and "formulaSheet" (array of 3-
 
     const pastExamContextBlock =
       body.enableWebSearch &&
-      (body.pastExamDigest || (body.pastExamSources && body.pastExamSources.length > 0))
-        ? `\n\n--- ONLINE PAST EXAM PATTERNS & WEB REFERENCES (Target Blend: ~${body.pastExamBlendRatio || 50}%) ---\n${
-            body.pastExamDigest || ''
-          }\nOnline Sources:\n${(body.pastExamSources || [])
-            .map((s, idx) => `${idx + 1}. ${s.title} (${s.url})${s.snippet ? ` — ${s.snippet}` : ''}`)
-            .join('\n')}`
+        (body.pastExamDigest || (body.pastExamSources && body.pastExamSources.length > 0))
+        ? `\n\n--- ONLINE PAST EXAM PATTERNS & WEB REFERENCES (Target Blend: ~${body.pastExamBlendRatio || 50}%) ---\n${body.pastExamDigest || ''
+        }\nOnline Sources:\n${(body.pastExamSources || [])
+          .map((s, idx) => `${idx + 1}. ${s.title} (${s.url})${s.snippet ? ` — ${s.snippet}` : ''}`)
+          .join('\n')}`
         : '';
 
     const userContent: Array<{ type: string; text?: string; image_url?: { url: string } }> = [
@@ -628,8 +627,8 @@ export function compileDeterministicQuestions(
     const sourceReference = matchedWebSource
       ? { title: matchedWebSource.title, url: matchedWebSource.url }
       : isPastExamItem
-      ? { title: `${subject} — University Past Exam Archive` }
-      : undefined;
+        ? { title: `${subject} — University Past Exam Archive` }
+        : undefined;
 
     const refSentence =
       (isPastExamItem && matchedWebSource?.snippet && matchedWebSource.snippet.length > 35
