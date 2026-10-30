@@ -163,14 +163,6 @@ export const BankView: React.FC<BankViewProps> = ({
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={openEditModal}
-            className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] flex items-center gap-1.5 cursor-pointer"
-          >
-            <Edit3 className="w-3.5 h-3.5 text-[#BE185D]" />
-            Edit details
-          </button>
         </div>
         <h1 className="font-serif-exam text-xl sm:text-2xl font-bold break-words">{currentBank.title}</h1>
         <p className="text-sm text-[#52525B]">
