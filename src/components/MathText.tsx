@@ -1,6 +1,7 @@
 import React from 'react';
 import katex from 'katex';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { pickLang, useDisplayLang } from '../lib/lang';
 
 interface MathTextProps {
   text: string;
@@ -8,7 +9,9 @@ interface MathTextProps {
   block?: boolean;
 }
 
-export const MathText: React.FC<MathTextProps> = ({ text, className = '', block = false }) => {
+export const MathText: React.FC<MathTextProps> = ({ text: rawText, className = '', block = false }) => {
+  const lang = useDisplayLang();
+  const text = block ? rawText : pickLang(rawText, lang);
   if (!text) return null;
 
   if (block) {

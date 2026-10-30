@@ -22,6 +22,7 @@ import {
 } from '../lib/parametricEngine';
 import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { MathText } from './MathText';
+import { LangToggle } from './LangToggle';
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
 import { Eli5IntuitionCard } from '../tools/eli5Intuition';
@@ -111,6 +112,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
           </div>
 
           <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
+            <LangToggle />
             <button
               type="button"
               onClick={() => onRetakeRandomized('unseen_wrong')}

@@ -31,6 +31,7 @@ import {
 import { loadExampleBank } from '../lib/seedBanks';
 import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { MathText } from './MathText';
+import { LangToggle } from './LangToggle';
 import { ConfirmModal } from './ui/ConfirmModal';
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
@@ -465,6 +466,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 <Bookmark className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-[#B91C1C]' : ''}`} />
                 {currentItem.flagged ? 'Flagged' : 'Flag'}
               </button>
+
+              <LangToggle />
 
               <button
                 type="button"
