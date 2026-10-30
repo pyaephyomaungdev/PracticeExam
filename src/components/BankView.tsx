@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Download, Edit3, ExternalLink, Play, PlusCircle, Trash2, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Download, Edit3, ExternalLink, Play, PlusCircle, Trash2, X } from 'lucide-react';
 import {
   db,
   type ExamSessionRecord,
@@ -43,6 +43,7 @@ export const BankView: React.FC<BankViewProps> = ({
   const [editTitle, setEditTitle] = useState(bank.title);
   const [editSubject, setEditSubject] = useState(bank.subject || '');
   const [editDescription, setEditDescription] = useState(bank.description || '');
+  const [editError, setEditError] = useState<string | null>(null);
 
   useEffect(() => {
     setCurrentBank(bank);
@@ -50,6 +51,7 @@ export const BankView: React.FC<BankViewProps> = ({
     setEditTitle(bank.title);
     setEditSubject(bank.subject || '');
     setEditDescription(bank.description || '');
+    setEditError(null);
   }, [bank]);
 
   useEffect(() => {
@@ -66,12 +68,21 @@ export const BankView: React.FC<BankViewProps> = ({
     setEditTitle(currentBank.title);
     setEditSubject(currentBank.subject || '');
     setEditDescription(currentBank.description || '');
+    setEditError(null);
     setShowEditModal(true);
   };
 
   const handleSaveBankDetails = async () => {
-    const trimmedTitle = editTitle.trim() || currentBank.title;
-    const trimmedCode = (editCode.trim() || currentBank.code).toUpperCase();
+    if (!editCode.trim()) {
+      setEditError('Course code is required (e.g. CS-301, MATH-201).');
+      return;
+    }
+    if (!editTitle.trim()) {
+      setEditError('Bank title is required.');
+      return;
+    }
+    const trimmedTitle = editTitle.trim();
+    const trimmedCode = editCode.trim().toUpperCase();
     const updated: QuestionBankRecord = {
       ...currentBank,
       code: trimmedCode,
@@ -163,6 +174,14 @@ export const BankView: React.FC<BankViewProps> = ({
               </span>
             )}
           </div>
+          <button
+            type="button"
+            onClick={openEditModal}
+            className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-xs font-semibold text-[#3F3F46] hover:text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Edit3 className="w-3.5 h-3.5 text-[#BE185D]" />
+            Edit details
+          </button>
         </div>
         <h1 className="font-serif-exam text-xl sm:text-2xl font-bold break-words">{currentBank.title}</h1>
         <p className="text-sm text-[#52525B]">
@@ -316,31 +335,56 @@ export const BankView: React.FC<BankViewProps> = ({
               </button>
             </div>
 
+            {editError && (
+              <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] text-xs font-semibold text-[#B91C1C] flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{editError}</span>
+              </div>
+            )}
+
             <div className="space-y-3">
               <div>
                 <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
-                  Course Code
+                  Course Code <span className="text-[#B91C1C]">*</span>
                 </label>
                 <input
                   type="text"
+                  required
                   value={editCode}
-                  onChange={(e) => setEditCode(e.target.value)}
-                  placeholder="e.g. EXAM-401 or CS-301"
-                  className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-sm font-bold text-[#18181B]"
+                  onChange={(e) => {
+                    setEditCode(e.target.value);
+                    if (editError && e.target.value.trim()) setEditError(null);
+                  }}
+                  placeholder="e.g. CS-301 or MATH-201"
+                  className={`w-full px-3 py-2 bg-white border font-mono-code text-sm font-bold text-[#18181B] transition-colors ${
+                    editError && !editCode.trim() ? 'border-[#B91C1C] bg-[#FEF2F2]' : 'border-[#18181B]'
+                  }`}
                 />
+                {editError && !editCode.trim() && (
+                  <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">Course code is required</p>
+                )}
               </div>
 
               <div>
                 <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
-                  Bank Title
+                  Bank Title <span className="text-[#B91C1C]">*</span>
                 </label>
                 <input
                   type="text"
+                  required
                   value={editTitle}
-                  onChange={(e) => setEditTitle(e.target.value)}
+                  onChange={(e) => {
+                    setEditTitle(e.target.value);
+                    if (editError && e.target.value.trim()) setEditError(null);
+                  }}
                   placeholder="e.g. Organic Chemistry & Kinetics Final Bank"
-                  className="w-full px-3 py-2 bg-white border border-[#18181B] text-sm font-semibold text-[#18181B]"
+                  className={`w-full px-3 py-2 bg-white border text-sm font-semibold text-[#18181B] transition-colors ${
+                    editError && !editTitle.trim() ? 'border-[#B91C1C] bg-[#FEF2F2]' : 'border-[#18181B]'
+                  }`}
                 />
+                {editError && !editTitle.trim() && (
+                  <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">Bank title is required</p>
+                )}
               </div>
 
               <div>

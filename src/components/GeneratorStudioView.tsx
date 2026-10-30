@@ -144,7 +144,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   };
   const minAllowedQuestions = appendToBank ? 25 : 100;
   const [bankTitle, setBankTitle] = useState(appendToBank?.title || '');
-  const [subjectCode, setSubjectCode] = useState(appendToBank?.code || 'EXAM-401');
+  const [subjectCode, setSubjectCode] = useState(appendToBank?.code || '');
+  const [step1Validated, setStep1Validated] = useState(false);
   const [pastedText, setPastedText] = useState('');
   const [parsedFiles, setParsedFiles] = useState<ParsedSourceMaterial[]>([]);
   const [selectedTypes, setSelectedTypes] = useState<QuestionType[]>([
@@ -601,7 +602,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         method: 'POST',
         headers,
         body: JSON.stringify({
-          subjectCode: subjectCode.trim() || 'EXAM-401',
+          subjectCode: subjectCode.trim() || 'EXAM',
           subjectTitle: bankTitle.trim() || customSearchQuery.trim() || 'University Course Exam',
           sampleText: combinedText.slice(0, 2500),
           customSearchQuery: customSearchQuery.trim(),
@@ -625,7 +626,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             : `${customSearchQuery.trim()} — Final Exam Bank`
         );
       }
-      if (subjectCode === 'EXAM-401' && customSearchQuery.trim()) {
+      if (!subjectCode.trim() && customSearchQuery.trim()) {
         const codeMatch = customSearchQuery.match(/\b([A-Za-z]{2,5})\s*[-_]?\s*(\d{3,4}[A-Za-z]?)\b/);
         if (codeMatch) {
           setSubjectCode(`${codeMatch[1].toUpperCase()}-${codeMatch[2].toUpperCase()}`);
@@ -717,8 +718,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         setErrorMsg('Could not extract readable text or content from the selected files.');
       }
 
-      // Automatically infer course code if still default
-      if ((subjectCode === 'EXAM-401' || !subjectCode.trim()) && sourceFolderName) {
+      // Automatically infer course code if still empty
+      if (!subjectCode.trim() && sourceFolderName) {
         const codeMatch = sourceFolderName.match(
           /\b([A-Za-z]{2,5})[-_\s]+(\d{3,4}(?:[-_]\d{1,2})?)\b/
         );
@@ -857,10 +858,27 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       return;
     }
 
-    const finalTitle =
-      bankTitle.trim() ||
-      customSearchQuery.trim() ||
-      'Custom Course Final Question Bank';
+    if (!appendToBank) {
+      if (!subjectCode.trim()) {
+        setErrorMsg('Please enter a Course code (e.g. CS-301, MATH-201, BIO-101).');
+        setStep(1);
+        setStep1Validated(true);
+        return;
+      }
+      if (!bankTitle.trim()) {
+        setErrorMsg('Please enter a Title for this question bank.');
+        setStep(1);
+        setStep1Validated(true);
+        return;
+      }
+    }
+
+    const finalTitle = appendToBank
+      ? appendToBank.title
+      : bankTitle.trim();
+    const finalSubjectCode = appendToBank
+      ? appendToBank.code
+      : subjectCode.trim().toUpperCase();
     setIsCompiling(true);
     setCompileLogs(['Initializing Question Bank Compiler Script...']);
     const batchSize = 10;
@@ -898,17 +916,17 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           `[Web Search Pass] Searching online past exam papers & problem banks for "${finalTitle}"...`
         ]);
         try {
-          const { ok, data: researchData } = await safeFetchJson<any>('/api/research-past-exams', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-              subjectCode: subjectCode.trim() || 'EXAM-401',
-              subjectTitle: finalTitle,
-              sampleText: combinedText.slice(0, 2500),
-              customSearchQuery: customSearchQuery.trim(),
-              model: selectedModel
-            })
-          });
+            const { ok, data: researchData } = await safeFetchJson<any>('/api/research-past-exams', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                subjectCode: finalSubjectCode,
+                subjectTitle: finalTitle,
+                sampleText: combinedText.slice(0, 2500),
+                customSearchQuery: customSearchQuery.trim(),
+                model: selectedModel
+              })
+            });
           if (ok && researchData) {
             activePastExamDigest = researchData.digest || '';
             activeWebSources = Array.isArray(researchData.sources)
@@ -1224,9 +1242,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         }
         : {
           id: bankId,
-          code: (subjectCode || 'EXAM-101').toUpperCase(),
+          code: finalSubjectCode,
           title: finalTitle,
-          subject: subjectCode || 'General Course',
+          subject: finalSubjectCode,
           description: `Compiled from ${parsedFiles.length} file(s), ${youtubeTranscripts.length} YouTube lecture(s), ${combinedText.length.toLocaleString()} chars${enableWebSearch ? `, and ${activeWebSources.length} online past-exam source(s)` : ''
             } via ${usedSourceLabel}.`,
           outputLanguage,
@@ -1273,6 +1291,34 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     } finally {
       setIsCompiling(false);
     }
+  };
+
+  const handleProceedToStep2 = () => {
+    setStep1Validated(true);
+    if (!appendToBank) {
+      if (!subjectCode.trim()) {
+        setErrorMsg('Course code is required (e.g. CS-301, MATH-201, BIO-101).');
+        return;
+      }
+      if (!bankTitle.trim()) {
+        setErrorMsg('Bank title is required (e.g. Organic Chemistry Final Exam Bank).');
+        return;
+      }
+    }
+
+    const hasMaterials =
+      Boolean(pastedText.trim()) ||
+      parsedFiles.length > 0 ||
+      youtubeTranscripts.length > 0 ||
+      (enableWebSearch && Boolean(bankTitle.trim() || customSearchQuery.trim()));
+
+    if (!hasMaterials) {
+      setErrorMsg('Please add study materials: upload a document or folder, paste notes, or enable online search.');
+      return;
+    }
+
+    setErrorMsg(null);
+    setStep(2);
   };
 
   return (
@@ -1338,32 +1384,62 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     htmlFor="course-code-input"
                     className="block text-sm font-bold text-[#18181B] mb-2"
                   >
-                    Course code
+                    Course code <span className="text-[#B91C1C]">*</span>
                   </label>
                   <input
                     id="course-code-input"
                     type="text"
+                    required
                     value={subjectCode}
-                    onChange={(e) => setSubjectCode(e.target.value)}
-                    placeholder="CS-301"
-                    className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] font-mono-code text-sm font-bold text-[#18181B]"
+                    onChange={(e) => {
+                      setSubjectCode(e.target.value);
+                      if (step1Validated && e.target.value.trim()) {
+                        setErrorMsg(null);
+                      }
+                    }}
+                    placeholder="e.g. CS-301"
+                    className={`w-full px-3.5 py-2.5 bg-white border font-mono-code text-sm font-bold text-[#18181B] transition-colors ${
+                      step1Validated && !subjectCode.trim()
+                        ? 'border-[#B91C1C] bg-[#FEF2F2]'
+                        : 'border-[#18181B]'
+                    }`}
                   />
+                  {step1Validated && !subjectCode.trim() && (
+                    <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">
+                      Course code is required
+                    </p>
+                  )}
                 </div>
                 <div className="sm:col-span-3">
                   <label
                     htmlFor="bank-title-input"
                     className="block text-sm font-bold text-[#18181B] mb-2"
                   >
-                    Title
+                    Title <span className="text-[#B91C1C]">*</span>
                   </label>
                   <input
                     id="bank-title-input"
                     type="text"
+                    required
                     value={bankTitle}
-                    onChange={(e) => setBankTitle(e.target.value)}
+                    onChange={(e) => {
+                      setBankTitle(e.target.value);
+                      if (step1Validated && e.target.value.trim()) {
+                        setErrorMsg(null);
+                      }
+                    }}
                     placeholder="e.g. Organic Chemistry & Reaction Kinetics Final Exam Bank"
-                    className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] text-sm font-semibold text-[#18181B]"
+                    className={`w-full px-3.5 py-2.5 bg-white border text-sm font-semibold text-[#18181B] transition-colors ${
+                      step1Validated && !bankTitle.trim()
+                        ? 'border-[#B91C1C] bg-[#FEF2F2]'
+                        : 'border-[#18181B]'
+                    }`}
                   />
+                  {step1Validated && !bankTitle.trim() && (
+                    <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">
+                      Bank title is required
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -1930,20 +2006,22 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             </div>
           </div>
 
-          <div className="px-4 sm:px-6 py-4 bg-[#E4E4E7] border-t border-[#D4D4D8] flex justify-end">
-            <button
-              type="button"
-              disabled={
-                !pastedText.trim() &&
-                parsedFiles.length === 0 &&
-                youtubeTranscripts.length === 0 &&
-                !(enableWebSearch && (bankTitle.trim() || customSearchQuery.trim()))
-              }
-              onClick={() => setStep(2)}
-              className="w-full sm:w-auto px-6 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 text-white font-bold text-sm cursor-pointer"
-            >
-              Next
-            </button>
+          <div className="px-4 sm:px-6 py-4 bg-[#E4E4E7] border-t border-[#D4D4D8] flex flex-col sm:flex-row items-center justify-between gap-3">
+            {step1Validated && (!appendToBank && (!subjectCode.trim() || !bankTitle.trim())) && (
+              <p className="text-xs font-semibold text-[#B91C1C] flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                Please fill in the required Course Code and Title above.
+              </p>
+            )}
+            <div className="w-full sm:w-auto sm:ml-auto">
+              <button
+                type="button"
+                onClick={handleProceedToStep2}
+                className="w-full sm:w-auto px-6 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold text-sm cursor-pointer transition-colors shadow-xs"
+              >
+                Next &rarr;
+              </button>
+            </div>
           </div>
         </div>
 
