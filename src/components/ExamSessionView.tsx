@@ -381,9 +381,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
         {/* Left / Main Exam Booklet Sheet (8 cols) */}
         <div className={`${mobileSheetOpen ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 flex-col justify-between lg:min-h-0`}>
-          <ScrollArea className="flex-1 lg:min-h-0">
-            {/* Booklet Subheader Bar */}
-            <div className="px-4 sm:px-6 py-3 bg-[#E4E4E7] border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2">
+          {/* Booklet Subheader Bar — Always Sticky at Top */}
+          <div className="px-4 sm:px-6 py-3 bg-[#E4E4E7] border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2 shrink-0 z-10 shadow-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono-code text-xs font-bold px-2.5 py-1 bg-[#18181B] text-[#F4F4F6]">
                   ITEM {currentIndex + 1} OF {items.length}
@@ -474,6 +473,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               </div>
             </div>
 
+          <ScrollArea className="flex-1 lg:min-h-0">
             {/* Collapsible Official Exam Formula & Constants Reference Sheet */}
             <ExamFormulaReferenceDrawer
               open={showFormulaSheet}
@@ -930,8 +930,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         open={showExitConfirm}
         title="Leave exam session?"
         description="Are you sure you want to leave this exam? You can return to your question banks now or stay and finish grading your answer sheet."
-        details={`Progress: ${answeredCount} of ${items.length} questions answered \n Time: ${session.mode === 'timed' ? formatClock(remainingSec) + ' remaining' : formatClock(elapsedSec) + ' elapsed'
-          }`}
+        details={`Progress: ${answeredCount} of ${items.length} questions answered
+          `}
         confirmLabel="Leave Exam"
         cancelLabel="Continue Exam"
         variant="danger"
