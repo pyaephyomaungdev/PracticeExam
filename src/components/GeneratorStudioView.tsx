@@ -69,6 +69,7 @@ import {
 } from '../lib/aiPricing';
 import { CustomSelect } from './ui/CustomSelect';
 import { ModelPicker } from './ui/ModelPicker';
+import { safeFetchJson } from '../lib/utils';
 
 interface GeneratorStudioViewProps {
   onBankCreated: (bankId: string) => void;
@@ -258,17 +259,16 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         const batch = uniqueQueue.slice(i, i + concurrency);
         await Promise.allSettled(
           batch.map(async (videoInput) => {
-            const resp = await fetch('/api/youtube-transcript', {
+            const { ok, data, error } = await safeFetchJson<any>('/api/youtube-transcript', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ videoInput })
             });
-            const data = await resp.json();
             completedCount += 1;
             setYtProgress({ done: completedCount, total: uniqueQueue.length });
-            if (!resp.ok) {
+            if (!ok) {
               throw new Error(
-                data.error || `Failed to transcribe YouTube video (${videoInput}).`
+                error || `Failed to transcribe YouTube video (${videoInput}).`
               );
             }
             setYoutubeTranscripts((prev) => {
@@ -437,7 +437,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         headers['X-OpenRouter-Key'] = decryptedApiKey;
       }
 
-      const resp = await fetch('/api/research-past-exams', {
+      const { ok, data, error } = await safeFetchJson<any>('/api/research-past-exams', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -449,9 +449,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         })
       });
 
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Failed to search online past exam references.');
+      if (!ok) {
+        throw new Error(error || 'Failed to search online past exam references.');
       }
 
       const sources: WebSearchSourceItem[] = Array.isArray(data.sources) ? data.sources : [];
@@ -724,7 +723,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           `[Web Search Pass] Searching online past exam papers & problem banks for "${finalTitle}"...`
         ]);
         try {
-          const researchResp = await fetch('/api/research-past-exams', {
+          const { ok, data: researchData } = await safeFetchJson<any>('/api/research-past-exams', {
             method: 'POST',
             headers,
             body: JSON.stringify({
@@ -735,8 +734,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               model: selectedModel
             })
           });
-          if (researchResp.ok) {
-            const researchData = await researchResp.json();
+          if (ok && researchData) {
             activePastExamDigest = researchData.digest || '';
             activeWebSources = Array.isArray(researchData.sources)
               ? researchData.sources
@@ -841,7 +839,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           `Compiling Batch ${i + 1}/${totalBatches} (${currentBatchCount} questions${enableWebSearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${selectedModel}...`
         ]);
 
-        const resp = await fetch('/api/generate-questions', {
+        const { ok, status, data, error } = await safeFetchJson<any>('/api/generate-questions', {
           method: 'POST',
           headers,
           body: JSON.stringify({
@@ -861,9 +859,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           })
         });
 
-        const data = await resp.json();
-        if (!resp.ok) {
-          throw new Error(data.error || `Chunk ${i + 1} failed to compile.`);
+        if (!ok) {
+          if (status === 405 || status === 404) {
+            throw new Error(
+              `Backend server error (HTTP ${status} ${status === 405 ? 'Method Not Allowed' : 'Not Found'}). Please make sure your OpenRouter API Key is entered in Settings (⚙️), or wait for the Cloudflare Pages Functions deployment to finish.`
+            );
+          }
+          throw new Error(error || `Chunk ${i + 1} failed to compile.`);
         }
 
         usedSourceLabel = `${data.source} (${data.modelUsed})`;

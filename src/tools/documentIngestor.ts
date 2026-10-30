@@ -1,3 +1,4 @@
+import { safeFetchJson } from '../lib/utils';
 import {
   buildStratifiedBatchChunks,
   chunkMaterialText,
@@ -37,16 +38,15 @@ export interface WebpageReadResult {
 }
 
 export async function readWebpageUrl(url: string): Promise<WebpageReadResult> {
-  const resp = await fetch('/api/read-webpage', {
+  const { ok, data, error } = await safeFetchJson<WebpageReadResult>('/api/read-webpage', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url })
   });
-  const data = await resp.json();
-  if (!resp.ok) {
-    throw new Error(data.error || 'Failed to read webpage URL.');
+  if (!ok) {
+    throw new Error(error || 'Failed to read webpage URL.');
   }
-  return data as WebpageReadResult;
+  return data;
 }
 
 export interface PlaylistResolveResult {
@@ -58,14 +58,13 @@ export interface PlaylistResolveResult {
 export async function resolveYouTubePlaylist(
   playlistInput: string
 ): Promise<PlaylistResolveResult> {
-  const resp = await fetch('/api/youtube-playlist', {
+  const { ok, data, error } = await safeFetchJson<PlaylistResolveResult>('/api/youtube-playlist', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ playlistInput })
   });
-  const data = await resp.json();
-  if (!resp.ok) {
-    throw new Error(data.error || 'Failed to resolve YouTube playlist.');
+  if (!ok) {
+    throw new Error(error || 'Failed to resolve YouTube playlist.');
   }
-  return data as PlaylistResolveResult;
+  return data;
 }
