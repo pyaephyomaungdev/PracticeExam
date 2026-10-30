@@ -143,7 +143,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const setStep = (nextStep: 1 | 2) => {
     navigate(nextStep === 2 ? `${baseRoute}/configure` : baseRoute);
   };
-  const minAllowedQuestions = appendToBank ? 25 : 100;
+  const minAllowedQuestions = 10;
   const [bankTitle, setBankTitle] = useState(appendToBank?.title || '');
   const [subjectCode, setSubjectCode] = useState(appendToBank?.code || '');
   const [step1Validated, setStep1Validated] = useState(false);
@@ -294,7 +294,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const totalImages = parsedFiles.filter((f) => f.fileType === 'image').length;
   const safeQuestionCount = Math.max(
     minAllowedQuestions,
-    targetQuestionCount || minAllowedQuestions
+    targetQuestionCount || 100
   );
 
   const finalTitle =
@@ -1053,6 +1053,21 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
         const chunkForBatch = rawChunks[i % rawChunks.length];
         const normalizedModel = normalizeOpenRouterModelId(selectedModel);
+        const isFreeModel = normalizedModel.endsWith(':free');
+
+        // Adaptive Cooldown Pacing for Free Models to prevent hitting upstream rate limits
+        if (i > 0 && isFreeModel) {
+          const paceDelaySec = 3.5;
+          setCompileLogs((prev) => [
+            ...prev,
+            `⏳ [Free Tier Pacing] Cooldown ${paceDelaySec}s before Batch ${i + 1}/${totalBatches} to prevent upstream rate limits...`
+          ]);
+          setCompileProgress((prev) => ({
+            ...prev,
+            statusMessage: `Free tier rate-limit pacing (${paceDelaySec}s)...`
+          }));
+          await new Promise((resolve) => setTimeout(resolve, paceDelaySec * 1000));
+        }
 
         const currentQCount = compiledQuestions.length;
         const cliPrefix = renderCliProgressBar(currentQCount, safeQuestionCount, 14);
@@ -2667,7 +2682,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 )}
               </div>
 
-              {/* Question Bank Size (Minimum 100 for new banks, Minimum 25 when expanding) */}
+              {/* Question Bank Size (Default 100, supports 20, 30, 50, etc.) */}
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
@@ -2676,15 +2691,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   >
                     {appendToBank
                       ? `Additional questions to append (minimum ${minAllowedQuestions})`
-                      : `Total questions to generate (minimum ${minAllowedQuestions})`}
+                      : `Total questions to generate (default 100, minimum ${minAllowedQuestions})`}
                   </label>
                   <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D]">
                     {safeQuestionCount} questions
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {(appendToBank ? [25, 50, 100, 150] : [100, 150, 200, 300]).map((preset) => (
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {(appendToBank ? [10, 20, 30, 50, 100] : [20, 30, 50, 100, 200]).map((preset) => (
                     <button
                       key={preset}
                       type="button"
@@ -2692,7 +2707,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         setTargetQuestionCount(preset);
                         setCustomCountInput(String(preset));
                       }}
-                      className={`py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer ${safeQuestionCount === preset
+                      className={`py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${safeQuestionCount === preset
                           ? 'bg-[#18181B] border-[#18181B] text-white'
                           : 'bg-white border-[#D4D4D8] text-[#18181B] hover:border-[#18181B]'
                         }`}
@@ -2700,13 +2715,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       {appendToBank ? `+${preset} Qs` : `${preset} Qs`}
                     </button>
                   ))}
-                  <div className="col-span-2 sm:col-span-1">
+                  <div className="col-span-3 sm:col-span-1">
                     <input
                       id="custom-question-count-input"
                       type="number"
                       min={minAllowedQuestions}
                       max={1000}
-                      step={10}
+                      step={5}
                       value={customCountInput}
                       onChange={(e) => {
                         const raw = e.target.value;
@@ -2721,12 +2736,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       onBlur={() => {
                         const clamped = Math.max(
                           minAllowedQuestions,
-                          Math.min(1000, parseInt(customCountInput, 10) || minAllowedQuestions)
+                          Math.min(1000, parseInt(customCountInput, 10) || 100)
                         );
                         setTargetQuestionCount(clamped);
                         setCustomCountInput(String(clamped));
                       }}
-                      placeholder={`Custom (≥${minAllowedQuestions})`}
+                      placeholder={`Custom (${minAllowedQuestions}+)`}
                       className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
                       title={`Enter custom question count (minimum ${minAllowedQuestions})`}
                     />
