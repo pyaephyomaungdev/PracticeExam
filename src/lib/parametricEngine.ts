@@ -47,6 +47,82 @@ export function shuffleArray<T>(items: T[]): T[] {
 }
 
 /**
+ * Normalizes raw solution steps from any format (strings, heterogeneous objects, missing keys)
+ * into a valid SolutionStep array so UI boxes never render empty.
+ */
+export function normalizeSolutionSteps(
+  rawSteps: any,
+  fallbackExplanation = 'Step-by-step verification based on course principles.'
+): SolutionStep[] {
+  if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
+    return [
+      {
+        title: 'Step 1 — Principle & Formulation',
+        formula: '',
+        explanation: fallbackExplanation
+      }
+    ];
+  }
+
+  return rawSteps.map((s, idx) => {
+    if (typeof s === 'string') {
+      const trimmed = s.trim();
+      return {
+        title: `Step ${idx + 1}`,
+        formula: '',
+        explanation: trimmed || fallbackExplanation
+      };
+    }
+    if (s && typeof s === 'object') {
+      const title =
+        s.title ||
+        s.stepTitle ||
+        s.name ||
+        s.header ||
+        (s.step ? (typeof s.step === 'number' ? `Step ${s.step}` : String(s.step)) : `Step ${idx + 1}`);
+
+      const explanation =
+        s.explanation ||
+        s.desc ||
+        s.description ||
+        s.text ||
+        s.content ||
+        s.calculation ||
+        s.details ||
+        s.body ||
+        '';
+
+      const formula =
+        s.formula ||
+        s.equation ||
+        s.latex ||
+        s.math ||
+        '';
+
+      if (!explanation && title && title.length > 25) {
+        return {
+          title: `Step ${idx + 1}`,
+          formula,
+          explanation: title
+        };
+      }
+
+      return {
+        title: title || `Step ${idx + 1}`,
+        formula,
+        explanation: explanation || (formula ? 'Evaluate the formula with given parameters.' : fallbackExplanation)
+      };
+    }
+
+    return {
+      title: `Step ${idx + 1}`,
+      formula: '',
+      explanation: String(s || fallbackExplanation)
+    };
+  });
+}
+
+/**
  * Instantiates a QuestionRecord into an active exam item, mutating any parametric variables,
  * recomputing the exact answer & step-by-step derivations, and shuffling MCQ options.
  */
@@ -73,17 +149,25 @@ export function instantiateQuestionItem(q: QuestionRecord): InstantiatedExamItem
       ans: formattedAns
     };
 
-    let renderedQuestionText = interpolateTemplate(q.questionText, interpolationMap);
+    let cleanPrompt = (q.questionText || '').replace(/Question prompt missing\s*/gi, '').trim();
+    if (!cleanPrompt) {
+      const varNames = Object.keys(spec.variables || {});
+      const varPlaceholders = varNames.map((v) => `{{${v}}}`).join(', ');
+      cleanPrompt = `In the quantitative model for ${q.topic || 'this system'}, compute the target value when given dynamic parameters (${varPlaceholders}) using formula $${spec.answerFormula || ''}$.`;
+    }
+
+    let renderedQuestionText = interpolateTemplate(cleanPrompt, interpolationMap);
     // Safeguard: if an AI model omitted {{varName}} from questionText for any variable, append it so the student never lacks a required value
     const missingVars = Object.entries(mutatedVars).filter(([varName]) => {
       const placeholderRegex = new RegExp(`\\{\\{\\s*${varName}\\s*\\}\\}`);
-      return !placeholderRegex.test(q.questionText);
+      return !placeholderRegex.test(cleanPrompt);
     });
     if (missingVars.length > 0) {
       const givenList = missingVars.map(([k, v]) => `$${k} = ${v}$`).join(', ');
       renderedQuestionText = `${renderedQuestionText}\n\nGiven: ${givenList}`;
     }
-    const renderedSteps: SolutionStep[] = q.steps.map((s) => ({
+    const normalizedSteps = normalizeSolutionSteps(q.steps);
+    const renderedSteps: SolutionStep[] = normalizedSteps.map((s) => ({
       title: interpolateTemplate(s.title, interpolationMap),
       formula: interpolateTemplate(s.formula, interpolationMap),
       explanation: interpolateTemplate(s.explanation, interpolationMap)
@@ -146,20 +230,24 @@ export function instantiateQuestionItem(q: QuestionRecord): InstantiatedExamItem
       ? shuffleArray(q.options)
       : [];
 
+  const cleanPrompt =
+    (q.questionText || '').replace(/Question prompt missing\s*/gi, '').trim() ||
+    `Consider the core principles of ${q.topic || 'this subject'} and determine the correct response.`;
+
   return {
     questionId: q.id,
     serialCode: q.serialCode,
     type: q.type,
     topic: q.topic,
     difficulty: q.difficulty,
-    renderedQuestionText: q.questionText,
+    renderedQuestionText: cleanPrompt,
     shuffledOptions,
     resolvedCorrectAnswer: q.correctAnswer,
     tolerance: q.tolerance ?? 0.05,
     unit: q.unit,
     decimals: q.decimals,
     answerRemark: q.answerRemark,
-    renderedSteps: q.steps,
+    renderedSteps: normalizeSolutionSteps(q.steps),
     diagramSpec: q.diagramSpec,
     playgroundSpec: q.playgroundSpec,
     eli5Spec: q.eli5Spec,

@@ -67,20 +67,46 @@ export function buildDefaultDiagramSpec(
 ) {
   const lower = subject.toLowerCase();
   if (qType === 'parametric' && parametricSpec?.variables) {
+    const varKeys = Object.keys(parametricSpec.variables);
+    const firstVar = varKeys[0] || 'x0';
+    const secondVar = varKeys[1] || 'k';
+    const hasT = varKeys.includes('t');
+    const xVar = hasT ? 't' : (varKeys[2] || varKeys[1] || 'x');
+    const formula = parametricSpec.answerFormula || `${firstVar} + ${secondVar} * x`;
+    const unit = parametricSpec.unit || 'units';
+
+    let plotExpr = formula;
+    if (xVar !== 'x' && plotExpr.includes(xVar)) {
+      plotExpr = plotExpr.replace(new RegExp(`\\b${xVar}\\b`, 'g'), 'x');
+    }
+
+    const firstRange = parametricSpec.variables[firstVar];
+    const secondRange = parametricSpec.variables[secondVar];
+    const xMax = Math.max(20, Math.round((parametricSpec.variables[xVar]?.max ?? 20) * 1.2));
+    const yMax = Math.max(50, Math.round((firstRange?.max ?? 20) * 2 + (secondRange?.max ?? 10) * xMax * 0.2));
+
     return {
       kind: 'function_plot' as const,
-      title: `${subject} — Dynamic Parameter Curve y(t) = x₀ + k·t`,
-      fnExpression: 'x0 + k * x',
-      xDomain: [0, 22] as [number, number],
-      yDomain: [0, 260] as [number, number],
+      title: `${subject} — Parametric Function Model`,
+      fnExpression: plotExpr,
+      xDomain: [0, xMax] as [number, number],
+      yDomain: [0, yMax] as [number, number],
       labels: {
-        xAxis: 'Duration t (s)',
-        yAxis: 'Output State Y (units)',
-        equation: 'Y(t) = {{x0}} + {{k}}·t'
+        xAxis: `${xVar} (${parametricSpec.variables[xVar]?.unit || 'input'})`,
+        yAxis: `Response (${unit})`,
+        equation: `f(${xVar}) = ${formula}`
       },
       highlightPoints: [
-        { xExpr: '0', yExpr: 'x0', label: 'Start (0, {{x0}})' },
-        { xExpr: 't', yExpr: 'x0 + k * t', label: 'Target ({{t}}, {{ans}})' }
+        {
+          xExpr: '0',
+          yExpr: firstVar,
+          label: `Baseline (${firstVar} = {{${firstVar}}})`
+        },
+        {
+          xExpr: String(Math.round(xMax / 2)),
+          yExpr: formula.replace(new RegExp(`\\b${xVar}\\b`, 'g'), String(Math.round(xMax / 2))),
+          label: `Sample Output`
+        }
       ]
     };
   }
@@ -303,8 +329,22 @@ export function safeParseQuestionsJson(rawContent: string): {
   try {
     const parsed = JSON.parse(cleaned);
     if (parsed && typeof parsed === 'object') {
+      const normalizedQs = (Array.isArray(parsed.questions) ? parsed.questions : []).map((q: any) => {
+        if (q && typeof q === 'object') {
+          q.questionText =
+            q.questionText ||
+            q.question ||
+            q.prompt ||
+            q.problem ||
+            q.stem ||
+            q.text ||
+            q.content ||
+            '';
+        }
+        return q;
+      });
       return {
-        questions: Array.isArray(parsed.questions) ? parsed.questions : [],
+        questions: normalizedQs,
         formulaSheet: Array.isArray(parsed.formulaSheet) ? parsed.formulaSheet : []
       };
     }
@@ -352,8 +392,19 @@ export function safeParseQuestionsJson(rawContent: string): {
             const candidate = cleaned.slice(objStart, i + 1);
             try {
               const qObj = JSON.parse(candidate);
-              if (qObj && typeof qObj === 'object' && (qObj.questionText || qObj.type)) {
-                recoveredQuestions.push(qObj);
+              if (qObj && typeof qObj === 'object') {
+                qObj.questionText =
+                  qObj.questionText ||
+                  qObj.question ||
+                  qObj.prompt ||
+                  qObj.problem ||
+                  qObj.stem ||
+                  qObj.text ||
+                  qObj.content ||
+                  '';
+                if (qObj.questionText || qObj.type) {
+                  recoveredQuestions.push(qObj);
+                }
               }
             } catch {
               // skip unparseable candidate
@@ -476,23 +527,35 @@ export async function runOrchestratedQuestionGeneration(params: {
 Your task is to generate ${requestedCount} high-rigor final exam preparation questions from the provided study material${body.enableWebSearch ? ' and online past exam patterns' : ''}.
 
 CRITICAL REQUIREMENTS:
-1. ONLY generate questions matching these requested types: ${selectedTypes.join(', ')}.
-   Allowed type values:
+1. Every question object in the "questions" array MUST include:
+   - "questionText": Full, formal problem statement describing the scenario, given constraints, and what to calculate or choose. (NEVER leave empty or write 'Question prompt missing'!)
+   - "type": One of ${selectedTypes.map(t => `"${t}"`).join(', ')}.
+   - "topic": Topic or concept name.
+   - "difficulty": "foundation" | "exam_level" | "challenging".
+   - "options": Array of strings (for mcq_single, mcq_multi, true_false) or [] (for numerical, parametric).
+   - "correctAnswer": Exact correct answer string or array of strings (for mcq_multi).
+   - "tolerance": Number (e.g. 0.05).
+   - "steps": Array of at least 3 detailed derivation steps. Each step MUST be an object:
+     {
+       "title": "Clear step title (e.g. Step 1: Governing Law & Parameter Identification)",
+       "formula": "LaTeX formula if applicable (e.g. \\\\Delta = b^2 - 4ac)",
+       "explanation": "Detailed step-by-step explanation"
+     }
+   Allowed type behaviors:
    - "mcq_single": 4 options, 1 correct string matching an option.
    - "mcq_multi": 4-5 options, correctAnswer is an array of 2-3 exact option strings.
    - "true_false": options ["True", "False"], correctAnswer is "True" or "False".
    - "numerical": exact numeric calculation, options is [], correctAnswer is a number string (e.g. "42.5"), tolerance is 0.05.
-   - "parametric": a reusable question template where numbers are represented by {{varName}} placeholders! Must include "parametricSpec":
+   - "parametric": a reusable question template where numbers in "questionText" are written as {{varName}} placeholders! Must include "parametricSpec":
      {
        "variables": { "m": { "min": 2, "max": 12, "step": 1, "unit": "kg" }, "a": { "min": 1.5, "max": 9.5, "step": 0.5, "unit": "m/s^2" } },
        "answerFormula": "m * a",
        "unit": "N",
        "decimals": 2
      }
-2. Every question MUST include a "steps" array (minimum 3 steps) explaining the exact derivation, concept, and formula.
-3. Wrap inline math formulas in single dollar signs like $F = m \\cdot a$ and block formulas in $$...$$.
-4. Language Rule: ${langInstruction}
-5. Active Pedagogical & Visual Tools:
+2. Wrap inline math formulas in single dollar signs like $F = m \\cdot a$ and block formulas in $$...$$.
+3. Language Rule: ${langInstruction}
+4. Active Pedagogical & Visual Tools:
 ${toolInstructions.join('\n')}
 ${webSearchInstruction}
 Output STRICT JSON with keys "questions" (array) and "formulaSheet" (array of 3-4 key course formulas: { "name", "latex", "whenToUse", "variablesMeaning" }).`;

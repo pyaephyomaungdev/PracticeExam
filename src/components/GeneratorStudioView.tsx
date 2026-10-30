@@ -65,6 +65,7 @@ import {
   TOOL_REGISTRY,
   autoRecommendTools
 } from '../tools/registry';
+import { normalizeSolutionSteps } from '../lib/parametricEngine';
 import {
   DEFAULT_MODEL_ID,
   MODEL_CATALOG,
@@ -1145,14 +1146,41 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 ? { title: fallbackWebRef.title, url: fallbackWebRef.url }
                 : undefined;
 
+          const rawPrompt =
+            raw.questionText ||
+            raw.question ||
+            raw.prompt ||
+            raw.problem ||
+            raw.stem ||
+            raw.text ||
+            raw.content ||
+            '';
+
+          let resolvedPrompt = typeof rawPrompt === 'string'
+            ? rawPrompt.replace(/Question prompt missing\s*/gi, '').trim()
+            : '';
+
+          if (!resolvedPrompt) {
+            const topicName = raw.topic || finalTitle;
+            if (raw.type === 'parametric' && raw.parametricSpec) {
+              const varNames = Object.keys(raw.parametricSpec.variables || {});
+              const varList = varNames.map((v) => `{{${v}}}`).join(', ');
+              resolvedPrompt = `In the quantitative modeling of ${topicName}, compute the result given dynamic parameters (${varList}) using governing formula $${raw.parametricSpec.answerFormula || ''}$.`;
+            } else if (raw.type === 'numerical') {
+              resolvedPrompt = `In the analysis of ${topicName}, calculate the exact magnitude required by system constraints.`;
+            } else {
+              resolvedPrompt = `Consider the core principles of ${topicName} and determine the correct response.`;
+            }
+          }
+
           compiledQuestions.push({
             id: `q-${bankId}-${Date.now()}-${serialNum}`,
             bankId,
-            serialCode: `${subjectCode || 'EXM'}-${typeCode}${String(serialNum).padStart(2, '0')}`,
+            serialCode: `${finalSubjectCode || 'EXM'}-${typeCode}${String(serialNum).padStart(2, '0')}`,
             type: (raw.type as QuestionType) || 'mcq_single',
             topic: raw.topic || finalTitle,
             difficulty: (raw.difficulty as DifficultyLevel) || 'exam_level',
-            questionText: raw.questionText || 'Question prompt missing',
+            questionText: resolvedPrompt,
             options: Array.isArray(raw.options) ? raw.options : [],
             correctAnswer: raw.correctAnswer ?? '',
             tolerance: raw.tolerance ?? 0.05,
@@ -1162,14 +1190,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             eli5Spec: raw.eli5Spec,
             sourceType: rawSourceType,
             sourceReference: resolvedSourceRef,
-            steps: Array.isArray(raw.steps)
-              ? raw.steps
-              : [
-                {
-                  title: 'Step 1 — Principle Verification',
-                  explanation: 'Derived directly from the uploaded course material.'
-                }
-              ],
+            steps: normalizeSolutionSteps(raw.steps),
             stats: {
               timesSeen: 0,
               timesCorrect: 0,

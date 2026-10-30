@@ -15,7 +15,11 @@ import {
   type ExamSessionRecord,
   type InstantiatedExamItem
 } from '../db/database';
-import { gradeExamItem, instantiateQuestionItem } from '../lib/parametricEngine';
+import {
+  gradeExamItem,
+  instantiateQuestionItem,
+  normalizeSolutionSteps
+} from '../lib/parametricEngine';
 import { MathText } from './MathText';
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
@@ -322,7 +326,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
               {/* Prompt & Answer Comparison */}
               <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
                 <div className="font-serif-exam text-base sm:text-lg text-[#18181B] leading-relaxed">
-                  <MathText text={item.renderedQuestionText} />
+                  <MathText text={item.renderedQuestionText.replace(/Question prompt missing\s*/gi, '')} />
                 </div>
 
                 {item.diagramSpec && (
@@ -399,24 +403,31 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                   </div>
 
                   <div className="space-y-3">
-                    {item.renderedSteps.map((step, sIdx) => (
-                      <div
-                        key={sIdx}
-                        className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5"
-                      >
-                        <div className="font-mono-code text-xs font-bold text-[#BE185D]">
-                          {step.title}
+                    {normalizeSolutionSteps(item.renderedSteps).map((step, sIdx) => {
+                      const stepTitle = step.title?.trim() || `Step ${sIdx + 1}`;
+                      const stepExpl = step.explanation?.trim();
+                      const stepFormula = step.formula?.trim();
+                      return (
+                        <div
+                          key={sIdx}
+                          className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5"
+                        >
+                          <div className="font-mono-code text-xs font-bold text-[#BE185D]">
+                            {stepTitle}
+                          </div>
+                          {stepFormula && (
+                            <ScrollArea className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
+                              <MathText text={stepFormula.startsWith('$') ? stepFormula : `$${stepFormula}$`} />
+                            </ScrollArea>
+                          )}
+                          {stepExpl && (
+                            <p className="text-sm text-[#18181B] leading-relaxed break-words">
+                              <MathText text={stepExpl} />
+                            </p>
+                          )}
                         </div>
-                        {step.formula && (
-                          <ScrollArea className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
-                            <MathText text={`$${step.formula}$`} />
-                          </ScrollArea>
-                        )}
-                        <p className="text-sm text-[#18181B] leading-relaxed break-words">
-                          <MathText text={step.explanation} />
-                        </p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {item.eli5Spec && <Eli5IntuitionCard spec={item.eli5Spec} />}

@@ -105,7 +105,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                       htmlFor={`playground-slider-${slider.key}`}
                       className="font-bold text-[#18181B]"
                     >
-                      {slider.label}
+                      {slider.label.replace(/\bParaneter\b/gi, 'Parameter')}
                     </label>
                     <span className="px-1.5 py-0.5 bg-white border border-[#18181B] text-[#B45309] font-bold tabular-nums">
                       {currentVal}

@@ -24,7 +24,8 @@ import {
 import {
   gradeExamItem,
   instantiateQuestionItem,
-  interpolateTemplate
+  interpolateTemplate,
+  normalizeSolutionSteps
 } from '../lib/parametricEngine';
 import { loadExampleBank } from '../lib/seedBanks';
 import { MathText } from './MathText';
@@ -90,8 +91,25 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               ? it.resolvedCorrectAnswer.join(', ')
               : it.resolvedCorrectAnswer
           };
+
+          let cleanText = it.renderedQuestionText || '';
+          if (cleanText.includes('Question prompt missing')) {
+            cleanText = cleanText.replace(/Question prompt missing\s*/gi, '').trim();
+            if (!cleanText.startsWith('Given:') && !cleanText.startsWith('In ') && !cleanText.startsWith('Based ')) {
+              cleanText = `In the quantitative modeling of ${it.topic || 'the system'}, calculate the result: ${cleanText}`;
+            }
+          }
+
+          const cleanSteps = normalizeSolutionSteps(
+            it.renderedSteps && it.renderedSteps.some((s) => s.explanation || s.title)
+              ? it.renderedSteps
+              : q.steps
+          );
+
           return {
             ...it,
+            renderedQuestionText: cleanText || it.renderedQuestionText,
+            renderedSteps: cleanSteps,
             unit: it.unit ?? q.parametricSpec?.unit ?? q.unit,
             decimals: it.decimals ?? q.parametricSpec?.decimals ?? q.decimals,
             answerRemark:
@@ -468,7 +486,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             {/* Question Prompt & Answer Controls */}
             <div className="p-4 sm:p-8 lg:p-10 space-y-6 max-w-3xl mx-auto w-full">
               <div className="font-serif-exam text-lg sm:text-xl leading-relaxed text-[#18181B] max-w-[70ch]">
-                <MathText text={currentItem.renderedQuestionText} />
+                <MathText text={currentItem.renderedQuestionText.replace(/Question prompt missing\s*/gi, '')} />
               </div>
 
               {currentItem.diagramSpec && (
@@ -676,24 +694,31 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       </div>
 
                       <div className="space-y-3">
-                        {currentItem.renderedSteps.map((step, sIdx) => (
-                          <div
-                            key={sIdx}
-                            className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5"
-                          >
-                            <div className="font-bold text-xs text-[#18181B] font-mono-code">
-                              {step.title}
-                            </div>
-                            {step.formula && (
-                              <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
-                                <MathText text={`$${step.formula}$`} />
+                        {normalizeSolutionSteps(currentItem.renderedSteps).map((step, sIdx) => {
+                          const stepTitle = step.title?.trim() || `Step ${sIdx + 1}`;
+                          const stepExpl = step.explanation?.trim();
+                          const stepFormula = step.formula?.trim();
+                          return (
+                            <div
+                              key={sIdx}
+                              className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5"
+                            >
+                              <div className="font-bold text-xs text-[#18181B] font-mono-code">
+                                {stepTitle}
                               </div>
-                            )}
-                            <p className="text-sm text-[#3F3F46] leading-relaxed">
-                              <MathText text={step.explanation} />
-                            </p>
-                          </div>
-                        ))}
+                              {stepFormula && (
+                                <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
+                                  <MathText text={stepFormula.startsWith('$') ? stepFormula : `$${stepFormula}$`} />
+                                </div>
+                              )}
+                              {stepExpl && (
+                                <p className="text-sm text-[#3F3F46] leading-relaxed">
+                                  <MathText text={stepExpl} />
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
 
                       {currentItem.eli5Spec && (

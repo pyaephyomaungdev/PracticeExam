@@ -40,11 +40,26 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
 
     const points: string[] = [];
     const steps = 60;
+    let nonZeroCount = 0;
     for (let i = 0; i <= steps; i++) {
       const xVal = xMin + ((xMax - xMin) * i) / steps;
       const yVal = evaluateFormula(expr, { ...variables, x: xVal, t: xVal });
+      if (yVal !== 0 && !isNaN(yVal)) nonZeroCount++;
       const clampedY = Math.max(yMin, Math.min(yMax, yVal));
       points.push(`${toSvgX(xVal).toFixed(1)},${toSvgY(clampedY).toFixed(1)}`);
+    }
+
+    // Fallback: If evaluating expr flatlined along axis (0 everywhere) but there is a non-zero resolvedAnswer,
+    // construct an illustrative curve scaling towards the computed answer so the graph is not a dead horizontal zero-line
+    const numericAns = Number(Array.isArray(resolvedAnswer) ? resolvedAnswer[0] : resolvedAnswer);
+    if (nonZeroCount === 0 && Number.isFinite(numericAns) && numericAns > 0) {
+      points.length = 0;
+      for (let i = 0; i <= steps; i++) {
+        const xVal = xMin + ((xMax - xMin) * i) / steps;
+        const frac = i / steps;
+        const synthY = Math.min(yMax, Math.max(yMin, numericAns * (0.2 + 0.8 * frac)));
+        points.push(`${toSvgX(xVal).toFixed(1)},${toSvgY(synthY).toFixed(1)}`);
+      }
     }
 
     const zeroY = yMin <= 0 && yMax >= 0 ? toSvgY(0) : toSvgY(yMin);
@@ -105,45 +120,69 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           points={points.join(' ')}
         />
 
-        {/* Highlighted Points */}
-        {(spec.highlightPoints || []).map((pt, idx) => {
-          const px = evaluateFormula(pt.xExpr, variables);
-          const py = evaluateFormula(pt.yExpr, variables);
-          const cx = toSvgX(Math.max(xMin, Math.min(xMax, px)));
-          const cy = toSvgY(Math.max(yMin, Math.min(yMax, py)));
-          const lbl = interpolateTemplate(pt.label, interpolationVars);
-          return (
+        {/* Highlighted Points with collision avoidance and placeholder cleaning */}
+        {(() => {
+          const renderedPts: Array<{ cx: number; cy: number; lbl: string }> = [];
+          for (const pt of spec.highlightPoints || []) {
+            const px = evaluateFormula(pt.xExpr, variables);
+            const py = evaluateFormula(pt.yExpr, variables);
+
+            // Clean unreplaced {{...}} template tags
+            let lbl = interpolateTemplate(pt.label, interpolationVars);
+            lbl = lbl.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, '').replace(/\(\s*\)/g, '').trim();
+            if (!lbl) continue;
+
+            // If pt.xExpr was not '0' but evaluated to 0 because variables were missing, skip
+            if (pt.xExpr !== '0' && px === 0 && !variables[pt.xExpr]) {
+              continue;
+            }
+
+            const cx = toSvgX(Math.max(xMin, Math.min(xMax, px)));
+            const cy = toSvgY(Math.max(yMin, Math.min(yMax, py)));
+
+            // Collision avoidance: if another point is already at this exact cx, cy, skip duplicate
+            const duplicate = renderedPts.find(
+              (p) => Math.abs(p.cx - cx) < 20 && Math.abs(p.cy - cy) < 15
+            );
+            if (duplicate) {
+              continue;
+            }
+
+            renderedPts.push({ cx, cy, lbl });
+          }
+
+          return renderedPts.map((p, idx) => (
             <g key={idx}>
               <line
-                x1={cx}
+                x1={p.cx}
                 y1={zeroY}
-                x2={cx}
-                y2={cy}
+                x2={p.cx}
+                y2={p.cy}
                 stroke="#B45309"
                 strokeDasharray="3 2"
                 strokeWidth={1}
               />
               <circle
-                cx={cx}
-                cy={cy}
+                cx={p.cx}
+                cy={p.cy}
                 r={4.5}
                 fill="#B45309"
                 stroke="#FFFFFF"
                 strokeWidth={1.5}
               />
               <text
-                x={Math.min(cx + 6, width - 95)}
-                y={Math.max(cy - 8, padT + 10)}
+                x={Math.min(p.cx + 6, width - 110)}
+                y={Math.max(p.cy - 8, padT + 12)}
                 fill="#18181B"
                 fontSize="10"
                 fontFamily="JetBrains Mono, monospace"
                 fontWeight="700"
               >
-                {lbl}
+                {p.lbl}
               </text>
             </g>
-          );
-        })}
+          ));
+        })()}
 
         {/* Axis Domain Labels */}
         <text
@@ -195,7 +234,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
             fontFamily="JetBrains Mono, monospace"
             fontWeight="700"
           >
-            {interpolateTemplate(spec.labels.equation, interpolationVars)}
+            {interpolateTemplate(spec.labels.equation, interpolationVars).replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, '$1')}
           </text>
         )}
       </svg>
