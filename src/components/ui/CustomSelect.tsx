@@ -77,57 +77,59 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       </button>
 
       {open && (
-        <ScrollArea className="absolute z-50 left-0 right-0 mt-1 bg-white border border-[#18181B] max-h-64">
-          <ul
-            role="listbox"
-            className="divide-y divide-[#D4D4D8]"
-          >
-          {options.map((opt) => {
-            const isSelected = opt.value === value;
-            return (
-              <li key={opt.value} role="option" aria-selected={isSelected}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange(opt.value);
-                    setOpen(false);
-                  }}
-                  className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${
-                    isSelected ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`text-sm ${
-                          isSelected
-                            ? 'font-bold text-[#BE185D]'
-                            : 'font-semibold text-[#18181B]'
-                        }`}
-                      >
-                        {opt.label}
-                      </span>
-                      {opt.badge && (
-                        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46]">
-                          {opt.badge}
+        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-[#18181B] shadow-lg">
+          <ScrollArea className="max-h-64">
+            <ul
+              role="listbox"
+              className="divide-y divide-[#D4D4D8]"
+            >
+            {options.map((opt) => {
+              const isSelected = opt.value === value;
+              return (
+                <li key={opt.value} role="option" aria-selected={isSelected}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange(opt.value);
+                      setOpen(false);
+                    }}
+                    className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${
+                      isSelected ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`text-sm ${
+                            isSelected
+                              ? 'font-bold text-[#BE185D]'
+                              : 'font-semibold text-[#18181B]'
+                          }`}
+                        >
+                          {opt.label}
                         </span>
+                        {opt.badge && (
+                          <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46]">
+                            {opt.badge}
+                          </span>
+                        )}
+                      </div>
+                      {opt.description && (
+                        <p className="text-xs text-[#52525B] mt-0.5">
+                          {opt.description}
+                        </p>
                       )}
                     </div>
-                    {opt.description && (
-                      <p className="text-xs text-[#52525B] mt-0.5">
-                        {opt.description}
-                      </p>
+                    {isSelected && (
+                      <Check className="w-4 h-4 text-[#BE185D] shrink-0 mt-0.5" />
                     )}
-                  </div>
-                  {isSelected && (
-                    <Check className="w-4 h-4 text-[#BE185D] shrink-0 mt-0.5" />
-                  )}
-                </button>
-              </li>
-            );
-          })}
-          </ul>
-        </ScrollArea>
+                  </button>
+                </li>
+              );
+            })}
+            </ul>
+          </ScrollArea>
+        </div>
       )}
     </div>
   );
