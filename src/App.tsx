@@ -281,6 +281,12 @@ export function App() {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const examScrollContainerRef = useRef<HTMLDivElement>(null);
   const [scrolledPastBack, setScrolledPastBack] = useState(false);
+
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+  }, []);
   const [headerContext, setHeaderContext] = useState<HeaderContextInfo | null>(
     null
   );

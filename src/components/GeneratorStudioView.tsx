@@ -68,6 +68,7 @@ import {
   autoRecommendTools
 } from '../tools/registry';
 import { normalizeSolutionSteps } from '../lib/parametricEngine';
+import { normalizeQuestionRecord, validateQuestionRecord } from '../lib/questionQuality';
 import {
   DEFAULT_MODEL_ID,
   MODEL_CATALOG,
@@ -133,8 +134,8 @@ function renderCliProgressBar(current: number, total: number, barLength: number 
   return `[${bar}] ${String(pct).padStart(3, ' ')}% (${current}/${safeTotal} Qs)`;
 }
 
-// OpenRouter free models: 20 req/min platform limit -> pace ~5s. Upstream 429s wait 60s.
-const FREE_TIER_INTERVAL_SEC = 5;
+// OpenRouter free models: enforce 60s pacing (1 req/min limit) so free tier runs smoothly without upstream 429 errors.
+const FREE_TIER_INTERVAL_SEC = 60;
 const FREE_TIER_UPSTREAM_COOLDOWN_SEC = 60;
 
 export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
@@ -1038,7 +1039,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         ? await db.questions.where('bankId').equals(appendToBank.id).toArray()
         : [];
       const baseSerialOffset = existingBankQuestions.length;
-      const compiledQuestions: QuestionRecord[] = [];
+      let compiledQuestions: QuestionRecord[] = [];
       let compiledFormulaSheet: FormulaSheetItem[] = [];
       let usedSourceLabel = 'openrouter';
 
@@ -1066,12 +1067,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         const normalizedModel = normalizeOpenRouterModelId(selectedModel);
         const isFreeModel = normalizedModel.endsWith(':free');
 
-        // Free models: pace requests to stay under OpenRouter's 20 req/min limit (selected model always respected)
+        // Free models: pace requests to stay under OpenRouter's 1 req/min limit (selected model always respected)
         if (i > 0 && isFreeModel) {
           for (let remaining = FREE_TIER_INTERVAL_SEC; remaining > 0; remaining--) {
             setCompileProgress((prev) => ({
               ...prev,
-              statusMessage: `Free tier pacing (OpenRouter 20 req/min). Next batch (${i + 1}/${totalBatches}) in ${remaining}s...`
+              statusMessage: `Free tier pacing (OpenRouter 1 req/min limit). Next batch (${i + 1}/${totalBatches}) in ${remaining}s...`
             }));
             await new Promise((resolve) => setTimeout(resolve, 1000));
           }
@@ -1162,6 +1163,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         }
 
         if (!batchData) {
+          if (
+            lastBatchErr.includes('unavailable for free') ||
+            (lastBatchErr.includes('404') && isFreeModel)
+          ) {
+            throw new Error(
+              `OpenRouter Free Model Notice: The model '${normalizedModel}' is currently unavailable for free upstream. Please switch to an active free model (e.g. 'Meta: Llama 3.3 70B (free)' or 'Google: Gemini 2.0 Flash (free)') or enter your OpenRouter API key in Settings (⚙️).`
+            );
+          }
           if (
             lastBatchErr.includes('429') ||
             lastBatchErr.toLowerCase().includes('rate-limit') ||
@@ -1293,6 +1302,36 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           statusMessage: `Batch ${i + 1}/${totalBatches} complete (${compiledQuestions.length}/${safeQuestionCount} questions verified).`
         }));
       }
+
+      // Quality Guard: sanitize formulas, repair answers, and drop un-gradable questions
+      let repairedCount = 0;
+      let droppedCount = 0;
+      const verifiedQuestions: QuestionRecord[] = [];
+
+      for (const q of compiledQuestions) {
+        const norm = normalizeQuestionRecord(q);
+        const report = validateQuestionRecord(norm);
+        if (!report.healthy) {
+          droppedCount++;
+          continue;
+        }
+        if (
+          norm.correctAnswer !== q.correctAnswer ||
+          norm.questionText !== q.questionText ||
+          (norm.options?.length || 0) !== (q.options?.length || 0) ||
+          norm.tolerance !== q.tolerance
+        ) {
+          repairedCount++;
+        }
+        verifiedQuestions.push(norm);
+      }
+
+      setCompileLogs((prev) => [
+        ...prev,
+        `[Quality Guard] Validated ${compiledQuestions.length} questions (${repairedCount} auto-repaired, ${droppedCount} dropped for unresolvable issues). Final healthy pool: ${verifiedQuestions.length} questions.`
+      ]);
+
+      compiledQuestions = verifiedQuestions;
 
       const parametricTotal = compiledQuestions.filter((q) => q.type === 'parametric').length;
       const pastExamTotal = compiledQuestions.filter(

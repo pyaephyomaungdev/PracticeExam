@@ -8,7 +8,8 @@ import {
   ArrowLeft,
   SlidersHorizontal,
   Send,
-  ExternalLink
+  ExternalLink,
+  Flag
 } from 'lucide-react';
 import {
   db,
@@ -47,6 +48,32 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
   const [sandboxItemMap, setSandboxItemMap] = useState<
     Record<string, InstantiatedExamItem>
   >({});
+  const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
+
+  React.useEffect(() => {
+    (async () => {
+      const qIds = session.items.map((it) => it.questionId);
+      const questions = await db.questions.where('id').anyOf(qIds).toArray();
+      const reported = new Set<string>();
+      for (const q of questions) {
+        if (q.reported) reported.add(q.id);
+      }
+      setReportedIds(reported);
+    })();
+  }, [session.id]);
+
+  const handleToggleReport = async (questionId: string) => {
+    const q = await db.questions.get(questionId);
+    if (!q) return;
+    const nextReported = !q.reported;
+    await db.questions.update(questionId, { reported: nextReported });
+    setReportedIds((prev) => {
+      const next = new Set(prev);
+      if (nextReported) next.add(questionId);
+      else next.delete(questionId);
+      return next;
+    });
+  };
 
   const percentage =
     session.totalQuestions > 0
@@ -320,16 +347,35 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                   )}
                 </div>
 
-                {item.type === 'parametric' && (
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  {item.type === 'parametric' && (
+                    <button
+                      type="button"
+                      onClick={() => handleSpawnLiveSandbox(item.questionId)}
+                      className="flex-1 sm:flex-none px-3 py-1.5 sm:py-1 bg-[#18181B] hover:bg-[#BE185D] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Practice Fresh Numbers
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => handleSpawnLiveSandbox(item.questionId)}
-                    className="w-full sm:w-auto px-3 py-1.5 sm:py-1 bg-[#18181B] hover:bg-[#BE185D] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    onClick={() => handleToggleReport(item.questionId)}
+                    title={
+                      reportedIds.has(item.questionId)
+                        ? 'Question reported as incorrect (excluded from future exams)'
+                        : 'Report wrong answer or mistake in this question'
+                    }
+                    className={`flex-1 sm:flex-none px-3 py-1.5 sm:py-1 font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border transition-colors ${
+                      reportedIds.has(item.questionId)
+                        ? 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
+                        : 'bg-white border-[#D4D4D8] text-[#52525B] hover:border-[#B91C1C] hover:text-[#B91C1C]'
+                    }`}
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Practice Fresh Numbers
+                    <Flag className="w-3.5 h-3.5" />
+                    {reportedIds.has(item.questionId) ? 'Reported as Defective' : 'Report Wrong Answer'}
                   </button>
-                )}
+                </div>
               </div>
 
               {/* Prompt & Answer Comparison */}

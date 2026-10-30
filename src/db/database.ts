@@ -176,6 +176,8 @@ export interface QuestionRecord {
   eli5Spec?: Eli5IntuitionSpec;
   /** Per-language translations keyed by language code (see src/lib/languages.ts) */
   translations?: Record<string, QuestionTranslation>;
+  /** Whether this question was reported/flagged by student or instructor */
+  reported?: boolean;
   stats: QuestionStats;
   createdAt: number;
 }
@@ -224,6 +226,8 @@ export interface InstantiatedExamItem {
   eli5Spec?: Eli5IntuitionSpec;
   renderedTranslations?: Record<string, RenderedTranslation>;
   userAnswer?: string | string[];
+  /** Options eliminated / crossed out by the student during exam */
+  eliminated?: string[];
   isCorrect?: boolean;
   flagged: boolean;
   checkedInPractice?: boolean;

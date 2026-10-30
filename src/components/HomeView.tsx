@@ -4,6 +4,7 @@ import { Logo } from './Logo';
 import { db, type QuestionBankRecord, type QuestionRecord } from '../db/database';
 import { ActionMenu } from './ui/ActionMenu';
 import { ConfirmModal } from './ui/ConfirmModal';
+import { parseBankImportJson, type BankImportResult } from '../lib/bankImport';
 
 interface HomeViewProps {
   banks: QuestionBankRecord[];
@@ -22,6 +23,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const [deleteTarget, setDeleteTarget] = useState<QuestionBankRecord | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [pendingImport, setPendingImport] = useState<BankImportResult | null>(null);
   const [contextMenuState, setContextMenuState] = useState<{
     bankId: string;
     x: number;
@@ -32,24 +34,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const parsed = JSON.parse(await file.text());
-      if (!parsed.bank || !Array.isArray(parsed.questions)) throw new Error('This is not a valid question bank (.json) file.');
-      const id = `bank-imp-${Date.now()}`;
-      const bank: QuestionBankRecord = { ...parsed.bank, id, createdAt: Date.now(), updatedAt: Date.now() };
-      const qs: QuestionRecord[] = parsed.questions.map((q: QuestionRecord, i: number) => ({
-        ...q,
-        id: `q-${id}-${i + 1}`,
-        bankId: id
-      }));
-      await db.transaction('rw', db.questionBanks, db.questions, async () => {
-        await db.questionBanks.put(bank);
-        await db.questions.bulkPut(qs);
-      });
-      onRefresh();
+      const text = await file.text();
+      const result = parseBankImportJson(text);
+      if (result.bundles.length === 0) {
+        setErrorMessage(result.report.errors.join('\n') || 'Could not import this file.');
+        return;
+      }
+      setPendingImport(result);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Could not import this file.');
+      setErrorMessage(err instanceof Error ? err.message : 'Could not read or parse this file.');
     } finally {
       e.target.value = '';
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (!pendingImport) return;
+    try {
+      await db.transaction('rw', db.questionBanks, db.questions, async () => {
+        for (const bundle of pendingImport.bundles) {
+          await db.questionBanks.put(bundle.bank);
+          await db.questions.bulkPut(bundle.questions);
+        }
+      });
+      setPendingImport(null);
+      onRefresh();
+    } catch (err: any) {
+      setErrorMessage(`Failed to save imported bank: ${err?.message || 'Database error'}`);
     }
   };
 
@@ -92,6 +103,62 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const modals = (
     <>
+      <ConfirmModal
+        open={Boolean(pendingImport)}
+        title={
+          pendingImport?.bundles.length === 1
+            ? `Import "${pendingImport.bundles[0].bank.title}"?`
+            : `Import ${pendingImport?.bundles.length ?? 0} Question Banks?`
+        }
+        description={
+          pendingImport
+            ? `This file contains ${pendingImport.bundles.length} bank(s) with ${pendingImport.report.totalQuestions} questions.`
+            : ''
+        }
+        details={
+          pendingImport ? (
+            <div className="space-y-3 font-mono-code text-xs">
+              <div className="p-3 bg-[#F4F4F6] border border-[#D4D4D8] space-y-1.5">
+                <div className="flex justify-between font-bold text-[#18181B]">
+                  <span>Total Questions:</span>
+                  <span>{pendingImport.report.totalQuestions}</span>
+                </div>
+                <div className="flex justify-between text-[#15803D]">
+                  <span>Accepted (Clean):</span>
+                  <span>{pendingImport.report.accepted}</span>
+                </div>
+                <div className="flex justify-between text-[#B45309]">
+                  <span>Repaired / Standardized:</span>
+                  <span>{pendingImport.report.repaired}</span>
+                </div>
+                {pendingImport.report.dropped > 0 && (
+                  <div className="flex justify-between text-[#B91C1C] font-bold">
+                    <span>Dropped (Unfixable):</span>
+                    <span>{pendingImport.report.dropped}</span>
+                  </div>
+                )}
+              </div>
+              {pendingImport.bundles.length > 0 && (
+                <div className="space-y-1">
+                  <span className="font-bold text-[#18181B] block">Banks to import:</span>
+                  <ul className="list-disc list-inside space-y-0.5 text-[#52525B]">
+                    {pendingImport.bundles.map((b, idx) => (
+                      <li key={idx} className="truncate">
+                        [{b.bank.code}] {b.bank.title} ({b.questions.length} Qs)
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          ) : undefined
+        }
+        confirmLabel="Confirm Import"
+        cancelLabel="Cancel"
+        variant="primary"
+        onConfirm={handleConfirmImport}
+        onCancel={() => setPendingImport(null)}
+      />
       <ConfirmModal
         open={Boolean(deleteTarget)}
         title="Delete question bank?"

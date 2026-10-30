@@ -198,7 +198,7 @@ async function callOpenRouterWithRetry(
   let lastStatus = 500;
 
   for (const candidate of candidateModels) {
-    for (let attempt = 0; attempt < 1; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -234,8 +234,11 @@ async function callOpenRouterWithRetry(
         lastErrorText.toLowerCase().includes('rate-limit') ||
         lastErrorText.toLowerCase().includes('rate limit');
 
-      if (isRateLimit && attempt < 2) {
-        await new Promise((resolve) => setTimeout(resolve, 3000 * (attempt + 1)));
+      const isServerTransient = response.status >= 502 && response.status <= 504;
+
+      if ((isRateLimit || isServerTransient) && attempt < 2) {
+        const backoffMs = isRateLimit ? 5000 * (attempt + 1) : 2000 * (attempt + 1);
+        await new Promise((resolve) => setTimeout(resolve, backoffMs));
         continue;
       }
       break;

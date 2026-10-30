@@ -1,5 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, ArrowLeft, Download, Edit3, ExternalLink, Play, PlusCircle, Trash2, X } from 'lucide-react';
+import React, { useEffect, useState, useMemo } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  Edit3,
+  ExternalLink,
+  Flag,
+  Play,
+  PlusCircle,
+  ShieldAlert,
+  Trash2,
+  Wrench,
+  X
+} from 'lucide-react';
 import {
   db,
   type ExamSessionRecord,
@@ -13,6 +27,10 @@ import {
   synthesizeFormulaSheet
 } from '../tools/formulaCheatSheet';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  normalizeQuestionRecord,
+  validateQuestionRecord
+} from '../lib/questionQuality';
 
 interface BankViewProps {
   bank: QuestionBankRecord;
@@ -44,6 +62,87 @@ export const BankView: React.FC<BankViewProps> = ({
   const [editSubject, setEditSubject] = useState(bank.subject || '');
   const [editDescription, setEditDescription] = useState(bank.description || '');
   const [editError, setEditError] = useState<string | null>(null);
+
+  // Question Edit Modal State
+  const [editingQuestion, setEditingQuestion] = useState<QuestionRecord | null>(null);
+  const [qEditText, setQEditText] = useState('');
+  const [qEditOptions, setQEditOptions] = useState<string[]>([]);
+  const [qEditAnswer, setQEditAnswer] = useState('');
+  const [qEditError, setQEditError] = useState<string | null>(null);
+
+  // Question Delete Modal State
+  const [deletingQuestion, setDeletingQuestion] = useState<QuestionRecord | null>(null);
+
+  // Auto-Fix Feedback Toast
+  const [autoFixMessage, setAutoFixMessage] = useState<string | null>(null);
+
+  const healthStats = useMemo(() => {
+    let unhealthy = 0;
+    let reported = 0;
+    const map = new Map<string, { valid: boolean; healthy: boolean; issues: string[] }>();
+    for (const q of questions) {
+      const v = validateQuestionRecord(q);
+      map.set(q.id, v);
+      if (!v.healthy || v.issues.length > 0) unhealthy++;
+      if (q.reported) reported++;
+    }
+    return { unhealthy, reported, map };
+  }, [questions]);
+
+  const handleStartEditQuestion = (q: QuestionRecord) => {
+    setEditingQuestion(q);
+    setQEditText(q.questionText);
+    setQEditOptions(Array.isArray(q.options) ? [...q.options] : []);
+    setQEditAnswer(
+      Array.isArray(q.correctAnswer) ? q.correctAnswer.join(', ') : String(q.correctAnswer ?? '')
+    );
+    setQEditError(null);
+  };
+
+  const handleSaveQuestion = async () => {
+    if (!editingQuestion) return;
+    if (!qEditText.trim()) {
+      setQEditError('Question prompt cannot be empty.');
+      return;
+    }
+    const updatedQ: QuestionRecord = {
+      ...editingQuestion,
+      questionText: qEditText.trim(),
+      options: qEditOptions.map((o) => o.trim()).filter(Boolean),
+      correctAnswer: qEditAnswer.trim()
+    };
+    const normalized = normalizeQuestionRecord(updatedQ, currentBank.id);
+    await db.questions.put(normalized);
+    setQuestions((prev) => prev.map((q) => (q.id === normalized.id ? normalized : q)));
+    setEditingQuestion(null);
+  };
+
+  const handleToggleReportQuestion = async (q: QuestionRecord) => {
+    const nextReported = !q.reported;
+    await db.questions.update(q.id, { reported: nextReported });
+    setQuestions((prev) =>
+      prev.map((item) => (item.id === q.id ? { ...item, reported: nextReported } : item))
+    );
+  };
+
+  const handleConfirmDeleteQuestion = async () => {
+    if (!deletingQuestion) return;
+    await db.questions.delete(deletingQuestion.id);
+    const nextCount = Math.max(0, questions.length - 1);
+    const updatedBank = { ...currentBank, questionCount: nextCount, updatedAt: Date.now() };
+    await db.questionBanks.put(updatedBank);
+    setCurrentBank(updatedBank);
+    setQuestions((prev) => prev.filter((q) => q.id !== deletingQuestion.id));
+    setDeletingQuestion(null);
+  };
+
+  const handleAutoFixAll = async () => {
+    const repaired = questions.map((q) => normalizeQuestionRecord(q, currentBank.id));
+    await db.questions.bulkPut(repaired);
+    setQuestions(repaired);
+    setAutoFixMessage('All questions were repaired and standardized to schema rules.');
+    setTimeout(() => setAutoFixMessage(null), 4000);
+  };
 
   useEffect(() => {
     setCurrentBank(bank);
@@ -263,35 +362,147 @@ export const BankView: React.FC<BankViewProps> = ({
         )}
       </section>
 
-      <section className="space-y-2">
-        <button
-          type="button"
-          onClick={() => setShowQuestions((v) => !v)}
-          className="font-bold text-sm text-[#BE185D] underline underline-offset-2 cursor-pointer"
-        >
-          {showQuestions ? 'Hide questions' : `Show questions (${questions.length})`}
-        </button>
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowQuestions((v) => !v)}
+            className="font-bold text-sm text-[#BE185D] underline underline-offset-2 cursor-pointer flex items-center gap-1.5"
+          >
+            {showQuestions ? 'Hide questions' : `Show questions (${questions.length})`}
+          </button>
+          {questions.length > 0 && (
+            <span className="font-mono-code text-xs text-[#52525B]">
+              {healthStats.reported > 0 && (
+                <span className="text-[#B91C1C] font-bold mr-2">
+                  {healthStats.reported} reported
+                </span>
+              )}
+              {healthStats.unhealthy === 0 ? (
+                <span className="text-[#15803D] font-bold inline-flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> All healthy
+                </span>
+              ) : (
+                <span className="text-[#B45309] font-bold inline-flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5" /> {healthStats.unhealthy} with warnings
+                </span>
+              )}
+            </span>
+          )}
+        </div>
+
+        {autoFixMessage && (
+          <div className="p-3 bg-[#F0FDF4] border border-[#15803D] text-xs font-semibold text-[#15803D] flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{autoFixMessage}</span>
+          </div>
+        )}
+
+        {/* Bank Health Audit Notice Banner */}
+        {questions.length > 0 && (healthStats.unhealthy > 0 || healthStats.reported > 0) && (
+          <div className="p-4 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-[#B45309]" />
+                <span className="font-mono-code text-xs font-bold text-[#18181B] tracking-wide">
+                  BANK HEALTH AUDIT NOTICE
+                </span>
+              </div>
+              <p className="text-xs text-[#52525B]">
+                {healthStats.unhealthy > 0 &&
+                  `${healthStats.unhealthy} question(s) have formatting, formula, or tolerance warnings. `}
+                {healthStats.reported > 0 &&
+                  `${healthStats.reported} question(s) have been flagged as incorrect and excluded from exams.`}
+              </p>
+            </div>
+            {healthStats.unhealthy > 0 && (
+              <button
+                type="button"
+                onClick={handleAutoFixAll}
+                className="px-3.5 py-1.5 bg-[#B45309] hover:bg-[#92400E] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                Fix Issues Automatically
+              </button>
+            )}
+          </div>
+        )}
+
         {showQuestions && (
-          <ScrollArea className="border border-[#D4D4D8] bg-white max-h-80">
+          <ScrollArea className="border border-[#18181B] bg-white max-h-96">
             <ul className="divide-y divide-[#D4D4D8]">
-              {questions.map((q) => (
-                <li key={q.id} className="px-4 py-2.5 text-sm flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono-code text-xs text-[#52525B] shrink-0">
-                      [{q.serialCode}]
-                    </span>
-                    <span className="truncate">{q.topic}</span>
-                    {(q.sourceType === 'past_exam_web' || q.sourceType === 'hybrid') && (
-                      <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold shrink-0">
-                        PAST PAPER
-                      </span>
-                    )}
-                  </div>
-                  <span className="font-mono-code text-xs text-[#52525B] shrink-0">
-                    {q.type.replace('_', ' ')}
-                  </span>
-                </li>
-              ))}
+              {questions.map((q) => {
+                const qValidation = healthStats.map.get(q.id);
+                const hasIssues = qValidation && qValidation.issues.length > 0;
+
+                return (
+                  <li
+                    key={q.id}
+                    className={`px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                      q.reported ? 'bg-[#FEF2F2]/60' : hasIssues ? 'bg-[#FFFBEB]/40' : 'hover:bg-[#FDF2F8]/30'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                          [{q.serialCode}]
+                        </span>
+                        <span className="font-bold text-xs truncate max-w-xs">{q.topic}</span>
+                        <span className="font-mono-code text-[10px] px-1.5 py-0.2 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B]">
+                          {q.type.replace('_', ' ')}
+                        </span>
+                        {q.reported && (
+                          <span className="font-mono-code text-[10px] px-1.5 py-0.2 bg-[#FEF2F2] border border-[#B91C1C] text-[#B91C1C] font-bold">
+                            REPORTED (EXCLUDED)
+                          </span>
+                        )}
+                        {hasIssues && (
+                          <span
+                            className="font-mono-code text-[10px] px-1.5 py-0.2 bg-[#FFFBEB] border border-[#B45309] text-[#B45309] font-bold cursor-help"
+                            title={qValidation.issues.join('; ')}
+                          >
+                            WARNING: {qValidation.issues[0]}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[#52525B] line-clamp-1">
+                        {q.questionText}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditQuestion(q)}
+                        title="Edit question text and answers"
+                        className="p-1.5 text-[#52525B] hover:text-[#18181B] hover:bg-white border border-transparent hover:border-[#D4D4D8] cursor-pointer transition-colors"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleReportQuestion(q)}
+                        title={q.reported ? 'Restore question to active exam pool' : 'Report question as defective (excludes from exams)'}
+                        className={`p-1.5 border transition-colors cursor-pointer ${
+                          q.reported
+                            ? 'text-[#B91C1C] border-[#B91C1C] bg-[#FEF2F2]'
+                            : 'text-[#71717A] border-transparent hover:text-[#B91C1C] hover:border-[#D4D4D8] hover:bg-white'
+                        }`}
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingQuestion(q)}
+                        title="Delete question permanently"
+                        className="p-1.5 text-[#71717A] hover:text-[#B91C1C] hover:bg-white border border-transparent hover:border-[#D4D4D8] cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </ScrollArea>
         )}
@@ -433,6 +644,151 @@ export const BankView: React.FC<BankViewProps> = ({
         variant="danger"
         onConfirm={confirmRemove}
         onCancel={() => setShowDeleteConfirm(false)}
+      />
+
+      {/* Edit Question Modal */}
+      {editingQuestion && (
+        <div className="fixed inset-0 z-50 bg-[#18181B]/60 flex items-center justify-center p-4">
+          <div className="bg-white border-2 border-[#18181B] w-full max-w-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-[#D4D4D8]">
+              <div className="flex items-center gap-2">
+                <Edit3 className="w-4 h-4 text-[#BE185D]" />
+                <h3 className="font-serif-exam text-lg font-bold text-[#18181B]">
+                  Edit Question [{editingQuestion.serialCode}]
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingQuestion(null)}
+                className="text-[#52525B] hover:text-[#18181B] p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {qEditError && (
+              <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] text-xs font-semibold text-[#B91C1C] flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{qEditError}</span>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+                  Question Prompt <span className="text-[#B91C1C]">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={qEditText}
+                  onChange={(e) => {
+                    setQEditText(e.target.value);
+                    if (qEditError && e.target.value.trim()) setQEditError(null);
+                  }}
+                  className="w-full px-3 py-2 bg-white border border-[#18181B] text-sm text-[#18181B] resize-y"
+                />
+              </div>
+
+              {(editingQuestion.type === 'mcq_single' || editingQuestion.type === 'mcq_multi') && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block font-mono-code text-xs font-bold text-[#18181B]">
+                      Answer Options
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQEditOptions((prev) => [
+                          ...prev,
+                          `Option ${String.fromCharCode(65 + prev.length)}`
+                        ])
+                      }
+                      className="text-xs font-bold text-[#BE185D] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" /> Add Option
+                    </button>
+                  </div>
+                  {qEditOptions.map((opt, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <span className="w-6 font-mono-code text-xs font-bold text-[#71717A] text-right">
+                        {String.fromCharCode(65 + i)}.
+                      </span>
+                      <input
+                        type="text"
+                        value={opt}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setQEditOptions((prev) =>
+                            prev.map((o, idx) => (idx === i ? val : o))
+                          );
+                        }}
+                        className="flex-1 px-3 py-1.5 bg-white border border-[#D4D4D8] text-xs text-[#18181B]"
+                      />
+                      {qEditOptions.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQEditOptions((prev) => prev.filter((_, idx) => idx !== i))
+                          }
+                          className="p-1 text-[#71717A] hover:text-[#B91C1C] cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div>
+                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+                  Correct Answer
+                </label>
+                <input
+                  type="text"
+                  value={qEditAnswer}
+                  onChange={(e) => setQEditAnswer(e.target.value)}
+                  placeholder={
+                    editingQuestion.type === 'true_false'
+                      ? 'True or False'
+                      : 'Exact option text or value'
+                  }
+                  className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#D4D4D8]">
+              <button
+                type="button"
+                onClick={() => setEditingQuestion(null)}
+                className="px-4 py-2 bg-white border border-[#D4D4D8] text-xs font-semibold text-[#3F3F46] hover:border-[#18181B] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveQuestion}
+                className="px-5 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold cursor-pointer"
+              >
+                Save Question
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Question Confirmation */}
+      <ConfirmModal
+        open={Boolean(deletingQuestion)}
+        title="Delete question?"
+        description={`Are you sure you want to permanently delete question [${deletingQuestion?.serialCode}]? This cannot be undone.`}
+        confirmLabel="Delete Question"
+        cancelLabel="Cancel"
+        variant="danger"
+        onConfirm={handleConfirmDeleteQuestion}
+        onCancel={() => setDeletingQuestion(null)}
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Lock, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowLeft, Download, Lock, ShieldCheck, Trash2 } from 'lucide-react';
 import {
   db,
   getOrCreateSettings,
@@ -14,10 +14,49 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [newApiKeyInput, setNewApiKeyInput] = useState('');
   const [saved, setSaved] = useState(false);
+  const [isPersisted, setIsPersisted] = useState<boolean | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
     getOrCreateSettings().then(setSettings);
+    if (typeof navigator !== 'undefined' && navigator.storage?.persisted) {
+      navigator.storage.persisted().then(setIsPersisted).catch(() => {});
+    }
   }, []);
+
+  const handleRequestPersistence = async () => {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      const granted = await navigator.storage.persist();
+      setIsPersisted(granted);
+    }
+  };
+
+  const handleBackupAllBanks = async () => {
+    setIsExporting(true);
+    try {
+      const [banks, questions] = await Promise.all([
+        db.questionBanks.toArray(),
+        db.questions.toArray()
+      ]);
+      const bundle = {
+        version: 1,
+        exportedAt: Date.now(),
+        banks: banks.map((b) => ({
+          bank: b,
+          questions: questions.filter((q) => q.bankId === b.id)
+        }))
+      };
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `practice-exam-all-banks-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   if (!settings) return null;
   const field = 'w-full px-3 py-2.5 bg-white border border-[#18181B]';
@@ -149,6 +188,57 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             { value: 'my', label: 'Myanmar (မြန်မာဘာသာ)' }
           ]}
         />
+      </div>
+
+      {/* Storage Persistence & Full Backup Section */}
+      <div className="pt-4 border-t border-[#D4D4D8] space-y-4">
+        <div>
+          <h2 className="text-sm font-bold text-[#18181B] mb-1">
+            Data Backup & Offline Storage
+          </h2>
+          <p className="text-xs text-[#52525B]">
+            All questions, formulas, and history are stored 100% offline in your browser's IndexedDB.
+          </p>
+        </div>
+
+        <div className="p-4 bg-white border border-[#18181B] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono-code text-xs font-bold text-[#18181B]">
+              Storage Persistence:
+            </span>
+            {isPersisted ? (
+              <span className="font-mono-code text-xs text-[#15803D] font-bold inline-flex items-center gap-1">
+                <ShieldCheck className="w-4 h-4" /> Persistent Storage Active
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={handleRequestPersistence}
+                className="px-2.5 py-1 bg-[#F4F4F6] hover:bg-[#E4E4E7] border border-[#18181B] font-mono-code text-xs font-bold cursor-pointer"
+              >
+                Request Persistent Storage
+              </button>
+            )}
+          </div>
+          <p className="text-[11px] text-[#71717A]">
+            Persistent storage protects your question banks from being evicted by the operating system when disk space runs low.
+          </p>
+
+          <div className="pt-2 border-t border-[#D4D4D8] flex items-center justify-between">
+            <span className="font-mono-code text-xs text-[#52525B]">
+              Full Archive (.json)
+            </span>
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={handleBackupAllBanks}
+              className="px-3.5 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-50 text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {isExporting ? 'Exporting...' : 'Back up all banks'}
+            </button>
+          </div>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-4">

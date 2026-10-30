@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Clock,
   Bookmark,
@@ -169,6 +169,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const [showScratchpad, setShowScratchpad] = useState(false);
   const [eliminated, setEliminated] = useState<Record<number, string[]>>({});
 
+  const startTimeRef = useRef(Date.now() - session.elapsedSec * 1000);
+  const handleFinalizeExamRef = useRef<(auto?: boolean) => void>(() => {});
+  const isSubmittingRef = useRef(false);
+
   useEffect(() => {
     setItems(session.items);
     setCurrentIndex(0);
@@ -307,23 +311,39 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     window.addEventListener('pointerup', up);
   };
 
-  // Countdown / Elapsed Timer
   useEffect(() => {
-    const interval = setInterval(() => {
-      setElapsedSec((prev) => prev + 1);
+    handleFinalizeExamRef.current = handleFinalizeExam;
+  });
+
+  // Countdown / Elapsed Timer with Drift-Resistant Ref & Visibility Handling
+  useEffect(() => {
+    const updateTime = () => {
+      if (isSubmittingRef.current) return;
+      const elapsed = Math.max(0, Math.floor((Date.now() - startTimeRef.current) / 1000));
+      setElapsedSec(elapsed);
+
       if (session.mode === 'timed') {
-        setRemainingSec((prev) => {
-          if (prev <= 1) {
-            clearInterval(interval);
-            handleFinalizeExam(true);
-            return 0;
-          }
-          return prev - 1;
-        });
+        const remaining = Math.max(0, session.timeLimitSec - elapsed);
+        setRemainingSec(remaining);
+        if (remaining <= 0) {
+          handleFinalizeExamRef.current(true);
+        }
       }
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [session.mode]);
+    };
+
+    const interval = setInterval(updateTime, 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        updateTime();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [session.mode, session.timeLimitSec]);
 
   const formatClock = (totalSeconds: number) => {
     const mins = Math.floor(totalSeconds / 60);
@@ -427,7 +447,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   };
 
   const handleFinalizeExam = async (autoTriggered = false) => {
-    if (isSubmitting) return;
+    if (isSubmitting || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
 
     const gradedItems = items.map((it) => {

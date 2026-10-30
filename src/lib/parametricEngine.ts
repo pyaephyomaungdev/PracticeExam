@@ -7,49 +7,38 @@ import type {
   SolutionStep
 } from '../db/database';
 import { sanitizeAcademicBurmeseTone } from '../tools/eli5Intuition';
+import { tryEvaluateExpression } from './safeMath';
+import {
+  clampTolerance,
+  gradeMcqAnswer,
+  gradeMultiSelectAnswer,
+  gradeNumericAnswer,
+  gradeTrueFalseAnswer,
+  resolveCorrectAnswerToOption
+} from './answerMatching';
+import { isQuestionHealthy } from './questionQuality';
 
 /**
- * Safely evaluates a mathematical formula with variables (e.g. "0.5 * m * v * v", "(C - x^3)/(x^2)", or "cbrt(C)")
+ * Safely evaluates a mathematical formula using the sandboxed expression evaluator.
+ * Returns null if the formula has syntax errors or produces non-finite output.
  */
-export function evaluateFormula(formula: string, vars: Record<string, number>): number {
-  if (!formula || typeof formula !== 'string') return 0;
-  try {
-    // 1. Sanitize standard exponent notation: '^' -> '**'
-    // Also remove any LaTeX math delimiters if present ($...$)
-    let sanitized = formula
-      .replace(/^\$+|\$+$/g, '')
-      .replace(/\^/g, '**')
-      .replace(/\bcbrt\b/g, 'Math.cbrt')
-      .replace(/\bsqrt\b/g, 'Math.sqrt')
-      .replace(/\babs\b/g, 'Math.abs')
-      .replace(/\bpow\b/g, 'Math.pow')
-      .replace(/\bsin\b/g, 'Math.sin')
-      .replace(/\bcos\b/g, 'Math.cos')
-      .replace(/\btan\b/g, 'Math.tan')
-      .replace(/\blog\b/g, 'Math.log')
-      .replace(/\bexp\b/g, 'Math.exp')
-      .replace(/\bmin\b/g, 'Math.min')
-      .replace(/\bmax\b/g, 'Math.max')
-      .replace(/\bround\b/g, 'Math.round')
-      .replace(/\bfloor\b/g, 'Math.floor')
-      .replace(/\bceil\b/g, 'Math.ceil')
-      .replace(/\bPI\b/g, 'Math.PI')
-      .replace(/Math\.Math\./g, 'Math.');
+export function tryEvaluateFormula(
+  formula: string,
+  vars: Record<string, number> = {}
+): number | null {
+  if (!formula || typeof formula !== 'string') return null;
+  return tryEvaluateExpression(formula, vars);
+}
 
-    const keys = Object.keys(vars);
-    const values = keys.map((k) => vars[k]);
-    // Expose standard Math functions inside formula scope
-    const mathFn = new Function(
-      ...keys,
-      'const { sin, cos, tan, sqrt, cbrt, abs, pow, log, exp, round, floor, ceil, min, max, PI } = Math; return (' +
-        sanitized +
-        ');'
-    );
-    const res = Number(mathFn(...values));
-    return Number.isFinite(res) ? res : 0;
-  } catch {
-    return 0;
-  }
+/**
+ * Safely evaluates a mathematical formula, falling back to 0 on error
+ * so diagram rendering or preview charts never crash.
+ */
+export function evaluateFormula(
+  formula: string,
+  vars: Record<string, number> = {}
+): number {
+  return tryEvaluateFormula(formula, vars) ?? 0;
 }
 
 export function interpolateTemplate(
@@ -312,6 +301,19 @@ export function instantiateQuestionItem(q: QuestionRecord): InstantiatedExamItem
     (q.questionText || '').replace(/Question prompt missing\s*/gi, '').trim() ||
     `Consider the core principles of ${q.topic || 'this subject'} and determine the correct response.`;
 
+  const resolvedCorrectAnswer =
+    q.type === 'mcq_single'
+      ? resolveCorrectAnswerToOption(q.correctAnswer, shuffledOptions)
+      : q.type === 'mcq_multi'
+        ? Array.isArray(q.correctAnswer)
+          ? q.correctAnswer.map((a) => resolveCorrectAnswerToOption(a, shuffledOptions))
+          : [resolveCorrectAnswerToOption(q.correctAnswer, shuffledOptions)]
+        : q.type === 'true_false'
+          ? ['True', 'true', 'T', 'yes', '1'].includes(String(q.correctAnswer).trim())
+            ? 'True'
+            : 'False'
+          : q.correctAnswer;
+
   return {
     questionId: q.id,
     serialCode: q.serialCode,
@@ -320,8 +322,8 @@ export function instantiateQuestionItem(q: QuestionRecord): InstantiatedExamItem
     difficulty: q.difficulty,
     renderedQuestionText: cleanPrompt,
     shuffledOptions,
-    resolvedCorrectAnswer: q.correctAnswer,
-    tolerance: q.tolerance ?? 0.05,
+    resolvedCorrectAnswer,
+    tolerance: clampTolerance(q.tolerance, 0.05),
     unit: q.unit,
     decimals: q.decimals,
     answerRemark: q.answerRemark,
@@ -338,6 +340,7 @@ export function instantiateQuestionItem(q: QuestionRecord): InstantiatedExamItem
 
 /**
  * Selects and orders questions from a bank according to the student's chosen strategy and type filter.
+ * Filters out reported and unhealthy/ungradeable questions unless that would empty the pool entirely.
  */
 export function selectQuestionsForExam(
   allQuestions: QuestionRecord[],
@@ -345,13 +348,23 @@ export function selectQuestionsForExam(
   strategy: SelectionStrategy,
   allowedTypes?: QuestionType[]
 ): InstantiatedExamItem[] {
+  // First, filter out reported questions
+  const nonReported = allQuestions.filter((q) => !q.reported);
+  const basePool = nonReported.length > 0 ? nonReported : allQuestions;
+
   let pool =
     allowedTypes && allowedTypes.length > 0
-      ? allQuestions.filter((q) => allowedTypes.includes(q.type))
-      : [...allQuestions];
+      ? basePool.filter((q) => allowedTypes.includes(q.type))
+      : [...basePool];
 
   if (pool.length === 0) {
-    pool = [...allQuestions];
+    pool = [...basePool];
+  }
+
+  // Filter out ungradeable/unhealthy questions unless pool would be empty
+  const healthyPool = pool.filter((q) => isQuestionHealthy(q));
+  if (healthyPool.length > 0) {
+    pool = healthyPool;
   }
 
   if (strategy === 'bookmarked') {
@@ -394,7 +407,7 @@ export function selectQuestionsForExam(
 }
 
 /**
- * Grades an individual exam item against the student's response
+ * Grades an individual exam item against the student's response using robust matching.
  */
 export function gradeExamItem(item: InstantiatedExamItem): boolean {
   const userAns = item.userAnswer;
@@ -403,26 +416,16 @@ export function gradeExamItem(item: InstantiatedExamItem): boolean {
   }
 
   if (item.type === 'numerical' || item.type === 'parametric') {
-    const cleanStr = String(userAns).replace(/[^0-9.-]/g, '');
-    const numericUser = Number(cleanStr);
-    const numericTarget = Number(item.resolvedCorrectAnswer);
-    if (!Number.isFinite(numericUser) || !Number.isFinite(numericTarget)) {
-      return false;
-    }
-    const tol = item.tolerance ?? 0.05;
-    const allowedDelta = Math.max(Math.abs(numericTarget) * tol, 0.05);
-    return Math.abs(numericUser - numericTarget) <= allowedDelta;
+    return gradeNumericAnswer(userAns, item.resolvedCorrectAnswer, item.tolerance, item.decimals);
+  }
+
+  if (item.type === 'true_false') {
+    return gradeTrueFalseAnswer(userAns, item.resolvedCorrectAnswer);
   }
 
   if (item.type === 'mcq_multi') {
-    if (!Array.isArray(userAns) || !Array.isArray(item.resolvedCorrectAnswer)) {
-      return false;
-    }
-    if (userAns.length !== item.resolvedCorrectAnswer.length) return false;
-    const sortedUser = [...userAns].sort();
-    const sortedTarget = [...item.resolvedCorrectAnswer].sort();
-    return sortedUser.every((val, idx) => val === sortedTarget[idx]);
+    return gradeMultiSelectAnswer(userAns, item.resolvedCorrectAnswer, item.shuffledOptions);
   }
 
-  return String(userAns).trim() === String(item.resolvedCorrectAnswer).trim();
+  return gradeMcqAnswer(userAns, item.resolvedCorrectAnswer, item.shuffledOptions);
 }
