@@ -464,21 +464,14 @@ async function callOpenRouterWithRetry(
   systemPrompt: string,
   userContent: Array<{ type: string; text?: string; image_url?: { url: string } }>
 ): Promise<{ data: any; modelUsed: string }> {
-  const isFreeModel = model.endsWith(':free');
-  const candidateModels = isFreeModel
-    ? [
-        model,
-        'google/gemini-2.0-flash-exp:free',
-        'meta-llama/llama-3.3-70b-instruct:free',
-        'mistralai/mistral-small-24b-instruct-2501:free'
-      ].filter((m, idx, self) => self.indexOf(m) === idx)
-    : [model];
+  // Never silently swap the user's chosen model: retry the same model only.
+  const candidateModels = [model];
 
   let lastErrorText = '';
   let lastStatus = 500;
 
   for (const candidate of candidateModels) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -514,8 +507,8 @@ async function callOpenRouterWithRetry(
         lastErrorText.toLowerCase().includes('rate-limit') ||
         lastErrorText.toLowerCase().includes('rate limit');
 
-      if (isRateLimit && attempt === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 2500));
+      if (isRateLimit && attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 3000 * (attempt + 1)));
         continue;
       }
       break;
@@ -532,7 +525,7 @@ async function callOpenRouterWithRetry(
     }
   } catch { }
 
-  throw new Error(`OpenRouter API error (${lastStatus}): ${parsedErrorMsg}`);
+  throw new Error(`OpenRouter API error (${lastStatus}) for model '${model}': ${parsedErrorMsg}`);
 }
 
 export async function runOrchestratedQuestionGeneration(params: {
