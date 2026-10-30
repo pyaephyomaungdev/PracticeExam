@@ -1,8 +1,11 @@
 import mammoth from 'mammoth';
 import * as pdfjsLib from 'pdfjs-dist';
 
-// Configure PDF.js worker via CDN matching installed version or fallback
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+// Configure PDF.js worker bundled directly with Vite for optimal performance and no cross-origin latency
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+  'pdfjs-dist/build/pdf.worker.min.mjs',
+  import.meta.url
+).toString();
 
 export interface ParsedSourceMaterial {
   id: string;
@@ -318,36 +321,45 @@ export async function parseUploadedFile(
 
   if (ext === 'pdf' || file.type === 'application/pdf') {
     const arrayBuffer = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const loadingTask = pdfjsLib.getDocument({
+      data: arrayBuffer,
+      verbosity: 0 // Suppress internal TrueType font & hex stream warning spam in console
+    });
+    const pdf = await loadingTask.promise;
     const pages: string[] = [];
     const discoveredYtIds = new Set<string>();
 
-    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-      const page = await pdf.getPage(pageNum);
-      const [content, annotations] = await Promise.all([
-        page.getTextContent(),
-        page.getAnnotations().catch(() => [])
-      ]);
+    try {
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const [content, annotations] = await Promise.all([
+          page.getTextContent(),
+          page.getAnnotations().catch(() => [])
+        ]);
 
-      const strings = content.items.map((item) => ('str' in item ? item.str : ''));
-      const cleanedPage = cleanTextbookPageText(strings.join(' '));
-      pages.push(cleanedPage);
+        const strings = content.items.map((item) => ('str' in item ? item.str : ''));
+        const cleanedPage = cleanTextbookPageText(strings.join(' '));
+        pages.push(cleanedPage);
 
-      for (const ytId of extractYouTubeVideoIds(cleanedPage)) {
-        discoveredYtIds.add(ytId);
-      }
+        for (const ytId of extractYouTubeVideoIds(cleanedPage)) {
+          discoveredYtIds.add(ytId);
+        }
 
-      // Also inspect PDF hyperlink annotations (catches clickable "Watch Video" links!)
-      if (Array.isArray(annotations)) {
-        for (const ann of annotations) {
-          const linkTarget = String(ann?.url || ann?.unsafeUrl || '');
-          if (linkTarget) {
-            for (const ytId of extractYouTubeVideoIds(linkTarget)) {
-              discoveredYtIds.add(ytId);
+        // Also inspect PDF hyperlink annotations (catches clickable "Watch Video" links!)
+        if (Array.isArray(annotations)) {
+          for (const ann of annotations) {
+            const linkTarget = String(ann?.url || ann?.unsafeUrl || '');
+            if (linkTarget) {
+              for (const ytId of extractYouTubeVideoIds(linkTarget)) {
+                discoveredYtIds.add(ytId);
+              }
             }
           }
         }
       }
+    } finally {
+      // Cleanly release PDF document instance and close worker message channels
+      await pdf.destroy().catch(() => {});
     }
 
     const fullText = pages
