@@ -121,6 +121,15 @@ const QUESTION_TYPE_OPTIONS: Array<{
     }
   ];
 
+function renderCliProgressBar(current: number, total: number, barLength: number = 14): string {
+  const safeTotal = Math.max(1, total);
+  const pct = Math.min(100, Math.round((current / safeTotal) * 100));
+  const filled = Math.round((barLength * pct) / 100);
+  const empty = Math.max(0, barLength - filled);
+  const bar = '█'.repeat(filled) + '░'.repeat(empty);
+  return `[${bar}] ${String(pct).padStart(3, ' ')}% (${current}/${safeTotal} Qs)`;
+}
+
 export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   onBankCreated,
   onCancel,
@@ -234,7 +243,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     discoveredWebSourcesCount: 0,
     statusMessage: ''
   });
-  const [showCliLogs, setShowCliLogs] = useState(false);
+  const [showCliLogs, setShowCliLogs] = useState(true);
+  const cliBottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (showCliLogs && cliBottomRef.current) {
+      cliBottomRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [compileLogs, showCliLogs]);
 
   // Scroll to top whenever wizard step changes (e.g. Next / Back) or compilation starts
   useEffect(() => {
@@ -1019,9 +1035,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         const chunkForBatch = rawChunks[i % rawChunks.length];
         const normalizedModel = normalizeOpenRouterModelId(selectedModel);
 
+        const currentQCount = compiledQuestions.length;
+        const cliPrefix = renderCliProgressBar(currentQCount, safeQuestionCount, 14);
+
         setCompileLogs((prev) => [
           ...prev,
-          `Compiling Batch ${i + 1}/${totalBatches} (${currentBatchCount} questions${enableWebSearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${normalizedModel}...`
+          `${cliPrefix} • Compiling Batch ${i + 1}/${totalBatches} (${currentBatchCount} questions${enableWebSearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${normalizedModel}...`
         ]);
 
         setCompileProgress((prev) => ({
@@ -1143,9 +1162,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           });
         }
 
+        const updatedQCount = compiledQuestions.length;
+        const updatedCliPrefix = renderCliProgressBar(updatedQCount, safeQuestionCount, 14);
+
         setCompileLogs((prev) => [
           ...prev,
-          `✓ Chunk ${i + 1} yielded ${rawList.length} verified questions with step-by-step derivations.`
+          `${updatedCliPrefix} • ✓ Chunk ${i + 1} yielded ${rawList.length} verified questions with step-by-step derivations.`
         ]);
 
         setCompileProgress((prev) => ({
@@ -1230,9 +1252,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         await db.questions.bulkPut(compiledQuestions);
       });
 
+      const finalCliPrefix = renderCliProgressBar(compiledQuestions.length, safeQuestionCount, 14);
       setCompileLogs((prev) => [
         ...prev,
-        `COMPLETE: Saved ${compiledQuestions.length} questions (${parametricTotal} parametric, ${pastExamTotal} past-paper grounded) to local IndexedDB.`
+        `${finalCliPrefix} • COMPLETE: Saved ${compiledQuestions.length} questions (${parametricTotal} parametric, ${pastExamTotal} past-paper grounded) to local IndexedDB.`
       ]);
 
       setCompileProgress((prev) => ({
@@ -2163,32 +2186,72 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
               </div>
 
-              {/* Technical Developer Logs (Collapsible) */}
-              <div className="border border-[#18181B] bg-white">
-                <button
-                  type="button"
-                  onClick={() => setShowCliLogs(!showCliLogs)}
-                  className="w-full p-2.5 bg-[#E4E4E7] hover:bg-[#D4D4D8] text-left flex items-center justify-between font-mono-code text-xs font-bold text-[#18181B] cursor-pointer"
-                >
+              {/* Technical Developer Logs (CLI Terminal Mode) */}
+              <div className="border border-[#18181B] bg-[#18181B] text-[#F4F4F6] overflow-hidden">
+                <div className="p-2.5 bg-[#27272A] border-b border-[#3F3F46] flex items-center justify-between font-mono-code text-xs">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#EF4444]" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#10B981]" />
+                    </div>
+                    <span className="font-bold text-[#F4F4F6] flex items-center gap-1.5 ml-1">
+                      <Terminal className="w-3.5 h-3.5 text-[#BE185D]" />
+                      compiler-cli &bull; live stream ({compileLogs.length} events)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-[11px] text-[#A1A1AA] font-bold tabular-nums">
+                      {compileProgress.generatedCount} / {safeQuestionCount} Qs
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowCliLogs(!showCliLogs)}
+                      className="text-[11px] text-[#E4E4E7] hover:text-white underline cursor-pointer flex items-center gap-1"
+                    >
+                      <span>{showCliLogs ? 'Collapse' : 'Expand CLI'}</span>
+                      {showCliLogs ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Sticky CLI Progress Header Bar */}
+                <div className="px-3 py-2 bg-[#1C1C1F] border-b border-[#2E2E33] flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px]">
                   <div className="flex items-center gap-2">
-                    <Terminal className="w-4 h-4 text-[#BE185D]" />
-                    <span>Logs ({compileLogs.length} events)</span>
+                    <span className="text-[#38BDF8] font-bold">CLI PROGRESS:</span>
+                    <span className="text-[#4ADE80] font-bold font-mono">
+                      {renderCliProgressBar(compileProgress.generatedCount, safeQuestionCount, 16)}
+                    </span>
                   </div>
-                  <div className="flex items-center gap-1 text-[11px] text-[#52525B]">
-                    <span>{showCliLogs ? 'Hide Logs' : 'Show Logs'}</span>
-                    {showCliLogs ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                  </div>
-                </button>
+                  <span className="text-[#A1A1AA]">
+                    {compileProgress.stage === 'done'
+                      ? '✓ Complete'
+                      : `Batch ${Math.max(1, compileProgress.currentBatch)}/${compileProgress.totalBatches}`}
+                  </span>
+                </div>
 
                 {showCliLogs && (
-                  <ScrollArea className="bg-[#18181B] text-[#F4F4F6] font-mono-code text-xs max-h-56 border-t border-[#18181B]">
-                    <div className="p-3 space-y-1">
-                      {compileLogs.map((log, i) => (
-                        <div key={i} className="flex items-start gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#4ADE80] shrink-0 mt-0.5" />
-                          <span className="leading-relaxed">{log}</span>
-                        </div>
-                      ))}
+                  <ScrollArea className="bg-[#18181B] text-[#F4F4F6] font-mono-code text-xs max-h-64">
+                    <div className="p-3 space-y-1.5">
+                      {compileLogs.map((log, i) => {
+                        const isComplete = log.includes('✓') || log.includes('COMPLETE');
+                        const isCompiling = log.includes('Compiling Batch') || log.includes('Searching online');
+                        return (
+                          <div key={i} className="flex items-start gap-2">
+                            {isComplete ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-[#4ADE80] shrink-0 mt-0.5" />
+                            ) : isCompiling ? (
+                              <Loader2 className="w-3.5 h-3.5 text-[#38BDF8] animate-spin shrink-0 mt-0.5" />
+                            ) : (
+                              <span className="text-[#71717A] font-bold shrink-0 mt-0.5 font-mono">&gt;</span>
+                            )}
+                            <span className="leading-relaxed break-all font-mono">
+                              {log}
+                            </span>
+                          </div>
+                        );
+                      })}
+                      <div ref={cliBottomRef} />
                     </div>
                   </ScrollArea>
                 )}
