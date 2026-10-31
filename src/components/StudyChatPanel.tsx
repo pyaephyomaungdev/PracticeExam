@@ -7,18 +7,31 @@ import {
   Trash2,
   Sparkles,
   AlertCircle,
-  Settings as SettingsIcon
+  Settings as SettingsIcon,
+  Plus,
+  PanelLeft,
+  Square
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ModelPicker } from './ui/ModelPicker';
-import { MathText } from './MathText';
+import { ChatMarkdown } from './ChatMarkdown';
 import { getDecryptedOpenRouterApiKey, db } from '../db/database';
-import { safeFetchJson, cn } from '../lib/utils';
+import { cn } from '../lib/utils';
 import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
 import type { InstantiatedExamItem } from '../db/database';
 import { normalizeSolutionSteps } from '../lib/parametricEngine';
 import { localizeItem } from '../lib/lang';
+import {
+  createThread,
+  deleteThread,
+  deriveThreadTitle,
+  listThreads,
+  replayableMessages,
+  saveThread,
+  type ChatThread,
+  type StoredChatMessage
+} from '../lib/chatStore';
 
 interface StudyChatPanelProps {
   /** Current question, or null when the student is browsing the bank overview. */
@@ -37,14 +50,15 @@ interface StudyChatPanelProps {
   hideHeader?: boolean;
 }
 
-interface ChatEntry {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  error?: boolean;
-}
+const REPLAY_TURNS = 12;
 
-const MAX_TURNS_SENT = 12;
+interface StreamEvent {
+  type: 'delta' | 'done' | 'error';
+  text?: string;
+  message?: string;
+  modelUsed?: string;
+  costUsd?: number;
+}
 
 export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   item,
@@ -59,21 +73,44 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   hideHeader = false
 }) => {
   const navigate = useNavigate();
-  const [entries, setEntries] = useState<ChatEntry[]>([]);
+
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<StoredChatMessage[]>([]);
   const [input, setInput] = useState('');
-  const [isSending, setIsSending] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
+  const [showThreads, setShowThreads] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  /**
+   * Mirrors `activeId` so `persist` always sees the thread it just created.
+   *
+   * Without this, the first message creates a thread and the second message (sent before React
+   * re-renders) sees `activeId === null` and creates a second thread — splitting one conversation
+   * into two history entries.
+   */
+  const activeIdRef = useRef<string | null>(null);
+  const threadsRef = useRef<ChatThread[]>([]);
 
-  // Load the preferred model once, and check whether an API key exists.
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
+  useEffect(() => {
+    threadsRef.current = threads;
+  }, [threads]);
+
+  // Preferred model + whether an API key exists.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const settings = await db.settings.get('default');
-      if (cancelled) return;
-      if (settings?.preferredModel) setModel(settings.preferredModel);
+      if (!cancelled && settings?.preferredModel) setModel(settings.preferredModel);
       const key = await getDecryptedOpenRouterApiKey();
       if (!cancelled) setHasKey(Boolean(key));
     })();
@@ -82,218 +119,430 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     };
   }, []);
 
+  // Load saved conversations for this bank and open the most relevant one.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const stored = await listThreads(bankId);
+      if (cancelled) return;
+      setThreads(stored);
+      threadsRef.current = stored;
+      if (stored.length === 0) return;
+
+      // Prefer the thread anchored to this question, so reopening the tutor resumes the
+      // conversation about the question the student is looking at.
+      const forQuestion = item
+        ? stored.find((t) => t.questionId === item.questionId)
+        : undefined;
+      const chosen = forQuestion ?? stored[0];
+      setActiveId(chosen.id);
+      activeIdRef.current = chosen.id;
+      setMessages(chosen.messages);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Re-run only when the bank or the question changes, not on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bankId, item?.questionId]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [entries, isSending]);
+  }, [messages, isStreaming]);
 
-  // Reset the thread whenever the student moves to a different question, so an answer about
-  // question 3 is never mistaken for an answer about question 7.
-  const questionKey = item?.questionId ?? 'bank-overview';
-  const firstKeyRef = useRef(questionKey);
-  useEffect(() => {
-    if (firstKeyRef.current !== questionKey) {
-      firstKeyRef.current = questionKey;
-      setEntries([]);
+  const persist = useCallback(
+    (nextMessages: StoredChatMessage[], threadId: string | null, seedTitle?: string) => {
+      const id = threadId ?? activeIdRef.current;
+      const existing = id ? threadsRef.current.find((t) => t.id === id) : null;
+      const thread: ChatThread =
+        existing ??
+        createThread(bankId, {
+          ...(item
+            ? {
+                questionId: item.questionId,
+                questionLabel: `${item.serialCode} · ${item.topic}`
+              }
+            : {}),
+          title: seedTitle ? deriveThreadTitle(seedTitle) : 'New conversation'
+        });
+
+      const updated: ChatThread = {
+        ...thread,
+        title:
+          thread.messages.length === 0 && seedTitle ? deriveThreadTitle(seedTitle) : thread.title,
+        messages: nextMessages
+      };
+
+      void saveThread(updated);
+      activeIdRef.current = updated.id;
+      threadsRef.current = [updated, ...threadsRef.current.filter((t) => t.id !== updated.id)];
+      setThreads(threadsRef.current);
+      if (!id) setActiveId(updated.id);
+    },
+    [bankId, item]
+  );
+
+  const startNewThread = () => {
+    abortRef.current?.abort();
+    setMessages([]);
+    setActiveId(null);
+    activeIdRef.current = null;
+    setError(null);
+    setShowThreads(false);
+    inputRef.current?.focus();
+  };
+
+  const openThread = (thread: ChatThread) => {
+    abortRef.current?.abort();
+    setActiveId(thread.id);
+    activeIdRef.current = thread.id;
+    setMessages(thread.messages);
+    setError(null);
+    setShowThreads(false);
+  };
+
+  const removeThread = async (thread: ChatThread) => {
+    await deleteThread(thread.id);
+    const remaining = threads.filter((t) => t.id !== thread.id);
+    setThreads(remaining);
+    if (activeId === thread.id) {
+      if (remaining.length > 0) {
+        setActiveId(remaining[0].id);
+        setMessages(remaining[0].messages);
+      } else {
+        setActiveId(null);
+        setMessages([]);
+      }
     }
-  }, [questionKey]);
+  };
 
+  const buildContext = useCallback(() => {
+    const localized = item ? localizeItem(item, displayLanguage) : null;
+    return {
+      bankTitle,
+      subject,
+      topics: topics.slice(0, 40),
+      displayLanguage,
+      recentWrongTopics: recentWrongTopics.slice(0, 12),
+      currentQuestion:
+        localized && item
+          ? {
+              serialCode: localized.serialCode,
+              type: localized.type,
+              topic: localized.topic,
+              difficulty: localized.difficulty,
+              questionText: localized.renderedQuestionText,
+              options: localized.shuffledOptions,
+              // Never leak the answer before the student has checked it in practice mode.
+              correctAnswer: answerRevealed ? localized.resolvedCorrectAnswer : undefined,
+              unit: localized.unit,
+              answerRemark: answerRevealed ? localized.answerRemark : undefined,
+              steps: answerRevealed
+                ? normalizeSolutionSteps(localized.renderedSteps).map((s) => ({
+                    title: s.title,
+                    explanation: s.explanation,
+                    formula: s.formula
+                  }))
+                : undefined
+            }
+          : undefined
+    };
+  }, [item, displayLanguage, bankTitle, subject, topics, recentWrongTopics, answerRevealed]);
+
+  /**
+   * Sends a message and streams the reply.
+   *
+   * The assistant message is created empty and appended token-by-token, so the student sees the
+   * answer forming instead of waiting on a spinner for the whole reply.
+   */
   const handleSend = useCallback(
     async (rawText?: string) => {
       const text = (rawText ?? input).trim();
-      if (!text || isSending) return;
+      if (!text || isStreaming) return;
 
       const apiKey = await getDecryptedOpenRouterApiKey();
       if (!apiKey) {
         setHasKey(false);
-        setEntries((prev) => [
-          ...prev,
-          { id: `u-${Date.now()}`, role: 'user', content: text },
+        const failed: StoredChatMessage[] = [
+          ...messages,
+          { id: `u-${Date.now()}`, role: 'user', content: text, createdAt: Date.now() },
           {
             id: `e-${Date.now()}`,
             role: 'assistant',
             error: true,
+            createdAt: Date.now(),
             content:
               'Study Chat needs your own OpenRouter API key. Add one in Settings, then ask again. Your question bank stays on this device either way.'
           }
-        ]);
+        ];
+        setMessages(failed);
+        persist(failed, activeId, text);
         setInput('');
         return;
       }
 
-      const userEntry: ChatEntry = { id: `u-${Date.now()}`, role: 'user', content: text };
-      const history = [...entries, userEntry];
-      setEntries(history);
+      const userMessage: StoredChatMessage = {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        content: text,
+        createdAt: Date.now()
+      };
+      const assistantMessage: StoredChatMessage = {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        content: '',
+        createdAt: Date.now()
+      };
+
+      const history = [...messages, userMessage];
+      setMessages([...history, assistantMessage]);
       setInput('');
-      setIsSending(true);
+      setIsStreaming(true);
+      setError(null);
+
+      persist([...history, assistantMessage], activeId, text);
+
+      const controller = new AbortController();
+      abortRef.current = controller;
 
       try {
-        const localized = item ? localizeItem(item, displayLanguage) : null;
-
-        const payload = {
-          model,
-          messages: history
-            .filter((e) => !e.error)
-            .slice(-MAX_TURNS_SENT)
-            .map((e) => ({ role: e.role, content: e.content })),
-          context: {
-            bankTitle,
-            subject,
-            topics: topics.slice(0, 40),
-            displayLanguage,
-            recentWrongTopics: recentWrongTopics.slice(0, 12),
-            currentQuestion:
-              localized && item
-                ? {
-                  serialCode: localized.serialCode,
-                  type: localized.type,
-                  topic: localized.topic,
-                  difficulty: localized.difficulty,
-                  questionText: localized.renderedQuestionText,
-                  options: localized.shuffledOptions,
-                  // Never leak the answer before the student has checked it in practice mode.
-                  correctAnswer: answerRevealed ? localized.resolvedCorrectAnswer : undefined,
-                  unit: localized.unit,
-                  answerRemark: answerRevealed ? localized.answerRemark : undefined,
-                  steps: answerRevealed
-                    ? normalizeSolutionSteps(localized.renderedSteps).map((s) => ({
-                      title: s.title,
-                      explanation: s.explanation,
-                      formula: s.formula
-                    }))
-                    : undefined
-                }
-                : undefined
-          }
-        };
-
-        const { ok, data, error } = await safeFetchJson<{
-          reply?: string;
-          costUsd?: number;
-          error?: string;
-        }>('/api/study-chat', {
+        const response = await fetch('/api/study-chat?stream=1', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
-          body: JSON.stringify(payload)
+          headers: {
+            'Content-Type': 'application/json',
+            'X-OpenRouter-Key': apiKey
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            model,
+            messages: replayableMessages(history, REPLAY_TURNS),
+            context: buildContext()
+          })
         });
 
-        if (!ok || !data?.reply) {
-          throw new Error(error || data?.error || 'The tutor did not respond.');
+        if (!response.ok) {
+          const body = await response.text();
+          let message = body.slice(0, 300);
+          try {
+            message = JSON.parse(body)?.error || message;
+          } catch {
+            /* keep the slice */
+          }
+          throw new Error(message);
+        }
+        if (!response.body) throw new Error('The tutor returned an empty stream.');
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let acc = '';
+        let cost = 0;
+
+        const applyDelta = (delta: string) => {
+          acc += delta;
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantMessage.id ? { ...m, content: acc } : m))
+          );
+        };
+
+        outer: for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const payload = trimmed.slice(5).trim();
+            if (!payload) continue;
+            let event: StreamEvent;
+            try {
+              event = JSON.parse(payload);
+            } catch {
+              continue;
+            }
+
+            if (event.type === 'delta' && event.text) {
+              applyDelta(event.text);
+            } else if (event.type === 'error') {
+              throw new Error(event.message || 'The tutor could not answer.');
+            } else if (event.type === 'done') {
+              if (typeof event.costUsd === 'number') cost = event.costUsd;
+              break outer;
+            }
+          }
         }
 
-        setEntries((prev) => [
-          ...prev,
-          { id: `a-${Date.now()}`, role: 'assistant', content: data.reply! }
-        ]);
+        // Persist the finished reply so it survives navigation and reload.
+        const finished = [...history, { ...assistantMessage, content: acc }];
+        setMessages(finished);
+        persist(finished, activeId, text);
 
-        // Chat spend is real money; add it to the bank's running total like other AI calls.
-        if (data.costUsd && data.costUsd > 0) {
+        if (cost > 0) {
           const bank = await db.questionBanks.get(bankId);
           if (bank) {
             await db.questionBanks.put({
               ...bank,
-              actualCostUsd: (bank.actualCostUsd || 0) + data.costUsd,
+              actualCostUsd: (bank.actualCostUsd || 0) + cost,
               updatedAt: Date.now()
             });
           }
         }
       } catch (err) {
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: `e-${Date.now()}`,
-            role: 'assistant',
-            error: true,
-            content: err instanceof Error ? err.message : 'The tutor could not be reached.'
-          }
-        ]);
+        // An abort is the student stopping the reply, not a failure.
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          const partial = messages;
+          void partial;
+        } else {
+          const message = err instanceof Error ? err.message : 'The tutor could not be reached.';
+          setError(message);
+          const failed = [
+            ...history,
+            {
+              id: assistantMessage.id,
+              role: 'assistant' as const,
+              error: true,
+              createdAt: Date.now(),
+              content: message
+            }
+          ];
+          setMessages(failed);
+          persist(failed, activeId, text);
+        }
       } finally {
-        setIsSending(false);
+        abortRef.current = null;
+        setIsStreaming(false);
         inputRef.current?.focus();
       }
     },
-    [
-      input,
-      isSending,
-      entries,
-      model,
-      bankTitle,
-      subject,
-      topics,
-      displayLanguage,
-      recentWrongTopics,
-      item,
-      answerRevealed,
-      bankId
-    ]
+    [input, isStreaming, messages, model, buildContext, persist, activeId, bankId]
   );
+
+  const stopStreaming = () => {
+    abortRef.current?.abort();
+    setIsStreaming(false);
+  };
 
   const suggestions = item
     ? answerRevealed
       ? [
-        `Why is the answer ${Array.isArray(item.resolvedCorrectAnswer) ? item.resolvedCorrectAnswer.join(', ') : item.resolvedCorrectAnswer}?`,
-        'Where would I lose marks on this question?',
-        'Explain step 2 in simpler words.',
-        `What else in ${item.topic} should I revise?`
-      ]
+          'Why is this the answer?',
+          'Where would I lose marks on this question?',
+          'Explain step 2 in simpler words.',
+          `What else in ${item.topic} should I revise?`
+        ]
       : [
-        'What concept does this question test?',
-        'Give me a hint without the answer.',
-        'What formula am I expected to know here?',
-        `What else in ${item.topic} should I revise?`
-      ]
+          'What concept does this question test?',
+          'Give me a hint without the answer.',
+          'What formula am I expected to know here?',
+          `What else in ${item.topic} should I revise?`
+        ]
     : [
-      'What should I revise first in this bank?',
-      'Which topics am I weakest at?',
-      'Make me a two-day revision plan.',
-      'What is the most common mistake in this course?'
-    ];
+        'What should I revise first in this bank?',
+        'Which topics am I weakest at?',
+        'Make me a two-day revision plan.',
+        'What is the most common mistake in this course?'
+      ];
 
   return (
     <div
       className={cn(
         'flex flex-col h-full bg-white',
-        // In the exam it is a right-hand column on desktop and a stacked block on mobile, so the
-        // border follows the layout instead of being supplied by the parent (which lost it once).
-        // Embedded mode gets no border: the host page already frames the panel.
         !hideHeader && 'border-[#18181B] border-t lg:border-t-0 lg:border-l'
       )}
     >
-      {/* Header — omitted when the host page already shows a section title. */}
       {!hideHeader && (
-      <div className="px-3 py-2.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <MessageCircle className="w-4 h-4 text-[#F472B6] shrink-0" />
-          <div className="min-w-0">
-            <div className="font-mono-code text-xs font-bold">STUDY CHAT</div>
-            <div className="font-mono-code text-[10px] text-[#A1A1AA] truncate">
-              {item ? `${item.serialCode} · ${item.topic}` : bankTitle}
+        <div className="px-3 py-2.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <MessageCircle className="w-4 h-4 text-[#F472B6] shrink-0" />
+            <div className="min-w-0">
+              <div className="font-mono-code text-xs font-bold">STUDY CHAT</div>
+              <div className="font-mono-code text-[10px] text-[#A1A1AA] truncate">
+                {item ? `${item.serialCode} · ${item.topic}` : bankTitle}
+              </div>
             </div>
           </div>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {entries.length > 0 && (
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => setEntries([])}
-              title="Clear this conversation"
+              onClick={() => setShowThreads((v) => !v)}
+              title="Conversations"
+              aria-pressed={showThreads}
               className="p-1 hover:bg-[#3F3F46] cursor-pointer"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <PanelLeft className="w-3.5 h-3.5" />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            title="Close study chat"
-            className="p-1 hover:bg-[#3F3F46] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+            <button
+              type="button"
+              onClick={startNewThread}
+              title="New conversation"
+              className="p-1 hover:bg-[#3F3F46] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close study chat"
+              className="p-1 hover:bg-[#3F3F46] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
-      </div>
       )}
 
-      {/* Model picker lives under the composer, like other chat UIs. */}
+      {/* Conversation list */}
+      {showThreads && (
+        <div className="shrink-0 border-b border-[#D4D4D8] bg-[#F4F4F6] max-h-[40%] overflow-y-auto">
+          <div className="px-2 py-1.5 flex items-center justify-between">
+            <span className="font-mono-code text-[10px] font-bold text-[#52525B]">
+              CONVERSATIONS ({threads.length})
+            </span>
+            <button
+              type="button"
+              onClick={startNewThread}
+              className="font-mono-code text-[10px] font-bold text-[#BE185D] underline cursor-pointer"
+            >
+              New
+            </button>
+          </div>
+          {threads.length === 0 && (
+            <p className="px-2 pb-2 text-[11px] text-[#71717A]">No saved conversations yet.</p>
+          )}
+          {threads.map((t) => (
+            <div
+              key={t.id}
+              className={cn(
+                'flex items-start gap-1 px-2 py-1.5 border-t border-[#E4E4E7]',
+                t.id === activeId ? 'bg-white' : 'hover:bg-white/60'
+              )}
+            >
+              <button
+                type="button"
+                onClick={() => openThread(t)}
+                className="flex-1 min-w-0 text-left cursor-pointer"
+              >
+                <div className="text-[11px] font-semibold text-[#18181B] truncate">{t.title}</div>
+                <div className="font-mono-code text-[9px] text-[#71717A] truncate">
+                  {t.messages.length} messages
+                  {t.questionLabel ? ` · ${t.questionLabel}` : ''}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => void removeThread(t)}
+                title="Delete conversation"
+                className="p-1 text-[#71717A] hover:text-[#B91C1C] cursor-pointer shrink-0"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {hasKey === false && (
         <div className="p-3 bg-[#FFFBEB] border-b border-[#B45309] flex items-start gap-2 shrink-0">
@@ -311,19 +560,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         </div>
       )}
 
-      {/* Conversation */}
       <ScrollArea className="flex-1 min-h-0">
         <div className="p-3 space-y-3">
-          {entries.length === 0 && (
+          {messages.length === 0 && (
             <div className="space-y-2.5">
               <p className="text-xs text-[#3F3F46] leading-relaxed">
                 {item ? (
                   <>
                     Ask anything about <strong className="text-[#18181B]">this question</strong>.{' '}
-                    The tutor can see{' '}
                     {answerRevealed
-                      ? 'the full question, its options and the verified solution.'
-                      : 'the question and its options — but not the answer, so it will guide you instead of telling you.'}
+                      ? 'The tutor can see the question, its options and the verified solution.'
+                      : 'The tutor can see the question and its options — but not the answer, so it will guide you instead of telling you.'}
                   </>
                 ) : (
                   <>
@@ -339,7 +586,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                     key={s}
                     type="button"
                     onClick={() => void handleSend(s)}
-                    disabled={isSending}
+                    disabled={isStreaming}
                     className="w-full text-left px-2.5 py-2 bg-[#FDF2F8] border border-[#BE185D]/40 hover:border-[#BE185D] font-mono-code text-[11px] text-[#9D174D] cursor-pointer transition-colors disabled:opacity-50"
                   >
                     {s}
@@ -349,43 +596,70 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             </div>
           )}
 
-          {entries.map((entry) => (
-            <div
-              key={entry.id}
-              className={`p-2.5 border ${entry.role === 'user'
-                ? 'bg-[#FDF2F8] border-[#BE185D]/40'
-                : entry.error
-                  ? 'bg-[#FEF2F2] border-[#B91C1C]'
-                  : 'bg-[#F4F4F6] border-[#D4D4D8]'
-                }`}
-            >
-              <div
-                className={`font-mono-code text-[9px] font-bold mb-1 ${entry.role === 'user'
-                  ? 'text-[#BE185D]'
-                  : entry.error
-                    ? 'text-[#B91C1C]'
-                    : 'text-[#52525B]'
-                  }`}
-              >
-                {entry.role === 'user' ? 'YOU' : entry.error ? 'ERROR' : 'TUTOR'}
-              </div>
-              <div className="text-xs sm:text-[13px] text-[#18181B] leading-relaxed whitespace-pre-line break-words">
-                <MathText text={entry.content} />
-              </div>
-            </div>
-          ))}
+          {messages.map((entry) => {
+            const isPending =
+              isStreaming &&
+              entry.role === 'assistant' &&
+              messages[messages.length - 1]?.id === entry.id &&
+              !entry.content;
 
-          {isSending && (
-            <div className="flex items-center gap-2 text-[#52525B] font-mono-code text-[11px]">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Tutor is thinking…
+            return (
+              <div
+                key={entry.id}
+                className={cn(
+                  'p-2.5 border',
+                  entry.role === 'user'
+                    ? 'bg-[#FDF2F8] border-[#BE185D]/40'
+                    : entry.error
+                      ? 'bg-[#FEF2F2] border-[#B91C1C]'
+                      : 'bg-[#F4F4F6] border-[#D4D4D8]'
+                )}
+              >
+                <div
+                  className={cn(
+                    'font-mono-code text-[9px] font-bold mb-1',
+                    entry.role === 'user'
+                      ? 'text-[#BE185D]'
+                      : entry.error
+                        ? 'text-[#B91C1C]'
+                        : 'text-[#52525B]'
+                  )}
+                >
+                  {entry.role === 'user' ? 'YOU' : entry.error ? 'ERROR' : 'TUTOR'}
+                </div>
+
+                {isPending ? (
+                  <div className="flex items-center gap-1.5 text-[#52525B] font-mono-code text-[11px]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Thinking…
+                  </div>
+                ) : (
+                  <div className="text-xs sm:text-[13px] text-[#18181B]">
+                    <ChatMarkdown text={entry.content} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {isStreaming && messages[messages.length - 1]?.content && (
+            <div className="flex items-center gap-1.5 font-mono-code text-[10px] text-[#71717A]">
+              <Sparkles className="w-3 h-3 animate-pulse" />
+              Tutor is writing…
             </div>
           )}
+
+          {error && !isStreaming && (
+            <div className="p-2 bg-[#FEF2F2] border border-[#B91C1C] text-[11px] text-[#18181B] flex items-start gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 text-[#B91C1C] shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
           <div ref={bottomRef} />
         </div>
       </ScrollArea>
 
-      {/* Composer */}
       <div className="p-2.5 border-t border-[#18181B] shrink-0 space-y-1.5">
         <textarea
           ref={inputRef}
@@ -402,29 +676,38 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           className="w-full px-2.5 py-2 bg-white border border-[#18181B] text-xs text-[#18181B] resize-none"
         />
         <div className="flex items-center justify-between gap-2">
-          {/* Minimal model switcher: one small pill, no labels or pricing chrome. */}
           <div className="min-w-0 flex-1 flex items-center gap-1">
+            <span className="font-mono-code text-[9px] text-[#A1A1AA] shrink-0">Model</span>
             <ModelPicker
               value={model}
               onChange={(id) => setModel(id)}
               variant="compact"
-              bordered={true}
               placement="up"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => void handleSend()}
-            disabled={isSending || !input.trim()}
-            className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed text-white font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
-          >
-            {isSending ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
+          {isStreaming ? (
+            <button
+              type="button"
+              onClick={stopStreaming}
+              className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] text-white font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <Square className="w-3 h-3 fill-current" /> Stop
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleSend()}
+              disabled={!input.trim()}
+              className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed text-white font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+            >
               <Send className="w-3.5 h-3.5" />
-            )}
-            Send
-          </button>
+              Send
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-1 font-mono-code text-[9px] text-[#71717A]">
+          <Sparkles className="w-2.5 h-2.5" />
+          Enter to send · Saved in this browser
         </div>
       </div>
     </div>

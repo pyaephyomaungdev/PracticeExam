@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { layoutMindMap, LAYOUT_CONSTANTS } from '../lib/mindMapLayout';
 import type {
   ForgeArtifact,
   FlashcardArtifact,
@@ -8,6 +9,7 @@ import type {
   SlideDeckArtifact
 } from '../../worker/tools/studyForge';
 import { MathText } from './MathText';
+import { ChatMarkdown } from './ChatMarkdown';
 
 /**
  * Renders a Study Forge artefact.
@@ -36,13 +38,13 @@ export const SlideDeckView: React.FC<{ artifact: SlideDeckArtifact }> = ({ artif
           <ul className="space-y-1 pl-4 list-disc marker:text-[#BE185D]">
             {slide.bullets.map((b, i) => (
               <li key={i} className="text-[13px] text-[#18181B] leading-relaxed">
-                <MathText text={b} />
+                <ChatMarkdown text={b} compact />
               </li>
             ))}
           </ul>
           {slide.notes && (
             <p className="pt-1.5 border-t border-[#E4E4E7] text-[11px] text-[#52525B] italic leading-relaxed">
-              <MathText text={slide.notes} />
+              <ChatMarkdown text={slide.notes} compact />
             </p>
           )}
         </div>
@@ -56,112 +58,99 @@ export const SlideDeckView: React.FC<{ artifact: SlideDeckArtifact }> = ({ artif
 /* -------------------------------------------------------------------------- */
 
 export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact }) => {
-  const { nodes, edges } = artifact;
+  // Layout is computed by a tidy-tree algorithm: no overlaps, labels wrapped, canvas grows to fit.
+  const layout = useMemo(
+    () =>
+      layoutMindMap(
+        artifact.nodes.map((n) => ({ id: n.id, label: n.label, level: n.level })),
+        artifact.edges
+      ),
+    [artifact]
+  );
 
-  // Deterministic radial layout: root centred, branches on a circle, leaves fanned behind them.
-  const width = 720;
-  const height = 460;
-  const cx = width / 2;
-  const cy = height / 2;
-
-  const root = nodes.find((n) => n.level === 0) ?? nodes[0];
-  const branches = nodes.filter((n) => n !== root && n.level <= 1);
-  const leaves = nodes.filter((n) => n !== root && n.level > 1);
-
-  const positions = new Map<string, { x: number; y: number }>();
-  positions.set(root.id, { x: cx, y: cy });
-
-  const branchRadius = 118;
-  branches.forEach((b, i) => {
-    const angle = (i / Math.max(branches.length, 1)) * Math.PI * 2 - Math.PI / 2;
-    positions.set(b.id, {
-      x: cx + Math.cos(angle) * branchRadius,
-      y: cy + Math.sin(angle) * branchRadius * 0.78
-    });
-  });
-
-  // Group leaves by their branch so they fan outward from it.
-  const leavesByParent = new Map<string, typeof leaves>();
-  for (const leaf of leaves) {
-    const parent = edges.find((e) => e.to === leaf.id)?.from ?? root.id;
-    const list = leavesByParent.get(parent) ?? [];
-    list.push(leaf);
-    leavesByParent.set(parent, list);
+  if (layout.nodes.length === 0) {
+    return (
+      <div className="border border-[#18181B] bg-white p-6 text-sm text-[#52525B]">
+        This mind map has no nodes.
+      </div>
+    );
   }
-  for (const [parentId, group] of leavesByParent) {
-    const parent = positions.get(parentId) ?? { x: cx, y: cy };
-    const angle0 = Math.atan2(parent.y - cy, parent.x - cx);
-    group.forEach((leaf, i) => {
-      const spread = 0.55;
-      const offset = group.length === 1 ? 0 : (i / (group.length - 1) - 0.5) * spread;
-      const radius = 92;
-      positions.set(leaf.id, {
-        x: parent.x + Math.cos(angle0 + offset) * radius,
-        y: parent.y + Math.sin(angle0 + offset) * radius * 0.9
-      });
-    });
-  }
-
-  const nodeById = new Map(nodes.map((n) => [n.id, n]));
 
   return (
-    <div className="border border-[#18181B] bg-white overflow-x-auto">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="w-full min-w-[560px] h-auto"
-        role="img"
-        aria-label={`Mind map: ${artifact.title}`}
-      >
-        {edges.map((e, i) => {
-          const a = positions.get(e.from);
-          const b = positions.get(e.to);
-          if (!a || !b) return null;
-          return (
-            <line
-              key={i}
-              x1={a.x}
-              y1={a.y}
-              x2={b.x}
-              y2={b.y}
+    <div className="border border-[#18181B] bg-white">
+      <div className="px-3 py-2 border-b border-[#D4D4D8] bg-[#F4F4F6] font-mono-code text-[10px] text-[#52525B] flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span>{layout.nodes.length} nodes</span>
+        <span aria-hidden="true">·</span>
+        <span>scroll to explore</span>
+      </div>
+      <div className="overflow-auto max-h-[min(70vh,640px)] bg-[#FCFCFD] p-2">
+        <svg
+          viewBox={`0 0 ${layout.width} ${layout.height}`}
+          /*
+           * Render at natural size (never shrink below the intrinsic width) and centre it.
+           * Squeezing the SVG into the pane made the text illegible; here the container scrolls
+           * instead, and `min-width` keeps every label at its laid-out size.
+           */
+          width={layout.width}
+          height={layout.height}
+          role="img"
+          aria-label={`Mind map: ${artifact.title}`}
+          style={{ display: 'block', margin: '0 auto', maxWidth: 'none' }}
+        >
+          {layout.edges.map((e, i) => (
+            <path
+              key={`e-${i}`}
+              d={e.path}
+              fill="none"
               stroke="#A1A1AA"
               strokeWidth={1.5}
             />
-          );
-        })}
-        {nodes.map((n) => {
-          const pos = positions.get(n.id);
-          if (!pos) return null;
-          const isRoot = n.id === root.id;
-          const isBranch = nodeById.get(n.id)?.level === 1;
-          const label = n.label.length > 28 ? `${n.label.slice(0, 27)}…` : n.label;
-          const boxW = isRoot ? 160 : isBranch ? 130 : 118;
-          const boxH = isRoot ? 44 : 34;
-          return (
-            <g key={n.id}>
-              <rect
-                x={pos.x - boxW / 2}
-                y={pos.y - boxH / 2}
-                width={boxW}
-                height={boxH}
-                fill={isRoot ? '#BE185D' : isBranch ? '#FDF2F8' : '#F4F4F6'}
-                stroke={isRoot ? '#BE185D' : isBranch ? '#BE185D' : '#A1A1AA'}
-                strokeWidth={1}
-              />
-              <text
-                x={pos.x}
-                y={pos.y + 4}
-                textAnchor="middle"
-                fontSize={isRoot ? 12 : 10.5}
-                fontWeight={isRoot || isBranch ? 700 : 400}
-                fill={isRoot ? '#FFFFFF' : '#18181B'}
-                fontFamily="Atkinson Hyperlegible, sans-serif"
-              >
-                {label}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+          ))}
+
+          {layout.nodes.map((n) => {
+            const isRoot = n.level === 0;
+            const isBranch = n.level === 1;
+            const fontSize = isRoot
+              ? LAYOUT_CONSTANTS.rootFontSize
+              : isBranch
+                ? LAYOUT_CONSTANTS.branchFontSize
+                : LAYOUT_CONSTANTS.leafFontSize;
+            const lineHeight = fontSize * LAYOUT_CONSTANTS.lineHeight;
+            const left = n.x - n.width / 2;
+            const top = n.y - n.height / 2;
+            // Vertically centre the text block inside the box.
+            const firstLineY = n.y - ((n.lines.length - 1) * lineHeight) / 2 + fontSize * 0.35;
+
+            return (
+              <g key={n.id}>
+                <rect
+                  x={left}
+                  y={top}
+                  width={n.width}
+                  height={n.height}
+                  fill={isRoot ? '#BE185D' : isBranch ? '#FDF2F8' : '#FFFFFF'}
+                  stroke={isRoot ? '#BE185D' : isBranch ? '#BE185D' : '#D4D4D8'}
+                  strokeWidth={1}
+                />
+                {n.lines.map((line, li) => (
+                  <text
+                    key={li}
+                    x={n.x}
+                    y={firstLineY + li * lineHeight}
+                    textAnchor="middle"
+                    fontSize={fontSize}
+                    fontWeight={isRoot || isBranch ? 700 : 400}
+                    fill={isRoot ? '#FFFFFF' : '#18181B'}
+                    fontFamily="Atkinson Hyperlegible, sans-serif"
+                  >
+                    {line}
+                  </text>
+                ))}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
     </div>
   );
 };
@@ -174,77 +163,22 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
  * Renders the small Markdown subset the forge prompt asks for: `##`/`###` headings, bullets,
  * and paragraphs. Unknown syntax is shown as plain text rather than silently dropped.
  */
-export const ReportView: React.FC<{ artifact: ReportArtifact }> = ({ artifact }) => {
-  const blocks = artifact.markdown.split(/\n{2,}/);
-
-  return (
-    <div className="border border-[#18181B] bg-white p-4 sm:p-5 space-y-3">
-      {blocks.map((block, i) => {
-        const trimmed = block.trim();
-        if (!trimmed) return null;
-        if (trimmed.startsWith('### ')) {
-          return (
-            <h4 key={i} className="font-serif-exam text-sm font-bold text-[#18181B] pt-1">
-              <MathText text={trimmed.slice(4)} />
-            </h4>
-          );
-        }
-        if (trimmed.startsWith('## ')) {
-          return (
-            <h3
-              key={i}
-              className="font-serif-exam text-base font-bold text-[#18181B] pb-1 border-b border-[#D4D4D8]"
-            >
-              <MathText text={trimmed.slice(3)} />
-            </h3>
-          );
-        }
-        if (trimmed.startsWith('# ')) {
-          return (
-            <h2 key={i} className="font-serif-exam text-lg font-bold text-[#18181B]">
-              <MathText text={trimmed.slice(2)} />
-            </h2>
-          );
-        }
-        if (/^[-*]\s/m.test(trimmed)) {
-          const items = trimmed
-            .split('\n')
-            .map((l) => l.replace(/^[-*]\s+/, '').trim())
-            .filter(Boolean);
-          return (
-            <ul key={i} className="space-y-1 pl-4 list-disc marker:text-[#BE185D]">
-              {items.map((item, j) => (
-                <li key={j} className="text-[13px] text-[#18181B] leading-relaxed">
-                  <MathText text={item} />
-                </li>
-              ))}
-            </ul>
-          );
-        }
-        if (/^\d+\.\s/m.test(trimmed)) {
-          const items = trimmed
-            .split('\n')
-            .map((l) => l.replace(/^\d+\.\s+/, '').trim())
-            .filter(Boolean);
-          return (
-            <ol key={i} className="space-y-1 pl-5 list-decimal marker:text-[#BE185D]">
-              {items.map((item, j) => (
-                <li key={j} className="text-[13px] text-[#18181B] leading-relaxed">
-                  <MathText text={item} />
-                </li>
-              ))}
-            </ol>
-          );
-        }
-        return (
-          <p key={i} className="text-[13px] text-[#18181B] leading-relaxed">
-            <MathText text={trimmed} />
-          </p>
-        );
-      })}
-    </div>
-  );
-};
+/**
+ * Renders a report / study guide.
+ *
+ * The previous version hand-split the Markdown, which handled headings and list *lines* but not
+ * inline formatting — so students saw literal `**Domain Restrictions:**` in the middle of a
+ * numbered list. Delegating to `ChatMarkdown` reuses the one parser that handles bold, italic,
+ * code, links, nesting and math consistently across the whole app.
+ */
+export const ReportView: React.FC<{ artifact: ReportArtifact }> = ({ artifact }) => (
+  <div className="border border-[#18181B] bg-white p-4 sm:p-5">
+    <ChatMarkdown
+      text={artifact.markdown}
+      className="text-[13px] text-[#18181B] [&_h1]:border-b [&_h1]:border-[#D4D4D8] [&_h1]:pb-1"
+    />
+  </div>
+);
 
 /* -------------------------------------------------------------------------- */
 /* Flashcards                                                                 */
@@ -261,12 +195,12 @@ export const FlashcardsView: React.FC<{ artifact: FlashcardArtifact }> = ({ arti
             </span>
           )}
           <div className="text-[13px] font-semibold text-[#18181B] leading-snug">
-            <MathText text={card.front} />
+            <ChatMarkdown text={card.front} compact />
           </div>
         </div>
         <div className="px-3 py-2 flex-1">
           <div className="text-[12px] text-[#3F3F46] leading-relaxed">
-            <MathText text={card.back} />
+            <ChatMarkdown text={card.back} compact />
           </div>
         </div>
       </div>
@@ -292,7 +226,7 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
             </div>
             {stat.detail && (
               <div className="text-[11px] text-[#52525B] leading-snug">
-                <MathText text={stat.detail} />
+                <ChatMarkdown text={stat.detail} compact />
               </div>
             )}
           </div>
@@ -305,10 +239,10 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
         {artifact.sections.map((sec, i) => (
           <div key={i} className="border border-[#18181B] bg-white p-3 space-y-1">
             <div className="font-serif-exam text-sm font-bold text-[#18181B]">
-              <MathText text={sec.heading} />
+              <ChatMarkdown text={sec.heading} compact />
             </div>
             <div className="text-[12px] text-[#3F3F46] leading-relaxed">
-              <MathText text={sec.body} />
+              <ChatMarkdown text={sec.body} compact />
             </div>
           </div>
         ))}

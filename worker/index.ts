@@ -12,7 +12,7 @@ import {
   runOrchestratedQuestionGeneration,
   runStandaloneTranslateEndpoint
 } from './tools/orchestrator';
-import { runStudyChat, sanitizeStudyChatRequest } from './tools/studyChat';
+import { runStudyChat, sanitizeStudyChatRequest, streamStudyChat } from './tools/studyChat';
 import { runStudyForge, sanitizeForgeRequest } from './tools/studyForge';
 import {
   generateRoomCode,
@@ -334,7 +334,7 @@ app.post('/api/translate-questions', async (c) => {
   }
 });
 
-// Study Chat: grounded tutor conversation (practice mode only; requires the user's own key)
+// Study Chat: grounded tutor conversation. `?stream=1` returns SSE deltas for live typing.
 app.post('/api/study-chat', async (c) => {
   try {
     const limited = await checkRateLimit(c, 'study-chat', { max: 120, windowMs: HOUR_MS, shared: false });
@@ -350,6 +350,21 @@ app.post('/api/study-chat', async (c) => {
 
     const body = sanitizeStudyChatRequest(await readJsonBody<unknown>(c, MAX_SMALL_BODY_BYTES));
     const chosenModel = normalizeOpenRouterModelId(body.model || DEFAULT_MODEL);
+
+    // Streaming is opt-in so older clients keep working unchanged.
+    if (c.req.query('stream') === '1') {
+      const stream = await streamStudyChat({ body, ownKey: userKey, chosenModel });
+      return new Response(stream, {
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          // Stop proxies from buffering the stream into one late blob.
+          'X-Accel-Buffering': 'no'
+        }
+      });
+    }
+
     const result = await runStudyChat({ body, ownKey: userKey, chosenModel });
     return c.json(result);
   } catch (err: unknown) {

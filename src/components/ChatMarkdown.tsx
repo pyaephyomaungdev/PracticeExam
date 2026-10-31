@@ -1,0 +1,145 @@
+import React from 'react';
+import { MathText } from './MathText';
+import {
+  parseInlineSpans,
+  parseMarkdownBlocks,
+  type InlineSpan
+} from '../lib/chatMarkdown';
+
+/**
+ * Renders tutor chat Markdown.
+ *
+ * Everything is drawn with React elements — never `dangerouslySetInnerHTML` — so a model reply
+ * cannot inject markup. Math spans are handed to `MathText`, which runs its own KaTeX pass.
+ */
+
+const Inline: React.FC<{ text: string }> = ({ text }) => {
+  const spans = parseInlineSpans(text);
+  return (
+    <>
+      {spans.map((span: InlineSpan, i) => {
+        switch (span.kind) {
+          case 'bold':
+            return (
+              <strong key={i} className="font-bold text-[#18181B]">
+                <MathText text={span.text} />
+              </strong>
+            );
+          case 'italic':
+            return (
+              <em key={i}>
+                <MathText text={span.text} />
+              </em>
+            );
+          case 'code':
+            return (
+              <code
+                key={i}
+                className="font-mono-code text-[0.92em] px-1 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#9D174D]"
+              >
+                {span.text}
+              </code>
+            );
+          case 'link':
+            return (
+              <a
+                key={i}
+                href={span.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#BE185D] underline underline-offset-2"
+              >
+                {span.text}
+              </a>
+            );
+          default:
+            return (
+              <React.Fragment key={i}>
+                <MathText text={span.text} />
+              </React.Fragment>
+            );
+        }
+      })}
+    </>
+  );
+};
+
+export const ChatMarkdown: React.FC<{ text: string; className?: string; compact?: boolean }> = ({
+  text,
+  className = '',
+  compact = false
+}) => {
+  const blocks = parseMarkdownBlocks(text);
+
+  return (
+    <div className={`${compact ? 'space-y-1.5' : 'space-y-2'} ${className}`}>
+      {blocks.map((block, i) => {
+        switch (block.kind) {
+          case 'heading': {
+            const size = compact
+              ? 'text-[13px]'
+              : block.level === 1
+                ? 'text-[15px]'
+                : block.level === 2
+                  ? 'text-[14px]'
+                  : 'text-[13px]';
+            return (
+              <div
+                key={i}
+                className={`font-serif-exam font-bold text-[#18181B] ${size} ${
+                  block.level <= 2 && !compact ? 'pt-1' : ''
+                }`}
+              >
+                <Inline text={block.text} />
+              </div>
+            );
+          }
+          case 'list':
+            return block.ordered ? (
+              <ol key={i} className="pl-5 list-decimal space-y-1 marker:text-[#BE185D] marker:font-bold">
+                {block.items.map((item, j) => (
+                  <li key={j} className="leading-relaxed">
+                    <Inline text={item} />
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <ul key={i} className="pl-4 list-disc space-y-1 marker:text-[#BE185D]">
+                {block.items.map((item, j) => (
+                  <li key={j} className="leading-relaxed">
+                    <Inline text={item} />
+                  </li>
+                ))}
+              </ul>
+            );
+          case 'code':
+            return (
+              <pre
+                key={i}
+                className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8] font-mono-code text-[11.5px] leading-relaxed overflow-x-auto"
+              >
+                <code>{block.code}</code>
+              </pre>
+            );
+          case 'quote':
+            return (
+              <blockquote
+                key={i}
+                className="border-l-2 border-[#BE185D] pl-2.5 py-0.5 text-[#3F3F46] italic"
+              >
+                <Inline text={block.text} />
+              </blockquote>
+            );
+          case 'rule':
+            return <hr key={i} className="border-[#E4E4E7]" />;
+          default:
+            return (
+              <p key={i} className="leading-relaxed whitespace-pre-line">
+                <Inline text={block.text} />
+              </p>
+            );
+        }
+      })}
+    </div>
+  );
+};
