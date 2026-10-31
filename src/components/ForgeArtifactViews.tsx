@@ -327,7 +327,9 @@ export const ForgeArtifactView: React.FC<{ artifact: ForgeArtifact }> = ({ artif
       return <SlideDeckView artifact={artifact} />;
     case 'mind_map':
       return <MindMapView artifact={artifact} />;
+    // A study guide is a report with a different prompt, so it shares the Markdown renderer.
     case 'report':
+    case 'study_guide':
       return <ReportView artifact={artifact} />;
     case 'flashcards':
       return <FlashcardsView artifact={artifact} />;

@@ -5,7 +5,9 @@ import type {
   TranslateQuestionsRequest
 } from './types';
 import { HttpError } from './guards';
+import { isParameterRejection } from './openrouterJson';
 import { mergeValidatedTranslations } from './translationQuality';
+import { enforceRequestedTypes } from './typeEnforcement';
 
 export const DEFAULT_SUB_AGENT_MODEL = 'google/gemini-2.5-flash-lite';
 
@@ -398,23 +400,35 @@ async function callOpenRouterWithRetry(
   let lastStatus = 500;
   let maxTokens = 24576;
   let useTools = Boolean(tools && tools.length > 0);
+  /**
+   * How strict the JSON contract is. Free/small models frequently cannot honour
+   * `response_format` or `provider.require_parameters`, and OpenRouter then answers 404
+   * "No endpoints found that can handle the requested parameters". Relaxing one step at a time
+   * keeps compilation working instead of failing outright.
+   */
+  let requireParameters = true;
+  let useResponseFormat = true;
 
   for (const candidate of candidateModels) {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       const requestPayload: Record<string, unknown> = {
         model: candidate,
-        response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userContent }
         ],
         temperature: 0.4,
         max_tokens: maxTokens,
-        usage: { include: true },
-        // Only route to providers that honor response_format (JSON). Otherwise the
-        // JSON contract that the question parser depends on can silently break.
-        provider: { require_parameters: true }
+        usage: { include: true }
       };
+
+      if (useResponseFormat) {
+        requestPayload.response_format = { type: 'json_object' };
+      }
+      if (requireParameters) {
+        // Keeping this on whenever it works is what guarantees real JSON from the provider.
+        requestPayload.provider = { require_parameters: true };
+      }
 
       if (useTools && tools && tools.length > 0) {
         requestPayload.tools = tools;
@@ -444,19 +458,27 @@ async function callOpenRouterWithRetry(
 
       // If a provider rejects the combination of tools and response_format or unsupported tool format,
       // gracefully disable tools on subsequent attempts so compilation always succeeds.
-      if (response.status === 400 && useTools && (lastErrorText.includes('tool') || lastErrorText.includes('parameter') || lastErrorText.includes('response_format'))) {
+      if (useTools && (lastErrorText.includes('tool') || lastErrorText.includes('parameter'))) {
         useTools = false;
         continue;
       }
 
-      // If a smaller-context model rejects 24576 max_tokens, fall back to 16000 immediately
-      if (
-        response.status === 400 &&
-        maxTokens > 16000 &&
-        lastErrorText.toLowerCase().includes('max_tokens')
-      ) {
-        maxTokens = 16000;
-        continue;
+      // No provider can serve the requested parameter set: relax the contract instead of failing.
+      // A 404 here always means routing/parameters, never a missing model (the model id was ours).
+      const parameterRejection = isParameterRejection(response.status, lastErrorText);
+      if (parameterRejection) {
+        if (response.status === 400 && /max_tokens/i.test(lastErrorText) && maxTokens > 8000) {
+          maxTokens = Math.max(8000, Math.floor(maxTokens / 2));
+          continue;
+        }
+        if (requireParameters) {
+          requireParameters = false;
+          continue;
+        }
+        if (useResponseFormat) {
+          useResponseFormat = false;
+          continue;
+        }
       }
 
       const isRateLimit =
@@ -839,7 +861,7 @@ Your task is to generate ${requestedCount} high-rigor final exam preparation que
 CRITICAL REQUIREMENTS:
 1. Every question object in the "questions" array MUST include:
    - "questionText": Full, formal problem statement describing the scenario, given constraints, and what to calculate or choose. (NEVER leave empty or write 'Question prompt missing'!)
-   - "type": One of ${selectedTypes.map(t => `"${t}"`).join(', ')}.
+   - "type": EXACTLY one of ${selectedTypes.map(t => `"${t}"`).join(', ')}. This is a hard constraint, not a suggestion: a "numerical" (fill-in-the-blank) item is INVALID unless "numerical" is in that list, and an "mcq_single" item is INVALID unless "mcq_single" is in that list. Never invent other type names.
    - "topic": Topic or concept name.
    - "difficulty": "foundation" | "exam_level" | "challenging".
    - "options": Array of strings (for mcq_single, mcq_multi, true_false) or [] (for numerical, parametric).
@@ -934,9 +956,17 @@ Output STRICT JSON with keys "questions" (array of ${requestedCount} items) and 
   costBox.usd += Number(data.usage?.cost) || 0;
   const rawContent = data.choices?.[0]?.message?.content || '{"questions":[]}';
   const parsed = safeParseQuestionsJson(rawContent);
-  const usableQuestions = (Array.isArray(parsed.questions) ? parsed.questions : []).filter(
-    (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
+  // Enforce the requested types before anything downstream sees them: a model asked for MCQ-only
+  // regularly still emits fill-in-the-blank (`numerical`) items, which the student never wanted.
+  const typeFilter = enforceRequestedTypes(
+    (Array.isArray(parsed.questions) ? parsed.questions : []).filter(
+      (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
+    ),
+    selectedTypes
   );
+  const usableQuestions = typeFilter.kept;
+  const droppedForType = typeFilter.dropped.length;
+
   if (usableQuestions.length === 0) {
     // Empty chunk fallback: synthesize directly from course title rather than throwing a fatal error
     try {
@@ -959,9 +989,12 @@ Output STRICT JSON: {"questions": [...]}.`;
       costBox.usd += Number(fallbackResult.data.usage?.cost) || 0;
       const fallbackRaw = fallbackResult.data.choices?.[0]?.message?.content || '{"questions":[]}';
       const fallbackParsed = safeParseQuestionsJson(fallbackRaw);
-      const fallbackUsable = (Array.isArray(fallbackParsed.questions) ? fallbackParsed.questions : []).filter(
-        (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
-      );
+      const fallbackUsable = enforceRequestedTypes(
+        (Array.isArray(fallbackParsed.questions) ? fallbackParsed.questions : []).filter(
+          (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
+        ),
+        selectedTypes
+      ).kept;
       if (fallbackUsable.length > 0) {
         usableQuestions.push(...fallbackUsable);
       }
@@ -972,7 +1005,12 @@ Output STRICT JSON: {"questions": [...]}.`;
     // In-batch shortfall top-up: if the model stopped early or truncated before reaching requestedCount,
     // immediately generate the missing questions so the batch returns the exact requested count.
     try {
-      const missingCount = requestedCount - usableQuestions.length;
+      // Questions dropped for the wrong type are part of the deficit: the student asked for N
+      // items of the requested kinds, so a rejected fill-in-the-blank still needs replacing.
+      const missingCount = Math.max(
+        requestedCount - usableQuestions.length,
+        droppedForType > 0 ? Math.min(droppedForType, requestedCount) : 0
+      );
       const existingStems = usableQuestions
         .map((q, i) => `${i + 1}. ${String(q.questionText).slice(0, 110)}`)
         .join('\n');
@@ -991,9 +1029,12 @@ Output STRICT JSON: {"questions": [...]}.`;
       costBox.usd += Number(topUpResult.data.usage?.cost) || 0;
       const topUpRaw = topUpResult.data.choices?.[0]?.message?.content || '{"questions":[]}';
       const topUpParsed = safeParseQuestionsJson(topUpRaw);
-      const topUpUsable = (Array.isArray(topUpParsed.questions) ? topUpParsed.questions : []).filter(
-        (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
-      );
+      const topUpUsable = enforceRequestedTypes(
+        (Array.isArray(topUpParsed.questions) ? topUpParsed.questions : []).filter(
+          (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
+        ),
+        selectedTypes
+      ).kept;
       if (topUpUsable.length > 0) {
         usableQuestions.push(...topUpUsable);
       }

@@ -13,6 +13,8 @@
  */
 
 import { HttpError } from './guards';
+import { salvageJson } from './jsonSalvage';
+import { callOpenRouterJson } from './openrouterJson';
 
 export type ForgeKind =
   | 'slide_deck'
@@ -420,7 +422,17 @@ export async function runStudyForge(params: {
   req: ForgeRequest;
   ownKey?: string;
   chosenModel: string;
-}): Promise<{ artifact: ForgeArtifact; modelUsed: string; costUsd: number }> {
+}): Promise<{
+  artifact: ForgeArtifact;
+  modelUsed: string;
+  costUsd: number;
+  /** True when the model's JSON had to be repaired (fences, prose, or truncation). */
+  repaired?: boolean;
+  repairStrategy?: string;
+  /** True when the request had to relax its JSON contract to find a working provider. */
+  degraded?: boolean;
+  strictness?: string;
+}> {
   const { req, ownKey, chosenModel } = params;
   if (!ownKey) {
     throw new HttpError(
@@ -429,65 +441,40 @@ export async function runStudyForge(params: {
     );
   }
 
-  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${ownKey}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': 'https://practiceexam.pages.dev',
-      'X-Title': 'PracticeExam Study Forge'
-    },
-    body: JSON.stringify({
-      model: chosenModel,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: buildForgeSystemPrompt(req) },
-        { role: 'user', content: buildForgeUserPrompt(req) }
-      ],
-      temperature: 0.4,
-      max_tokens: 8000,
-      usage: { include: true },
-      provider: { require_parameters: true }
-    })
+  // Free and small models often reject `response_format` / `require_parameters`; the helper
+  // degrades the contract instead of failing the student's request outright.
+  const result = await callOpenRouterJson({
+    apiKey: ownKey,
+    model: chosenModel,
+    systemPrompt: buildForgeSystemPrompt(req),
+    userPrompt: buildForgeUserPrompt(req),
+    temperature: 0.4,
+    maxTokens: 8000,
+    appTitle: 'PracticeExam Study Forge'
   });
 
-  if (!response.ok) {
-    const errText = await response.text();
-    let message = errText.slice(0, 300);
-    try {
-      message = JSON.parse(errText)?.error?.message || message;
-    } catch {
-      /* keep slice */
-    }
-    throw new HttpError(
-      response.status === 401 || response.status === 403 ? 401 : 502,
-      `Study Forge failed (${response.status}): ${message}`
-    );
-  }
+  const raw = result.content || '';
+  const salvage = salvageJson<Record<string, unknown>>(raw);
 
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-    model?: string;
-    usage?: { cost?: number };
-  };
-
-  const raw = data.choices?.[0]?.message?.content || '';
-  const cleaned = raw
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
-    .replace(/```\s*$/i, '')
-    .trim();
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    throw new HttpError(502, 'The model returned malformed JSON for this study artefact.');
+  if (!salvage.value) {
+    // Distinguish "the model refused" from "the model was cut off", because the student's next
+    // action differs: rephrase vs. retry with a smaller artefact.
+    const trimmed = raw.trim();
+    const hint =
+      trimmed.length === 0
+        ? 'The model returned an empty response.'
+        : /^(I|Sorry|Unfortunately|As an AI)/i.test(trimmed)
+          ? 'The model replied with prose instead of data. Try again, or pick a different model.'
+          : 'The model response could not be read as JSON. Try again — this is usually a truncated reply.';
+    throw new HttpError(502, hint);
   }
 
   return {
-    artifact: validateForgeArtifact(req.kind, parsed),
-    modelUsed: data.model || chosenModel,
-    costUsd: Number(data.usage?.cost) || 0
+    artifact: validateForgeArtifact(req.kind, salvage.value),
+    modelUsed: result.modelUsed,
+    costUsd: result.costUsd,
+    // Surface a repair or a degraded contract so the caller can tell the student what happened.
+    ...(salvage.repaired ? { repaired: true, repairStrategy: salvage.strategy } : {}),
+    ...(result.degraded ? { degraded: true, strictness: result.strictness } : {})
   };
 }

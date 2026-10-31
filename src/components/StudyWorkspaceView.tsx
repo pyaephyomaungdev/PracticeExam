@@ -232,68 +232,86 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      {/* Toolbar */}
-      <div className="px-4 sm:px-6 py-3 border-b border-[#D4D4D8] flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white">
-        <div className="flex flex-wrap items-center gap-1.5 font-mono-code text-[11px]">
-          {[{ topic: 'all', cards }, ...topics].slice(0, 6).map((t) => {
-            const key = t.topic;
-            const active = topicFilter === key;
-            const count = 'cards' in t && Array.isArray((t as any).cards) ? (t as any).cards.length : (t as any).cards;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => {
-                  setTopicFilter(key);
-                  setPosition(0);
-                  setFlipped(false);
-                }}
-                className={`px-2 py-1 border font-bold cursor-pointer max-w-[170px] truncate ${active
-                  ? 'bg-[#18181B] text-white border-[#18181B]'
-                  : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
-                  }`}
-              >
-                {key === 'all' ? 'All' : key} ({count})
-              </button>
-            );
-          })}
-        </div>
+      {/* Toolbar — on phones the topic chips become one scrollable row and the action buttons
+          drop to icons, so the card and its controls stay above the fold. */}
+      <div className="px-3 sm:px-6 py-2 sm:py-3 border-b border-[#D4D4D8] shrink-0 bg-white">
+        <div className="flex items-center justify-between gap-2">
+          <div className="-mx-1 px-1 flex-1 min-w-0 overflow-x-auto">
+            <div className="flex items-center gap-1.5 font-mono-code text-[11px] w-max">
+              {[{ topic: 'all', cards }, ...topics].slice(0, 6).map((t) => {
+                const key = t.topic;
+                const active = topicFilter === key;
+                const count =
+                  'cards' in t && Array.isArray((t as any).cards)
+                    ? (t as any).cards.length
+                    : (t as any).cards;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      setTopicFilter(key);
+                      setPosition(0);
+                      setFlipped(false);
+                    }}
+                    className={`shrink-0 px-2.5 py-1.5 border font-bold cursor-pointer max-w-[170px] truncate ${
+                      active
+                        ? 'bg-[#18181B] text-white border-[#18181B]'
+                        : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
+                    }`}
+                  >
+                    {key === 'all' ? 'All' : key} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={shuffle}
-            className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
-          >
-            <Shuffle className="w-3 h-3" /> Shuffle
-          </button>
-          <button
-            type="button"
-            onClick={reset}
-            className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3" /> Reset
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              downloadTextFile(
-                `${bankTitle.replace(/[^\w-]+/g, '-')}-flashcards.tsv`,
-                flashcardsToAnkiTsv(cards)
-              )
-            }
-            className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
-          >
-            <Download className="w-3 h-3" /> Anki
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={shuffle}
+              aria-label="Shuffle cards"
+              title="Shuffle cards"
+              className="h-8 px-2 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
+            >
+              <Shuffle className="w-3 h-3" />
+              <span className="hidden sm:inline">Shuffle</span>
+            </button>
+            <button
+              type="button"
+              onClick={reset}
+              aria-label="Reset progress"
+              title="Reset progress"
+              className="h-8 px-2 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadTextFile(
+                  `${bankTitle.replace(/[^\w-]+/g, '-')}-flashcards.tsv`,
+                  flashcardsToAnkiTsv(cards)
+                )
+              }
+              aria-label="Export flashcards to Anki"
+              title="Export flashcards to Anki"
+              className="h-8 px-2 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3 h-3" />
+              <span className="hidden sm:inline">Anki</span>
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Card stage */}
-      <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-4 sm:p-8 gap-4">
+      <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-3 sm:p-8 gap-3 sm:gap-4 overflow-y-auto">
         {current && (
           <>
-            <div className="w-full max-w-xl flex items-center justify-between font-mono-code text-[10px] text-[#71717A]">
+            <div className="w-full max-w-xl flex items-center justify-between font-mono-code text-[10px] text-[#71717A] shrink-0">
               <span className="px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold uppercase truncate max-w-[60%]">
                 {current.topic}
               </span>
@@ -303,12 +321,12 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
             </div>
 
             {/* The flip card itself: two faces on a shared 3D axis. */}
-            <div className="w-full max-w-xl [perspective:1600px]">
+            <div className="w-full max-w-xl [perspective:1600px] shrink-0">
               <button
                 type="button"
                 onClick={() => setFlipped((f) => !f)}
                 aria-label={flipped ? 'Show the prompt again' : 'Flip to reveal the answer'}
-                className="relative block w-full h-[300px] sm:h-[340px] cursor-pointer text-left [transform-style:preserve-3d] transition-transform duration-500 ease-out motion-reduce:transition-none"
+                className="relative block w-full h-[min(52vh,340px)] min-h-[220px] cursor-pointer text-left [transform-style:preserve-3d] transition-transform duration-500 ease-out motion-reduce:transition-none"
                 style={{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}
               >
                 {/* Front — prompt */}
@@ -348,30 +366,34 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
               </button>
             </div>
 
-            {/* Controls */}
-            <div className="w-full max-w-xl flex items-center justify-between gap-2">
+            {/* Controls — 44px tall on touch so they are easy to hit with a thumb. */}
+            <div className="w-full max-w-xl flex items-center justify-between gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => goTo(position - 1)}
-                className="px-3 py-2 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1 cursor-pointer"
+                aria-label="Previous card"
+                className="h-11 lg:h-9 px-3 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1 cursor-pointer shrink-0"
               >
-                <ChevronLeft className="w-3.5 h-3.5" /> Back
+                <ChevronLeft className="w-4 h-4" />
+                <span className="hidden sm:inline">Back</span>
               </button>
 
               <button
                 type="button"
                 onClick={markKnown}
-                className="flex-1 px-3 py-2 bg-[#15803D] hover:bg-[#166534] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 h-11 lg:h-9 px-3 bg-[#15803D] hover:bg-[#166534] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Check className="w-3.5 h-3.5" /> I knew this
+                <Check className="w-4 h-4" /> I knew this
               </button>
 
               <button
                 type="button"
                 onClick={() => goTo(position + 1)}
-                className="px-3 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold flex items-center gap-1 cursor-pointer"
+                aria-label="Next card"
+                className="h-11 lg:h-9 px-3 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
               >
-                Next <ChevronRight className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Next</span>
+                <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </>
@@ -396,6 +418,7 @@ const GeneratedPane: React.FC<{
 }> = ({ kind, bankId, bankTitle, subject, questions, emptyHint, buttonLabel }) => {
   const navigate = useNavigate();
   const [artifact, setArtifact] = useState<ForgeArtifact | null>(null);
+  const [repairNotice, setRepairNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
@@ -432,6 +455,8 @@ const GeneratedPane: React.FC<{
       const { ok, data, error: err } = await safeFetchJson<{
         artifact?: ForgeArtifact;
         costUsd?: number;
+        repaired?: boolean;
+        repairStrategy?: string;
       }>('/api/study-forge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
@@ -455,6 +480,12 @@ const GeneratedPane: React.FC<{
       });
       if (!ok || !data?.artifact) throw new Error(err || 'The model returned nothing usable.');
       setArtifact(data.artifact);
+      // A salvaged reply is usually truncated, so the artefact may be missing its tail.
+      setRepairNotice(
+        data.repaired && data.repairStrategy === 'truncated'
+          ? 'The model stopped early, so this may be incomplete. Regenerate for the full version.'
+          : null
+      );
 
       if (data.costUsd && data.costUsd > 0) {
         const bank = await db.questionBanks.get(bankId);
@@ -538,6 +569,13 @@ const GeneratedPane: React.FC<{
               Generates from the {usable.length} questions in this bank. Nothing is generated
               until you press the button, so no tokens are spent by opening this page.
             </p>
+          )}
+
+          {repairNotice && (
+            <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] text-[11px] text-[#18181B] leading-relaxed flex items-start gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
+              <span>{repairNotice}</span>
+            </div>
           )}
 
           {artifact && <ForgeArtifactView artifact={artifact} />}
@@ -783,12 +821,12 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                       key={t.id}
                       type="button"
                       onClick={() => setTool(t.id)}
-                      className={`shrink-0 px-2 py-1.5 border font-mono-code text-[10px] font-bold flex items-center gap-1 cursor-pointer ${active
+                      className={`shrink-0 h-11 px-2.5 border font-mono-code text-[10px] font-bold flex items-center gap-1 cursor-pointer ${active
                         ? 'bg-[#18181B] text-white border-[#18181B]'
                         : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
                         }`}
                     >
-                      <Icon className="w-3 h-3" /> {t.label}
+                      <Icon className="w-3.5 h-3.5" /> {t.label}
                     </button>
                   );
                 })}

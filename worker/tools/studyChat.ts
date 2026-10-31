@@ -249,6 +249,20 @@ export async function runStudyChat(params: {
     } catch {
       /* keep the raw slice */
     }
+    // Free models are often unavailable (no provider online, or the model was retired). Say so
+    // plainly instead of surfacing OpenRouter's routing jargon.
+    if (response.status === 404 || /no endpoints found/i.test(message)) {
+      throw new HttpError(
+        502,
+        'That model is not available right now. Pick a different one from the Model menu.'
+      );
+    }
+    if (response.status === 429) {
+      throw new HttpError(
+        429,
+        'The model is rate-limited right now. Wait a moment, or pick a different model.'
+      );
+    }
     throw new HttpError(
       response.status === 401 || response.status === 403 ? 401 : 502,
       `Study Chat failed (${response.status}): ${message}`

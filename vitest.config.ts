@@ -9,6 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'worker/**/*.test.ts']
+    // `.tsx` is included so React components can be render-tested with renderToStaticMarkup.
+    include: ['src/**/*.test.{ts,tsx}', 'worker/**/*.test.{ts,tsx}']
   }
 });

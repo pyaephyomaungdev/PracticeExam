@@ -14,7 +14,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { ModelPicker } from './ui/ModelPicker';
 import { MathText } from './MathText';
 import { getDecryptedOpenRouterApiKey, db } from '../db/database';
-import { safeFetchJson } from '../lib/utils';
+import { safeFetchJson, cn } from '../lib/utils';
 import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
 import type { InstantiatedExamItem } from '../db/database';
 import { normalizeSolutionSteps } from '../lib/parametricEngine';
@@ -249,7 +249,15 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     ];
 
   return (
-    <div className="flex flex-col h-full bg-white">
+    <div
+      className={cn(
+        'flex flex-col h-full bg-white',
+        // In the exam it is a right-hand column on desktop and a stacked block on mobile, so the
+        // border follows the layout instead of being supplied by the parent (which lost it once).
+        // Embedded mode gets no border: the host page already frames the panel.
+        !hideHeader && 'border-[#18181B] border-t lg:border-t-0 lg:border-l'
+      )}
+    >
       {/* Header — omitted when the host page already shows a section title. */}
       {!hideHeader && (
       <div className="px-3 py-2.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-2 shrink-0">

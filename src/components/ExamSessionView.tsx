@@ -1438,7 +1438,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           />
         )}
         {chatOpen && session.mode === 'practice' && (
-          <div className="w-full lg:w-[360px] shrink-0 flex flex-col lg:min-h-0 border-t lg:border-t-0 border-[#18181B] max-h-[70vh] lg:max-h-none">
+          <div className="w-full lg:w-[360px] shrink-0 flex flex-col lg:min-h-0 max-h-[70vh] lg:max-h-none">
             <StudyChatPanel
               item={items[currentIndex] ?? null}
               bankId={session.bankId}

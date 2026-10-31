@@ -1425,6 +1425,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             continue;
           }
 
+          // The student asked for specific types. Normalization can also *change* a type (e.g. a
+          // malformed "numerical" item with options becomes "mcq_single"), so re-check the final
+          // type rather than trusting the model's label.
+          if (selectedTypes.length > 0 && !selectedTypes.includes(norm.type)) {
+            droppedCount++;
+            continue;
+          }
+
           const stemKey = normalizeStemKey(norm.questionText);
           if (seenStemKeys.has(stemKey)) {
             continue;
@@ -3125,7 +3133,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <div className="p-2.5 bg-[#FEF3C7] border border-[#D97706] text-[#92400E] text-xs flex items-start gap-2">
                           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706]" />
                           <div className="space-y-0.5">
-                            <span className="font-bold">Sub-agent သုံးရန် Settings တွင် OpenRouter Key ထည့်ပါ</span>
+                            <span className="font-bold">Sub-agents need your own OpenRouter key</span>
                             <p className="text-[11px] text-[#B45309] leading-relaxed">
                               Sub-agents (Research, Vision, Translation) require your own OpenRouter API key. Please enter your key in Settings (⚙️), or switch to <strong>Single Model</strong> mode to use the shared proxy.
                             </p>

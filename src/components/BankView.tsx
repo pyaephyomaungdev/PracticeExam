@@ -353,7 +353,8 @@ export const BankView: React.FC<BankViewProps> = ({
         </p>
         {currentBank.actualCostUsd !== undefined && (
           <p className="text-xs text-[#52525B] font-mono-code">
-            ခန့်မှန်း ${(currentBank.estimatedCostUsd ?? 0).toFixed(4)} · အမှန်တကယ် ${currentBank.actualCostUsd.toFixed(4)} (OpenRouter)
+            Estimated ${(currentBank.estimatedCostUsd ?? 0).toFixed(4)} · Actual{' '}
+            ${currentBank.actualCostUsd.toFixed(4)} (OpenRouter)
           </p>
         )}
         {currentBank.description && (
