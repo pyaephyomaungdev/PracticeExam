@@ -11,6 +11,22 @@
  * instead of clipping it.
  */
 
+import { formatMathForSvg } from '../tools/diagramGenerator';
+
+/**
+ * Transliterates any LaTeX in a label to Unicode so an SVG <text> element can display it.
+ *
+ * Kept local to the layout module so it can be unit-tested without pulling in React.
+ */
+export function formatMindMapLabel(raw: string): string {
+  const text = String(raw ?? '');
+  return text
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, math) => ` ${formatMathForSvg(math)} `)
+    .replace(/\$([^$\n]+?)\$/g, (_, math) => ` ${formatMathForSvg(math)} `)
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export interface LayoutNodeInput {
   id: string;
   label: string;
@@ -223,7 +239,10 @@ export function layoutMindMap(
   const boxes = new Map<string, { lines: string[]; width: number; height: number; depth: number }>();
   for (const node of nodes) {
     const d = depth.get(node.id) ?? 0;
-    const lines = wrapLabel(node.label, charsFor(d));
+    // LaTeX is transliterated to Unicode first: an SVG <text> element cannot render KaTeX, and
+    // measuring the raw `$\\frac{...}{...}$` string would also over-size the box.
+    const plain = formatMindMapLabel(node.label);
+    const lines = wrapLabel(plain, charsFor(d));
     const fontSize = fontSizeFor(d);
     const textWidth = Math.max(...lines.map((l) => estimateTextWidth(l, fontSize)), 40);
     const width = Math.min(

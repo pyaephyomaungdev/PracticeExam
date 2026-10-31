@@ -21,12 +21,147 @@ export function fixDoubleEscapes(text: string): string {
 }
 
 /**
- * Normalizes prose containing inline math so KaTeX renders all formulas cleanly:
- * - Converts \(...\) -> $...$ and \[...\] -> $$...$$
- * - Fixes double-escaped LaTeX macros (\\frac -> \frac)
- * - Converts plain-text sqrt(...) outside $...$ into $\sqrt{...}$
- * - Wraps bare LaTeX macros (\frac{a}{b}, \sqrt{x}, \infty, etc.) outside $...$ into $...$
+ * Finds spans of bare LaTeX in prose and returns them as [start, end) index pairs.
+ *
+ * Models frequently emit math *without* delimiters — `[4, 9) \cup (9, \infty)`,
+ * `\text{AROC} = \frac{f(x_2)-f(x_1)}{x_2-x_1}` — which KaTeX never sees because there is no
+ * `$...$`.
+ *
+ * Strategy: find every run of "math characters" that contains at least one `/\\command` or a
+ * comparison symbol. A run is delimited by prose (words of 2+ letters), so an interval such as
+ * `[4, 9) \cup (9, \infty)` is captured whole while a following sentence is not.
  */
+function findBareMathRuns(text: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+
+  /**
+   * A math run: characters from the math alphabet, where a space is allowed only if the token
+   * after it is not an English word. Written as an explicit scan because a single regex cannot
+   * express "no prose word here".
+   */
+  const MATH_CHARS = /[0-9A-Za-z\\{}()[\]^_+\-*/=<>|.,:;&%!~'’]/;
+  const nextTokenIsProse = (s: string, at: number): boolean => {
+    const rest = s.slice(at);
+    const m = /^ +([A-Za-z]+)/.exec(rest);
+    if (!m) return false;
+    const word = m[1];
+    if (MATH_WORDS.has(word.toLowerCase())) return false;
+    // Two or more letters is normally a word — but a short run that is followed by an operator,
+    // a digit, or `}` is a product of variables (`ky`, `ab`), not prose.
+    if (word.length > 2) return true;
+    const afterWord = rest.slice(m[0].length);
+    if (/^\s*[=+\-*/^)}[\],;]/.test(afterWord) || /^\s*\d/.test(afterWord)) return false;
+    return word.length >= 2;
+  };
+
+  let i = 0;
+  while (i < text.length) {
+    if (!MATH_CHARS.test(text[i])) {
+      i += 1;
+      continue;
+    }
+
+    // Extend the candidate run.
+    let j = i;
+    let sawCommand = false;
+    let sawComparison = false;
+
+    while (j < text.length) {
+      const ch = text[j];
+      if (ch === '\u0002') break; // masked existing math
+      if (ch === '{') {
+        // Consume a balanced group wholesale.
+        let depth = 0;
+        let k = j;
+        for (; k < text.length; k++) {
+          if (text[k] === '{') depth += 1;
+          else if (text[k] === '}') {
+            depth -= 1;
+            if (depth === 0) {
+              k += 1;
+              break;
+            }
+          }
+        }
+        j = k;
+        continue;
+      }
+      if (MATH_CHARS.test(ch)) {
+        if (ch === '\\') sawCommand = true;
+        if (/[=<>]/.test(ch)) sawComparison = true;
+        j += 1;
+        continue;
+      }
+      if (ch === ' ') {
+        if (nextTokenIsProse(text, j)) break;
+        j += 1;
+        continue;
+      }
+      break;
+    }
+
+    // A sentence-ending period is punctuation, not part of the expression. It is only a decimal
+    // point when a digit follows it (`9.5`), so a period at the very end is always stripped.
+    while (j > i && (text[j - 1] === '.' || /[\s,;:]/.test(text[j - 1]))) {
+      if (text[j - 1] === '.' && /[0-9]/.test(text[j] ?? '')) break;
+      j -= 1;
+    }
+
+    // Trim a leading prose word: `The domain excludes x = 9` must become `x = 9`, not
+    // `excludes x = 9`. A run that starts inside a sentence is anchored to its first operand.
+    while (i < j) {
+      const rest = text.slice(i, j);
+      const leadingWord = /^([A-Za-z]{2,})(?=\s)/.exec(rest);
+      if (!leadingWord) break;
+      if (MATH_WORDS.has(leadingWord[1].toLowerCase())) break;
+      i += leadingWord[0].length;
+      while (i < j && text[i] === ' ') i += 1;
+    }
+
+    if (j > i && (sawCommand || sawComparison)) {
+      spans.push([i, j]);
+      i = j;
+    } else {
+      i += 1;
+    }
+  }
+
+  return spans;
+}
+
+/**
+ * Wraps bare LaTeX runs in `$...$` so KaTeX renders them.
+ *
+ * This is the fix for equations showing as literal `\frac{...}` / `\cup` / `\neq` text: the model
+ * omitted the delimiters, so the renderer treated the commands as prose.
+ */
+export function wrapBareLatex(text: string): string {
+  const source = String(text ?? '');
+  if (!source) return source;
+
+  // Mask existing `$...$` / `$$...$$` so they are never wrapped a second time.
+  const existing: string[] = [];
+  const masked = source.replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+?\$/g, (m) => {
+    existing.push(m);
+    return `\u0002${existing.length - 1}\u0002`;
+  });
+
+  const spans = findBareMathRuns(masked);
+  if (spans.length === 0) {
+    return masked.replace(/\u0002(\d+)\u0002/g, (_, i) => existing[Number(i)]);
+  }
+
+  let out = '';
+  let cursor = 0;
+  for (const [start, end] of spans) {
+    out += masked.slice(cursor, start);
+    out += `$${masked.slice(start, end)}$`;
+    cursor = end;
+  }
+  out += masked.slice(cursor);
+
+  return out.replace(/\u0002(\d+)\u0002/g, (_, i) => existing[Number(i)]);
+}
 export function normalizeInlineMath(raw: unknown): string {
   if (typeof raw !== 'string' || !raw) return '';
   let text = fixDoubleEscapes(raw);
@@ -57,9 +192,11 @@ export function normalizeInlineMath(raw: unknown): string {
       (m) => `$${m}$`
     );
 
-  return processed.replace(/\u0002(\d+)\u0002/g, (_, idx) => mathSegments[Number(idx)]);
+  return processed.replace(/\u0002(\d+)\u0002/g, (_, idx) => {
+    // Restored `$...$` segments; bare LaTeX around them is wrapped in a second pass below.
+    return mathSegments[Number(idx)];
+  });
 }
-
 function stripDelimiters(expr: string): string {
   let out = expr.trim();
   const pairs: Array<[string, string]> = [

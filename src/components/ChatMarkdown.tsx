@@ -1,5 +1,6 @@
 import React from 'react';
 import { MathText } from './MathText';
+import { CopyButton } from './CopyButton';
 import {
   parseInlineSpans,
   parseMarkdownBlocks,
@@ -114,12 +115,17 @@ export const ChatMarkdown: React.FC<{ text: string; className?: string; compact?
             );
           case 'code':
             return (
-              <pre
-                key={i}
-                className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8] font-mono-code text-[11.5px] leading-relaxed overflow-x-auto"
-              >
-                <code>{block.code}</code>
-              </pre>
+              <div key={i} className="border border-[#D4D4D8] bg-[#F4F4F6]">
+                <div className="flex items-center justify-between px-2 py-1 border-b border-[#D4D4D8]">
+                  <span className="font-mono-code text-[9px] font-bold text-[#71717A] uppercase">
+                    {block.language || 'code'}
+                  </span>
+                  <CopyButton text={block.code} label="Copy" title="Copy this code" />
+                </div>
+                <pre className="p-2.5 font-mono-code text-[11.5px] leading-relaxed overflow-x-auto">
+                  <code>{block.code}</code>
+                </pre>
+              </div>
             );
           case 'quote':
             return (

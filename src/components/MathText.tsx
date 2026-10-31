@@ -2,7 +2,7 @@ import React from 'react';
 import katex from 'katex';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { pickLang, useDisplayLang } from '../lib/lang';
-import { fixDoubleEscapes, normalizeInlineMath, sanitizeFormula } from '../lib/mathSanitize';
+import { fixDoubleEscapes, normalizeInlineMath, sanitizeFormula, wrapBareLatex } from '../lib/mathSanitize';
 
 interface MathTextProps {
   text: string;
@@ -12,7 +12,12 @@ interface MathTextProps {
 
 export const MathText: React.FC<MathTextProps> = ({ text: rawText, className = '', block = false }) => {
   const lang = useDisplayLang();
-  const normalizedRaw = block ? fixDoubleEscapes(String(rawText ?? '')) : normalizeInlineMath(String(rawText ?? ''));
+  // `wrapBareLatex` runs on the raw string first: models often omit the `$...$` delimiters, which
+  // left `\frac{...}` / `\cup` / `\neq` showing as literal text. Wrapping before the language split
+  // keeps the masked segments intact.
+  const base = block ? fixDoubleEscapes(String(rawText ?? '')) : String(rawText ?? '');
+  const withMath = wrapBareLatex(base);
+  const normalizedRaw = block ? withMath : normalizeInlineMath(withMath);
   const text = block ? normalizedRaw : pickLang(normalizedRaw, lang);
   if (!text) return null;
 

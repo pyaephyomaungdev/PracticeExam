@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTree, layoutMindMap, wrapLabel } from './mindMapLayout';
+import { buildTree, formatMindMapLabel, layoutMindMap, wrapLabel } from './mindMapLayout';
 
 const tree = (count: number) => {
   const nodes = [{ id: 'root', label: 'Root topic', level: 0 }];
@@ -232,5 +232,83 @@ describe('layoutMindMap', () => {
   it('handles an empty map without throwing', () => {
     expect(() => layoutMindMap([], [])).not.toThrow();
     expect(layoutMindMap([], []).nodes).toHaveLength(0);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* LaTeX in labels                                                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The reported bug: mind-map nodes showed raw `$\frac{\sqrt{A}}{B}$` because an SVG <text>
+ * element cannot render KaTeX. Labels are now transliterated to Unicode before layout.
+ */
+describe('formatMindMapLabel', () => {
+  it('converts an inline fraction, including a nested square root', () => {
+    expect(formatMindMapLabel('Rational-Radical: $\\frac{\\sqrt{A}}{B}$')).toBe(
+      'Rational-Radical: (√(A))/(B)'
+    );
+  });
+
+  it('converts a not-equal symbol', () => {
+    expect(formatMindMapLabel('Rational Functions $\\ne 0$')).toContain('≠');
+    expect(formatMindMapLabel('Rational Functions $\\ne 0$')).not.toContain('$');
+  });
+
+  it('converts function composition', () => {
+    const out = formatMindMapLabel('Domain of Composite Functions $(f \\circ g)(x)$');
+    expect(out).toContain('∘');
+    expect(out).not.toContain('\\circ');
+  });
+
+  it('converts the average rate of change formula', () => {
+    const out = formatMindMapLabel('$\\frac{f(x_2) - f(x_1)}{x_2 - x_1}$');
+    expect(out).toContain('/');
+    expect(out).toContain('x');
+    expect(out).not.toContain('\\frac');
+  });
+
+  it('converts set notation', () => {
+    expect(formatMindMapLabel('Domain $\\mathbb{R} \\setminus \\{9\\}$')).toContain('∖');
+  });
+
+  it('leaves plain prose untouched', () => {
+    expect(formatMindMapLabel('Sequences and Series')).toBe('Sequences and Series');
+  });
+
+  it('keeps dollars out of the output for every construct', () => {
+    const samples = [
+      '$\\sqrt{x}$',
+      '$x^2$',
+      '$\\frac{a}{b}$',
+      '$\\le 5$',
+      '$\\infty$',
+      '$\\alpha \\beta \\theta$',
+      '$$x = 1$$'
+    ];
+    for (const s of samples) {
+      expect(formatMindMapLabel(s), s).not.toContain('$');
+    }
+  });
+
+  it('never throws on malformed math', () => {
+    expect(() => formatMindMapLabel('$unclosed')).not.toThrow();
+    expect(() => formatMindMapLabel('$\\frac{}{}$')).not.toThrow();
+  });
+});
+
+describe('layout uses the transliterated label', () => {
+  it('measures the converted text, not the raw LaTeX', () => {
+    const layout = layoutMindMap(
+      [
+        { id: 'r', label: 'Root', level: 0 },
+        { id: 'a', label: '$\\frac{\\sqrt{A}}{B}$', level: 1 }
+      ],
+      [{ from: 'r', to: 'a' }]
+    );
+    const node = layout.nodes.find((n) => n.id === 'a')!;
+    expect(node.lines.join(' ')).toContain('√');
+    expect(node.lines.join(' ')).not.toContain('$');
+    expect(node.lines.join(' ')).not.toContain('\\frac');
   });
 });

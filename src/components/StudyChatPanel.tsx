@@ -10,12 +10,14 @@ import {
   Settings as SettingsIcon,
   Plus,
   PanelLeft,
-  Square
+  Square,
+  RotateCcw
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ModelPicker } from './ui/ModelPicker';
 import { ChatMarkdown } from './ChatMarkdown';
+import { CopyButton } from './CopyButton';
 import { getDecryptedOpenRouterApiKey, db } from '../db/database';
 import { cn } from '../lib/utils';
 import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
@@ -615,17 +617,41 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                       : 'bg-[#F4F4F6] border-[#D4D4D8]'
                 )}
               >
-                <div
-                  className={cn(
-                    'font-mono-code text-[9px] font-bold mb-1',
-                    entry.role === 'user'
-                      ? 'text-[#BE185D]'
-                      : entry.error
-                        ? 'text-[#B91C1C]'
-                        : 'text-[#52525B]'
+                <div className="flex items-start justify-between gap-2 mb-1">
+                  <div
+                    className={cn(
+                      'font-mono-code text-[9px] font-bold',
+                      entry.role === 'user'
+                        ? 'text-[#BE185D]'
+                        : entry.error
+                          ? 'text-[#B91C1C]'
+                          : 'text-[#52525B]'
+                    )}
+                  >
+                    {entry.role === 'user' ? 'YOU' : entry.error ? 'ERROR' : 'TUTOR'}
+                  </div>
+
+                  {!isPending && entry.content.trim() && (
+                    <div className="flex items-center gap-2">
+                      <CopyButton
+                        text={entry.content}
+                        title={
+                          entry.role === 'assistant' ? 'Copy this answer' : 'Copy your message'
+                        }
+                      />
+                      {entry.role === 'assistant' && !isStreaming && (
+                        <button
+                          type="button"
+                          onClick={() => void handleSend(entry.content)}
+                          disabled={isStreaming}
+                          title="Ask the tutor to redo this answer"
+                          className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                   )}
-                >
-                  {entry.role === 'user' ? 'YOU' : entry.error ? 'ERROR' : 'TUTOR'}
                 </div>
 
                 {isPending ? (

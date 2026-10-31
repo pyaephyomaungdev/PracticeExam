@@ -6,15 +6,27 @@ import { MathText } from '../components/MathText';
 /**
  * Converts LaTeX expressions into clean, legible Unicode mathematical typography for SVG <text> elements.
  * E.g., "$h(x) = \frac{1000 - x^3}{x^2}$" -> "h(x) = (1000 - x³)/x²"
+ *
+ * Braces are matched by depth rather than with a regex: real content contains nested groups such as
+ * `\frac{\sqrt{A}}{B}`, which a `\{([^{}]+)\}` pattern silently leaves half-converted.
  */
 export function formatMathForSvg(raw: string | undefined): string {
   if (!raw) return '';
   let s = String(raw).trim();
   // Strip enclosing $ or $$
   s = s.replace(/^\$+|\$+$/g, '').trim();
-  // Convert fractions: \frac{a}{b} -> (a)/(b)
-  s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)');
-  s = s.replace(/\\frac\s*([a-zA-Z0-9])\s*([a-zA-Z0-9])/g, '$1/$2');
+
+  // Resolve \frac{...}{...} and \sqrt{...} innermost-first, so nesting works.
+  for (let guard = 0; guard < 12; guard++) {
+    const before = s;
+    s = replaceCommandWithOneArg(s, 'sqrt', (arg) => `√(${arg})`);
+    s = replaceCommandWithTwoArgs(s, 'frac', (num, den) => `(${num})/(${den})`);
+    s = replaceCommandWithOneArg(s, 'text', (arg) => arg);
+    s = replaceCommandWithOneArg(s, 'mathrm', (arg) => arg);
+    s = replaceCommandWithOneArg(s, 'mathbf', (arg) => arg);
+    if (s === before) break;
+  }
+
   // Convert superscripts: ^2 -> ², ^3 -> ³, etc.
   const superscripts: Record<string, string> = {
     '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
@@ -26,24 +38,148 @@ export function formatMathForSvg(raw: string | undefined): string {
   s = s.replace(/\^\{([0-9+\-=()nxt]+)\}/g, (_, chs) =>
     chs.split('').map((c: string) => superscripts[c] || c).join('')
   );
+  // Subscripts: x_2 -> x₂
+  const subscripts: Record<string, string> = {
+    '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+    '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+    'n': 'ₙ', 'i': 'ᵢ', 'j': 'ⱼ', 'k': 'ₖ', 'm': 'ₘ', 't': 'ₜ'
+  };
+  s = s.replace(/_\{?([0-9nijkmt])\}?/g, (_, ch) => subscripts[ch] || `_${ch}`);
   // Common math symbols
   s = s.replace(/\\le\b|\\leq\b/g, '≤')
        .replace(/\\ge\b|\\geq\b/g, '≥')
-       .replace(/\\neq\b/g, '≠')
+       .replace(/\\neq\b|\\ne\b/g, '≠')
        .replace(/\\approx\b/g, '≈')
        .replace(/\\times\b/g, '×')
        .replace(/\\cdot\b/g, '·')
        .replace(/\\pm\b/g, '±')
        .replace(/\\infty\b/g, '∞')
+       // Set and relation symbols that appear in algebra topics.
+       .replace(/\\setminus\b/g, '∖')
+       .replace(/\\cup\b/g, '∪')
+       .replace(/\\cap\b/g, '∩')
+       .replace(/\\in\b/g, '∈')
+       .replace(/\\notin\b/g, '∉')
+       .replace(/\\subset\b/g, '⊂')
+       .replace(/\\subseteq\b/g, '⊆')
+       .replace(/\\forall\b/g, '∀')
+       .replace(/\\exists\b/g, '∃')
+       .replace(/\\to\b/g, '→')
+       .replace(/\\rightarrow\b/g, '→')
+       .replace(/\\Rightarrow\b/g, '⇒')
+       .replace(/\\implies\b/g, '⇒')
+       .replace(/\\iff\b/g, '⇔')
+       .replace(/\\circ\b/g, '∘')
+       .replace(/\\degree\b/g, '°')
+       // Greek letters beyond alpha/beta/theta.
+       .replace(/\\lambda\b/g, 'λ')
+       .replace(/\\mu\b/g, 'μ')
+       .replace(/\\sigma\b/g, 'σ')
+       .replace(/\\omega\b/g, 'ω')
+       .replace(/\\Delta\b/g, 'Δ')
+       .replace(/\\Sigma\b/g, 'Σ')
        .replace(/\\alpha\b/g, 'α')
        .replace(/\\beta\b/g, 'β')
        .replace(/\\theta\b/g, 'θ')
        .replace(/\\pi\b/g, 'π')
        .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
-       .replace(/\\text\{([^}]+)\}/g, '$1');
+       .replace(/\\text\{([^}]+)\}/g, '$1')
+       .replace(/\\mathrm\{([^}]+)\}/g, '$1')
+       .replace(/\\left|\\right/g, '');
   // Strip any remaining backslashes
   s = s.replace(/\\/g, '');
   return s.trim();
+}
+
+/** Reads a balanced `{...}` group starting at `start` (which must be `{`). Returns [content, endIndex]. */
+function readBraceGroup(
+  text: string,
+  start: number
+): [content: string, end: number] | null {
+  if (text[start] !== '{') return null;
+  let depth = 0;
+  for (let i = start; i < text.length; i++) {
+    if (text[i] === '{') depth++;
+    else if (text[i] === '}') {
+      depth--;
+      if (depth === 0) return [text.slice(start + 1, i), i + 1];
+    }
+  }
+  return null;
+}
+
+/**
+ * Replaces `\<command>{arg}` with the result of `render(arg)`.
+ *
+ * Only the single outermost occurrence is replaced per call so a loop can resolve nested groups
+ * innermost-first; regex cannot do this reliably because braces nest.
+ */
+function replaceCommandWithOneArg(
+  text: string,
+  command: string,
+  render: (arg: string) => string
+): string {
+  const needle = `\\${command}`;
+  let searchFrom = 0;
+
+  for (;;) {
+    const at = text.indexOf(needle, searchFrom);
+    if (at === -1) return text;
+
+    let cursor = at + needle.length;
+    while (text[cursor] === ' ') cursor += 1;
+    const group = readBraceGroup(text, cursor);
+    if (!group) {
+      // Not a braced argument (e.g. bare `\sqrt2`); skip this occurrence.
+      searchFrom = at + needle.length;
+      continue;
+    }
+    // Skip if a nested instance of the same command starts inside this group.
+    const inner = text.slice(cursor + 1, group[1] - 1);
+    if (inner.includes(needle)) {
+      searchFrom = at + needle.length;
+      continue;
+    }
+    return `${text.slice(0, at)}${render(inner)}${text.slice(group[1])}`;
+  }
+}
+
+/** Replaces `\<command>{a}{b}` with the result of `render(a, b)`. */
+function replaceCommandWithTwoArgs(
+  text: string,
+  command: string,
+  render: (a: string, b: string) => string
+): string {
+  const needle = `\\${command}`;
+  let searchFrom = 0;
+
+  for (;;) {
+    const at = text.indexOf(needle, searchFrom);
+    if (at === -1) return text;
+
+    let cursor = at + needle.length;
+    while (text[cursor] === ' ') cursor += 1;
+    const first = readBraceGroup(text, cursor);
+    if (!first) {
+      searchFrom = at + needle.length;
+      continue;
+    }
+    let secondStart = first[1];
+    while (text[secondStart] === ' ') secondStart += 1;
+    const second = readBraceGroup(text, secondStart);
+    if (!second) {
+      searchFrom = at + needle.length;
+      continue;
+    }
+    const innerA = text.slice(cursor + 1, first[1] - 1);
+    const innerB = text.slice(secondStart + 1, second[1] - 1);
+    // Skip if this occurrence still contains the command (handled by the outer loop).
+    if (innerA.includes(needle) || innerB.includes(needle)) {
+      searchFrom = at + needle.length;
+      continue;
+    }
+    return `${text.slice(0, at)}${render(innerA, innerB)}${text.slice(second[1])}`;
+  }
 }
 
 interface QuestionDiagramProps {
