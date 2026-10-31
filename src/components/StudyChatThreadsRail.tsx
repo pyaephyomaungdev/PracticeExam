@@ -21,8 +21,9 @@ interface StudyChatThreadsRailProps {
 /**
  * Conversation list shown in place of the tool rail while the tutor is open.
  *
- * Threads are named after the student's first question, and can be renamed here. The list is read
- * from IndexedDB on mount so it reflects conversations created in an earlier session.
+ * Threads are named by the tutor from the first message (a short topic title, not a copy of the
+ * sentence), and can be renamed here. The list is read from IndexedDB on mount so it reflects
+ * conversations created in an earlier session.
  */
 export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
   bankId,
@@ -32,9 +33,21 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
+  /**
+   * The open conversation. The rail and the transcript are separate columns, so the active id is
+   * mirrored here from the same `study-chat-open-thread` event the panel listens to. Without this
+   * the list had no idea which conversation was showing and every row looked identical.
+   */
+  const [activeId, setActiveId] = useState<string | null>(null);
 
   const refresh = () => {
-    void listThreads(bankId).then(setThreads);
+    void listThreads(bankId).then((list) => {
+      setThreads(list);
+      // Fall back to the newest thread when nothing (or a deleted one) is selected.
+      setActiveId((current) =>
+        current && list.some((t) => t.id === current) ? current : (list[0]?.id ?? null)
+      );
+    });
   };
 
   useEffect(() => {
@@ -42,7 +55,27 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
     // The panel saves threads as the student chats; refresh when it announces a change.
     const handler = () => refresh();
     window.addEventListener('study-chat-threads-changed', handler);
-    return () => window.removeEventListener('study-chat-threads-changed', handler);
+
+    // Track the open conversation so the active row stays in sync even when the panel initiates
+    // the switch (e.g. after a reply creates a new thread).
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ threadId?: string | null }>).detail;
+      if (detail) setActiveId(detail.threadId ?? null);
+    };
+    // The panel is the authority on which transcript is open — it also knows when the model has
+    // finished naming a new conversation. Trust it over our own optimistic guess.
+    const onActive = (event: Event) => {
+      const detail = (event as CustomEvent<{ threadId?: string | null }>).detail;
+      if (detail) setActiveId(detail.threadId ?? null);
+    };
+    window.addEventListener('study-chat-open-thread', onOpen);
+    window.addEventListener('study-chat-active-thread', onActive);
+
+    return () => {
+      window.removeEventListener('study-chat-threads-changed', handler);
+      window.removeEventListener('study-chat-open-thread', onOpen);
+      window.removeEventListener('study-chat-active-thread', onActive);
+    };
   }, [bankId]);
 
   const openThread = async (threadId: string | null) => {
@@ -104,17 +137,40 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
       <ScrollArea className="flex-1 min-h-0">
         {threads.length === 0 ? (
           <p className="px-2.5 py-2 text-[11px] text-[#71717A] leading-relaxed">
-            No conversations yet. Ask the tutor something and it will be saved here, named after
-            your first question.
+            No conversations yet. Ask the tutor something and it will be saved here, named by the
+            tutor after your first question.
           </p>
         ) : (
           <ul className="divide-y divide-[#E4E4E7]">
             {threads.map((t) => {
               const isEditing = editingId === t.id;
+              const isActive = activeId === t.id;
               return (
-                <li key={t.id} className="group hover:bg-white transition-colors">
-                  <div className="flex items-start gap-1 px-2 py-2">
-                    <MessageCircle className="w-3.5 h-3.5 text-[#BE185D] shrink-0 mt-0.5" />
+                <li
+                  key={t.id}
+                  /**
+                   * The open conversation is distinguished by a filled icon, a bold title and a
+                   * white card with a full magenta ring — not a one-sided accent bar, which reads
+                   * as decoration rather than selection.
+                   */
+                  className={`group px-1.5 py-1 transition-colors ${
+                    isActive ? '' : 'hover:bg-white/70'
+                  }`}
+                  aria-current={isActive ? 'true' : undefined}
+                >
+                  <div
+                    className={`flex items-start gap-1.5 px-2 py-2 transition-colors ${
+                      isActive
+                        ? 'bg-white ring-1 ring-[#BE185D] border border-transparent'
+                        : 'border border-transparent'
+                    }`}
+                  >
+                    <MessageCircle
+                      className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                        isActive ? 'text-[#BE185D]' : 'text-[#A1A1AA]'
+                      }`}
+                      fill={isActive ? '#BE185D' : 'none'}
+                    />
 
                     <div className="flex-1 min-w-0">
                       {isEditing ? (
@@ -155,7 +211,13 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             onClick={() => void openThread(t.id)}
                             className="block w-full text-left cursor-pointer"
                           >
-                            <span className="block text-[11px] font-semibold text-[#18181B] break-words leading-snug">
+                            <span
+                              className={`block text-[11px] break-words leading-snug ${
+                                isActive
+                                  ? 'font-bold text-[#18181B]'
+                                  : 'font-semibold text-[#3F3F46]'
+                              }`}
+                            >
                               {t.title}
                             </span>
                             <span className="block font-mono-code text-[9px] text-[#71717A] mt-0.5">

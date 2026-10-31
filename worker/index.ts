@@ -12,7 +12,7 @@ import {
   runOrchestratedQuestionGeneration,
   runStandaloneTranslateEndpoint
 } from './tools/orchestrator';
-import { runStudyChat, sanitizeStudyChatRequest, streamStudyChat } from './tools/studyChat';
+import { generateChatTitle, runStudyChat, sanitizeStudyChatRequest, streamStudyChat } from './tools/studyChat';
 import { runStudyForge, sanitizeForgeRequest } from './tools/studyForge';
 import {
   generateRoomCode,
@@ -557,6 +557,45 @@ app.delete('/api/rooms/:code', async (c) => {
     return c.json({ closed: true });
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Could not close the study room', 500);
+    return c.json({ error }, status);
+  }
+});
+
+// Study Chat: name a conversation from its first message (3-6 word topic title).
+app.post('/api/study-chat/title', async (c) => {
+  try {
+    const limited = await checkRateLimit(c, 'chat-title', { max: 120, windowMs: HOUR_MS, shared: false });
+    if (limited) return limited;
+
+    const userKey = c.req.header('X-OpenRouter-Key')?.trim();
+    if (!userKey) {
+      throw new HttpError(403, 'Naming a conversation needs your own OpenRouter API key.');
+    }
+
+    const body = await readJsonBody<{
+      firstMessage?: unknown;
+      subject?: unknown;
+      model?: unknown;
+    }>(c, MAX_SMALL_BODY_BYTES);
+
+    const firstMessage = typeof body.firstMessage === 'string' ? body.firstMessage : '';
+    if (!firstMessage.trim()) throw new HttpError(400, 'A first message is required.');
+
+    const chosenModel = normalizeOpenRouterModelId(
+      typeof body.model === 'string' ? body.model : DEFAULT_MODEL
+    );
+    const result = await generateChatTitle({
+      firstMessage,
+      subject: typeof body.subject === 'string' ? body.subject : undefined,
+      ownKey: userKey,
+      chosenModel
+    });
+
+    // A missing title is not an error: the client then names the conversation from the bank's own
+    // topics, so it is never left as "New conversation".
+    return c.json(result ?? { title: null });
+  } catch (err: unknown) {
+    const { error, status } = failure(err, 'Could not name the conversation', 500);
     return c.json({ error }, status);
   }
 });

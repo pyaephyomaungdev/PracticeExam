@@ -32,9 +32,10 @@ import { localizeItem } from '../lib/lang';
 import {
   createThread,
   deleteThread,
-  deriveThreadTitle,
+  deriveFallbackThreadTitle,
   getThread,
   listThreads,
+  renameThread,
   replayableMessages,
   saveThread,
   type ChatThread,
@@ -233,9 +234,83 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, isStreaming]);
 
+  /**
+   * Announce which conversation is open, so the section header and the conversation rail can show
+   * its title.
+   *
+   * Deliberately a different event from `study-chat-open-thread`: that one asks this panel to
+   * switch transcripts, and echoing it back would make the panel abort its own reply.
+   */
+  useEffect(() => {
+    const active = activeId ? threads.find((t) => t.id === activeId) : null;
+    window.dispatchEvent(
+      new CustomEvent('study-chat-active-thread', {
+        detail: { threadId: activeId, title: active?.title ?? null }
+      })
+    );
+  }, [activeId, threads]);
+
+  /**
+   * Applies a new title locally as well as in storage.
+   *
+   * `renameThread` only writes to IndexedDB; the header reads the title from component state, so
+   * without this the rail would update (it re-reads on the change event) while the section header
+   * kept showing "New conversation" until a reload.
+   */
+  const applyThreadTitle = useCallback(async (threadId: string, title: string) => {
+    await renameThread(threadId, title);
+    threadsRef.current = threadsRef.current.map((t) =>
+      t.id === threadId ? { ...t, title } : t
+    );
+    setThreads(threadsRef.current);
+    window.dispatchEvent(new Event('study-chat-threads-changed'));
+  }, []);
+
+  /**
+   * Replaces the placeholder title with one the model derives from the first message.
+   *
+   * Returns false when the model could not be reached (no key, offline, bad JSON) so the caller
+   * can install a short fallback — a conversation must never stay labelled "New conversation".
+   */
+  const nameThread = useCallback(
+    async (threadId: string, firstMessage: string): Promise<boolean> => {
+      try {
+        const apiKey = await getDecryptedOpenRouterApiKey();
+        if (!apiKey) return false;
+
+        const response = await fetch('/api/study-chat/title', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
+          body: JSON.stringify({ firstMessage, subject, model })
+        });
+        if (!response.ok) return false;
+
+        const data = (await response.json()) as { title?: string | null; costUsd?: number };
+        const title = data?.title?.trim();
+        if (!title) return false;
+
+        await applyThreadTitle(threadId, title);
+
+        if (data.costUsd && data.costUsd > 0) {
+          const bank = await db.questionBanks.get(bankId);
+          if (bank) {
+            await db.questionBanks.put({
+              ...bank,
+              actualCostUsd: (bank.actualCostUsd || 0) + data.costUsd,
+              updatedAt: Date.now()
+            });
+          }
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [bankId, subject, model, applyThreadTitle]
+  );
+
   const persist = useCallback(
-    (nextMessages: StoredChatMessage[], threadId: string | null, seedTitle?: string) => {
-      const id = threadId ?? activeIdRef.current;
+    (nextMessages: StoredChatMessage[], threadId: string | null, seedTitle?: string) => {      const id = threadId ?? activeIdRef.current;
       const existing = id ? threadsRef.current.find((t) => t.id === id) : null;
       const thread: ChatThread =
         existing ??
@@ -245,18 +320,18 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               questionId: item.questionId,
               questionLabel: `${item.serialCode} · ${item.topic}`
             }
-            : {}),
-          title: seedTitle ? deriveThreadTitle(seedTitle) : 'New conversation'
+            : {})
         });
 
       const updated: ChatThread = {
         ...thread,
-        // Naming rule: the thread is named after the student's first question, and renamed only
-        // while it still has that placeholder title (so a manual rename is never overwritten).
-        title:
-          seedTitle && (thread.messages.length === 0 || thread.title === 'New conversation')
-            ? deriveThreadTitle(seedTitle)
-            : thread.title,
+        /**
+         * The title is written by the model from the first message (see `nameThread`), never a
+         * copy of what the student typed — a pasted question is unreadable in the narrow rail.
+         * Until the model answers we keep a neutral placeholder, and a manual rename is never
+         * overwritten.
+         */
+        title: thread.title,
         messages: nextMessages
       };
 
@@ -267,8 +342,29 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       threadsRef.current = [updated, ...threadsRef.current.filter((t) => t.id !== updated.id)];
       setThreads(threadsRef.current);
       if (!id) setActiveId(updated.id);
+
+      // Name a conversation once, from the message that started it. A thread the rail created
+      // ahead of time ("+ New conversation") is still empty here, so an empty transcript counts
+      // as new — otherwise that path never got an AI title. A manual rename is never overwritten.
+      const needsName =
+        Boolean(seedTitle) &&
+        (!existing || existing.messages.length === 0) &&
+        (!thread.title.trim() || thread.title === 'New conversation');
+
+      if (needsName && seedTitle) {
+        void nameThread(updated.id, seedTitle).then((named) => {
+          if (named) return;
+          const fallback = deriveFallbackThreadTitle({
+            firstMessage: seedTitle,
+            topics,
+            subject,
+            questionTopic: item?.topic
+          });
+          void applyThreadTitle(updated.id, fallback);
+        });
+      }
     },
-    [bankId, item]
+    [bankId, item, topics, subject, nameThread, applyThreadTitle]
   );
 
   const startNewThread = () => {
@@ -646,19 +742,40 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               key={t.id}
               className={cn(
                 'flex items-start gap-1 px-2 py-1.5 border-t border-[#E4E4E7]',
-                t.id === activeId ? 'bg-white' : 'hover:bg-white/60'
+                t.id === activeId
+                  ? 'bg-white ring-1 ring-inset ring-[#BE185D]'
+                  : 'hover:bg-white/60'
               )}
             >
               <button
                 type="button"
                 onClick={() => openThread(t)}
-                className="flex-1 min-w-0 text-left cursor-pointer"
+                aria-current={t.id === activeId ? 'true' : undefined}
+                className="flex-1 min-w-0 text-left cursor-pointer inline-flex items-start gap-1.5"
               >
-                <div className="text-[11px] font-semibold text-[#18181B] truncate">{t.title}</div>
-                <div className="font-mono-code text-[9px] text-[#71717A] truncate">
-                  {t.messages.length} messages
-                  {t.questionLabel ? ` · ${t.questionLabel}` : ''}
-                </div>
+                <MessageCircle
+                  className={cn(
+                    'w-3 h-3 shrink-0 mt-0.5',
+                    t.id === activeId ? 'text-[#BE185D]' : 'text-[#A1A1AA]'
+                  )}
+                  fill={t.id === activeId ? '#BE185D' : 'none'}
+                />
+                <span className="min-w-0">
+                  <span
+                    className={cn(
+                      'block text-[11px] truncate',
+                      t.id === activeId
+                        ? 'font-bold text-[#18181B]'
+                        : 'font-semibold text-[#3F3F46]'
+                    )}
+                  >
+                    {t.title}
+                  </span>
+                  <span className="block font-mono-code text-[9px] text-[#71717A] truncate">
+                    {t.messages.length} messages
+                    {t.questionLabel ? ` · ${t.questionLabel}` : ''}
+                  </span>
+                </span>
               </button>
               <button
                 type="button"
@@ -746,13 +863,21 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             return (
               <div
                 key={entry.id}
+                /**
+                 * Back-and-forth layout: the student's own words sit right, the tutor answers on
+                 * the left, so a long tutoring session reads as a dialogue instead of one wall of
+                 * text. Widths differ because tutor replies carry maths, diagrams and cards.
+                 */
                 className={cn(
                   'p-2.5 border',
                   entry.role === 'user'
-                    ? 'bg-[#FDF2F8] border-[#BE185D]/40'
-                    : entry.error
-                      ? 'bg-[#FEF2F2] border-[#B91C1C]'
-                      : 'bg-[#F4F4F6] border-[#D4D4D8]'
+                    ? 'ml-auto max-w-[85%] bg-[#FDF2F8] border-[#BE185D]/40'
+                    : cn(
+                      'mr-auto max-w-[92%]',
+                      entry.error
+                        ? 'bg-[#FEF2F2] border-[#B91C1C]'
+                        : 'bg-[#F4F4F6] border-[#D4D4D8]'
+                    )
                 )}
               >
                 <div className="flex items-start justify-between gap-2 mb-1">

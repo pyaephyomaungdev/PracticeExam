@@ -66,6 +66,44 @@ export function deriveThreadTitle(firstMessage: string): string {
   return clean.length <= 48 ? clean : `${clean.slice(0, 47)}…`;
 }
 
+/**
+ * Names a conversation when the model could not (no key, offline, unusable reply).
+ *
+ * Deliberately does NOT reuse the student's sentence — that is the behaviour the tutor was asked
+ * to replace. It picks the most specific thing we already know instead: the matching bank topic
+ * if the message mentions one, then the current question's topic, then the subject, then a plain
+ * generic label.
+ */
+export function deriveFallbackThreadTitle(args: {
+  firstMessage?: string;
+  topics?: string[];
+  subject?: string;
+  questionTopic?: string;
+}): string {
+  const message = String(args.firstMessage ?? '').toLowerCase();
+
+  if (message) {
+    // Longest match wins, so "Non-Linear Equations" beats a bare "Equations" sibling.
+    const mentioned = (args.topics ?? [])
+      .filter((t) => t && message.includes(t.toLowerCase()))
+      .sort((a, b) => b.length - a.length)[0];
+    if (mentioned) return capTitle(mentioned);
+  }
+
+  const questionTopic = args.questionTopic?.trim();
+  if (questionTopic) return capTitle(questionTopic);
+
+  const subject = args.subject?.trim();
+  if (subject) return `${capTitle(subject)} questions`;
+
+  return 'General study questions';
+}
+
+function capTitle(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length <= 48 ? clean : `${clean.slice(0, 47)}…`;
+}
+
 /** Keeps the newest messages, preserving order. */
 export function trimThreadMessages(messages: StoredChatMessage[]): StoredChatMessage[] {
   if (messages.length <= MAX_THREAD_MESSAGES) return messages;

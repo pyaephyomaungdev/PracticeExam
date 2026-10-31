@@ -688,6 +688,29 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
   const [artifacts, setArtifacts] = useState<Record<string, ForgeArtifact>>({});
   const [artifactNotices, setArtifactNotices] = useState<Record<string, string | null>>({});
 
+  /**
+   * Title of the tutor conversation currently open, shown in the section header.
+   *
+   * The chat panel and its rail live in separate columns, so the title travels via the same
+   * `study-chat-open-thread` event that switches the transcript.
+   */
+  const [activeThreadTitle, setActiveThreadTitle] = useState<string | null>(null);
+
+  useEffect(() => {
+    // The chat panel is the only place that knows which transcript is open, so it announces the
+    // active thread (with its title) on every switch and every save. Reading the event detail
+    // avoids a redundant IndexedDB round-trip per message.
+    const onActive = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ threadId?: string | null; title?: string | null }>
+      ).detail;
+      setActiveThreadTitle(detail?.threadId ? (detail.title ?? null) : null);
+    };
+
+    window.addEventListener('study-chat-active-thread', onActive);
+    return () => window.removeEventListener('study-chat-active-thread', onActive);
+  }, []);
+
   // Load anything already generated for this bank when the workspace opens.
   useEffect(() => {
     let cancelled = false;
@@ -766,6 +789,17 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
     group: g,
     tools: TOOLS.filter((t) => t.group === g)
   }));
+
+  /**
+   * What the section header shows.
+   *
+   * A conversation that has no generated name yet must not surface the "New conversation"
+   * placeholder in a heading — the tool label reads better until the title arrives.
+   */
+  const headerTitle =
+    tool === 'tutor' && activeThreadTitle && activeThreadTitle !== 'New conversation'
+      ? activeThreadTitle
+      : activeTool.label;
 
   return (
     <div
@@ -925,13 +959,20 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Section header — mirrors the exam's question subheader strip */}
+            {/* Section header — mirrors the exam's question subheader strip. While the tutor is
+                open it shows the conversation title, so the student knows which thread is active.
+                A conversation still waiting for its generated name keeps the tool's own label
+                rather than flashing the "New conversation" placeholder here. */}
             <div className="shrink-0 px-4 sm:px-6 py-2.5 border-b border-[#D4D4D8] bg-white flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <h1 className="font-serif-exam text-base sm:text-lg font-bold text-[#18181B]">
-                  {activeTool.label}
+                <h1 className="font-serif-exam text-base sm:text-lg font-bold text-[#18181B] truncate">
+                  {headerTitle}
                 </h1>
-                <p className="text-[11px] text-[#52525B] mt-0.5">{activeTool.blurb}</p>
+                <p className="text-[11px] text-[#52525B] mt-0.5">
+                  {tool === 'tutor' && headerTitle !== activeTool.label
+                    ? activeTool.label
+                    : activeTool.blurb}
+                </p>
               </div>
               <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B] font-bold uppercase shrink-0">
                 {GROUP_LABEL[activeTool.group]}

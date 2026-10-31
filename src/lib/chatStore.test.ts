@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createThread,
+  deriveFallbackThreadTitle,
   deriveThreadTitle,
   MAX_THREAD_MESSAGES,
   replayableMessages,
@@ -34,6 +35,49 @@ describe('deriveThreadTitle', () => {
 
   it('collapses newlines into one line', () => {
     expect(deriveThreadTitle('line one\nline two')).toBe('line one line two');
+  });
+});
+
+describe('deriveFallbackThreadTitle', () => {
+  it('names the conversation after the topic the message is about', () => {
+    const title = deriveFallbackThreadTitle({
+      firstMessage: 'how do I solve the systems of non-linear equations one?',
+      topics: ['Systems of Non-Linear Equations', 'Functions'],
+      questionTopic: 'Functions',
+      subject: 'MATH 1201'
+    });
+    expect(title).toBe('Systems of Non-Linear Equations');
+  });
+
+  it('falls back to the current question topic when no bank topic is named', () => {
+    expect(
+      deriveFallbackThreadTitle({ firstMessage: 'explain this please', questionTopic: 'Functions' })
+    ).toBe('Functions');
+  });
+
+  it('falls back to the subject, then to a generic label', () => {
+    expect(deriveFallbackThreadTitle({ subject: 'Physics' })).toBe('Physics questions');
+    expect(deriveFallbackThreadTitle({})).toBe('General study questions');
+  });
+
+  it('never echoes the student sentence', () => {
+    const message = 'ကျနော့်ကိုအလွယ်ဆုံး သင်ခန်းစာကနေအရင်သင်ပေးပါလား';
+    const title = deriveFallbackThreadTitle({ firstMessage: message, subject: 'MATH 1201' });
+    expect(title).not.toBe(message);
+    expect(title).toBe('MATH 1201 questions');
+  });
+
+  it('prefers the most specific matching topic', () => {
+    const title = deriveFallbackThreadTitle({
+      firstMessage: 'Non-Linear Equations and Equations in general',
+      topics: ['Equations', 'Non-Linear Equations']
+    });
+    expect(title).toBe('Non-Linear Equations');
+  });
+
+  it('caps an over-long topic instead of overflowing the rail', () => {
+    const long = 'A'.repeat(90);
+    expect(deriveFallbackThreadTitle({ questionTopic: long }).length).toBeLessThanOrEqual(48);
   });
 });
 

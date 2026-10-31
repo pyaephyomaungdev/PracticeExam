@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStudyChatSystemPrompt,
+  normalizeChatTitle,
   sanitizeStudyChatRequest,
   LIMITS
 } from './studyChat';
@@ -128,5 +129,47 @@ describe('buildStudyChatSystemPrompt', () => {
     });
     expect(prompt).toContain('Thermodynamics');
     expect(prompt).toContain('Circuits');
+  });
+});
+
+describe('normalizeChatTitle', () => {
+  const firstMessage = 'ကျနော့်ကိုအလွယ်ဆုံး သင်ခန်းစာကနေအရင်သင်ပေးပါလား';
+
+  it('accepts a short topic label', () => {
+    expect(normalizeChatTitle('Function subtraction basics', 'subtract two functions')).toBe(
+      'Function subtraction basics'
+    );
+  });
+
+  it('strips wrapper quotes and collapses whitespace', () => {
+    expect(normalizeChatTitle('  "Function   operations"  ', 'x')).toBe('Function operations');
+    expect(normalizeChatTitle('`Log rules`', 'log rules?')).toBe('Log rules');
+  });
+
+  it('rejects a title that is just the student sentence', () => {
+    expect(normalizeChatTitle(firstMessage, firstMessage)).toBeNull();
+  });
+
+  it('rejects a long verbatim prefix of the student sentence', () => {
+    expect(
+      normalizeChatTitle('please explain the systems of', 'please explain the systems of non-linear equations')
+    ).toBeNull();
+  });
+
+  it('keeps a short label that also opens the message', () => {
+    expect(normalizeChatTitle('Log rules', 'log rules confuse me')).toBe('Log rules');
+  });
+
+  it('rejects empty, non-string and whitespace-only titles', () => {
+    expect(normalizeChatTitle('', 'x')).toBeNull();
+    expect(normalizeChatTitle('   ', 'x')).toBeNull();
+    expect(normalizeChatTitle(undefined, 'x')).toBeNull();
+    expect(normalizeChatTitle({ title: 'x' }, 'x')).toBeNull();
+  });
+
+  it('caps an over-long title', () => {
+    const out = normalizeChatTitle('A'.repeat(120), 'short message');
+    expect(out).not.toBeNull();
+    expect(out!.length).toBeLessThanOrEqual(48);
   });
 });
