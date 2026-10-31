@@ -196,3 +196,103 @@ describe('splitByVisualMarkers', () => {
     expect(parts.every((p) => p.type === 'visual')).toBe(true);
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* Checkpoints                                                                */
+/* -------------------------------------------------------------------------- */
+
+describe('parseChatVisuals — checkpoint', () => {
+  const checkpoint = {
+    title: 'Quick check',
+    questions: [
+      {
+        prompt: 'What is $(f-g)(x)$?',
+        options: ['$-2x+2$', '$4x+2$', '$2x-2$'],
+        correctIndex: 0,
+        explanation: 'Subtract term by term.'
+      }
+    ]
+  };
+
+  it('extracts a checkpoint', () => {
+    const { visuals } = parseChatVisuals(fence('checkpoint', checkpoint));
+    expect(visuals).toHaveLength(1);
+    if (visuals[0].kind === 'checkpoint') {
+      expect(visuals[0].title).toBe('Quick check');
+      expect(visuals[0].questions).toHaveLength(1);
+      expect(visuals[0].questions[0].correctIndex).toBe(0);
+      expect(visuals[0].questions[0].options).toHaveLength(3);
+    }
+  });
+
+  it('drops a question with an out-of-range correctIndex', () => {
+    const { visuals } = parseChatVisuals(
+      fence('checkpoint', {
+        questions: [{ prompt: 'Q', options: ['a', 'b'], correctIndex: 5 }]
+      })
+    );
+    expect(visuals).toHaveLength(0);
+  });
+
+  it('drops a question with fewer than two options', () => {
+    const { visuals } = parseChatVisuals(
+      fence('checkpoint', { questions: [{ prompt: 'Q', options: ['only'], correctIndex: 0 }] })
+    );
+    expect(visuals).toHaveLength(0);
+  });
+
+  it('drops a question with no prompt', () => {
+    const { visuals } = parseChatVisuals(
+      fence('checkpoint', { questions: [{ options: ['a', 'b'], correctIndex: 0 }] })
+    );
+    expect(visuals).toHaveLength(0);
+  });
+
+  it('keeps the valid questions when one is broken', () => {
+    const { visuals } = parseChatVisuals(
+      fence('checkpoint', {
+        questions: [
+          { prompt: 'good', options: ['a', 'b'], correctIndex: 1 },
+          { prompt: 'bad', options: ['a'], correctIndex: 0 }
+        ]
+      })
+    );
+    const questions = visuals[0].kind === 'checkpoint' ? visuals[0].questions : [];
+    expect(questions).toHaveLength(1);
+    expect(questions[0].prompt).toBe('good');
+  });
+
+  it('accepts a numeric string correctIndex from sloppy models', () => {
+    const { visuals } = parseChatVisuals(
+      fence('checkpoint', { questions: [{ prompt: 'Q', options: ['a', 'b'], correctIndex: '1' }] })
+    );
+    const q = visuals[0].kind === 'checkpoint' ? visuals[0].questions[0] : null;
+    expect(q!.correctIndex).toBe(1);
+  });
+
+  it('caps a checkpoint at three questions', () => {
+    const many = {
+      questions: Array.from({ length: 8 }, (_, i) => ({
+        prompt: `Q${i}`,
+        options: ['a', 'b'],
+        correctIndex: 0
+      }))
+    };
+    const { visuals } = parseChatVisuals(fence('checkpoint', many));
+    const questions = visuals[0].kind === 'checkpoint' ? visuals[0].questions : [];
+    expect(questions).toHaveLength(3);
+  });
+
+  it('rejects an empty checkpoint so no blank widget renders', () => {
+    const { visuals } = parseChatVisuals(fence('checkpoint', { questions: [] }));
+    expect(visuals).toHaveLength(0);
+  });
+
+  it('defaults the title', () => {
+    const { visuals } = parseChatVisuals(
+      fence('checkpoint', { questions: [{ prompt: 'Q', options: ['a', 'b'], correctIndex: 0 }] })
+    );
+    const title = visuals[0].kind === 'checkpoint' ? visuals[0].title : '';
+    expect(title).toBe('Quick check');
+  });
+});

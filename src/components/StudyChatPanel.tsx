@@ -24,6 +24,7 @@ import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
 import type { InstantiatedExamItem, QuestionRecord } from '../db/database';
 import { GuidedPrompts } from './GuidedPrompts';
 import { ChatFlashcards } from './ChatFlashcards';
+import { ChatCheckpoint } from './ChatCheckpoint';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { normalizeSolutionSteps } from '../lib/parametricEngine';
@@ -808,6 +809,22 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                         }
                         if (visual.kind === 'diagram') {
                           return <QuestionDiagram spec={visual.spec} />;
+                        }
+                        if (visual.kind === 'checkpoint') {
+                          return (
+                            <ChatCheckpoint
+                              title={visual.title}
+                              questions={visual.questions}
+                              onAnswered={(result) => {
+                                // Let the student continue the lesson from the check itself.
+                                if (result.correct < result.total) {
+                                  void handleSend(
+                                    `I got ${result.correct} of ${result.total} on your check. Please explain the ones I missed: ${result.missed.join('; ')}`
+                                  );
+                                }
+                              }}
+                            />
+                          );
                         }
                         return (
                           <ChatFlashcards

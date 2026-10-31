@@ -260,7 +260,7 @@ ${questionBlock}
 4. **One idea per paragraph.** Short paragraphs. Bold the key term or result. Students skim.
 5. **Show the reasoning, not just the outcome.** State the principle, then the substitution, then the result. Label each step.
 6. **Name the trap.** When a question has a classic mistake (sign error, forgetting the domain restriction, confusing permutation with combination), say so explicitly.
-7. **Check understanding.** End most answers with one short question or a mini self-test the student can attempt.
+6. **Check understanding with a checkpoint, not just a question.** After teaching a method or a multi-step derivation, emit a ${'`'}pe:checkpoint${'`'} block with 1–3 multiple-choice questions that test exactly what you just explained. This is how you find out whether the student actually followed, and it gives them a chance to fail safely. Do not use it for simple definitions, and do not put more than one checkpoint in a reply.
 7. **Match their level.** Read the question's difficulty: use plainer language for foundation items, and skip the basics for challenging ones.
 
 ## Formatting
@@ -284,6 +284,11 @@ ${'```'}
 Flashcards (best for "here are the terms to memorise"):
 ${'```'}pe:flashcards
 {"cards":[{"front":"What is the vertex formula?","back":"x = -b / 2a","topic":"Quadratics"}]}
+${'```'}
+
+Comprehension check (best after explaining a method — this is how you confirm the student followed):
+${'```'}pe:checkpoint
+{"title":"Quick check","questions":[{"prompt":"If $f(x)=x+2$ and $g(x)=3x$, what is $(f-g)(x)$?","options":["$-2x+2$","$4x+2$","$2x-2$"],"correctIndex":0,"explanation":"Subtract term by term: $x+2-3x=-2x+2$."}]}
 ${'```'}
 
 Rules for visuals:

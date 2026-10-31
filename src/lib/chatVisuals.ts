@@ -26,10 +26,20 @@ import type {
 } from '../db/database';
 import type { FlashcardItem } from '../../worker/tools/studyForge';
 
+export interface CheckpointQuestion {
+  prompt: string;
+  options: string[];
+  /** Index into `options` of the correct choice. */
+  correctIndex: number;
+  /** Shown after answering, regardless of whether it was right. */
+  explanation?: string;
+}
+
 export type ChatVisual =
   | { kind: 'playground'; spec: InteractivePlaygroundSpec }
   | { kind: 'diagram'; spec: DiagramSpec }
-  | { kind: 'flashcards'; cards: FlashcardItem[] };
+  | { kind: 'flashcards'; cards: FlashcardItem[] }
+  | { kind: 'checkpoint'; title: string; questions: CheckpointQuestion[] };
 
 export interface ParsedChatContent {
   /** Markdown with the visual blocks removed. */
@@ -37,7 +47,7 @@ export interface ParsedChatContent {
   visuals: ChatVisual[];
 }
 
-const VISUAL_FENCE = /```pe:(playground|diagram|flashcards)\s*\n([\s\S]*?)```/g;
+const VISUAL_FENCE = /```pe:(playground|diagram|flashcards|checkpoint)\s*\n([\s\S]*?)```/g;
 
 const num = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -147,6 +157,45 @@ function parseFlashcards(raw: unknown): FlashcardItem[] | null {
 }
 
 /**
+ * Validates a comprehension checkpoint.
+ *
+ * Only multiple-choice questions are accepted: free-text checking would need another model call and
+ * can mark a correct answer wrong. A checkpoint with no usable questions is dropped so the tutor's
+ * "do you understand?" never renders an empty widget.
+ */
+function parseCheckpoint(raw: unknown): { title: string; questions: CheckpointQuestion[] } | null {
+  const o = raw as Record<string, unknown>;
+  const list = Array.isArray(o?.questions) ? o.questions : [];
+  const questions: CheckpointQuestion[] = [];
+
+  for (const entry of list.slice(0, 3)) {
+    const q = entry as Record<string, unknown>;
+    const prompt = text(q?.prompt, 400);
+    const options = Array.isArray(q?.options)
+      ? (q.options as unknown[]).map((v) => text(v, 200)).filter(Boolean).slice(0, 5)
+      : [];
+    const correctRaw = q?.correctIndex;
+    const correctIndex =
+      typeof correctRaw === 'number' && Number.isInteger(correctRaw) ? correctRaw : Number(correctRaw);
+
+    if (!prompt || options.length < 2) continue;
+    if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex >= options.length) {
+      continue;
+    }
+
+    questions.push({
+      prompt,
+      options,
+      correctIndex,
+      explanation: text(q?.explanation, 600) || undefined
+    });
+  }
+
+  if (questions.length === 0) return null;
+  return { title: text(o?.title, 120) || 'Quick check', questions };
+}
+
+/**
  * Splits a tutor reply into Markdown text and structured visuals.
  *
  * Invalid blocks are removed from the text only when they parse successfully — otherwise the raw
@@ -183,6 +232,12 @@ export function parseChatVisuals(markdown: string): ParsedChatContent {
       const cards = parseFlashcards(parsed);
       if (cards) {
         visuals.push({ kind: 'flashcards', cards });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'checkpoint') {
+      const checkpoint = parseCheckpoint(parsed);
+      if (checkpoint) {
+        visuals.push({ kind: 'checkpoint', title: checkpoint.title, questions: checkpoint.questions });
         replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
       }
     }
