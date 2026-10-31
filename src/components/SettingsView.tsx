@@ -41,7 +41,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     getOrCreateSettings().then(setSettings);
     if (typeof navigator !== 'undefined' && navigator.storage) {
       if (navigator.storage.persisted) {
-        navigator.storage.persisted().then(setIsPersisted).catch(() => {});
+        navigator.storage.persisted().then(setIsPersisted).catch(() => { });
       }
       if (navigator.storage.estimate) {
         navigator.storage.estimate().then((est) => {
@@ -51,7 +51,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               quotaGb: Number((est.quota / (1024 * 1024 * 1024)).toFixed(1))
             });
           }
-        }).catch(() => {});
+        }).catch(() => { });
       }
     }
   }, []);
@@ -74,14 +74,14 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       if (granted) {
         setPersistenceFeedback({
           type: 'success',
-          title: 'Persistent Storage Granted! (အောင်မြင်ပါသည်)',
+          title: 'Persistent Storage Granted!',
           description:
             'Browser eviction protection is now active. Your question banks and exam history will not be cleared by the browser or operating system.'
         });
       } else {
         setPersistenceFeedback({
           type: 'info',
-          title: 'Standard Best-Effort Storage Active (ပုံမှန် သိမ်းဆည်းမှု အလုပ်လုပ်နေပါသည်)',
+          title: 'Standard Best-Effort Storage Active',
           description:
             'Your browser is in standard Best-Effort storage mode. All questions are safely stored in IndexedDB. (Tip: Bookmarking this page in Chrome or Safari allows the browser to automatically grant full persistence).'
         });
@@ -316,13 +316,12 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
           {persistenceFeedback && (
             <div
-              className={`p-2.5 border text-xs flex items-start gap-2 ${
-                persistenceFeedback.type === 'success'
-                  ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
-                  : persistenceFeedback.type === 'error'
+              className={`p-2.5 border text-xs flex items-start gap-2 ${persistenceFeedback.type === 'success'
+                ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
+                : persistenceFeedback.type === 'error'
                   ? 'bg-[#FEF2F2] border-[#DC2626] text-[#991B1B]'
                   : 'bg-[#F4F4F6] border-[#71717A] text-[#27272A]'
-              }`}
+                }`}
             >
               {persistenceFeedback.type === 'success' ? (
                 <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#15803D]" />
