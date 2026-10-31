@@ -82,6 +82,69 @@ export function dropTrailingCommas(text: string): string {
 }
 
 /**
+ * Escapes raw control characters that appear *inside* JSON string literals.
+ *
+ * Models routinely write Markdown inside a JSON string with literal newlines:
+ *
+ *   {"markdown": "## Section
+ *
+ *   Body text."}
+ *
+ * That is invalid JSON (`Bad control character in string literal`), yet the content is perfectly
+ * usable. This walks the text tracking string state and converts raw newlines, tabs and carriage
+ * returns inside strings into their escaped forms, leaving everything outside strings untouched.
+ */
+export function escapeControlCharsInStrings(text: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      out += ch;
+      continue;
+    }
+
+    if (inString) {
+      if (ch === '\n') {
+        out += '\\n';
+        continue;
+      }
+      if (ch === '\r') {
+        out += '\\r';
+        continue;
+      }
+      if (ch === '\t') {
+        out += '\\t';
+        continue;
+      }
+      // Other C0 controls are illegal in JSON strings.
+      if (ch.charCodeAt(0) < 0x20) {
+        out += `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`;
+        continue;
+      }
+    }
+
+    out += ch;
+  }
+
+  return out;
+}
+
+/**
  * Closes a truncated JSON document so the complete prefix can be parsed.
  *
  * Walks the text tracking string/escape state and the open-bracket stack, then appends the
@@ -228,19 +291,31 @@ export function salvageJson<T = unknown>(raw: string): SalvageResult<T> {
 
   // 2. Strip fences / surrounding prose.
   const unfenced = stripFences(original);
-  const fenced = tryParse<T>(unfenced);
-  if (fenced.ok) {
-    return { value: fenced.value, strategy: 'fenced', repaired: true, source: unfenced };
+
+  // 3. Escape literal control characters inside strings. Models very often write Markdown with
+  //    real newlines inside a JSON string, which is invalid JSON but perfectly usable content.
+  const escapedText = escapeControlCharsInStrings(unfenced);
+
+  for (const candidate of [unfenced, escapedText]) {
+    const parsed = tryParse<T>(candidate);
+    if (parsed.ok) {
+      return {
+        value: parsed.value,
+        strategy: 'fenced',
+        repaired: true,
+        source: candidate
+      };
+    }
   }
 
-  // 3. Extract the first balanced object.
-  const balanced = extractBalancedObject(unfenced);
+  // 4. Extract the first balanced object.
+  const balanced = extractBalancedObject(escapedText) ?? extractBalancedObject(unfenced);
   if (balanced) {
     const parsed = tryParse<T>(balanced);
     if (parsed.ok) {
       return { value: parsed.value, strategy: 'braces', repaired: true, source: balanced };
     }
-    // 4. Balanced but with trailing commas.
+    // 5. Balanced but with trailing commas.
     const noCommas = dropTrailingCommas(balanced);
     const parsedNoCommas = tryParse<T>(noCommas);
     if (parsedNoCommas.ok) {
@@ -253,8 +328,8 @@ export function salvageJson<T = unknown>(raw: string): SalvageResult<T> {
     }
   }
 
-  // 5. Truncated output: close the open containers.
-  const closed = closeTruncatedJson(unfenced);
+  // 6. Truncated output: close the open containers.
+  const closed = closeTruncatedJson(escapedText) ?? closeTruncatedJson(unfenced);
   if (closed) {
     const parsed = tryParse<T>(dropTrailingCommas(closed));
     if (parsed.ok) {

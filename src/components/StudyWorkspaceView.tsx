@@ -29,6 +29,7 @@ import type { QuestionBankRecord, QuestionRecord } from '../db/database';
 import { db, getDecryptedOpenRouterApiKey } from '../db/database';
 import type { ForgeArtifact, ForgeKind } from '../../worker/tools/studyForge';
 import { buildLocalFlashcards, flashcardsToAnkiTsv, groupByTopic } from '../lib/flashcards';
+import { loadArtifact, saveArtifact } from '../lib/artifactStore';
 import { safeFetchJson } from '../lib/utils';
 import { downloadTextFile } from '../lib/download';
 import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
@@ -415,9 +416,21 @@ const GeneratedPane: React.FC<{
   questions: QuestionRecord[];
   emptyHint: string;
   buttonLabel: string;
-}> = ({ kind, bankId, bankTitle, subject, questions, emptyHint, buttonLabel }) => {
+  /** Cached artefact for this bank+kind, owned by the workspace so it survives tool switches. */
+  artifact: ForgeArtifact | null;
+  onArtifact: (artifact: ForgeArtifact, meta: { modelUsed?: string; repairNotice?: string | null }) => void;
+}> = ({
+  kind,
+  bankId,
+  bankTitle,
+  subject,
+  questions,
+  emptyHint,
+  buttonLabel,
+  artifact,
+  onArtifact
+}) => {
   const navigate = useNavigate();
-  const [artifact, setArtifact] = useState<ForgeArtifact | null>(null);
   const [repairNotice, setRepairNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -455,8 +468,10 @@ const GeneratedPane: React.FC<{
       const { ok, data, error: err } = await safeFetchJson<{
         artifact?: ForgeArtifact;
         costUsd?: number;
+        modelUsed?: string;
         repaired?: boolean;
         repairStrategy?: string;
+        degraded?: boolean;
       }>('/api/study-forge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
@@ -479,13 +494,19 @@ const GeneratedPane: React.FC<{
         })
       });
       if (!ok || !data?.artifact) throw new Error(err || 'The model returned nothing usable.');
-      setArtifact(data.artifact);
       // A salvaged reply is usually truncated, so the artefact may be missing its tail.
       setRepairNotice(
         data.repaired && data.repairStrategy === 'truncated'
           ? 'The model stopped early, so this may be incomplete. Regenerate for the full version.'
           : null
       );
+      onArtifact(data.artifact, {
+        modelUsed: data.modelUsed,
+        repairNotice:
+          data.repaired && data.repairStrategy === 'truncated'
+            ? 'The model stopped early, so this may be incomplete. Regenerate for the full version.'
+            : null
+      });
 
       if (data.costUsd && data.costUsd > 0) {
         const bank = await db.questionBanks.get(bankId);
@@ -572,9 +593,18 @@ const GeneratedPane: React.FC<{
           )}
 
           {repairNotice && (
-            <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] text-[11px] text-[#18181B] leading-relaxed flex items-start gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
-              <span>{repairNotice}</span>
+            <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] text-[11px] text-[#18181B] leading-relaxed flex items-start justify-between gap-2">
+              <span className="flex items-start gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
+                <span>{repairNotice}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setRepairNotice(null)}
+                className="font-mono-code text-[10px] underline shrink-0 cursor-pointer"
+              >
+                Dismiss
+              </button>
             </div>
           )}
 
@@ -649,6 +679,50 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
   onBack
 }) => {
   const [tool, setTool] = useState<StudyTool>('flashcards');
+  /**
+   * Generated artefacts live here, not inside each pane: switching tools unmounted the pane and
+   * threw the result away, so the student paid for a generation that then vanished.
+   */
+  const [artifacts, setArtifacts] = useState<Record<string, ForgeArtifact>>({});
+  const [artifactNotices, setArtifactNotices] = useState<Record<string, string | null>>({});
+
+  // Load anything already generated for this bank when the workspace opens.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const kinds: ForgeKind[] = [
+        'study_guide',
+        'important_notes',
+        'slide_deck',
+        'mind_map',
+        'report',
+        'infographic'
+      ];
+      const loaded: Record<string, ForgeArtifact> = {};
+      await Promise.all(
+        kinds.map(async (kind) => {
+          const record = await loadArtifact(bank.id, kind);
+          if (record?.artifact) loaded[kind] = record.artifact;
+        })
+      );
+      if (!cancelled && Object.keys(loaded).length > 0) {
+        setArtifacts((prev) => ({ ...loaded, ...prev }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [bank.id]);
+
+  const handleArtifact = useCallback(
+    (kind: ForgeKind, artifact: ForgeArtifact, meta: { modelUsed?: string; repairNotice?: string | null }) => {
+      setArtifacts((prev) => ({ ...prev, [kind]: artifact }));
+      setArtifactNotices((prev) => ({ ...prev, [kind]: meta.repairNotice ?? null }));
+      // Persist so reopening the tab does not require (or pay for) another generation.
+      void saveArtifact({ bankId: bank.id, kind, artifact, modelUsed: meta.modelUsed });
+    },
+    [bank.id]
+  );
   const [railWidth, setRailWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('study-rail-width'));
     return saved >= RAIL_MIN && saved <= RAIL_MAX ? saved : RAIL_DEFAULT;
@@ -859,6 +933,8 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   questions={questions}
                   emptyHint="Add questions to this bank to generate a study guide."
                   buttonLabel="Generate study guide"
+                  artifact={artifacts["study_guide"] ?? null}
+                  onArtifact={(_a, meta) => handleArtifact("study_guide", _a, meta)}
                 />
               )}
               {tool === 'notes' && (
@@ -870,6 +946,8 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   questions={questions}
                   emptyHint="Add questions to this bank to generate important notes."
                   buttonLabel="Generate notes"
+                  artifact={artifacts["important_notes"] ?? null}
+                  onArtifact={(_a, meta) => handleArtifact("important_notes", _a, meta)}
                 />
               )}
               {tool === 'slide_deck' && (
@@ -881,6 +959,8 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   questions={questions}
                   emptyHint="Add questions to this bank to generate a slide deck."
                   buttonLabel="Generate slide deck"
+                  artifact={artifacts["slide_deck"] ?? null}
+                  onArtifact={(_a, meta) => handleArtifact("slide_deck", _a, meta)}
                 />
               )}
               {tool === 'mind_map' && (
@@ -892,6 +972,8 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   questions={questions}
                   emptyHint="Add questions to this bank to generate a mind map."
                   buttonLabel="Generate mind map"
+                  artifact={artifacts["mind_map"] ?? null}
+                  onArtifact={(_a, meta) => handleArtifact("mind_map", _a, meta)}
                 />
               )}
               {tool === 'report' && (
@@ -903,6 +985,8 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   questions={questions}
                   emptyHint="Add questions to this bank to generate a report."
                   buttonLabel="Generate report"
+                  artifact={artifacts["report"] ?? null}
+                  onArtifact={(_a, meta) => handleArtifact("report", _a, meta)}
                 />
               )}
               {tool === 'infographic' && (
@@ -914,6 +998,8 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   questions={questions}
                   emptyHint="Add questions to this bank to generate an infographic."
                   buttonLabel="Generate infographic"
+                  artifact={artifacts["infographic"] ?? null}
+                  onArtifact={(_a, meta) => handleArtifact("infographic", _a, meta)}
                 />
               )}
               {tool === 'tutor' && (

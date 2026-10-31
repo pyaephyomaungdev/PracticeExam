@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   closeTruncatedJson,
   dropTrailingCommas,
+  escapeControlCharsInStrings,
   extractBalancedObject,
   salvageJson,
   stripFences
@@ -88,6 +89,64 @@ describe('closeTruncatedJson', () => {
     const parsed = JSON.parse(out);
     expect(parsed.a).toBe(1);
     expect(Array.isArray(parsed.b)).toBe(true);
+  });
+});
+
+describe('escapeControlCharsInStrings', () => {
+  it('escapes a literal newline inside a string value', () => {
+    const bad = '{"markdown": "## Section\n\nBody text."}';
+    const fixed = escapeControlCharsInStrings(bad);
+    expect(() => JSON.parse(fixed)).not.toThrow();
+    expect(JSON.parse(fixed).markdown).toBe('## Section\n\nBody text.');
+  });
+
+  it('escapes tabs and carriage returns inside strings', () => {
+    const bad = '{"a": "x\ty"}';
+    expect(JSON.parse(escapeControlCharsInStrings(bad)).a).toBe('x\ty');
+  });
+
+  it('leaves newlines outside strings untouched (pretty-printed JSON)', () => {
+    const pretty = '{\n  "a": 1\n}';
+    expect(escapeControlCharsInStrings(pretty)).toBe(pretty);
+    expect(JSON.parse(pretty)).toEqual({ a: 1 });
+  });
+
+  it('does not double-escape an already escaped newline', () => {
+    const good = '{"a": "line1\\nline2"}';
+    expect(escapeControlCharsInStrings(good)).toBe(good);
+    expect(JSON.parse(escapeControlCharsInStrings(good)).a).toBe('line1\nline2');
+  });
+
+  it('does not escape an escaped quote', () => {
+    const src = '{"a": "he said \\"hi\\""}';
+    expect(escapeControlCharsInStrings(src)).toBe(src);
+    expect(() => JSON.parse(src)).not.toThrow();
+  });
+
+  it('keeps LaTeX backslashes intact', () => {
+    const src = '{"f": "x = -\\\\frac{b}{2a}"}';
+    const fixed = escapeControlCharsInStrings(src);
+    expect(JSON.parse(fixed).f).toContain('\\frac');
+  });
+});
+
+describe('salvageJson with literal newlines in strings', () => {
+  it('recovers a study guide whose markdown uses raw newlines', () => {
+    const bad = `{
+  "title": "Study Guide",
+  "markdown": "## Section one
+
+Body text here.
+
+## Section two
+
+* bullet"
+}`;
+    const r = salvageJson<any>(bad);
+    expect(r.value?.title).toBe('Study Guide');
+    expect(r.value?.markdown).toContain('## Section one');
+    expect(r.value?.markdown).toContain('* bullet');
+    expect(r.repaired).toBe(true);
   });
 });
 
