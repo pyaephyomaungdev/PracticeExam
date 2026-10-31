@@ -35,6 +35,8 @@ export interface GenerateResponse {
     visionOcr?: string;
     research?: string;
   };
+  /** Total OpenRouter cost (USD) of this request, including sub-agents and top-up calls */
+  costUsd?: number;
   /** Number of questions the client asked for (after clamping) */
   requested: number;
   /** requested - questions.length; > 0 means the model returned fewer questions than requested */

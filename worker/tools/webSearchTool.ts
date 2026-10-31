@@ -16,6 +16,7 @@ export const RESEARCH_EXCLUDED_DOMAINS = [
 
 interface ResponsesApiResult {
   output_text?: string;
+  usage?: { cost?: number };
   output?: Array<{
     type?: string;
     content?: Array<{
@@ -345,7 +346,8 @@ Return STRICT JSON with this structure:
       const payload: Record<string, unknown> = {
         model: chosenModel,
         input: researchPrompt,
-        text: { format: { type: 'json_object' } }
+        text: { format: { type: 'json_object' } },
+        usage: { include: true }
       };
       if (useWebTool) {
         payload.tools = [
@@ -417,6 +419,7 @@ Return STRICT JSON with this structure:
           parsedDigest ||
           `Past exam patterns synthesized from ${mergedSources.length} online academic sources for ${subjectTitle}.`,
         sources: mergedSources.slice(0, 6),
+        costUsd: Number(data.usage?.cost) || 0,
         searchEngine: usedWebTool
           ? 'OpenRouter Web Search (Exa) + Academic Index'
           : 'Academic Web Index + AI Pattern Synthesis'
@@ -434,6 +437,7 @@ Return STRICT JSON with this structure:
   return {
     digest: fallbackDigest,
     sources: publicSources,
+    costUsd: 0,
     searchEngine: 'Open Academic & StackExchange Web Index'
   };
 }

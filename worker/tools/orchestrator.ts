@@ -267,6 +267,7 @@ async function callOpenRouterWithRetry(
           ],
           temperature: 0.4,
           max_tokens: maxTokens,
+          usage: { include: true },
           // Only route to providers that honor response_format (JSON). Otherwise the
           // JSON contract that the question parser depends on can silently break.
           provider: { require_parameters: true }
@@ -330,7 +331,8 @@ async function callOpenRouterWithRetry(
 async function runVisionOcrSubAgent(
   ownKey: string | undefined,
   subAgentModel: string,
-  images: Array<{ name: string; dataUrl: string }>
+  images: Array<{ name: string; dataUrl: string }>,
+  costBox?: { usd: number }
 ): Promise<string> {
   if (!ownKey || !images || images.length === 0) return '';
   try {
@@ -349,6 +351,7 @@ async function runVisionOcrSubAgent(
       'You are an Academic Vision OCR Sub-Agent. Extract all text, formulas (in LaTeX), and diagram details from images. Output strict JSON: {"extractedText": "..."}.',
       content
     );
+    if (costBox) costBox.usd += Number(data.usage?.cost) || 0;
     const raw = data.choices?.[0]?.message?.content || '{}';
     const parsed = JSON.parse(
       raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim()
@@ -364,8 +367,9 @@ export async function runQuestionTranslationSubAgent(params: {
   subAgentModel?: string;
   questions: any[];
   targetLanguages: Array<{ code: string; name: string }>;
+  costBox?: { usd: number };
 }): Promise<{ translatedQuestions: any[]; modelUsed: string }> {
-  const { ownKey, questions, targetLanguages } = params;
+  const { ownKey, questions, targetLanguages, costBox } = params;
   const subModel = normalizeOpenRouterModelId(params.subAgentModel || DEFAULT_SUB_AGENT_MODEL);
   if (!ownKey || !questions.length || !targetLanguages.length) {
     return { translatedQuestions: questions, modelUsed: subModel };
@@ -419,6 +423,7 @@ CRITICAL TRANSLATION RULES:
       sysPrompt,
       [{ type: 'text', text: JSON.stringify({ items: compactItems }) }]
     );
+    if (costBox) costBox.usd += Number(data.usage?.cost) || 0;
     const raw = data.choices?.[0]?.message?.content || '{"items":[]}';
     const cleaned = raw
       .replace(/^```json\s*/i, '')
@@ -455,7 +460,7 @@ CRITICAL TRANSLATION RULES:
 export async function runStandaloneTranslateEndpoint(params: {
   body: TranslateQuestionsRequest;
   ownKey?: string;
-}): Promise<{ translationsById: Record<string, any>; modelUsed: string }> {
+}): Promise<{ translationsById: Record<string, any>; modelUsed: string; costUsd: number }> {
   const { body, ownKey } = params;
   if (!ownKey) {
     throw new HttpError(
@@ -464,11 +469,13 @@ export async function runStandaloneTranslateEndpoint(params: {
     );
   }
   const subModel = normalizeOpenRouterModelId(body.model || DEFAULT_SUB_AGENT_MODEL);
+  const costBox = { usd: 0 };
   const { translatedQuestions, modelUsed } = await runQuestionTranslationSubAgent({
     ownKey,
     subAgentModel: subModel,
     questions: body.items,
-    targetLanguages: [{ code: body.targetLanguageCode, name: body.targetLanguageName }]
+    targetLanguages: [{ code: body.targetLanguageCode, name: body.targetLanguageName }],
+    costBox
   });
 
   const translationsById: Record<string, any> = {};
@@ -480,7 +487,7 @@ export async function runStandaloneTranslateEndpoint(params: {
       translationsById[id] = langObj;
     }
   }
-  return { translationsById, modelUsed };
+  return { translationsById, modelUsed, costUsd: costBox.usd };
 }
 
 export async function runOrchestratedQuestionGeneration(params: {
@@ -511,6 +518,7 @@ export async function runOrchestratedQuestionGeneration(params: {
     : ['mcq_single', 'parametric', 'numerical'];
   const activeTools = resolveActiveTools(body);
   const subAgentModelsUsed: GenerateResponse['subAgentModelsUsed'] = {};
+  const costBox = { usd: 0 };
 
   const extraLanguages =
     body.languages && body.languages.length > 0
@@ -660,7 +668,7 @@ Output STRICT JSON with keys "questions" (array of ${requestedCount} items) and 
     body.images.length > 0 &&
     isLikelyTextOnlyModel(chosenModel)
   ) {
-    const ocrText = await runVisionOcrSubAgent(userKey, visionModel, body.images);
+    const ocrText = await runVisionOcrSubAgent(userKey, visionModel, body.images, costBox);
     if (ocrText) {
       effectiveChunkText = `${effectiveChunkText}\n\n[Extracted from Uploaded Study Images via Vision Sub-Agent]:\n${ocrText}`.trim();
       subAgentModelsUsed.visionOcr = visionModel;
@@ -690,6 +698,7 @@ Output STRICT JSON with keys "questions" (array of ${requestedCount} items) and 
     userContent
   );
 
+  costBox.usd += Number(data.usage?.cost) || 0;
   const rawContent = data.choices?.[0]?.message?.content || '{"questions":[]}';
   const parsed = safeParseQuestionsJson(rawContent);
   const usableQuestions = (Array.isArray(parsed.questions) ? parsed.questions : []).filter(
@@ -714,6 +723,7 @@ Output STRICT JSON: {"questions": [...]}.`;
         fallbackPrompt,
         [{ type: 'text', text: `Generate ${Math.min(requestedCount, 6)} questions for subject: ${body.subjectTitle || 'General Principles'}` }]
       );
+      costBox.usd += Number(fallbackResult.data.usage?.cost) || 0;
       const fallbackRaw = fallbackResult.data.choices?.[0]?.message?.content || '{"questions":[]}';
       const fallbackParsed = safeParseQuestionsJson(fallbackRaw);
       const fallbackUsable = (Array.isArray(fallbackParsed.questions) ? fallbackParsed.questions : []).filter(
@@ -745,6 +755,7 @@ Output STRICT JSON: {"questions": [...]}.`;
         systemPrompt,
         topUpContent
       );
+      costBox.usd += Number(topUpResult.data.usage?.cost) || 0;
       const topUpRaw = topUpResult.data.choices?.[0]?.message?.content || '{"questions":[]}';
       const topUpParsed = safeParseQuestionsJson(topUpRaw);
       const topUpUsable = (Array.isArray(topUpParsed.questions) ? topUpParsed.questions : []).filter(
@@ -769,6 +780,7 @@ Output STRICT JSON: {"questions": [...]}.`;
     const trRes = await runQuestionTranslationSubAgent({
       ownKey: userKey,
       subAgentModel: translationModel,
+      costBox,
       questions,
       targetLanguages: extraLanguages
     });
@@ -784,6 +796,7 @@ Output STRICT JSON: {"questions": [...]}.`;
     source: userKey ? 'openrouter_byok' : 'openrouter_shared_proxy',
     modelUsed: data.model || modelUsed || chosenModel,
     ...(Object.keys(subAgentModelsUsed).length > 0 ? { subAgentModelsUsed } : {}),
+    costUsd: costBox.usd,
     requested: requestedCount,
     shortfall: Math.max(0, requestedCount - questions.length)
   };

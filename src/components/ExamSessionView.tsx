@@ -378,11 +378,17 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     (async () => {
       try {
         const apiKey = await getDecryptedOpenRouterApiKey();
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (apiKey) headers['X-OpenRouter-Key'] = apiKey;
+        if (!apiKey) {
+          console.warn('Translation sub-agent requires an OpenRouter API key (add it in Settings).');
+          return;
+        }
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'X-OpenRouter-Key': apiKey
+        };
 
         const langName = languageInfo(targetCode)?.name || 'Burmese';
-        const { ok, data } = await safeFetchJson<{ translationsById?: Record<string, any> }>(
+        const { ok, data } = await safeFetchJson<{ translationsById?: Record<string, any>; costUsd?: number; modelUsed?: string }>(
           '/api/translate-questions',
           {
             method: 'POST',
@@ -450,6 +456,18 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 ...(existingQ.translations || {}),
                 [targetCode]: tr
               }
+            });
+          }
+        }
+
+        // Accumulate on-demand translation cost into the bank's actualCostUsd
+        if (typeof data.costUsd === 'number' && data.costUsd > 0 && session.bankId) {
+          const bank = await db.questionBanks.get(session.bankId);
+          if (bank) {
+            await db.questionBanks.put({
+              ...bank,
+              actualCostUsd: (bank.actualCostUsd || 0) + data.costUsd,
+              updatedAt: Date.now()
             });
           }
         }

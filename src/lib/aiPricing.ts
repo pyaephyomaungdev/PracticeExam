@@ -214,6 +214,7 @@ export interface TokenCostEstimate {
   totalTokens: number;
   inputCostUsd: number;
   outputCostUsd: number;
+  exaSearchCostUsd?: number;
   totalCostUsd: number;
   singleModelCostUsd: number;
   savedUsd: number;
@@ -246,16 +247,30 @@ export function estimateBankCompilationCost(params: {
   targetQuestionCount: number;
   modelId: string;
   subAgentModelId?: string;
+  subAgentModels?: {
+    translation?: string;
+    research?: string;
+    vision?: string;
+  };
   agentRoutingMode?: 'multi_agent' | 'single_model';
   hasTranslations?: boolean;
   enableWebSearch?: boolean;
   catalog?: ModelPricingInfo[];
 }): TokenCostEstimate {
   const model = resolveModelInfo(params.modelId, params.catalog);
-  const subAgentModel = resolveModelInfo(
-    params.subAgentModelId || DEFAULT_SUB_AGENT_MODEL_ID,
+  const translationSubModel = resolveModelInfo(
+    params.subAgentModels?.translation || params.subAgentModelId || DEFAULT_SUB_AGENT_MODEL_ID,
     params.catalog
   );
+  const researchSubModel = resolveModelInfo(
+    params.subAgentModels?.research || params.subAgentModelId || DEFAULT_SUB_AGENT_MODEL_ID,
+    params.catalog
+  );
+  const visionSubModel = resolveModelInfo(
+    params.subAgentModels?.vision || params.subAgentModelId || DEFAULT_SUB_AGENT_MODEL_ID,
+    params.catalog
+  );
+  const subAgentModel = translationSubModel;
   const agentRoutingMode = params.agentRoutingMode || 'multi_agent';
   const hasTranslations = params.hasTranslations !== false;
 
@@ -274,6 +289,8 @@ export function estimateBankCompilationCost(params: {
   const systemPromptTokensPerBatch = 650;
 
   // Single pre-compilation web research pass ("Search Once, Compile Batches")
+  // Exa web search on OpenRouter costs ~$0.007 per search request
+  const exaSearchCostUsd = params.enableWebSearch ? 0.007 : 0;
   const webSearchInputTokens = params.enableWebSearch ? 1200 + batchCount * 250 : 0;
   const webSearchOutputTokens = params.enableWebSearch ? 500 : 0;
   const webSearchTokens = webSearchInputTokens + webSearchOutputTokens;
@@ -290,12 +307,13 @@ export function estimateBankCompilationCost(params: {
     coreOutputTokens + translationOutputTokens + webSearchOutputTokens;
   const singleModelCostUsd =
     (singleInputTokens / 1_000_000) * model.inputPer1M +
-    (singleOutputTokens / 1_000_000) * model.outputPer1M;
+    (singleOutputTokens / 1_000_000) * model.outputPer1M +
+    exaSearchCostUsd;
 
   if (agentRoutingMode === 'single_model' || model.id.endsWith(':free')) {
     const inputCostUsd = (singleInputTokens / 1_000_000) * model.inputPer1M;
     const outputCostUsd = (singleOutputTokens / 1_000_000) * model.outputPer1M;
-    const totalCostUsd = inputCostUsd + outputCostUsd;
+    const totalCostUsd = inputCostUsd + outputCostUsd + exaSearchCostUsd;
     return {
       model,
       subAgentModel,
@@ -308,6 +326,7 @@ export function estimateBankCompilationCost(params: {
       totalTokens: singleInputTokens + singleOutputTokens,
       inputCostUsd,
       outputCostUsd,
+      exaSearchCostUsd,
       totalCostUsd,
       singleModelCostUsd,
       savedUsd: 0,
@@ -317,7 +336,9 @@ export function estimateBankCompilationCost(params: {
 
   // Multi-Agent Routing:
   // - Main Controller handles core question synthesis & derivations
-  // - Sub-Agent (Gemini 2.0 Flash) handles Web Research Digest, Translation, & Vision OCR
+  // - Research Sub-Agent handles Web Research Digest & academic analysis
+  // - Vision Sub-Agent handles image OCR if main model doesn't support vision
+  // - Translation Sub-Agent handles multilingual localization
   const mainInputTokens =
     rawTextTokens +
     (model.supportsVision ? imageTokens : 0) +
@@ -325,11 +346,13 @@ export function estimateBankCompilationCost(params: {
     (params.enableWebSearch ? batchCount * 250 : 0);
   const mainOutputTokens = coreOutputTokens;
 
-  const subInputTokens =
-    (params.enableWebSearch ? 1200 : 0) +
-    (!model.supportsVision ? imageTokens : 0) +
-    translationInputTokens;
-  const subOutputTokens = webSearchOutputTokens + translationOutputTokens;
+  const researchInputTokens = params.enableWebSearch ? 1200 : 0;
+  const researchOutputTokens = params.enableWebSearch ? webSearchOutputTokens : 0;
+
+  const visionInputTokens = !model.supportsVision ? imageTokens : 0;
+
+  const subInputTokens = researchInputTokens + visionInputTokens + translationInputTokens;
+  const subOutputTokens = researchOutputTokens + translationOutputTokens;
 
   const inputTokens = mainInputTokens + subInputTokens;
   const outputTokens = mainOutputTokens + subOutputTokens;
@@ -337,11 +360,16 @@ export function estimateBankCompilationCost(params: {
 
   const inputCostUsd =
     (mainInputTokens / 1_000_000) * model.inputPer1M +
-    (subInputTokens / 1_000_000) * subAgentModel.inputPer1M;
+    (researchInputTokens / 1_000_000) * researchSubModel.inputPer1M +
+    (visionInputTokens / 1_000_000) * visionSubModel.inputPer1M +
+    (translationInputTokens / 1_000_000) * translationSubModel.inputPer1M;
+
   const outputCostUsd =
     (mainOutputTokens / 1_000_000) * model.outputPer1M +
-    (subOutputTokens / 1_000_000) * subAgentModel.outputPer1M;
-  const totalCostUsd = inputCostUsd + outputCostUsd;
+    (researchOutputTokens / 1_000_000) * researchSubModel.outputPer1M +
+    (translationOutputTokens / 1_000_000) * translationSubModel.outputPer1M;
+
+  const totalCostUsd = inputCostUsd + outputCostUsd + exaSearchCostUsd;
 
   const savedUsd = Math.max(0, singleModelCostUsd - totalCostUsd);
   const savingsPercent =
@@ -359,6 +387,7 @@ export function estimateBankCompilationCost(params: {
     totalTokens,
     inputCostUsd,
     outputCostUsd,
+    exaSearchCostUsd,
     totalCostUsd,
     singleModelCostUsd,
     savedUsd,

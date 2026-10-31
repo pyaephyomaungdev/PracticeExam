@@ -279,6 +279,11 @@ export const BankView: React.FC<BankViewProps> = ({
           {questions.length} questions • {currentBank.parametricCount} parametric templates
           {currentBank.subject ? ` • ${currentBank.subject}` : ''}
         </p>
+        {currentBank.actualCostUsd !== undefined && (
+          <p className="text-xs text-[#52525B] font-mono-code">
+            ခန့်မှန်း ${(currentBank.estimatedCostUsd ?? 0).toFixed(4)} · အမှန်တကယ် ${currentBank.actualCostUsd.toFixed(4)} (OpenRouter)
+          </p>
+        )}
         {currentBank.description && (
           <p className="text-xs text-[#3F3F46] leading-relaxed pt-1">
             {currentBank.description}

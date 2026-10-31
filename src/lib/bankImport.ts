@@ -181,6 +181,14 @@ export function parseBankImportJson(rawJson: string): BankImportResult {
       webSources: Array.isArray(bankRaw?.webSources) ? bankRaw.webSources : undefined,
       enabledTools: Array.isArray(bankRaw?.enabledTools) ? bankRaw.enabledTools : undefined,
       formulaSheet: Array.isArray(bankRaw?.formulaSheet) ? bankRaw.formulaSheet : undefined,
+      estimatedCostUsd:
+        typeof bankRaw?.estimatedCostUsd === 'number' && !isNaN(bankRaw.estimatedCostUsd)
+          ? bankRaw.estimatedCostUsd
+          : undefined,
+      actualCostUsd:
+        typeof bankRaw?.actualCostUsd === 'number' && !isNaN(bankRaw.actualCostUsd)
+          ? bankRaw.actualCostUsd
+          : undefined,
       createdAt: typeof bankRaw?.createdAt === 'number' ? bankRaw.createdAt : Date.now(),
       updatedAt: Date.now()
     };

@@ -198,6 +198,10 @@ export interface QuestionBankRecord {
   webSources?: WebSearchSourceItem[];
   enabledTools?: ToolId[];
   formulaSheet?: FormulaSheetItem[];
+  /** Estimated OpenRouter cost (USD) shown before compiling */
+  estimatedCostUsd?: number;
+  /** Actual OpenRouter cost (USD) from research + generation, summed across appends */
+  actualCostUsd?: number;
   createdAt: number;
   updatedAt: number;
 }

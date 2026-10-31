@@ -211,6 +211,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     appendToBank?.webSources || []
   );
   const [cachedPastExamDigest, setCachedPastExamDigest] = useState<string>('');
+  const [previewResearchCostUsd, setPreviewResearchCostUsd] = useState<number>(0);
+  const [hasUserKey, setHasUserKey] = useState<boolean>(true);
   const [isSearchingWeb, setIsSearchingWeb] = useState<boolean>(false);
 
   // YouTube Lecture Transcripts state (auto-extracted from HTML/files or added directly)
@@ -281,6 +283,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   });
   const [showCliLogs, setShowCliLogs] = useState(true);
   const cliBottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    getDecryptedOpenRouterApiKey().then((k) => setHasUserKey(Boolean(k && k.trim())));
+  }, []);
 
   useEffect(() => {
     if (showCliLogs && cliBottomRef.current) {
@@ -611,6 +617,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     targetQuestionCount: safeQuestionCount,
     modelId: selectedModel,
     subAgentModelId: translationModel,
+    subAgentModels: {
+      translation: translationModel,
+      research: researchModel,
+      vision: visionModel
+    },
     agentRoutingMode,
     hasTranslations: outputLanguage !== 'en',
     enableWebSearch,
@@ -656,6 +667,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       const sources: WebSearchSourceItem[] = Array.isArray(data.sources) ? data.sources : [];
       setDiscoveredWebSources(sources);
       setCachedPastExamDigest(typeof data.digest === 'string' ? data.digest : '');
+      setPreviewResearchCostUsd(Number(data.costUsd) || 0);
 
       if (!bankTitle.trim() && customSearchQuery.trim()) {
         const firstSourceTitle = sources[0]?.title?.split('—')[0]?.trim();
@@ -945,16 +957,29 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         headers['X-OpenRouter-Key'] = decryptedApiKey;
       }
 
+      let totalCostUsd = 0;
       // Phase 1: "Search Once, Compile Batches" Online Past Exam Research Pass
       let activePastExamDigest = cachedPastExamDigest;
       let activeWebSources: WebSearchSourceItem[] = discoveredWebSources;
 
       if (enableWebSearch) {
-        setCompileLogs((prev) => [
-          ...prev,
-          `[Web Search Pass] Searching online past exam papers & problem banks for "${finalTitle}"...`
-        ]);
-        try {
+        if (activePastExamDigest && activeWebSources.length > 0) {
+          totalCostUsd += previewResearchCostUsd;
+          setCompileLogs((prev) => [
+            ...prev,
+            `[Web Search Pass] Reusing cached online past-exam research (${activeWebSources.length} references discovered during preview).`
+          ]);
+          setCompileProgress((prev) => ({
+            ...prev,
+            discoveredWebSourcesCount: activeWebSources.length,
+            statusMessage: `Reusing ${activeWebSources.length} cached past-exam references. Balancing curriculum materials...`
+          }));
+        } else {
+          setCompileLogs((prev) => [
+            ...prev,
+            `[Web Search Pass] Searching online past exam papers & problem banks for "${finalTitle}"...`
+          ]);
+          try {
             const { ok, data: researchData } = await safeFetchJson<any>('/api/research-past-exams', {
               method: 'POST',
               headers,
@@ -967,32 +992,34 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 model: agentRoutingMode === 'multi_agent' ? researchModel : selectedModel
               })
             });
-          if (ok && researchData) {
-            activePastExamDigest = researchData.digest || '';
-            activeWebSources = Array.isArray(researchData.sources)
-              ? researchData.sources
-              : [];
-            setDiscoveredWebSources(activeWebSources);
-            setCachedPastExamDigest(activePastExamDigest);
+            if (ok && researchData) {
+              totalCostUsd += Number(researchData.costUsd) || 0;
+              activePastExamDigest = researchData.digest || '';
+              activeWebSources = Array.isArray(researchData.sources)
+                ? researchData.sources
+                : [];
+              setDiscoveredWebSources(activeWebSources);
+              setCachedPastExamDigest(activePastExamDigest);
+              setCompileLogs((prev) => [
+                ...prev,
+                `✓ Discovered ${activeWebSources.length} online past-exam reference(s) via ${researchData.searchEngine || 'Web Search'}.`
+              ]);
+              setCompileProgress((prev) => ({
+                ...prev,
+                discoveredWebSourcesCount: activeWebSources.length,
+                statusMessage: `Discovered ${activeWebSources.length} past exam reference(s). Balancing curriculum materials...`
+              }));
+            }
+          } catch {
             setCompileLogs((prev) => [
               ...prev,
-              `✓ Discovered ${activeWebSources.length} online past-exam reference(s) via ${researchData.searchEngine || 'Web Search'}.`
+              `! Online search timed out; continuing compilation with syllabus material.`
             ]);
             setCompileProgress((prev) => ({
               ...prev,
-              discoveredWebSourcesCount: activeWebSources.length,
-              statusMessage: `Discovered ${activeWebSources.length} past exam reference(s). Balancing curriculum materials...`
+              statusMessage: 'Online past exam search skipped; proceeding with course notes...'
             }));
           }
-        } catch {
-          setCompileLogs((prev) => [
-            ...prev,
-            `! Online search timed out; continuing compilation with syllabus material.`
-          ]);
-          setCompileProgress((prev) => ({
-            ...prev,
-            statusMessage: 'Online past exam search skipped; proceeding with course notes...'
-          }));
         }
       }
 
@@ -1282,6 +1309,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
         consecutiveBatchFailures = 0;
         const data = batchData;
+        totalCostUsd += Number(data.costUsd) || 0;
 
         usedSourceLabel = `${data.source} (${data.modelUsed})`;
         if (
@@ -1495,6 +1523,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           webSources: mergedWebSources,
           enabledTools: activeToolsForRun,
           formulaSheet: mergedFormulaSheet,
+          estimatedCostUsd: (appendToBank.estimatedCostUsd || 0) + costEstimate.totalCostUsd,
+          actualCostUsd: (appendToBank.actualCostUsd || 0) + totalCostUsd,
           updatedAt: Date.now()
         }
         : {
@@ -1513,6 +1543,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           webSources: activeWebSources,
           enabledTools: activeToolsForRun,
           formulaSheet: compiledFormulaSheet,
+          estimatedCostUsd: costEstimate.totalCostUsd,
+          actualCostUsd: totalCostUsd,
           createdAt: Date.now(),
           updatedAt: Date.now()
         };
@@ -3042,7 +3074,18 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   </div>
 
                   {agentRoutingMode === 'multi_agent' ? (
-                    <div className="space-y-2 text-xs text-[#3F3F46]">
+                    <div className="space-y-2.5 text-xs text-[#3F3F46]">
+                      {!hasUserKey && (
+                        <div className="p-2.5 bg-[#FEF3C7] border border-[#D97706] text-[#92400E] text-xs flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706]" />
+                          <div className="space-y-0.5">
+                            <span className="font-bold">Sub-agent သုံးရန် Settings တွင် OpenRouter Key ထည့်ပါ</span>
+                            <p className="text-[11px] text-[#B45309] leading-relaxed">
+                              Sub-agents (Research, Vision, Translation) require your own OpenRouter API key. Please enter your key in Settings (⚙️), or switch to <strong>Single Model</strong> mode to use the shared proxy.
+                            </p>
+                          </div>
+                        </div>
+                      )}
                       <p className="leading-snug">
                         Works like a Coding Agent: your chosen <strong>Main Control Model</strong> focuses purely on exam problem design &amp; verified math derivations, while lightweight <strong>Sub-Agents</strong> handle translations, web search digests, and image OCR to cut token costs and prevent truncation:
                       </p>
