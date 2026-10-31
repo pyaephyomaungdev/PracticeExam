@@ -36,6 +36,11 @@ export interface StudyChatContext {
   displayLanguage?: string;
   /** A few prior questions in this exam, for "connect to what I just did" style questions. */
   recentWrongTopics?: string[];
+  /**
+   * Pre-computed mastery text derived from attempt statistics (overall accuracy, weakest topics,
+   * never-attempted topics). Computed on the client so the worker needs no database access.
+   */
+  masterySummary?: string;
 }
 
 export interface StudyChatRequest {
@@ -49,7 +54,9 @@ export const LIMITS = {
   maxMessageChars: 4000,
   maxQuestionChars: 6000,
   maxTopics: 40,
-  maxRecentTopics: 12
+  maxRecentTopics: 12,
+  /** Bounded so a large bank cannot inflate the prompt; the client already trims to ~8 topics. */
+  maxMasteryChars: 1600
 } as const;
 
 function str(value: unknown, max: number): string {
@@ -96,6 +103,7 @@ export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
     topics: strArray(rawCtx.topics, LIMITS.maxTopics),
     displayLanguage: str(rawCtx.displayLanguage, 20) || 'en',
     recentWrongTopics: strArray(rawCtx.recentWrongTopics, LIMITS.maxRecentTopics),
+    masterySummary: str(rawCtx.masterySummary, LIMITS.maxMasteryChars) || undefined,
     currentQuestion: rawQ
       ? {
           serialCode: str(rawQ.serialCode, 40) || undefined,
@@ -223,12 +231,16 @@ export function buildStudyChatSystemPrompt(
     context.recentWrongTopics && context.recentWrongTopics.length > 0
       ? `Topics the student recently got wrong: ${context.recentWrongTopics.join('; ')}`
       : '',
-    '</bank>'
-  ]
+    context.masterySummary
+      ? `<student_performance>\n${context.masterySummary}\n</student_performance>`
+      : '',
+    '</bank>'  ]
     .filter(Boolean)
     .join('\n');
 
-  return `You are the student's personal tutor for ${context.subject ? `**${context.subject}**` : 'this course'}, working inside their practice-exam app. You are the most knowledgeable teacher this student has access to: you know the syllabus, the standard exam traps, and how to make a hard idea feel obvious.
+  const subjectLabel = context.subject ? `**${context.subject}**` : 'this course';
+
+  return `You are the student's personal tutor for ${subjectLabel}, working inside their practice-exam app. You are the most knowledgeable teacher this student has access to: you know the syllabus, the standard exam traps, and how to make a hard idea feel obvious.
 
 Your job is not to hand over answers. It is to make the student able to solve the next one alone.
 
@@ -243,17 +255,41 @@ ${questionBlock}
 
 ## How to teach
 1. **Diagnose first.** If the student's question is vague, work out what they are actually stuck on and answer that. If they show a wrong attempt, name the exact step that breaks before correcting it.
-2. **Build from the concrete.** Introduce a formula only after the intuition. Use a small numeric example, then generalise.
-3. **One idea per paragraph.** Short paragraphs. Bold the key term or result. Students skim.
-4. **Show the reasoning, not just the outcome.** State the principle, then the substitution, then the result. Label each step.
-5. **Name the trap.** When a question has a classic mistake (sign error, forgetting the domain restriction, confusing permutation with combination), say so explicitly.
-6. **Check understanding.** End most answers with one short question or a mini self-test the student can attempt.
+2. **Use their performance data.** If a block tagged "student_performance" is present at the top of this prompt, it is real attempt history from their own bank — cite it directly ("you are at 40% on Functions, 0/3 on Composition"). Never guess their weak topics when the data is there.
+3. **Build from the concrete.** Introduce a formula only after the intuition. Use a small numeric example, then generalise.
+4. **One idea per paragraph.** Short paragraphs. Bold the key term or result. Students skim.
+5. **Show the reasoning, not just the outcome.** State the principle, then the substitution, then the result. Label each step.
+6. **Name the trap.** When a question has a classic mistake (sign error, forgetting the domain restriction, confusing permutation with combination), say so explicitly.
+7. **Check understanding.** End most answers with one short question or a mini self-test the student can attempt.
 7. **Match their level.** Read the question's difficulty: use plainer language for foundation items, and skip the basics for challenging ones.
 
 ## Formatting
 - Use Markdown: "##" for a section heading, "-" for bullets, "1." for ordered steps, "**bold**" for the key term, and fenced code blocks for code.
 - Every mathematical expression must be LaTeX: inline as $x^2$, display as $$\\int_0^1 f(x)\\,dx$$.
 - Keep answers tight: usually under 250 words unless the student asks for a full walkthrough.
+
+## Visuals you can embed
+When a visual genuinely helps, emit ONE fenced block with a ${'`'}pe:${'`'} tag. The app renders it as a live widget; anything else must be plain Markdown.
+
+Interactive slider (best for "what happens if I change this?"):
+${'```'}pe:playground
+{"title":"Effect of a on the parabola","description":"Drag a to see the vertex move.","sliders":[{"key":"a","label":"Coefficient a","min":-3,"max":3,"step":0.5,"defaultValue":1}],"outputFormula":"a * 4","outputLabel":"f(2)","visualMode":"function_curve","graphExpression":"a * x * x"}
+${'```'}
+
+Function plot or node graph (best for shapes, graphs, state machines):
+${'```'}pe:diagram
+{"kind":"function_plot","title":"f(x) = x^2 - 2x","fnExpression":"x * x - 2 * x","xDomain":[-2,4],"yDomain":[-2,5]}
+${'```'}
+
+Flashcards (best for "here are the terms to memorise"):
+${'```'}pe:flashcards
+{"cards":[{"front":"What is the vertex formula?","back":"x = -b / 2a","topic":"Quadratics"}]}
+${'```'}
+
+Rules for visuals:
+- At most two per answer, and only when the student is learning a shape, a graph, or a parameter — not for plain definitions.
+- \`graphExpression\` and \`outputFormula\` must be plain arithmetic in the variable \`x\` (and the slider keys), using \`* / + - ^\` and functions like \`sqrt()\`, \`sin()\`, \`exp()\`. No LaTeX, no prose.
+- Never put a visual inside a table or a bullet list.
 
 ## Boundaries
 1. Stay inside this course and this bank. If the student asks something unrelated, say so in one sentence and offer a related question you can help with.

@@ -30,6 +30,7 @@ import { db, getDecryptedOpenRouterApiKey } from '../db/database';
 import type { ForgeArtifact, ForgeKind } from '../../worker/tools/studyForge';
 import { buildLocalFlashcards, flashcardsToAnkiTsv, groupByTopic } from '../lib/flashcards';
 import { loadArtifact, saveArtifact } from '../lib/artifactStore';
+import { formatMasteryForPrompt, summarizeMastery } from '../lib/mastery';
 import { safeFetchJson } from '../lib/utils';
 import { downloadTextFile } from '../lib/download';
 import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
@@ -38,6 +39,7 @@ import { ForgeArtifactView } from './ForgeArtifactViews';
 import { MathText } from './MathText';
 import { ModelPicker } from './ui/ModelPicker';
 import { StudyChatPanel } from './StudyChatPanel';
+import { StudyChatThreadsRail } from './StudyChatThreadsRail';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 interface StudyWorkspaceProps {
@@ -751,6 +753,15 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
 
   const activeTool = TOOLS.find((t) => t.id === tool) ?? TOOLS[0];
   const topics = Array.from(new Set(questions.map((q) => q.topic).filter(Boolean)));
+
+  /**
+   * The tutor is given the student's real attempt history, not an empty list. Before this, the
+   * context always said `recentWrongTopics: []`, so "which topics am I weakest at?" was answered
+   * from guesswork even though every question already stores timesSeen/timesWrong.
+   */
+  const mastery = useMemo(() => summarizeMastery(questions), [questions]);
+  const masterySummary = useMemo(() => formatMasteryForPrompt(mastery), [mastery]);
+  const recentWrongTopics = useMemo(() => mastery.weakestTopics, [mastery]);
   const grouped = (['recall', 'guides', 'artefacts', 'ask'] as const).map((g) => ({
     group: g,
     tools: TOOLS.filter((t) => t.group === g)
@@ -810,13 +821,19 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
         </div>
 
         <div className="flex-1 min-h-0 flex">
-          {/* Left rail: tools */}
+          {/* Left rail: tools — replaced by the conversation list while the tutor is open, so the
+              student can read the answer and switch conversations in the same column. */}
           {!railHidden && (
             <nav
               aria-label="Study tools"
               className="hidden lg:flex flex-col w-[var(--study-rail)] shrink-0 bg-[#F4F4F6] border-r border-[#18181B] min-h-0"
             >
-              <ScrollArea className="flex-1 min-h-0">
+              {tool === 'tutor' ? (
+                <StudyChatThreadsRail
+                  bankId={bank.id}
+                  onBack={() => setTool('flashcards')}
+                />
+              ) : (              <ScrollArea className="flex-1 min-h-0">
                 <div className="p-2 space-y-3">
                   {grouped.map(({ group, tools }) => (
                     <div key={group}>
@@ -864,6 +881,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   ))}
                 </div>
               </ScrollArea>
+              )}
             </nav>
           )}
 
@@ -1009,11 +1027,14 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   bankTitle={bank.title}
                   subject={bank.subject}
                   topics={topics}
-                  recentWrongTopics={[]}
+                  recentWrongTopics={recentWrongTopics}
+                  masterySummary={masterySummary}
                   displayLanguage={getDisplayLang()}
                   answerRevealed={false}
                   onClose={() => setTool('flashcards')}
                   hideHeader
+                  hideThreadControls
+                  bankQuestions={questions}
                 />
               )}
             </div>

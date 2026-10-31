@@ -1,0 +1,219 @@
+/**
+ * Structured visuals inside tutor replies.
+ *
+ * A tutor explaining "how the curve moves when a changes" is far more useful with a live slider
+ * than with another paragraph. The model is asked to emit fenced blocks with a `pe:` tag, which the
+ * chat renderer turns into the app's existing components instead of showing as code.
+ *
+ *   ```pe:playground
+ *   {"title": "...", "sliders": [...], "outputFormula": "...", ...}
+ *   ```
+ *   ```pe:diagram
+ *   {"kind": "function_plot", "fnExpression": "...", ...}
+ *   ```
+ *   ```pe:flashcards
+ *   {"cards": [{"front": "...", "back": "..."}]}
+ *   ```
+ *
+ * Parsing is deliberately strict: malformed JSON falls back to showing the block as text rather
+ * than rendering a half-broken widget, and only allow-listed fields survive.
+ */
+
+import type {
+  DiagramSpec,
+  InteractivePlaygroundSpec,
+  PlaygroundSliderSpec
+} from '../db/database';
+import type { FlashcardItem } from '../../worker/tools/studyForge';
+
+export type ChatVisual =
+  | { kind: 'playground'; spec: InteractivePlaygroundSpec }
+  | { kind: 'diagram'; spec: DiagramSpec }
+  | { kind: 'flashcards'; cards: FlashcardItem[] };
+
+export interface ParsedChatContent {
+  /** Markdown with the visual blocks removed. */
+  text: string;
+  visuals: ChatVisual[];
+}
+
+const VISUAL_FENCE = /```pe:(playground|diagram|flashcards)\s*\n([\s\S]*?)```/g;
+
+const num = (v: unknown, fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+
+const text = (v: unknown, max = 300): string =>
+  typeof v === 'string' ? v.slice(0, max).trim() : '';
+
+function parseSliders(raw: unknown): PlaygroundSliderSpec[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 5)
+    .map((s: any, i: number) => {
+      const min = num(s?.min, 0);
+      const max = num(s?.max, min + 10);
+      const step = num(s?.step, (max - min) / 20 || 1);
+      return {
+        key: text(s?.key, 20) || `p${i}`,
+        label: text(s?.label, 80) || `Parameter ${i + 1}`,
+        min,
+        max: max > min ? max : min + 1,
+        step: step > 0 ? step : 1,
+        defaultValue: num(s?.defaultValue, min),
+        unit: text(s?.unit, 20) || undefined
+      };
+    })
+    .filter((s) => Boolean(s.key));
+}
+
+function parsePlayground(raw: unknown): InteractivePlaygroundSpec | null {
+  const o = raw as Record<string, unknown>;
+  if (!o || typeof o !== 'object') return null;
+
+  const outputFormula = text(o.outputFormula, 300);
+  const sliders = parseSliders(o.sliders);
+  // A playground without a formula or sliders cannot react to anything.
+  if (!outputFormula || sliders.length === 0) return null;
+
+  return {
+    title: text(o.title, 120) || 'Interactive playground',
+    description: text(o.description, 400) || 'Drag the sliders to see how the result changes.',
+    sliders,
+    outputFormula,
+    outputLabel: text(o.outputLabel, 80) || 'Result',
+    outputUnit: text(o.outputUnit, 30) || undefined,
+    visualMode:
+      o.visualMode === 'bar_comparison' || o.visualMode === 'geometry_scale'
+        ? o.visualMode
+        : 'function_curve',
+    graphExpression: text(o.graphExpression, 300) || outputFormula
+  };
+}
+
+const DIAGRAM_KINDS = ['function_plot', 'geometry_triangle', 'vector_forces', 'node_graph'] as const;
+
+function parseDiagram(raw: unknown): DiagramSpec | null {
+  const o = raw as Record<string, unknown>;
+  if (!o || typeof o !== 'object') return null;
+
+  const kind = DIAGRAM_KINDS.includes(o.kind as any) ? (o.kind as DiagramSpec['kind']) : 'function_plot';
+  const fnExpression = text(o.fnExpression, 300);
+  const hasNodes = Array.isArray(o.nodes) && o.nodes.length > 0;
+  if (kind === 'function_plot' && !fnExpression) return null;
+  if (kind === 'node_graph' && !hasNodes) return null;
+
+  const domain = (v: unknown, fallback: [number, number]): [number, number] => {
+    if (!Array.isArray(v) || v.length !== 2) return fallback;
+    const a = num(v[0], fallback[0]);
+    const b = num(v[1], fallback[1]);
+    return a < b ? [a, b] : fallback;
+  };
+
+  return {
+    kind,
+    title: text(o.title, 120) || 'Diagram',
+    fnExpression: fnExpression || undefined,
+    xDomain: domain(o.xDomain, [-5, 5]),
+    yDomain: domain(o.yDomain, [-5, 5]),
+    labels:
+      o.labels && typeof o.labels === 'object'
+        ? Object.fromEntries(
+            Object.entries(o.labels as Record<string, unknown>)
+              .slice(0, 8)
+              .map(([k, v]) => [k.slice(0, 20), text(v, 80)])
+          )
+        : undefined,
+    nodes: hasNodes
+      ? (o.nodes as any[]).slice(0, 20).map((n, i) => ({
+          id: text(n?.id, 30) || `n${i}`,
+          label: text(n?.label, 60) || `Node ${i + 1}`
+        }))
+      : undefined
+  };
+}
+
+function parseFlashcards(raw: unknown): FlashcardItem[] | null {
+  const o = raw as Record<string, unknown>;
+  const list = Array.isArray(o?.cards) ? o.cards : Array.isArray(raw) ? raw : [];
+  const cards = list
+    .slice(0, 30)
+    .map((c: any) => ({
+      front: text(c?.front, 400),
+      back: text(c?.back, 1200),
+      topic: text(c?.topic, 60) || undefined
+    }))
+    .filter((c: { front: string; back: string }) => c.front && c.back);
+  return cards.length > 0 ? cards : null;
+}
+
+/**
+ * Splits a tutor reply into Markdown text and structured visuals.
+ *
+ * Invalid blocks are removed from the text only when they parse successfully — otherwise the raw
+ * block is left in place so the student can still read what the model produced.
+ */
+export function parseChatVisuals(markdown: string): ParsedChatContent {
+  const source = String(markdown ?? '');
+  const visuals: ChatVisual[] = [];
+  const replacements: Array<{ from: string; to: string }> = [];
+
+  for (const match of source.matchAll(VISUAL_FENCE)) {
+    const [full, type, body] = match;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body.trim());
+    } catch {
+      continue; // leave the block as text so nothing is silently lost
+    }
+
+    if (type === 'playground') {
+      const spec = parsePlayground(parsed);
+      if (spec) {
+        visuals.push({ kind: 'playground', spec });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'diagram') {
+      const spec = parseDiagram(parsed);
+      if (spec) {
+        visuals.push({ kind: 'diagram', spec });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'flashcards') {
+      const cards = parseFlashcards(parsed);
+      if (cards) {
+        visuals.push({ kind: 'flashcards', cards });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    }
+  }
+
+  let output = source;
+  for (const { from, to } of replacements) {
+    output = output.replace(from, to);
+  }
+
+  return { text: output, visuals };
+}
+
+/** Extracts the ordered markers left in the Markdown after parsing. */
+export function splitByVisualMarkers(markdown: string): Array<
+  { type: 'text'; value: string } | { type: 'visual'; index: number }
+> {
+  const parts: Array<{ type: 'text'; value: string } | { type: 'visual'; index: number }> = [];
+  const re = /\[\[VISUAL:(\d+)\]\]/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = re.exec(markdown)) !== null) {
+    const before = markdown.slice(lastIndex, match.index);
+    if (before.trim()) parts.push({ type: 'text', value: before });
+    parts.push({ type: 'visual', index: Number(match[1]) });
+    lastIndex = match.index + match[0].length;
+  }
+
+  const rest = markdown.slice(lastIndex);
+  if (rest.trim()) parts.push({ type: 'text', value: rest });
+
+  return parts;
+}

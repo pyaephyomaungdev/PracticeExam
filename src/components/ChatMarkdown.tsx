@@ -1,6 +1,7 @@
 import React from 'react';
 import { MathText } from './MathText';
 import { CopyButton } from './CopyButton';
+import { parseChatVisuals, splitByVisualMarkers, type ChatVisual } from '../lib/chatVisuals';
 import {
   parseInlineSpans,
   parseMarkdownBlocks,
@@ -65,15 +66,39 @@ const Inline: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
-export const ChatMarkdown: React.FC<{ text: string; className?: string; compact?: boolean }> = ({
-  text,
-  className = '',
-  compact = false
-}) => {
-  const blocks = parseMarkdownBlocks(text);
+export const ChatMarkdown: React.FC<{
+  text: string;
+  className?: string;
+  compact?: boolean;
+  /** Renders `pe:` visual blocks (playground, diagram, flashcards) inline. */
+  renderVisual?: (visual: ChatVisual) => React.ReactNode;
+}> = ({ text, className = '', compact = false, renderVisual }) => {
+  // Visual fences are pulled out first: they are structured data, not Markdown, and must not be
+  // parsed as a code block.
+  const { text: plainText, visuals } = parseChatVisuals(text);
+  const segments = renderVisual
+    ? splitByVisualMarkers(plainText)
+    : [{ type: 'text' as const, value: parseMarkdownBlocks(plainText) && plainText }];
 
   return (
     <div className={`${compact ? 'space-y-1.5' : 'space-y-2'} ${className}`}>
+      {segments.map((segment, segIndex) => {
+        if (segment.type === 'visual') {
+          const visual = visuals[segment.index];
+          if (!visual || !renderVisual) return null;
+          return <React.Fragment key={`v-${segIndex}`}>{renderVisual(visual)}</React.Fragment>;
+        }
+        return <MarkdownBlocks key={`t-${segIndex}`} text={segment.value} compact={compact} />;
+      })}
+    </div>
+  );
+};
+
+const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = ({ text, compact }) => {
+  const blocks = parseMarkdownBlocks(text);
+
+  return (
+    <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
       {blocks.map((block, i) => {
         switch (block.kind) {
           case 'heading': {

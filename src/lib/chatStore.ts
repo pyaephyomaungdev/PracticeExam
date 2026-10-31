@@ -154,6 +154,13 @@ export async function deleteThread(id: string): Promise<void> {
   }
 }
 
+/** Renames a conversation without touching its messages. */
+export async function renameThread(id: string, title: string): Promise<void> {
+  const thread = await getThread(id);
+  if (!thread) return;
+  await saveThread({ ...thread, title: title.trim().slice(0, 80) || 'New conversation' });
+}
+
 /** Removes every thread for a bank (called when the bank is deleted). */
 export async function deleteThreadsForBank(bankId: string): Promise<void> {
   try {

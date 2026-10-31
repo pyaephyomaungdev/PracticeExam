@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest';
+import { parseChatVisuals, splitByVisualMarkers } from './chatVisuals';
+
+const fence = (type: string, json: unknown) =>
+  '```pe:' + type + '\n' + JSON.stringify(json) + '\n```';
+
+describe('parseChatVisuals — playground', () => {
+  const playground = {
+    title: 'Effect of a',
+    description: 'Drag a to change the parabola',
+    sliders: [{ key: 'a', label: 'Coefficient a', min: 1, max: 5, step: 0.5, defaultValue: 2 }],
+    outputFormula: 'a * x',
+    outputLabel: 'f(2)',
+    visualMode: 'function_curve',
+    graphExpression: 'a * x * x'
+  };
+
+  it('extracts a playground block', () => {
+    const { text, visuals } = parseChatVisuals(`Try this:\n\n${fence('playground', playground)}\n\nThen ask me.`);
+    expect(visuals).toHaveLength(1);
+    expect(visuals[0].kind).toBe('playground');
+    if (visuals[0].kind === 'playground') {
+      expect(visuals[0].spec.title).toBe('Effect of a');
+      expect(visuals[0].spec.sliders[0].key).toBe('a');
+      expect(visuals[0].spec.outputFormula).toBe('a * x');
+    }
+    // Prose survives and the block is replaced by a marker.
+    expect(text).toContain('Try this:');
+    expect(text).toContain('Then ask me.');
+    expect(text).toContain('[[VISUAL:0]]');
+    expect(text).not.toContain('```pe:playground');
+  });
+
+  it('rejects a playground with no sliders', () => {
+    const { text, visuals } = parseChatVisuals(fence('playground', { ...playground, sliders: [] }));
+    expect(visuals).toHaveLength(0);
+    expect(text).toContain('```pe:playground');
+  });
+
+  it('rejects a playground with no formula', () => {
+    const { visuals } = parseChatVisuals(fence('playground', { ...playground, outputFormula: '' }));
+    expect(visuals).toHaveLength(0);
+  });
+
+  it('clamps slider ranges that are inverted', () => {
+    const { visuals } = parseChatVisuals(
+      fence('playground', {
+        ...playground,
+        sliders: [{ key: 'b', min: 10, max: 2, step: 1, defaultValue: 5 }]
+      })
+    );
+    const spec = visuals[0].kind === 'playground' ? visuals[0].spec : null;
+    expect(spec!.sliders[0].min).toBe(10);
+    expect(spec!.sliders[0].max).toBeGreaterThan(spec!.sliders[0].min);
+  });
+
+  it('defaults the visual mode to function_curve', () => {
+    const { visuals } = parseChatVisuals(
+      fence('playground', { ...playground, visualMode: 'nonsense' })
+    );
+    const spec = visuals[0].kind === 'playground' ? visuals[0].spec : null;
+    expect(spec!.visualMode).toBe('function_curve');
+  });
+});
+
+describe('parseChatVisuals — diagram', () => {
+  it('extracts a function plot', () => {
+    const { visuals } = parseChatVisuals(
+      fence('diagram', {
+        kind: 'function_plot',
+        title: 'f(x) = x^2',
+        fnExpression: 'x * x',
+        xDomain: [-3, 3],
+        yDomain: [0, 9]
+      })
+    );
+    expect(visuals).toHaveLength(1);
+    if (visuals[0].kind === 'diagram') {
+      expect(visuals[0].spec.kind).toBe('function_plot');
+      expect(visuals[0].spec.fnExpression).toBe('x * x');
+      expect(visuals[0].spec.xDomain).toEqual([-3, 3]);
+    }
+  });
+
+  it('rejects a function plot with no expression', () => {
+    const { visuals } = parseChatVisuals(fence('diagram', { kind: 'function_plot' }));
+    expect(visuals).toHaveLength(0);
+  });
+
+  it('falls back to function_plot for an unknown kind', () => {
+    const { visuals } = parseChatVisuals(
+      fence('diagram', { kind: 'spaceship', fnExpression: 'x' })
+    );
+    const spec = visuals[0].kind === 'diagram' ? visuals[0].spec : null;
+    expect(spec!.kind).toBe('function_plot');
+  });
+
+  it('flips an inverted domain instead of rendering nothing', () => {
+    const { visuals } = parseChatVisuals(
+      fence('diagram', { kind: 'function_plot', fnExpression: 'x', xDomain: [5, -5] })
+    );
+    const spec = visuals[0].kind === 'diagram' ? visuals[0].spec : null;
+    expect(spec!.xDomain).toEqual([-5, 5]);
+  });
+});
+
+describe('parseChatVisuals — flashcards', () => {
+  it('extracts cards', () => {
+    const { visuals } = parseChatVisuals(
+      fence('flashcards', {
+        cards: [
+          { front: 'What is EMF?', back: 'Induced voltage', topic: 'Induction' },
+          { front: 'State Lenz law', back: 'Opposes change' }
+        ]
+      })
+    );
+    expect(visuals).toHaveLength(1);
+    if (visuals[0].kind === 'flashcards') {
+      expect(visuals[0].cards).toHaveLength(2);
+      expect(visuals[0].cards[0].front).toBe('What is EMF?');
+    }
+  });
+
+  it('drops cards missing a side', () => {
+    const { visuals } = parseChatVisuals(
+      fence('flashcards', { cards: [{ front: 'Q', back: '' }, { front: 'Q2', back: 'A2' }] })
+    );
+    const cards = visuals[0].kind === 'flashcards' ? visuals[0].cards : [];
+    expect(cards).toHaveLength(1);
+  });
+
+  it('rejects an empty card list', () => {
+    const { visuals } = parseChatVisuals(fence('flashcards', { cards: [] }));
+    expect(visuals).toHaveLength(0);
+  });
+});
+
+describe('parseChatVisuals — robustness', () => {
+  it('leaves malformed JSON as text', () => {
+    const source = '```pe:playground\n{not json\n```';
+    const { text, visuals } = parseChatVisuals(source);
+    expect(visuals).toHaveLength(0);
+    expect(text).toContain('{not json');
+  });
+
+  it('handles a reply with no visuals', () => {
+    const { text, visuals } = parseChatVisuals('Just an explanation.');
+    expect(visuals).toHaveLength(0);
+    expect(text).toBe('Just an explanation.');
+  });
+
+  it('handles multiple visuals in order', () => {
+    const { text, visuals } = parseChatVisuals(
+      [
+        'First:',
+        fence('flashcards', { cards: [{ front: 'Q1', back: 'A1' }] }),
+        'Second:',
+        fence('diagram', { kind: 'function_plot', fnExpression: 'x' })
+      ].join('\n\n')
+    );
+    expect(visuals.map((v) => v.kind)).toEqual(['flashcards', 'diagram']);
+    expect(text.indexOf('[[VISUAL:0]]')).toBeLessThan(text.indexOf('[[VISUAL:1]]'));
+  });
+
+  it('never throws on hostile input', () => {
+    expect(() => parseChatVisuals('')).not.toThrow();
+    expect(() => parseChatVisuals('```pe:playground\n```')).not.toThrow();
+    expect(() => parseChatVisuals('```pe:flashcards\nnull\n```')).not.toThrow();
+  });
+
+  it('ignores ordinary code fences', () => {
+    const { text, visuals } = parseChatVisuals('```js\nconsole.log(1)\n```');
+    expect(visuals).toHaveLength(0);
+    expect(text).toContain('```js');
+  });
+});
+
+describe('splitByVisualMarkers', () => {
+  it('splits text around visual markers', () => {
+    const parts = splitByVisualMarkers('Before [[VISUAL:0]] after [[VISUAL:1]] end');
+    expect(parts).toEqual([
+      { type: 'text', value: 'Before ' },
+      { type: 'visual', index: 0 },
+      { type: 'text', value: ' after ' },
+      { type: 'visual', index: 1 },
+      { type: 'text', value: ' end' }
+    ]);
+  });
+
+  it('returns a single text part when there are no markers', () => {
+    expect(splitByVisualMarkers('plain')).toEqual([{ type: 'text', value: 'plain' }]);
+  });
+
+  it('skips empty text segments', () => {
+    const parts = splitByVisualMarkers('[[VISUAL:0]]\n\n[[VISUAL:1]]');
+    expect(parts.every((p) => p.type === 'visual')).toBe(true);
+  });
+});

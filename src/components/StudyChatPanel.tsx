@@ -21,7 +21,11 @@ import { CopyButton } from './CopyButton';
 import { getDecryptedOpenRouterApiKey, db } from '../db/database';
 import { cn } from '../lib/utils';
 import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
-import type { InstantiatedExamItem } from '../db/database';
+import type { InstantiatedExamItem, QuestionRecord } from '../db/database';
+import { GuidedPrompts } from './GuidedPrompts';
+import { ChatFlashcards } from './ChatFlashcards';
+import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
+import { QuestionDiagram } from '../tools/diagramGenerator';
 import { normalizeSolutionSteps } from '../lib/parametricEngine';
 import { localizeItem } from '../lib/lang';
 import {
@@ -44,12 +48,18 @@ interface StudyChatPanelProps {
   topics: string[];
   /** Topics of questions already answered wrong in this session. */
   recentWrongTopics: string[];
+  /** Bank-wide mastery derived from attempt stats, so the tutor can answer "what am I weak at?". */
+  masterySummary?: string;
   displayLanguage: string;
   /** Whether the current answer has been revealed, so the tutor may discuss the solution. */
   answerRevealed: boolean;
   onClose: () => void;
-  /** Set when embedded in a page that already provides a section title. */
+  /** Hides only the dark title bar; thread controls stay available unless also hidden. */
   hideHeader?: boolean;
+  /** Hides the conversation list and "new chat" controls (used in the exam's narrow column). */
+  hideThreadControls?: boolean;
+  /** The bank's questions, used to build guided prompts (easiest question, units, variants). */
+  bankQuestions?: QuestionRecord[];
 }
 
 const REPLAY_TURNS = 12;
@@ -69,10 +79,13 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   subject,
   topics,
   recentWrongTopics,
+  masterySummary,
   displayLanguage,
   answerRevealed,
   onClose,
-  hideHeader = false
+  hideHeader = false,
+  hideThreadControls = false,
+  bankQuestions
 }) => {
   const navigate = useNavigate();
 
@@ -148,6 +161,38 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bankId, item?.questionId]);
 
+  /**
+   * React to the conversation rail: it can start a new thread, open an existing one, or delete
+   * the active one. The rail owns the list UI, so the panel mirrors it here.
+   */
+  useEffect(() => {
+    const reload = async () => {
+      const stored = await listThreads(bankId);
+      setThreads(stored);
+      threadsRef.current = stored;
+
+      const stillExists = stored.find((t) => t.id === activeIdRef.current);
+      if (stillExists) {
+        // Refresh the transcript in case the thread was continued elsewhere.
+        setMessages(stillExists.messages);
+        return;
+      }
+      if (stored.length > 0) {
+        setActiveId(stored[0].id);
+        activeIdRef.current = stored[0].id;
+        setMessages(stored[0].messages);
+      } else {
+        setActiveId(null);
+        activeIdRef.current = null;
+        setMessages([]);
+      }
+    };
+
+    const handler = () => void reload();
+    window.addEventListener('study-chat-threads-changed', handler);
+    return () => window.removeEventListener('study-chat-threads-changed', handler);
+  }, [bankId]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, isStreaming]);
@@ -170,12 +215,18 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
       const updated: ChatThread = {
         ...thread,
+        // Naming rule: the thread is named after the student's first question, and renamed only
+        // while it still has that placeholder title (so a manual rename is never overwritten).
         title:
-          thread.messages.length === 0 && seedTitle ? deriveThreadTitle(seedTitle) : thread.title,
+          seedTitle && (thread.messages.length === 0 || thread.title === 'New conversation')
+            ? deriveThreadTitle(seedTitle)
+            : thread.title,
         messages: nextMessages
       };
 
       void saveThread(updated);
+      // Let the conversation rail (which lists threads) refresh without prop drilling.
+      window.dispatchEvent(new Event('study-chat-threads-changed'));
       activeIdRef.current = updated.id;
       threadsRef.current = [updated, ...threadsRef.current.filter((t) => t.id !== updated.id)];
       setThreads(threadsRef.current);
@@ -226,6 +277,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       topics: topics.slice(0, 40),
       displayLanguage,
       recentWrongTopics: recentWrongTopics.slice(0, 12),
+      masterySummary,
       currentQuestion:
         localized && item
           ? {
@@ -249,7 +301,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           }
           : undefined
     };
-  }, [item, displayLanguage, bankTitle, subject, topics, recentWrongTopics, answerRevealed]);
+  }, [item, displayLanguage, bankTitle, subject, topics, recentWrongTopics, masterySummary, answerRevealed]);
 
   /**
    * Sends a message and streams the reply.
@@ -455,6 +507,62 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         !hideHeader && 'border-[#18181B] border-t lg:border-t-0 lg:border-l'
       )}
     >
+      {/* Conversation toolbar. Present whenever thread controls are enabled — including when the
+          dark header is hidden — so "conversations" and "new chat" never disappear. */}
+      {!hideThreadControls && (
+        <div
+          className={cn(
+            'shrink-0 px-2 py-1.5 flex items-center justify-between gap-2 border-b border-[#D4D4D8]',
+            hideHeader ? 'bg-white' : 'bg-[#27272A] text-[#F4F4F6] border-b-[#3F3F46]'
+          )}
+        >
+          <button
+            type="button"
+            onClick={() => setShowThreads((v) => !v)}
+            aria-pressed={showThreads}
+            aria-label="Conversations"
+            title="Conversations"
+            className={cn(
+              'inline-flex items-center gap-1.5 font-mono-code text-[10px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
+              hideHeader
+                ? showThreads
+                  ? 'text-[#BE185D] bg-[#FDF2F8]'
+                  : 'text-[#3F3F46] hover:text-[#BE185D]'
+                : 'hover:bg-[#3F3F46]'
+            )}
+          >
+            <PanelLeft className="w-3.5 h-3.5" />
+            CONVERSATIONS ({threads.length})
+          </button>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={startNewThread}
+              title="New conversation"
+              aria-label="New conversation"
+              className={cn(
+                'inline-flex items-center gap-1 font-mono-code text-[10px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
+                hideHeader ? 'text-[#BE185D] hover:underline' : 'hover:bg-[#3F3F46]'
+              )}
+            >
+              <Plus className="w-3.5 h-3.5" /> New
+            </button>
+            {!hideHeader && (
+              <button
+                type="button"
+                onClick={onClose}
+                title="Close study chat"
+                aria-label="Close study chat"
+                className="p-1 hover:bg-[#3F3F46] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {!hideHeader && (
         <div className="px-3 py-2.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -467,23 +575,6 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowThreads((v) => !v)}
-              title="Conversations"
-              aria-pressed={showThreads}
-              className="p-1 hover:bg-[#3F3F46] cursor-pointer"
-            >
-              <PanelLeft className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={startNewThread}
-              title="New conversation"
-              className="p-1 hover:bg-[#3F3F46] cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
             <button
               type="button"
               onClick={onClose}
@@ -595,6 +686,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   </button>
                 ))}
               </div>
+
+              {/* Guided prompts built from the student's own bank: easiest question to start
+                  with, likely exam variants, and which unit to study first. */}
+              {bankQuestions && bankQuestions.length > 0 && (
+                <GuidedPrompts
+                  questions={bankQuestions}
+                  currentQuestion={null}
+                  onAsk={(prompt) => void handleSend(prompt)}
+                  disabled={isStreaming}
+                />
+              )}
             </div>
           )}
 
@@ -661,7 +763,25 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   </div>
                 ) : (
                   <div className="text-xs sm:text-[13px] text-[#18181B]">
-                    <ChatMarkdown text={entry.content} />
+                    <ChatMarkdown
+                      text={entry.content}
+                      renderVisual={(visual) => {
+                        if (visual.kind === 'playground') {
+                          return (
+                            <InteractivePlaygroundCanvas spec={visual.spec} />
+                          );
+                        }
+                        if (visual.kind === 'diagram') {
+                          return <QuestionDiagram spec={visual.spec} />;
+                        }
+                        return (
+                          <ChatFlashcards
+                            cards={visual.cards}
+                            title="Flashcards from this answer"
+                          />
+                        );
+                      }}
+                    />
                   </div>
                 )}
               </div>
