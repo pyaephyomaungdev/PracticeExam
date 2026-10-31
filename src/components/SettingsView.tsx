@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Download, Lock, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  HardDrive,
+  Info,
+  Lock,
+  ShieldCheck,
+  Trash2
+} from 'lucide-react';
 import {
   db,
   getOrCreateSettings,
@@ -15,19 +25,84 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [newApiKeyInput, setNewApiKeyInput] = useState('');
   const [saved, setSaved] = useState(false);
   const [isPersisted, setIsPersisted] = useState<boolean | null>(null);
+  const [isRequestingPersistence, setIsRequestingPersistence] = useState(false);
+  const [persistenceFeedback, setPersistenceFeedback] = useState<{
+    type: 'success' | 'info' | 'error';
+    title: string;
+    description: string;
+  } | null>(null);
+  const [storageEstimate, setStorageEstimate] = useState<{
+    usageMb: number;
+    quotaGb: number;
+  } | null>(null);
   const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
     getOrCreateSettings().then(setSettings);
-    if (typeof navigator !== 'undefined' && navigator.storage?.persisted) {
-      navigator.storage.persisted().then(setIsPersisted).catch(() => {});
+    if (typeof navigator !== 'undefined' && navigator.storage) {
+      if (navigator.storage.persisted) {
+        navigator.storage.persisted().then(setIsPersisted).catch(() => {});
+      }
+      if (navigator.storage.estimate) {
+        navigator.storage.estimate().then((est) => {
+          if (est.usage !== undefined && est.quota !== undefined) {
+            setStorageEstimate({
+              usageMb: Number((est.usage / (1024 * 1024)).toFixed(1)),
+              quotaGb: Number((est.quota / (1024 * 1024 * 1024)).toFixed(1))
+            });
+          }
+        }).catch(() => {});
+      }
     }
   }, []);
 
   const handleRequestPersistence = async () => {
-    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
+      setPersistenceFeedback({
+        type: 'info',
+        title: 'Browser Not Supported',
+        description:
+          'Your browser does not support the Storage Persistence API. Data is safely stored in standard offline IndexedDB.'
+      });
+      return;
+    }
+    setIsRequestingPersistence(true);
+    setPersistenceFeedback(null);
+    try {
       const granted = await navigator.storage.persist();
       setIsPersisted(granted);
+      if (granted) {
+        setPersistenceFeedback({
+          type: 'success',
+          title: 'Persistent Storage Granted! (အောင်မြင်ပါသည်)',
+          description:
+            'Browser eviction protection is now active. Your question banks and exam history will not be cleared by the browser or operating system.'
+        });
+      } else {
+        setPersistenceFeedback({
+          type: 'info',
+          title: 'Standard Best-Effort Storage Active (ပုံမှန် သိမ်းဆည်းမှု အလုပ်လုပ်နေပါသည်)',
+          description:
+            'Your browser is in standard Best-Effort storage mode. All questions are safely stored in IndexedDB. (Tip: Bookmarking this page in Chrome or Safari allows the browser to automatically grant full persistence).'
+        });
+      }
+      if (navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        if (est.usage !== undefined && est.quota !== undefined) {
+          setStorageEstimate({
+            usageMb: Number((est.usage / (1024 * 1024)).toFixed(1)),
+            quotaGb: Number((est.quota / (1024 * 1024 * 1024)).toFixed(1))
+          });
+        }
+      }
+    } catch (err: any) {
+      setPersistenceFeedback({
+        type: 'error',
+        title: 'Storage Check Error',
+        description: err?.message || 'Unable to request storage persistence.'
+      });
+    } finally {
+      setIsRequestingPersistence(false);
     }
   };
 
@@ -207,21 +282,66 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               Storage Persistence:
             </span>
             {isPersisted ? (
-              <span className="font-mono-code text-xs text-[#15803D] font-bold inline-flex items-center gap-1">
-                <ShieldCheck className="w-4 h-4" /> Persistent Storage Active
+              <span className="font-mono-code text-xs text-[#15803D] font-bold inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#F0FDF4] border border-[#15803D]">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
+                PERSISTENT (Protected)
               </span>
             ) : (
               <button
                 type="button"
+                disabled={isRequestingPersistence}
                 onClick={handleRequestPersistence}
-                className="px-2.5 py-1 bg-[#F4F4F6] hover:bg-[#E4E4E7] border border-[#18181B] font-mono-code text-xs font-bold cursor-pointer"
+                className="px-2.5 py-1 bg-[#F4F4F6] hover:bg-[#E4E4E7] disabled:opacity-50 border border-[#18181B] font-mono-code text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
               >
-                Request Persistent Storage
+                {isRequestingPersistence ? (
+                  <>
+                    <span className="inline-block w-3 h-3 border-2 border-t-transparent border-[#18181B] rounded-full animate-spin" />
+                    Checking browser...
+                  </>
+                ) : (
+                  'Request Persistent Storage'
+                )}
               </button>
             )}
           </div>
+
+          {storageEstimate && (
+            <div className="flex items-center gap-1.5 text-[11px] font-mono-code text-[#52525B]">
+              <HardDrive className="w-3.5 h-3.5 text-[#71717A]" />
+              <span>
+                Storage Usage: <strong>{storageEstimate.usageMb} MB</strong> used of ~{storageEstimate.quotaGb} GB available
+              </span>
+            </div>
+          )}
+
+          {persistenceFeedback && (
+            <div
+              className={`p-2.5 border text-xs flex items-start gap-2 ${
+                persistenceFeedback.type === 'success'
+                  ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
+                  : persistenceFeedback.type === 'error'
+                  ? 'bg-[#FEF2F2] border-[#DC2626] text-[#991B1B]'
+                  : 'bg-[#F4F4F6] border-[#71717A] text-[#27272A]'
+              }`}
+            >
+              {persistenceFeedback.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#15803D]" />
+              ) : persistenceFeedback.type === 'error' ? (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#DC2626]" />
+              ) : (
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#71717A]" />
+              )}
+              <div className="space-y-0.5">
+                <span className="font-bold">{persistenceFeedback.title}</span>
+                <p className="text-[11px] leading-relaxed opacity-90">
+                  {persistenceFeedback.description}
+                </p>
+              </div>
+            </div>
+          )}
+
           <p className="text-[11px] text-[#71717A]">
-            Persistent storage protects your question banks from being evicted by the operating system when disk space runs low.
+            Persistent storage protects your question banks from being evicted by the operating system when device disk space runs low.
           </p>
 
           <div className="pt-2 border-t border-[#D4D4D8] flex items-center justify-between">
