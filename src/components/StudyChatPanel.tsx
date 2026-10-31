@@ -32,6 +32,7 @@ import {
   createThread,
   deleteThread,
   deriveThreadTitle,
+  getThread,
   listThreads,
   replayableMessages,
   saveThread,
@@ -192,6 +193,40 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     window.addEventListener('study-chat-threads-changed', handler);
     return () => window.removeEventListener('study-chat-threads-changed', handler);
   }, [bankId]);
+
+  /**
+   * Opens a specific conversation on request from the rail.
+   *
+   * The rail lives in the workspace's left column and the transcript here, so the two coordinate
+   * through a window event. Without this the rail's "click a conversation" did nothing: the
+   * workspace never passed `onOpenThread`, so the optional call was a silent no-op.
+   */
+  useEffect(() => {
+    const open = async (event: Event) => {
+      const detail = (event as CustomEvent<{ threadId?: string | null }>).detail;
+      if (!detail) return;
+
+      // Abandon any in-flight reply before switching transcripts.
+      abortRef.current?.abort();
+      setIsStreaming(false);
+
+      if (!detail.threadId) {
+        setMessages([]);
+        setActiveId(null);
+        activeIdRef.current = null;
+        return;
+      }
+
+      const thread = await getThread(detail.threadId);
+      if (!thread) return;
+      setActiveId(thread.id);
+      activeIdRef.current = thread.id;
+      setMessages(thread.messages);
+    };
+
+    window.addEventListener('study-chat-open-thread', open);
+    return () => window.removeEventListener('study-chat-open-thread', open);
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });

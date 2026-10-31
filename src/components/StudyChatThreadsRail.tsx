@@ -45,16 +45,28 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
     return () => window.removeEventListener('study-chat-threads-changed', handler);
   }, [bankId]);
 
+  const openThread = async (threadId: string | null) => {
+    // The transcript lives in the chat panel; announce the selection so it can switch.
+    window.dispatchEvent(
+      new CustomEvent('study-chat-open-thread', { detail: { threadId } })
+    );
+    onOpenThread?.(threadId);
+  };
+
   const startNew = async () => {
     const thread = createThread(bankId, { title: 'New conversation' });
     await saveThread(thread);
     refresh();
-    onOpenThread?.(thread.id);
+    await openThread(thread.id);
   };
 
   const remove = async (thread: ChatThread) => {
     await deleteThread(thread.id);
     refresh();
+    // If the deleted thread was open, the panel falls back to the newest remaining one.
+    window.dispatchEvent(
+      new CustomEvent('study-chat-open-thread', { detail: { threadId: null } })
+    );
   };
 
   const commitRename = async (thread: ChatThread) => {
@@ -140,7 +152,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                         <>
                           <button
                             type="button"
-                            onClick={() => onOpenThread?.(t.id)}
+                            onClick={() => void openThread(t.id)}
                             className="block w-full text-left cursor-pointer"
                           >
                             <span className="block text-[11px] font-semibold text-[#18181B] break-words leading-snug">
