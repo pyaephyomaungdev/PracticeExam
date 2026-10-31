@@ -13,6 +13,7 @@ import {
   db,
   type ExamSessionRecord,
   type QuestionBankRecord,
+  type QuestionRecord,
   type SelectionStrategy
 } from './db/database';
 import { loadExampleBank } from './lib/seedBanks';
@@ -20,6 +21,7 @@ import { selectQuestionsForExam } from './lib/parametricEngine';
 import { HomeView } from './components/HomeView';
 import { BankView } from './components/BankView';
 import { ExamSetupView } from './components/ExamSetupView';
+import { StudyWorkspaceView } from './components/StudyWorkspaceView';
 import { SettingsView } from './components/SettingsView';
 import { FeaturesView } from './components/FeaturesView';
 import { PrivacyView } from './components/PrivacyView';
@@ -42,11 +44,28 @@ const ExamReviewView = lazy(() =>
   import('./components/ExamReviewView').then((m) => ({ default: m.ExamReviewView }))
 );
 
-/** Neutral, layout-stable placeholder so lazy routes do not flash a spinner box on fast devices. */
+/**
+ * Centred, full-viewport loading state for lazily-loaded routes.
+ *
+ * It fills the space rather than sitting in the top-left, so the student sees an intentional
+ * "the page is coming" state instead of a stray label. Deliberately quiet: no spinner theatre,
+ * just a centred line on the booklet-paper ground with the accent rule.
+ */
 function RouteFallback() {
   return (
-    <div className="p-6 sm:p-10 font-mono-code text-xs text-[#52525B]" role="status" aria-live="polite">
-      Loading…
+    <div
+      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-[#F4F4F6]"
+      role="status"
+      aria-live="polite"
+    >
+      <span className="font-mono-code text-xs font-bold uppercase tracking-[0.2em] text-[#18181B]">
+        Loading
+      </span>
+      <span
+        className="block w-24 h-0.5 bg-[#BE185D] animate-pulse"
+        aria-hidden="true"
+      />
+      <span className="sr-only">Loading page…</span>
     </div>
   );
 }
@@ -125,9 +144,42 @@ function BankDetailRoute() {
       bank={bank}
       onBack={() => navigate(APP_HOME)}
       onTakeExam={() => navigate(`/banks/${bank.id}/setup`)}
+      onStudy={() => navigate(`/banks/${bank.id}/study`)}
       onExpandBank={() => navigate(`/banks/${bank.id}/expand`)}
       onReview={(s) => navigate(`/exams/${s.id}/review`)}
       onDeleted={() => navigate(APP_HOME)}
+    />
+  );
+}
+
+/** Study mode: flashcards, a study guide and important notes. No timer, no grading. */
+function StudyModeRoute() {
+  const { bankId } = useParams<{ bankId: string }>();
+  const navigate = useNavigate();
+  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(undefined);
+  const [questions, setQuestions] = useState<QuestionRecord[]>([]);
+
+  useEffect(() => {
+    if (!bankId) {
+      setBank(null);
+      return;
+    }
+    db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
+    db.questions
+      .where('bankId')
+      .equals(bankId)
+      .toArray()
+      .then(setQuestions);
+  }, [bankId]);
+
+  if (bank === undefined) return null;
+  if (bank === null) return <Navigate to={APP_HOME} replace />;
+
+  return (
+    <StudyWorkspaceView
+      bank={bank}
+      questions={questions}
+      onBack={() => navigate(`/banks/${bank.id}`)}
     />
   );
 }
@@ -311,6 +363,8 @@ export function App() {
   );
 
   const isActiveExamPage = /^\/exams\/[^/]+\/?$/.test(location.pathname);
+  /** Study mode takes over the whole viewport like the exam does, instead of sitting in the app shell. */
+  const isStudyPage = /^\/banks\/[^/]+\/study\/?$/.test(location.pathname);
 
   // Set history scroll restoration to manual so the browser doesn't retain old scroll positions on navigation
   useEffect(() => {
@@ -500,6 +554,28 @@ export function App() {
     );
   }
 
+  if (isStudyPage) {
+    return (
+      <div className="h-screen bg-[#F4F4F6] text-[#18181B] overflow-hidden">
+        <Routes>
+          <Route
+            path="/banks/:bankId/study"
+            element={
+              <ErrorBoundary
+                title="Study mode could not be displayed"
+                description="Your question banks are stored in this browser. Reload, or go back to your banks and try again."
+              >
+                <Suspense fallback={<RouteFallback />}>
+                  <StudyModeRoute />
+                </Suspense>
+              </ErrorBoundary>
+            }
+          />
+        </Routes>
+      </div>
+    );
+  }
+
   const showContextualHeader = Boolean(headerContext && scrolledPastBack);
 
   return (
@@ -584,6 +660,7 @@ export function App() {
               }
             />
             <Route path="/banks/:bankId" element={<BankDetailRoute />} />
+            {/* Study mode is rendered in its own full-screen frame above, not in the app shell. */}
             <Route
               path="/banks/:bankId/expand/*"
               element={

@@ -33,6 +33,8 @@ interface StudyChatPanelProps {
   /** Whether the current answer has been revealed, so the tutor may discuss the solution. */
   answerRevealed: boolean;
   onClose: () => void;
+  /** Set when embedded in a page that already provides a section title. */
+  hideHeader?: boolean;
 }
 
 interface ChatEntry {
@@ -53,7 +55,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   recentWrongTopics,
   displayLanguage,
   answerRevealed,
-  onClose
+  onClose,
+  hideHeader = false
 }) => {
   const navigate = useNavigate();
   const [entries, setEntries] = useState<ChatEntry[]>([]);
@@ -246,8 +249,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     ];
 
   return (
-    <div className="flex flex-col h-full bg-white border-l border-[#18181B]">
-      {/* Header */}
+    <div className="flex flex-col h-full bg-white">
+      {/* Header — omitted when the host page already shows a section title. */}
+      {!hideHeader && (
       <div className="px-3 py-2.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <MessageCircle className="w-4 h-4 text-[#F472B6] shrink-0" />
@@ -279,6 +283,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           </button>
         </div>
       </div>
+      )}
 
       {/* Model picker lives under the composer, like other chat UIs. */}
 
@@ -304,14 +309,21 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           {entries.length === 0 && (
             <div className="space-y-2.5">
               <p className="text-xs text-[#3F3F46] leading-relaxed">
-                Ask anything about{' '}
-                <strong className="text-[#18181B]">
-                  {item ? 'this question' : 'this question bank'}
-                </strong>
-                . The tutor can see{' '}
-                {answerRevealed
-                  ? 'the full question, its options and the verified solution.'
-                  : 'the question and its options — but not the answer, so it will guide you instead of telling you.'}
+                {item ? (
+                  <>
+                    Ask anything about <strong className="text-[#18181B]">this question</strong>.{' '}
+                    The tutor can see{' '}
+                    {answerRevealed
+                      ? 'the full question, its options and the verified solution.'
+                      : 'the question and its options — but not the answer, so it will guide you instead of telling you.'}
+                  </>
+                ) : (
+                  <>
+                    Ask anything about{' '}
+                    <strong className="text-[#18181B]">this question bank</strong> — what to
+                    revise first, which topics are weakest, or how the exam is structured.
+                  </>
+                )}
               </p>
               <div className="space-y-1.5">
                 {suggestions.map((s) => (

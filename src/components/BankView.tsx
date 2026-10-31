@@ -7,6 +7,7 @@ import {
   Edit3,
   ExternalLink,
   Flag,
+  GraduationCap,
   Layers,
   Play,
   PlusCircle,
@@ -43,6 +44,8 @@ interface BankViewProps {
   bank: QuestionBankRecord;
   onBack: () => void;
   onTakeExam: () => void;
+  /** Opens the study workspace (flashcards, study guide, important notes). */
+  onStudy: () => void;
   onExpandBank: () => void;
   onReview: (s: ExamSessionRecord) => void;
   onDeleted: () => void;
@@ -52,6 +55,7 @@ export const BankView: React.FC<BankViewProps> = ({
   bank,
   onBack,
   onTakeExam,
+  onStudy,
   onExpandBank,
   onReview,
   onDeleted
@@ -251,9 +255,8 @@ export const BankView: React.FC<BankViewProps> = ({
 
     setRoomNotice({
       tone: 'ok',
-      text: `Saved "${
-        bundles[0].bank.title
-      }" (${bundles.reduce((n, b) => n + b.questions.length, 0)} questions) into your library.`
+      text: `Saved "${bundles[0].bank.title
+        }" (${bundles.reduce((n, b) => n + b.questions.length, 0)} questions) into your library.`
     });
     onBack();
   };
@@ -363,6 +366,14 @@ export const BankView: React.FC<BankViewProps> = ({
       <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">
         <button
           type="button"
+          onClick={onStudy}
+          className="w-full sm:w-auto px-6 py-3 bg-[#18181B] hover:bg-[#3F3F46] text-white font-bold cursor-pointer inline-flex items-center justify-center gap-2"
+        >
+          <GraduationCap className="w-4 h-4" />
+          Study mode
+        </button>
+        <button
+          type="button"
           onClick={onTakeExam}
           className="w-full sm:w-auto px-6 py-3 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold cursor-pointer"
         >
@@ -374,7 +385,7 @@ export const BankView: React.FC<BankViewProps> = ({
           className="w-full sm:w-auto px-5 py-3 bg-white hover:bg-[#FDF2F8] border border-[#18181B] text-[#18181B] font-mono-code text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
         >
           <PlusCircle className="w-4 h-4 text-[#BE185D]" />
-          Add More Units / Videos / Textbooks
+          Add More Units / Course Materials
         </button>
       </div>
 
@@ -407,11 +418,10 @@ export const BankView: React.FC<BankViewProps> = ({
 
       {roomNotice && (
         <div
-          className={`p-3 border text-xs leading-relaxed flex items-start justify-between gap-2 ${
-            roomNotice.tone === 'ok'
+          className={`p-3 border text-xs leading-relaxed flex items-start justify-between gap-2 ${roomNotice.tone === 'ok'
               ? 'bg-[#F0FDF4] border-[#15803D] text-[#18181B]'
               : 'bg-[#FEF2F2] border-[#B91C1C] text-[#18181B]'
-          }`}
+            }`}
         >
           <span>{roomNotice.text}</span>
           <button
@@ -554,9 +564,8 @@ export const BankView: React.FC<BankViewProps> = ({
                 return (
                   <li
                     key={q.id}
-                    className={`px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-                      q.reported ? 'bg-[#FEF2F2]/60' : hasIssues ? 'bg-[#FFFBEB]/40' : 'hover:bg-[#FDF2F8]/30'
-                    }`}
+                    className={`px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${q.reported ? 'bg-[#FEF2F2]/60' : hasIssues ? 'bg-[#FFFBEB]/40' : 'hover:bg-[#FDF2F8]/30'
+                      }`}
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -599,11 +608,10 @@ export const BankView: React.FC<BankViewProps> = ({
                         type="button"
                         onClick={() => handleToggleReportQuestion(q)}
                         title={q.reported ? 'Restore question to active exam pool' : 'Report question as defective (excludes from exams)'}
-                        className={`p-1.5 border transition-colors cursor-pointer ${
-                          q.reported
+                        className={`p-1.5 border transition-colors cursor-pointer ${q.reported
                             ? 'text-[#B91C1C] border-[#B91C1C] bg-[#FEF2F2]'
                             : 'text-[#71717A] border-transparent hover:text-[#B91C1C] hover:border-[#D4D4D8] hover:bg-white'
-                        }`}
+                          }`}
                       >
                         <Flag className="w-3.5 h-3.5" />
                       </button>

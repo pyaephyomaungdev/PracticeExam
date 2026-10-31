@@ -28,6 +28,8 @@ interface ForgeStudioPanelProps {
   subject?: string;
   questions: QuestionRecord[];
   onClose?: () => void;
+  /** When embedded in the Study workspace the outer page already supplies the frame. */
+  embedded?: boolean;
 }
 
 const KINDS: Array<{
@@ -91,6 +93,7 @@ export function artifactToMarkdown(artifact: ForgeArtifact): string {
         )
       ].join('\n');
     case 'report':
+    case 'study_guide':
       return `# ${artifact.title}\n\n${artifact.markdown}`;
     case 'flashcards':
       return [
@@ -105,6 +108,7 @@ export function artifactToMarkdown(artifact: ForgeArtifact): string {
         ])
       ].join('\n');
     case 'infographic':
+    case 'important_notes':
       return [
         `# ${artifact.title}`,
         '',
@@ -123,7 +127,8 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
   bankTitle,
   subject,
   questions,
-  onClose
+  onClose,
+  embedded = false
 }) => {
   const navigate = useNavigate();
   const [kind, setKind] = useState<ForgeKind>('slide_deck');
@@ -224,27 +229,35 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
   };
 
   return (
-    <div className="border border-[#18181B] bg-white flex flex-col">
-      <div className="px-4 py-3 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <Wand2 className="w-4 h-4 text-[#F472B6] shrink-0" />
-          <div className="min-w-0">
-            <div className="font-mono-code text-xs font-bold">STUDY FORGE</div>
-            <div className="font-mono-code text-[10px] text-[#A1A1AA] truncate">
-              {usableQuestions.length} questions from {bankTitle}
+    <div
+      className={
+        embedded
+          ? 'bg-white flex flex-col'
+          : 'border border-[#18181B] bg-white flex flex-col'
+      }
+    >
+      {!embedded && (
+        <div className="px-4 py-3 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Wand2 className="w-4 h-4 text-[#F472B6] shrink-0" />
+            <div className="min-w-0">
+              <div className="font-mono-code text-xs font-bold">STUDY FORGE</div>
+              <div className="font-mono-code text-[10px] text-[#A1A1AA] truncate">
+                {usableQuestions.length} questions from {bankTitle}
+              </div>
             </div>
           </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="font-mono-code text-[11px] text-[#E4E4E7] hover:text-white underline cursor-pointer shrink-0"
+            >
+              Close
+            </button>
+          )}
         </div>
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="font-mono-code text-[11px] text-[#E4E4E7] hover:text-white underline cursor-pointer shrink-0"
-          >
-            Close
-          </button>
-        )}
-      </div>
+      )}
 
       <div className="p-4 space-y-4">
         {/* Artefact picker */}

@@ -333,6 +333,8 @@ export const ForgeArtifactView: React.FC<{ artifact: ForgeArtifact }> = ({ artif
       return <FlashcardsView artifact={artifact} />;
     case 'infographic':
       return <InfographicView artifact={artifact} />;
+    case 'important_notes':
+      return <InfographicView artifact={{ ...artifact, kind: 'infographic' }} />;
     default:
       return null;
   }

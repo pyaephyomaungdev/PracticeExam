@@ -14,14 +14,23 @@
 
 import { HttpError } from './guards';
 
-export type ForgeKind = 'slide_deck' | 'mind_map' | 'report' | 'flashcards' | 'infographic';
+export type ForgeKind =
+  | 'slide_deck'
+  | 'mind_map'
+  | 'report'
+  | 'flashcards'
+  | 'infographic'
+  | 'study_guide'
+  | 'important_notes';
 
 export const FORGE_KINDS: ForgeKind[] = [
   'slide_deck',
   'mind_map',
   'report',
   'flashcards',
-  'infographic'
+  'infographic',
+  'study_guide',
+  'important_notes'
 ];
 
 export interface ForgeSourceQuestion {
@@ -155,7 +164,7 @@ export interface MindMapArtifact {
 }
 
 export interface ReportArtifact {
-  kind: 'report';
+  kind: 'report' | 'study_guide';
   title: string;
   /** Markdown. Rendered through a restricted subset, never raw HTML. */
   markdown: string;
@@ -193,7 +202,13 @@ export type ForgeArtifact =
   | MindMapArtifact
   | ReportArtifact
   | FlashcardArtifact
-  | InfographicArtifact;
+  | InfographicArtifact
+  | ImportantNotesArtifact;
+
+/** Same block shape as an infographic, but a different artefact kind for rendering/export. */
+export interface ImportantNotesArtifact extends Omit<InfographicArtifact, 'kind'> {
+  kind: 'important_notes';
+}
 
 /* -------------------------------------------------------------------------- */
 /* Prompt                                                                     */
@@ -220,7 +235,16 @@ const KIND_SPEC: Record<ForgeKind, string> = {
 - Use LaTeX for mathematics.`,
   infographic: `Return {"title": string, "stats": [{"label": string, "value": string, "detail": string}], "sections": [{"heading": string, "body": string}]}
 - 3 to 5 stats (a memorable number or formula per stat) and 3 to 6 short sections.
-- Keep each "body" under 40 words. Use LaTeX for mathematics.`
+- Keep each "body" under 40 words. Use LaTeX for mathematics.`,
+  study_guide: `Return {"title": string, "markdown": string}
+- A revision guide a student can read the night before the exam.
+- Structure with "##" sections in this order: What This Exam Tests, Topic-by-Topic Summary, Formulas You Must Memorise, Worked Example, Five-Minute Self-Check.
+- 500 to 1000 words. Be direct and specific; no filler. No HTML tags.
+- Use LaTeX for mathematics.`,
+  important_notes: `Return {"title": string, "stats": [{"label": string, "value": string, "detail": string}], "sections": [{"heading": string, "body": string}]}
+- A one-page "must not forget" sheet. "stats" holds 3 to 5 key formulas or constants (value = the LaTeX formula).
+- "sections" holds 4 to 8 short warnings: the exact mistakes that lose marks on this material.
+- Keep each "body" under 35 words. Use LaTeX for mathematics.`
 };
 
 export function buildForgeSystemPrompt(req: ForgeRequest): string {
@@ -341,9 +365,11 @@ export function validateForgeArtifact(kind: ForgeKind, raw: unknown): ForgeArtif
     return { kind, title, nodes, edges };
   }
 
-  if (kind === 'report') {
+  if (kind === 'report' || kind === 'study_guide') {
     const markdown = asString(r.markdown, 40_000);
-    if (markdown.length < 40) throw new HttpError(502, 'The report came back empty.');
+    if (markdown.length < 40) {
+      throw new HttpError(502, `The ${kind === 'report' ? 'report' : 'study guide'} came back empty.`);
+    }
     return { kind, title, markdown };
   }
 
@@ -360,7 +386,7 @@ export function validateForgeArtifact(kind: ForgeKind, raw: unknown): ForgeArtif
     return { kind, title, cards };
   }
 
-  // infographic
+  // infographic / important_notes share the same stats + sections shape.
   const stats = (Array.isArray(r.stats) ? r.stats : [])
     .slice(0, 8)
     .map((st: any) => ({
@@ -379,9 +405,14 @@ export function validateForgeArtifact(kind: ForgeKind, raw: unknown): ForgeArtif
     .filter((sec) => sec.heading && sec.body);
 
   if (stats.length === 0 && sections.length === 0) {
-    throw new HttpError(502, 'The infographic came back empty.');
+    throw new HttpError(
+      502,
+      `The ${kind === 'important_notes' ? 'important notes' : 'infographic'} came back empty.`
+    );
   }
-  return { kind: 'infographic', title, stats, sections };
+  return kind === 'important_notes'
+    ? { kind: 'important_notes', title, stats, sections }
+    : { kind: 'infographic', title, stats, sections };
 }
 
 /** Calls OpenRouter for one artefact. Requires the user's own key (same policy as chat/translate). */

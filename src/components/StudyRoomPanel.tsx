@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   Users,
   LogIn,
-  Plus,
   Loader2,
   Copy,
   Check,
@@ -34,6 +33,8 @@ interface StudyRoomPanelProps {
   onClose: () => void;
   /** Title of the bank to share, only needed when hosting. */
   shareableBank?: { title: string; questionCount: number; payload: string } | null;
+  /** Id for the panel heading, so a wrapping dialog can reference it with aria-labelledby. */
+  titleId?: string;
 }
 
 type Tab = 'join' | 'host';
@@ -44,9 +45,16 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
   onHost,
   onJoin,
   onClose,
-  shareableBank
+  shareableBank,
+  titleId
 }) => {
-  const [tab, setTab] = useState<Tab>(shareableBank ? 'host' : 'join');
+  /**
+   * The mode is decided by where the panel was opened from, not by a switch:
+   *  - From a bank, the only meaningful action is hosting it.
+   *  - From the home screen, the student may not own any bank at all — joining is the only
+   *    action that can work, so that is all they get.
+   */
+  const mode: Tab = shareableBank ? 'host' : 'join';
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
@@ -275,7 +283,9 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       <div className="px-4 py-3 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Users className="w-4 h-4 text-[#F472B6]" />
-          <span className="font-mono-code text-xs font-bold">STUDY ROOM</span>
+          <span id={titleId} className="font-mono-code text-xs font-bold">
+            {mode === 'host' ? 'SHARE THIS BANK' : 'JOIN A STUDY ROOM'}
+          </span>
         </div>
         <button
           type="button"
@@ -287,40 +297,8 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         </button>
       </div>
 
-      <div className="flex border-b border-[#18181B]">
-        <button
-          type="button"
-          onClick={() => {
-            setTab('join');
-            setError(null);
-          }}
-          className={`flex-1 px-3 py-2 font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-            tab === 'join'
-              ? 'bg-[#FDF2F8] text-[#BE185D]'
-              : 'bg-white text-[#52525B] hover:bg-[#F4F4F6]'
-          }`}
-        >
-          <LogIn className="w-3.5 h-3.5" /> Join a room
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setTab('host');
-            setError(null);
-          }}
-          disabled={!shareableBank}
-          className={`flex-1 px-3 py-2 font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-            tab === 'host'
-              ? 'bg-[#FDF2F8] text-[#BE185D]'
-              : 'bg-white text-[#52525B] hover:bg-[#F4F4F6]'
-          }`}
-        >
-          <Plus className="w-3.5 h-3.5" /> Host a room
-        </button>
-      </div>
-
       <div className="p-4 space-y-3">
-        {tab === 'host' && shareableBank && (
+        {mode === 'host' && shareableBank && (
           <div className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8] font-mono-code text-[11px]">
             <span className="text-[#52525B]">Sharing: </span>
             <strong className="text-[#18181B]">{shareableBank.title}</strong>
@@ -339,7 +317,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
           />
         </div>
 
-        {tab === 'join' && (
+        {mode === 'join' && (
           <div>
             <label className="block text-xs font-bold text-[#18181B] mb-1">Room code</label>
             <input
@@ -356,7 +334,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
           </div>
         )}
 
-        {tab === 'host' ? (
+        {mode === 'host' ? (
           <div className="space-y-1.5">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
@@ -403,18 +381,18 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
 
         <button
           type="button"
-          onClick={() => void (tab === 'host' ? handleHost() : handleJoin())}
+          onClick={() => void (mode === 'host' ? handleHost() : handleJoin())}
           disabled={busy}
           className="w-full py-2.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-50 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
         >
           {busy ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : tab === 'host' ? (
+          ) : mode === 'host' ? (
             <Home className="w-3.5 h-3.5" />
           ) : (
             <LogIn className="w-3.5 h-3.5" />
           )}
-          {busy ? 'Please wait…' : tab === 'host' ? 'Open room' : 'Join room'}
+          {busy ? 'Please wait…' : mode === 'host' ? 'Open room' : 'Join room'}
         </button>
 
         <p className="text-[10px] text-[#71717A] leading-relaxed">

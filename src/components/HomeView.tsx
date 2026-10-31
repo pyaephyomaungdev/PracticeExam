@@ -145,9 +145,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const modals = (
     <>
       {joinOpen && (
-        <div className="fixed inset-0 z-50 bg-[#18181B]/60 flex items-start justify-center p-4 overflow-y-auto">
-          <div className="w-full max-w-md my-8">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="join-room-title"
+          className="fixed inset-0 z-50 bg-[#18181B]/60 flex items-center justify-center p-4"
+          onClick={() => setJoinOpen(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white border-2 border-[#18181B]"
+            onClick={(e) => e.stopPropagation()}
+          >
             <StudyRoomPanel
+              titleId="join-room-title"
               shareableBank={null}
               onHost={() => undefined}
               onJoin={(_room, payload) => void handleJoinedRoomPayload(payload)}

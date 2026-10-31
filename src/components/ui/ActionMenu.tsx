@@ -77,15 +77,14 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
           style={
             contextPos
               ? {
-                  position: 'fixed',
-                  top: Math.min(contextPos.y, window.innerHeight - 160),
-                  left: Math.min(contextPos.x, window.innerWidth - 200)
-                }
+                position: 'fixed',
+                top: Math.min(contextPos.y, window.innerHeight - 160),
+                left: Math.min(contextPos.x, window.innerWidth - 200)
+              }
               : undefined
           }
-          className={`${
-            contextPos ? 'z-50' : 'absolute right-0 mt-1 z-40'
-          } w-48 bg-white border border-[#18181B] divide-y divide-[#D4D4D8]`}
+          className={`${contextPos ? 'z-50' : 'absolute right-0 mt-1 z-40'
+            } w-48 bg-white border border-[#18181B] divide-y divide-[#D4D4D8]`}
           onClick={(e) => e.stopPropagation()}
         >
           {items.map((item) => (
@@ -98,11 +97,10 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
                 onCloseContext?.();
                 item.onClick();
               }}
-              className={`w-full text-left px-3.5 py-2.5 text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
-                item.variant === 'danger'
+              className={`w-full text-left px-3.5 py-2.5 text-xs font-bold flex items-start gap-2 cursor-pointer transition-colors ${item.variant === 'danger'
                   ? 'text-[#B91C1C] hover:bg-[#FEF2F2]'
                   : 'text-[#18181B] hover:bg-[#FDF2F8]'
-              }`}
+                }`}
             >
               {item.icon}
               <span>{item.label}</span>
