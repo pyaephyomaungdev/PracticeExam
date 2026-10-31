@@ -20,6 +20,7 @@ export interface ResearchPastExamsRequest {
   sampleText?: string;
   customSearchQuery?: string;
   model?: string;
+  agentRoutingMode?: AgentRoutingMode;
 }
 
 export type AgentRoutingMode = 'multi_agent' | 'single_model';
@@ -79,7 +80,8 @@ export interface GenerateRequest {
   subjectTitle?: string;
   model?: string;
   agentRoutingMode?: AgentRoutingMode;
-  subAgentModel?: string;
+  /** Per-task sub-agent models chosen by the user. Each falls back to DEFAULT_SUB_AGENT_MODEL. */
+  subAgentModels?: { translation?: string; vision?: string; research?: string };
   enableWebSearch?: boolean;
   pastExamBlendRatio?: number;
   pastExamDigest?: string;

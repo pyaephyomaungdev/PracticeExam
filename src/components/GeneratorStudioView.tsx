@@ -126,6 +126,20 @@ const QUESTION_TYPE_OPTIONS: Array<{
     }
   ];
 
+// Cheap, specialised sub-agent models (OpenRouter list prices per 1M tokens, in/out).
+const SUB_AGENT_TEXT_OPTIONS = [
+  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite · $0.10/$0.40 · multilingual' },
+  { value: 'openai/gpt-5-nano', label: 'GPT-5 Nano · $0.05/$0.40' },
+  { value: 'qwen/qwen3-235b-a22b-2507', label: 'Qwen3 235B · $0.09/$0.55' },
+  { value: 'deepseek/deepseek-v3.2', label: 'DeepSeek V3.2 · $0.26/$0.38' },
+  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2 · $0.075/$0.20' }
+];
+const SUB_AGENT_VISION_OPTIONS = [
+  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite · $0.10/$0.40 · image + PDF' },
+  { value: 'openai/gpt-4.1-nano', label: 'GPT-4.1 Nano · $0.10/$0.40 · image' },
+  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2 · $0.075/$0.20 · image' }
+];
+
 function renderCliProgressBar(current: number, total: number, barLength: number = 14): string {
   const safeTotal = Math.max(1, total);
   const pct = Math.min(100, Math.round((current / safeTotal) * 100));
@@ -181,7 +195,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [agentRoutingMode, setAgentRoutingMode] = useState<'multi_agent' | 'single_model'>(
     'multi_agent'
   );
-  const [subAgentModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
+  // Per-task sub-agent models (user-selectable). All sub-agents use the user's own OpenRouter key.
+  const [translationModel, setTranslationModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
+  const [researchModel, setResearchModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
+  const [visionModel, setVisionModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
   const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
 
   // Online Past Exam Web Search state
@@ -593,7 +610,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     imageCount: totalImages,
     targetQuestionCount: safeQuestionCount,
     modelId: selectedModel,
-    subAgentModelId: subAgentModel,
+    subAgentModelId: translationModel,
     agentRoutingMode,
     hasTranslations: outputLanguage !== 'en',
     enableWebSearch,
@@ -627,7 +644,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           subjectTitle: bankTitle.trim() || customSearchQuery.trim() || 'University Course Exam',
           sampleText: combinedText.slice(0, 2500),
           customSearchQuery: customSearchQuery.trim(),
-          model: agentRoutingMode === 'multi_agent' ? subAgentModel : selectedModel
+          agentRoutingMode,
+          model: agentRoutingMode === 'multi_agent' ? researchModel : selectedModel
         })
       });
 
@@ -945,7 +963,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 subjectTitle: finalTitle,
                 sampleText: combinedText.slice(0, 2500),
                 customSearchQuery: customSearchQuery.trim(),
-                model: agentRoutingMode === 'multi_agent' ? subAgentModel : selectedModel
+                agentRoutingMode,
+                model: agentRoutingMode === 'multi_agent' ? researchModel : selectedModel
               })
             });
           if (ok && researchData) {
@@ -1176,7 +1195,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               subjectTitle: finalTitle,
               model: normalizedModel,
               agentRoutingMode,
-              subAgentModel,
+              subAgentModels: { translation: translationModel, vision: visionModel, research: researchModel },
               enableWebSearch,
               pastExamBlendRatio,
               pastExamDigest: activePastExamDigest,
@@ -3027,6 +3046,35 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       <p className="leading-snug">
                         Works like a Coding Agent: your chosen <strong>Main Control Model</strong> focuses purely on exam problem design &amp; verified math derivations, while lightweight <strong>Sub-Agents</strong> handle translations, web search digests, and image OCR to cut token costs and prevent truncation:
                       </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-code text-[10px]">
+                        <div className="space-y-1">
+                          <span className="font-bold text-[#BE185D] block">TRANSLATION MODEL</span>
+                          <CustomSelect
+                            id="translation-model-select"
+                            value={translationModel}
+                            onChange={(val) => setTranslationModel(val)}
+                            options={SUB_AGENT_TEXT_OPTIONS}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <span className="font-bold text-[#B45309] block">RESEARCH MODEL</span>
+                          <CustomSelect
+                            id="research-model-select"
+                            value={researchModel}
+                            onChange={(val) => setResearchModel(val)}
+                            options={SUB_AGENT_TEXT_OPTIONS}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <span className="font-bold text-[#15803D] block">VISION / OCR MODEL</span>
+                          <CustomSelect
+                            id="vision-model-select"
+                            value={visionModel}
+                            onChange={(val) => setVisionModel(val)}
+                            options={SUB_AGENT_VISION_OPTIONS}
+                          />
+                        </div>
+                      </div>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-code text-[11px]">
                         <div className="p-2 bg-white border border-[#D4D4D8]">
                           <span className="text-[10px] text-[#BE185D] font-bold block">
@@ -3044,7 +3092,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             2. TRANSLATION SUB-AGENT
                           </span>
                           <span className="font-bold text-[#18181B] truncate block">
-                            {subAgentModel}
+                            {translationModel}
                           </span>
                           <span className="text-[10px] text-[#52525B] block">
                             Burmese / Multilingual i18n
@@ -3055,7 +3103,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             3. RESEARCH &amp; OCR AGENT
                           </span>
                           <span className="font-bold text-[#18181B] truncate block">
-                            {subAgentModel}
+                            {researchModel} / {visionModel}
                           </span>
                           <span className="text-[10px] text-[#52525B] block">
                             Past Papers &amp; Vision OCR

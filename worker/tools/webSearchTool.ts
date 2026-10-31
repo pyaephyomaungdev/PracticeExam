@@ -1,5 +1,60 @@
 import { stripHtmlTags, type ResearchPastExamsRequest, type WebSearchSource } from './types';
 
+/** Study-material resale / answer-sharing sites: excluded from research (low quality, licensing risk). */
+export const RESEARCH_EXCLUDED_DOMAINS = [
+  'studypool.com',
+  'coursehero.com',
+  'studocu.com',
+  'docsity.com',
+  'stuvia.com',
+  'scholarfriends.com',
+  'collegesidekick.com',
+  'docmerit.com',
+  'chegg.com',
+  'brainly.com'
+];
+
+interface ResponsesApiResult {
+  output_text?: string;
+  output?: Array<{
+    type?: string;
+    content?: Array<{
+      type?: string;
+      text?: string;
+      annotations?: Array<{
+        type?: string;
+        url?: string;
+        title?: string;
+        content?: string;
+        url_citation?: { url?: string; title?: string; content?: string };
+      }>;
+    }>;
+  }>;
+}
+
+/** Reads the text and url citations from an OpenRouter Responses API result. */
+export function extractResponsesOutput(data: ResponsesApiResult): {
+  text: string;
+  citations: WebSearchSource[];
+} {
+  let text = typeof data.output_text === 'string' ? data.output_text : '';
+  const citations: WebSearchSource[] = [];
+  for (const item of data.output ?? []) {
+    if (item.type !== 'message') continue;
+    for (const part of item.content ?? []) {
+      if (!text && part.type === 'output_text' && part.text) text += part.text;
+      for (const ann of part.annotations ?? []) {
+        const url = ann.url ?? ann.url_citation?.url;
+        if (ann.type !== 'url_citation' || !url) continue;
+        const title = ann.title ?? ann.url_citation?.title ?? url;
+        const content = ann.content ?? ann.url_citation?.content;
+        citations.push({ title, url, snippet: content ? content.slice(0, 180) : undefined });
+      }
+    }
+  }
+  return { text, citations };
+}
+
 export const KNOWN_COURSE_CATALOG: Record<string, { title: string; topics: string }> = {
   MATH1201: {
     title: 'MATH 1201 — College Algebra (University of the People)',
@@ -283,17 +338,30 @@ Return STRICT JSON with this structure:
   ]
 }`;
 
-    const callOpenRouterResearch = async (useWebPlugin: boolean) => {
+    // Uses the openrouter:web_search server tool (Responses API). Exa engine is pinned for a
+    // predictable per-search price; excluded_domains keeps out answer-sharing sites and max_uses /
+    // max_total_results cap how many searches the model can run per request.
+    const callOpenRouterResearch = async (useWebTool: boolean) => {
       const payload: Record<string, unknown> = {
         model: chosenModel,
-        response_format: { type: 'json_object' },
-        messages: [{ role: 'user', content: researchPrompt }],
-        temperature: 0.3
+        input: researchPrompt,
+        text: { format: { type: 'json_object' } }
       };
-      if (useWebPlugin && !chosenModel.endsWith(':free')) {
-        payload.plugins = [{ id: 'web', max_results: 4 }];
+      if (useWebTool) {
+        payload.tools = [
+          {
+            type: 'openrouter:web_search',
+            parameters: {
+              engine: 'exa',
+              max_results: 4,
+              max_total_results: 8,
+              max_uses: 2,
+              excluded_domains: RESEARCH_EXCLUDED_DOMAINS
+            }
+          }
+        ];
       }
-      return fetch('https://openrouter.ai/api/v1/chat/completions', {
+      return fetch('https://openrouter.ai/api/v1/responses', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${activeKey}`,
@@ -306,26 +374,17 @@ Return STRICT JSON with this structure:
     };
 
     let resp = await callOpenRouterResearch(true);
-    let usedNativeWebPlugin = !chosenModel.endsWith(':free');
-    if (!resp.ok && usedNativeWebPlugin) {
-      usedNativeWebPlugin = false;
+    let usedWebTool = true;
+    if (!resp.ok) {
+      // Fall back to the model alone (no search) so the pass still produces a digest
+      usedWebTool = false;
       resp = await callOpenRouterResearch(false);
     }
 
     if (resp.ok) {
-      const data = (await resp.json()) as {
-        choices?: Array<{
-          message?: {
-            content?: string;
-            annotations?: Array<{
-              type?: string;
-              url_citation?: { url?: string; title?: string; content?: string };
-            }>;
-          };
-        }>;
-      };
-      const msg = data.choices?.[0]?.message;
-      const rawContent = msg?.content || '{}';
+      const data = (await resp.json()) as ResponsesApiResult;
+      const { text, citations } = extractResponsesOutput(data);
+      const rawContent = text || '{}';
       const cleaned = rawContent.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
 
       let parsedDigest = '';
@@ -346,18 +405,7 @@ Return STRICT JSON with this structure:
         parsedDigest = rawContent.slice(0, 1200);
       }
 
-      const annotationSources: WebSearchSource[] = [];
-      if (Array.isArray(msg?.annotations)) {
-        for (const ann of msg.annotations) {
-          if (ann.url_citation?.url) {
-            annotationSources.push({
-              title: ann.url_citation.title || ann.url_citation.url,
-              url: ann.url_citation.url,
-              snippet: ann.url_citation.content?.slice(0, 180)
-            });
-          }
-        }
-      }
+      const annotationSources: WebSearchSource[] = citations;
 
       const mergedSources = [...annotationSources, ...aiSources, ...publicSources].filter(
         (item, index, self) =>
@@ -369,8 +417,8 @@ Return STRICT JSON with this structure:
           parsedDigest ||
           `Past exam patterns synthesized from ${mergedSources.length} online academic sources for ${subjectTitle}.`,
         sources: mergedSources.slice(0, 6),
-        searchEngine: usedNativeWebPlugin
-          ? 'OpenRouter Web Search + Academic Index'
+        searchEngine: usedWebTool
+          ? 'OpenRouter Web Search (Exa) + Academic Index'
           : 'Academic Web Index + AI Pattern Synthesis'
       };
     }

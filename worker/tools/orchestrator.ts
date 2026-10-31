@@ -6,7 +6,7 @@ import type {
 } from './types';
 import { HttpError } from './guards';
 
-export const DEFAULT_SUB_AGENT_MODEL = 'google/gemini-2.0-flash-001';
+export const DEFAULT_SUB_AGENT_MODEL = 'google/gemini-2.5-flash-lite';
 
 const TEXT_ONLY_MODEL_PATTERNS = [
   'deepseek/',
@@ -74,8 +74,9 @@ const MODEL_ALIASES: Record<string, string> = {
   'google/gemini-2.5-flash-preview': 'google/gemini-2.5-flash',
   'google/gemini-2.5-flash': 'google/gemini-2.5-flash',
   'google/gemini-2.5-pro-preview-06-05': 'google/gemini-2.5-pro-preview',
-  'google/gemini-2.0-flash': 'google/gemini-2.0-flash-001',
-  'google/gemini-flash': 'google/gemini-2.0-flash-001',
+  'google/gemini-2.0-flash-001': 'google/gemini-2.5-flash',
+  'google/gemini-2.0-flash': 'google/gemini-2.5-flash',
+  'google/gemini-flash': 'google/gemini-2.5-flash',
   'deepseek-r1': 'deepseek/deepseek-r1',
   'deepseek-v3': 'deepseek/deepseek-chat',
   'gpt-4o': 'openai/gpt-4o',
@@ -83,7 +84,7 @@ const MODEL_ALIASES: Record<string, string> = {
 };
 
 export function normalizeOpenRouterModelId(modelId: string): string {
-  if (!modelId) return 'google/gemini-2.0-flash-001';
+  if (!modelId) return 'google/gemini-2.5-flash';
   const trimmed = modelId.trim();
   return MODEL_ALIASES[trimmed] || trimmed;
 }
@@ -265,7 +266,10 @@ async function callOpenRouterWithRetry(
             { role: 'user', content: userContent }
           ],
           temperature: 0.4,
-          max_tokens: maxTokens
+          max_tokens: maxTokens,
+          // Only route to providers that honor response_format (JSON). Otherwise the
+          // JSON contract that the question parser depends on can silently break.
+          provider: { require_parameters: true }
         })
       });
 
@@ -319,12 +323,16 @@ async function callOpenRouterWithRetry(
   throw new Error(`OpenRouter API error (${lastStatus}) for model '${model}': ${parsedErrorMsg}`);
 }
 
+/**
+ * Sub-agents never use the shared OpenRouter key. `ownKey` must be the user's own key;
+ * when it is missing the sub-agent is skipped.
+ */
 async function runVisionOcrSubAgent(
-  activeKey: string,
+  ownKey: string | undefined,
   subAgentModel: string,
   images: Array<{ name: string; dataUrl: string }>
 ): Promise<string> {
-  if (!images || images.length === 0) return '';
+  if (!ownKey || !images || images.length === 0) return '';
   try {
     const content: Array<{ type: string; text?: string; image_url?: { url: string } }> = [
       {
@@ -336,7 +344,7 @@ async function runVisionOcrSubAgent(
       content.push({ type: 'image_url', image_url: { url: img.dataUrl } });
     }
     const { data } = await callOpenRouterWithRetry(
-      activeKey,
+      ownKey,
       subAgentModel,
       'You are an Academic Vision OCR Sub-Agent. Extract all text, formulas (in LaTeX), and diagram details from images. Output strict JSON: {"extractedText": "..."}.',
       content
@@ -352,14 +360,14 @@ async function runVisionOcrSubAgent(
 }
 
 export async function runQuestionTranslationSubAgent(params: {
-  activeKey: string;
+  ownKey?: string;
   subAgentModel?: string;
   questions: any[];
   targetLanguages: Array<{ code: string; name: string }>;
 }): Promise<{ translatedQuestions: any[]; modelUsed: string }> {
-  const { activeKey, questions, targetLanguages } = params;
+  const { ownKey, questions, targetLanguages } = params;
   const subModel = normalizeOpenRouterModelId(params.subAgentModel || DEFAULT_SUB_AGENT_MODEL);
-  if (!questions.length || !targetLanguages.length) {
+  if (!ownKey || !questions.length || !targetLanguages.length) {
     return { translatedQuestions: questions, modelUsed: subModel };
   }
 
@@ -406,7 +414,7 @@ CRITICAL TRANSLATION RULES:
 
   try {
     const { data, modelUsed } = await callOpenRouterWithRetry(
-      activeKey,
+      ownKey,
       subModel,
       sysPrompt,
       [{ type: 'text', text: JSON.stringify({ items: compactItems }) }]
@@ -446,18 +454,18 @@ CRITICAL TRANSLATION RULES:
 
 export async function runStandaloneTranslateEndpoint(params: {
   body: TranslateQuestionsRequest;
-  activeKey?: string;
+  ownKey?: string;
 }): Promise<{ translationsById: Record<string, any>; modelUsed: string }> {
-  const { body, activeKey } = params;
-  if (!activeKey) {
+  const { body, ownKey } = params;
+  if (!ownKey) {
     throw new HttpError(
-      503,
-      'No OpenRouter key is available. Add your own OpenRouter key in Settings, then try again.'
+      403,
+      'Translation requires your own OpenRouter API key (add it in Settings). The shared key is not used for translation.'
     );
   }
   const subModel = normalizeOpenRouterModelId(body.model || DEFAULT_SUB_AGENT_MODEL);
   const { translatedQuestions, modelUsed } = await runQuestionTranslationSubAgent({
-    activeKey,
+    ownKey,
     subAgentModel: subModel,
     questions: body.items,
     targetLanguages: [{ code: body.targetLanguageCode, name: body.targetLanguageName }]
@@ -488,9 +496,15 @@ export async function runOrchestratedQuestionGeneration(params: {
       'No OpenRouter key is available. Add your own OpenRouter key in Settings, then try again.'
     );
   }
-  const chosenModel = normalizeOpenRouterModelId(params.chosenModel || body.model || 'google/gemini-2.0-flash-001');
-  const subAgentModel = normalizeOpenRouterModelId(body.subAgentModel || DEFAULT_SUB_AGENT_MODEL);
-  const isMultiAgent = body.agentRoutingMode !== 'single_model' && !chosenModel.endsWith(':free');
+  const chosenModel = normalizeOpenRouterModelId(params.chosenModel || body.model || 'google/gemini-2.5-flash');
+  const visionModel = normalizeOpenRouterModelId(body.subAgentModels?.vision || DEFAULT_SUB_AGENT_MODEL);
+  const translationModel = normalizeOpenRouterModelId(
+    body.subAgentModels?.translation || DEFAULT_SUB_AGENT_MODEL
+  );
+  // Sub-agents require the user's own key. Without it, everything runs on the main model
+  // (which is still checked against the shared-key allowlist in index.ts).
+  const isMultiAgent =
+    Boolean(userKey) && body.agentRoutingMode !== 'single_model' && !chosenModel.endsWith(':free');
   const requestedCount = Math.min(Math.max(body.count || 25, 1), 35);
   const selectedTypes = body.questionTypes?.length
     ? body.questionTypes
@@ -646,10 +660,10 @@ Output STRICT JSON with keys "questions" (array of ${requestedCount} items) and 
     body.images.length > 0 &&
     isLikelyTextOnlyModel(chosenModel)
   ) {
-    const ocrText = await runVisionOcrSubAgent(activeKey, subAgentModel, body.images);
+    const ocrText = await runVisionOcrSubAgent(userKey, visionModel, body.images);
     if (ocrText) {
       effectiveChunkText = `${effectiveChunkText}\n\n[Extracted from Uploaded Study Images via Vision Sub-Agent]:\n${ocrText}`.trim();
-      subAgentModelsUsed.visionOcr = subAgentModel;
+      subAgentModelsUsed.visionOcr = visionModel;
     }
   }
 
@@ -753,8 +767,8 @@ Output STRICT JSON: {"questions": [...]}.`;
   // Delegate multilingual translation to the specialized cost-effective Translation Sub-Agent
   if (delegateTranslationsToSubAgent) {
     const trRes = await runQuestionTranslationSubAgent({
-      activeKey,
-      subAgentModel,
+      ownKey: userKey,
+      subAgentModel: translationModel,
       questions,
       targetLanguages: extraLanguages
     });

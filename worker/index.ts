@@ -41,14 +41,13 @@ export interface Env {
 
 export const DEFAULT_ALLOWED_MODELS = [
   'google/gemini-2.5-flash',
-  'google/gemini-2.0-flash-001',
+  'google/gemini-2.5-flash-lite',
   'deepseek/deepseek-chat',
   'meta-llama/llama-3.3-70b-instruct',
-  'openai/gpt-4o-mini',
-  'google/gemini-2.0-flash-lite-preview-02-05:free'
+  'openai/gpt-4o-mini'
 ];
 
-const DEFAULT_MODEL = 'google/gemini-2.0-flash-001';
+const DEFAULT_MODEL = 'google/gemini-2.5-flash';
 const HOUR_MS = 3600_000;
 
 export const app = new Hono<{ Bindings: Env }>();
@@ -83,15 +82,15 @@ function failure(
 
 const CURATED_MODELS = [
   {
-    id: 'google/gemini-2.0-flash-001',
-    name: 'Gemini 2.0 Flash',
+    id: 'google/gemini-2.5-flash',
+    name: 'Gemini 2.5 Flash',
     provider: 'Google',
-    costTier: '$0.10 in / $0.40 out',
-    inputPer1M: 0.1,
-    outputPer1M: 0.4,
+    costTier: '$0.30 in / $0.40 out',
+    inputPer1M: 0.3,
+    outputPer1M: 2.5,
     supportsVision: true,
     recommended: true,
-    description: 'Fastest batch compiler with native multimodal OCR for quiz screenshots and PDFs.'
+    description: 'Strong math derivations with native multimodal OCR for quiz screenshots and PDFs.'
   },
   {
     id: 'deepseek/deepseek-chat',
@@ -125,17 +124,6 @@ const CURATED_MODELS = [
     supportsVision: true,
     recommended: false,
     description: 'Reliable structured JSON and multimodal question generation.'
-  },
-  {
-    id: 'google/gemini-2.0-flash-lite-preview-02-05:free',
-    name: 'Gemini 2.0 Flash Lite (Free Tier)',
-    provider: 'Google',
-    costTier: 'Free ($0.00)',
-    inputPer1M: 0,
-    outputPer1M: 0,
-    supportsVision: true,
-    recommended: false,
-    description: 'Zero-cost community model for lightweight question bank compilation.'
   }
 ];
 
@@ -239,6 +227,13 @@ app.post('/api/research-past-exams', async (c) => {
     const body: ResearchPastExamsRequest = sanitizeResearchRequest(
       await readJsonBody<unknown>(c, MAX_SMALL_BODY_BYTES)
     );
+    // Web research in multi-agent mode is a sub-agent task, so it needs the user's own key.
+    if (body.agentRoutingMode === 'multi_agent' && !userKey) {
+      throw new HttpError(
+        403,
+        'Web research in multi-agent mode requires your own OpenRouter API key (add it in Settings). Switch to Single Model mode to use the shared key.'
+      );
+    }
     const allowedList = parseAllowedModels(c.env?.ALLOWED_MODELS, DEFAULT_ALLOWED_MODELS);
     let chosenModel = sanitizeModelId(body.model) || DEFAULT_MODEL;
     if (!userKey && !isModelAllowed(chosenModel, allowedList)) {
@@ -299,20 +294,25 @@ app.post('/api/generate-questions', async (c) => {
 app.post('/api/translate-questions', async (c) => {
   try {
     const body = sanitizeTranslateRequest(await readJsonBody<unknown>(c, MAX_SMALL_BODY_BYTES));
+    // Sub-agents only ever use the user's own key. The shared key is never used here.
     const userKey = c.req.header('X-OpenRouter-Key')?.trim();
-    const sharedKey = c.env?.OPENROUTER_API_KEY?.trim();
-    const activeKey = userKey || sharedKey;
+    if (!userKey) {
+      throw new HttpError(
+        403,
+        'Translation requires your own OpenRouter API key (add it in Settings). The shared key is not used for translation.'
+      );
+    }
 
     const limited = await checkRateLimit(c, 'translate-questions', {
       max: 60,
       windowMs: HOUR_MS,
-      shared: !userKey && Boolean(sharedKey)
+      shared: false
     });
     if (limited) return limited;
 
     const result = await runStandaloneTranslateEndpoint({
       body,
-      activeKey
+      ownKey: userKey
     });
     return c.json(result);
   } catch (err: unknown) {

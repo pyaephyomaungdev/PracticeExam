@@ -318,7 +318,7 @@ export async function getOrCreateSettings(): Promise<AppSettings> {
       const cleaned: AppSettings = {
         id: 'default',
         encryptedOpenRouterKey: encryptedEnvelope,
-        preferredModel: existing.preferredModel || 'google/gemini-2.0-flash-001',
+        preferredModel: existing.preferredModel || 'google/gemini-2.5-flash',
         defaultOutputLanguage: existing.defaultOutputLanguage || 'bilingual',
         defaultExamDurationMinutes: existing.defaultExamDurationMinutes || 30
       };
@@ -331,7 +331,7 @@ export async function getOrCreateSettings(): Promise<AppSettings> {
   const initial: AppSettings = {
     id: 'default',
     encryptedOpenRouterKey: null,
-    preferredModel: 'google/gemini-2.0-flash-001',
+    preferredModel: 'google/gemini-2.5-flash',
     defaultOutputLanguage: 'bilingual',
     defaultExamDurationMinutes: 30
   };

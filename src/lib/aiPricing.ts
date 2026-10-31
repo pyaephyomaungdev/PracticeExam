@@ -11,7 +11,7 @@ export interface ModelPricingInfo {
 }
 
 export const DEFAULT_MODEL_ID = 'google/gemini-2.5-flash';
-export const DEFAULT_SUB_AGENT_MODEL_ID = 'google/gemini-2.0-flash-001';
+export const DEFAULT_SUB_AGENT_MODEL_ID = 'google/gemini-2.5-flash-lite';
 
 // Bare minimum fallback ONLY used if user is completely offline before network response
 export const FALLBACK_MODELS: ModelPricingInfo[] = [
@@ -27,8 +27,8 @@ export const FALLBACK_MODELS: ModelPricingInfo[] = [
     recommended: true
   },
   {
-    id: 'google/gemini-2.0-flash-001',
-    name: 'Google: Gemini 2.0 Flash',
+    id: 'google/gemini-2.5-flash-lite',
+    name: 'Google: Gemini 2.5 Flash Lite',
     provider: 'Google',
     costTier: '$0.10 in / $0.40 out',
     inputPer1M: 0.1,
@@ -67,8 +67,9 @@ export const MODEL_ALIASES: Record<string, string> = {
   'google/gemini-2.5-flash-preview': 'google/gemini-2.5-flash',
   'google/gemini-2.5-flash': 'google/gemini-2.5-flash',
   'google/gemini-2.5-pro-preview-06-05': 'google/gemini-2.5-pro-preview',
-  'google/gemini-2.0-flash': 'google/gemini-2.0-flash-001',
-  'google/gemini-flash': 'google/gemini-2.0-flash-001',
+  'google/gemini-2.0-flash-001': 'google/gemini-2.5-flash',
+  'google/gemini-2.0-flash': 'google/gemini-2.5-flash',
+  'google/gemini-flash': 'google/gemini-2.5-flash',
   'deepseek-r1': 'deepseek/deepseek-r1',
   'deepseek-v3': 'deepseek/deepseek-chat',
   'gpt-4o': 'openai/gpt-4o',
@@ -83,14 +84,13 @@ export function normalizeOpenRouterModelId(modelId: string): string {
 
 const RECOMMENDED_MODEL_IDS = new Set([
   'google/gemini-2.5-flash',
-  'google/gemini-2.0-flash-001',
+  'google/gemini-2.5-flash',
   'google/gemini-2.5-flash-lite',
   'deepseek/deepseek-chat',
   'deepseek/deepseek-r1',
   'openai/gpt-4o-mini',
   'meta-llama/llama-3.3-70b-instruct',
-  'anthropic/claude-3.5-haiku',
-  'google/gemini-2.0-flash-lite-preview-02-05:free'
+  'anthropic/claude-3.5-haiku'
 ]);
 
 const CACHE_STORAGE_KEY = 'openrouter_live_models_cache_v3';

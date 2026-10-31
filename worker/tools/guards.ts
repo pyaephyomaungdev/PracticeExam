@@ -370,7 +370,13 @@ export function sanitizeGenerateRequest(raw: unknown): GenerateRequest {
     b.agentRoutingMode === 'multi_agent' || b.agentRoutingMode === 'single_model'
       ? b.agentRoutingMode
       : undefined;
-  const subAgentModel = sanitizeModelId(b.subAgentModel) || undefined;
+  const rawSubModels = (b.subAgentModels && typeof b.subAgentModels === 'object' ? b.subAgentModels : {}) as Record<string, unknown>;
+  const subAgentModels = {
+    translation: sanitizeModelId(rawSubModels.translation) || undefined,
+    vision: sanitizeModelId(rawSubModels.vision) || undefined,
+    research: sanitizeModelId(rawSubModels.research) || undefined
+  };
+  const hasSubModels = Object.values(subAgentModels).some(Boolean);
 
   return {
     chunkText,
@@ -383,7 +389,7 @@ export function sanitizeGenerateRequest(raw: unknown): GenerateRequest {
     subjectTitle,
     model: sanitizeModelId(b.model) || undefined,
     ...(agentRoutingMode ? { agentRoutingMode } : {}),
-    ...(subAgentModel ? { subAgentModel } : {}),
+    ...(hasSubModels ? { subAgentModels } : {}),
     enableWebSearch: b.enableWebSearch === true,
     pastExamBlendRatio,
     pastExamDigest,
@@ -447,7 +453,11 @@ export function sanitizeResearchRequest(raw: unknown): ResearchPastExamsRequest 
     subjectTitle: optionalString(b.subjectTitle, 'subjectTitle', LIMITS.subjectTitle),
     sampleText: optionalString(b.sampleText, 'sampleText', LIMITS.researchSampleText),
     customSearchQuery: optionalString(b.customSearchQuery, 'customSearchQuery', LIMITS.researchQuery),
-    model: sanitizeModelId(b.model) || undefined
+    model: sanitizeModelId(b.model) || undefined,
+    agentRoutingMode:
+      b.agentRoutingMode === 'multi_agent' || b.agentRoutingMode === 'single_model'
+        ? b.agentRoutingMode
+        : undefined
   };
 }
 
