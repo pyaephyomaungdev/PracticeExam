@@ -159,9 +159,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         createThread(bankId, {
           ...(item
             ? {
-                questionId: item.questionId,
-                questionLabel: `${item.serialCode} · ${item.topic}`
-              }
+              questionId: item.questionId,
+              questionLabel: `${item.serialCode} · ${item.topic}`
+            }
             : {}),
           title: seedTitle ? deriveThreadTitle(seedTitle) : 'New conversation'
         });
@@ -227,24 +227,24 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       currentQuestion:
         localized && item
           ? {
-              serialCode: localized.serialCode,
-              type: localized.type,
-              topic: localized.topic,
-              difficulty: localized.difficulty,
-              questionText: localized.renderedQuestionText,
-              options: localized.shuffledOptions,
-              // Never leak the answer before the student has checked it in practice mode.
-              correctAnswer: answerRevealed ? localized.resolvedCorrectAnswer : undefined,
-              unit: localized.unit,
-              answerRemark: answerRevealed ? localized.answerRemark : undefined,
-              steps: answerRevealed
-                ? normalizeSolutionSteps(localized.renderedSteps).map((s) => ({
-                    title: s.title,
-                    explanation: s.explanation,
-                    formula: s.formula
-                  }))
-                : undefined
-            }
+            serialCode: localized.serialCode,
+            type: localized.type,
+            topic: localized.topic,
+            difficulty: localized.difficulty,
+            questionText: localized.renderedQuestionText,
+            options: localized.shuffledOptions,
+            // Never leak the answer before the student has checked it in practice mode.
+            correctAnswer: answerRevealed ? localized.resolvedCorrectAnswer : undefined,
+            unit: localized.unit,
+            answerRemark: answerRevealed ? localized.answerRemark : undefined,
+            steps: answerRevealed
+              ? normalizeSolutionSteps(localized.renderedSteps).map((s) => ({
+                title: s.title,
+                explanation: s.explanation,
+                formula: s.formula
+              }))
+              : undefined
+          }
           : undefined
     };
   }, [item, displayLanguage, bankTitle, subject, topics, recentWrongTopics, answerRevealed]);
@@ -345,7 +345,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           );
         };
 
-        outer: for (;;) {
+        outer: for (; ;) {
           const { done, value } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
@@ -428,23 +428,23 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   const suggestions = item
     ? answerRevealed
       ? [
-          'Why is this the answer?',
-          'Where would I lose marks on this question?',
-          'Explain step 2 in simpler words.',
-          `What else in ${item.topic} should I revise?`
-        ]
+        'Why is this the answer?',
+        'Where would I lose marks on this question?',
+        'Explain step 2 in simpler words.',
+        `What else in ${item.topic} should I revise?`
+      ]
       : [
-          'What concept does this question test?',
-          'Give me a hint without the answer.',
-          'What formula am I expected to know here?',
-          `What else in ${item.topic} should I revise?`
-        ]
+        'What concept does this question test?',
+        'Give me a hint without the answer.',
+        'What formula am I expected to know here?',
+        `What else in ${item.topic} should I revise?`
+      ]
     : [
-        'What should I revise first in this bank?',
-        'Which topics am I weakest at?',
-        'Make me a two-day revision plan.',
-        'What is the most common mistake in this course?'
-      ];
+      'What should I revise first in this bank?',
+      'Which topics am I weakest at?',
+      'Make me a two-day revision plan.',
+      'What is the most common mistake in this course?'
+    ];
 
   return (
     <div
@@ -561,7 +561,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       )}
 
       <ScrollArea className="flex-1 min-h-0">
-        <div className="p-3 space-y-3">
+        <div className="py-3 px-6 space-y-3">
           {messages.length === 0 && (
             <div className="space-y-2.5">
               <p className="text-xs text-[#3F3F46] leading-relaxed">
@@ -677,12 +677,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         />
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 flex-1 flex items-center gap-1">
-            <span className="font-mono-code text-[9px] text-[#A1A1AA] shrink-0">Model</span>
             <ModelPicker
               value={model}
               onChange={(id) => setModel(id)}
               variant="compact"
               placement="up"
+              bordered={true}
             />
           </div>
           {isStreaming ? (
@@ -704,10 +704,6 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               Send
             </button>
           )}
-        </div>
-        <div className="flex items-center gap-1 font-mono-code text-[9px] text-[#71717A]">
-          <Sparkles className="w-2.5 h-2.5" />
-          Enter to send · Saved in this browser
         </div>
       </div>
     </div>
