@@ -73,5 +73,26 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname, './src')
     }
+  },
+  build: {
+    // Split the heavy, rarely-changing libraries into their own long-lived chunks so a code
+    // change does not force students to re-download KaTeX on 3G. PDF.js and Mammoth are
+    // dynamically imported by lib/documentParser.ts and stay out of the initial load entirely.
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('react-router') || id.includes('/react/') || id.includes('react-dom')) {
+            return 'vendor-react';
+          }
+          if (id.includes('dexie')) return 'vendor-db';
+          if (id.includes('katex')) return 'vendor-math';
+          if (id.includes('lucide-react')) return 'vendor-icons';
+          if (id.includes('@radix-ui') || id.includes('/radix-ui/')) return 'vendor-ui';
+          return undefined;
+        }
+      }
+    },
+    chunkSizeWarningLimit: 700
   }
 });

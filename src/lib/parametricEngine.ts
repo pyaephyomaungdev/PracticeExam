@@ -262,6 +262,28 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
         }
       : undefined;
 
+    // Hints and distractor notes are written against the template, so they carry the same
+    // {{varName}} placeholders as the stem. Without interpolation students would see the raw
+    // "{{m}}" braces on every retry.
+    const interpolatedHints = q.socraticHints
+      ? {
+          nudge: interpolateTemplate(q.socraticHints.nudge, interpolationMap),
+          conceptClue: interpolateTemplate(q.socraticHints.conceptClue, interpolationMap),
+          derivationBlueprint: interpolateTemplate(q.socraticHints.derivationBlueprint, interpolationMap)
+        }
+      : undefined;
+
+    const interpolatedDistractors = q.distractorAnalysis
+      ? q.distractorAnalysis.map((d) => ({
+          ...d,
+          option: interpolateTemplate(d.option, interpolationMap),
+          explanation: interpolateTemplate(d.explanation, interpolationMap),
+          misconception: d.misconception
+            ? interpolateTemplate(d.misconception, interpolationMap)
+            : undefined
+        }))
+      : undefined;
+
     return {
       questionId: q.id,
       serialCode: q.serialCode,
@@ -283,6 +305,10 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
       diagramSpec: q.diagramSpec,
       playgroundSpec: syncedPlayground,
       eli5Spec: interpolatedEli5,
+      socraticHints: interpolatedHints,
+      distractorAnalysis: interpolatedDistractors,
+      codeRunnerSpec: q.codeRunnerSpec,
+      unitAnalysis: q.unitAnalysis,
       renderedTranslations: buildRenderedTranslations(q, renderedSteps, interpolationMap),
       sourceType: q.sourceType,
       sourceReference: q.sourceReference,
@@ -332,6 +358,10 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
     diagramSpec: q.diagramSpec,
     playgroundSpec: q.playgroundSpec,
     eli5Spec: q.eli5Spec,
+    socraticHints: q.socraticHints,
+    distractorAnalysis: q.distractorAnalysis,
+    codeRunnerSpec: q.codeRunnerSpec,
+    unitAnalysis: q.unitAnalysis,
     renderedTranslations: buildRenderedTranslations(q, normalizeSolutionSteps(q.steps)),
     sourceType: q.sourceType,
     sourceReference: q.sourceReference,

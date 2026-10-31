@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, ChevronDown, Search, Sparkles } from 'lucide-react';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
+import { cn } from '../../lib/utils';
 import {
   MODEL_CATALOG,
   fetchOpenRouterModelCatalog,
@@ -12,9 +13,56 @@ import {
 interface ModelPickerProps {
   value: string;
   onChange: (modelId: string, catalog: ModelPricingInfo[]) => void;
+  /**
+   * `full` renders the labelled card used on setup screens.
+   * `compact` renders a single small pill — the treatment chat UIs used under the composer,
+   * where the model is a setting, not the point of the screen.
+   */
+  variant?: 'full' | 'compact';
+  /** Which way the dropdown opens. Use `up` when the trigger sits near the bottom of a panel. */
+  placement?: 'down' | 'up';
+  /**
+   * Draws the boxed border. Optional so callers pick the visual weight they need.
+   */
+  bordered?: boolean;
+  /**
+   * Border colour when `bordered` is true.
+   *
+   * Must be one of the design-system values below. This is an allowlist rather than a free
+   * string on purpose: Tailwind only generates a rule for class names it can read literally at
+   * build time, so `` `border-${color}` `` would produce no CSS at all and the border would fall
+   * back to `currentColor` (the text colour). Each permitted colour is written out in full below.
+   */
+  borderColor?: ModelPickerBorderColor;
 }
 
-export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => {
+export type ModelPickerBorderColor =
+  | 'graphite'
+  | 'magenta'
+  | 'hairline'
+  | 'emerald'
+  | 'crimson'
+  | 'amber';
+
+/** Written as complete class names so Tailwind's scanner can see (and emit) every one. */
+const BORDER_CLASS: Record<ModelPickerBorderColor, string> = {
+  graphite: 'border-[#18181B]',
+  magenta: 'border-[#BE185D]',
+  hairline: 'border-[#D4D4D8]',
+  emerald: 'border-[#15803D]',
+  crimson: 'border-[#B91C1C]',
+  amber: 'border-[#B45309]'
+};
+
+export const ModelPicker: React.FC<ModelPickerProps> = ({
+  value,
+  onChange,
+  variant = 'full',
+  placement = 'down',
+  bordered = false,
+  borderColor = 'graphite'
+}) => {
+  const compact = variant === 'compact';
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
   const [search, setSearch] = useState('');
@@ -82,40 +130,69 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
 
   return (
     <div ref={containerRef} className="relative">
-      <button
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] hover:bg-[#FDF2F8] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
-      >
-        <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
-          <span className="text-sm font-bold text-[#18181B] truncate">
+      {compact ? (
+        <button
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-label={`Tutor model: ${selectedModel.name}. Change model.`}
+          onClick={() => setOpen((v) => !v)}
+          className={cn(
+            'max-w-full px-1.5 py-0.5 bg-transparent border flex items-center gap-1 cursor-pointer transition-colors text-left text-[#52525B] truncate',
+            // Border colour is chosen, not layered: emitting `border-transparent` alongside a
+            // real colour loses at CSS order, because Tailwind decides utility order internally.
+            bordered ? BORDER_CLASS[borderColor] : 'border-transparent hover:border-[#BE185D]'
+          )}
+        >
+          <span className="font-mono-code text-[10px] text-[#52525B] truncate">
             {selectedModel.name}
           </span>
-          <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B] truncate max-w-[200px]">
-            {selectedModel.id}
-          </span>
-          <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#18181B] font-bold shrink-0">
-            {selectedModel.costTier}
-          </span>
-          {selectedModel.contextLength ? (
-            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#71717A] shrink-0">
-              {selectedModel.contextLength >= 1000000
-                ? `${(selectedModel.contextLength / 1000000).toFixed(1)}M ctx`
-                : `${Math.round(selectedModel.contextLength / 1000)}k ctx`}
+          <ChevronDown
+            className={`w-3 h-3 text-[#52525B] shrink-0 transition-transform ${open ? 'rotate-180' : ''
+              }`}
+          />
+        </button>
+      ) : (
+        <button
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className={cn(
+            'w-full px-3.5 py-2.5 bg-white border hover:bg-[#FDF2F8] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors text-[#18181B]',
+            bordered ? BORDER_CLASS[borderColor] : 'border-[#18181B] hover:border-[#18181B]'
+          )}
+        >
+          <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-[#18181B] truncate">
+              {selectedModel.name}
             </span>
-          ) : null}
-        </div>
-        <ChevronDown
-          className={`w-4 h-4 text-[#18181B] shrink-0 transition-transform ${
-            open ? 'rotate-180' : ''
-          }`}
-        />
-      </button>
+            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B] truncate max-w-[200px]">
+              {selectedModel.id}
+            </span>
+            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#18181B] font-bold shrink-0">
+              {selectedModel.costTier}
+            </span>
+            {selectedModel.contextLength ? (
+              <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#71717A] shrink-0">
+                {selectedModel.contextLength >= 1000000
+                  ? `${(selectedModel.contextLength / 1000000).toFixed(1)}M ctx`
+                  : `${Math.round(selectedModel.contextLength / 1000)}k ctx`}
+              </span>
+            ) : null}
+          </div>
+          <ChevronDown
+            className={`w-4 h-4 text-[#18181B] shrink-0 transition-transform ${open ? 'rotate-180' : ''
+              }`}
+          />
+        </button>
+      )}
 
       {open && (
-        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border-2 border-[#18181B]">
+        <div
+          className={`absolute z-50 ${compact ? 'left-0 w-[min(280px,calc(100vw-2rem))]' : 'left-0 right-0'
+            } ${placement === 'up' ? 'bottom-full mb-1' : 'mt-1'} bg-white border-2 border-[#18181B] shadow-[0_8px_24px_rgba(24,24,27,0.18)]`}
+        >
           {/* Search & Filter Tabs */}
           <div className="p-2.5 bg-[#F4F4F6] border-b border-[#D4D4D8] space-y-2">
             <div className="relative">
@@ -148,11 +225,10 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
                     setTab(t.id);
                     setSearch('');
                   }}
-                  className={`px-2 py-0.5 border font-bold cursor-pointer text-[11px] ${
-                    tab === t.id && !search
-                      ? 'bg-[#18181B] border-[#18181B] text-white'
-                      : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
-                  }`}
+                  className={`px-2 py-0.5 border font-bold cursor-pointer text-[11px] ${tab === t.id && !search
+                    ? 'bg-[#18181B] border-[#18181B] text-white'
+                    : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
+                    }`}
                 >
                   {t.label}
                 </button>
@@ -216,83 +292,81 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
                 role="listbox"
                 className="divide-y divide-[#D4D4D8]"
               >
-              {filteredModels.map((opt) => {
-                const isSelected = opt.id === value;
-                return (
-                  <li key={opt.id} role="option" aria-selected={isSelected}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onChange(opt.id, catalog);
-                        setOpen(false);
-                      }}
-                      className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${
-                        isSelected ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={`text-xs sm:text-sm ${
-                              isSelected
+                {filteredModels.map((opt) => {
+                  const isSelected = opt.id === value;
+                  return (
+                    <li key={opt.id} role="option" aria-selected={isSelected}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onChange(opt.id, catalog);
+                          setOpen(false);
+                        }}
+                        className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${isSelected ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
+                          }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`text-xs sm:text-sm ${isSelected
                                 ? 'font-bold text-[#BE185D]'
                                 : 'font-semibold text-[#18181B]'
-                            }`}
-                          >
-                            {opt.name}
-                          </span>
-                          <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#18181B] font-bold">
-                            {opt.costTier}
-                          </span>
-                          {opt.contextLength ? (
-                            <span className="font-mono-code text-[10px] px-1 py-0.5 bg-white border border-[#D4D4D8] text-[#71717A]">
-                              {opt.contextLength >= 1000000
-                                ? `${(opt.contextLength / 1000000).toFixed(1)}M ctx`
-                                : `${Math.round(opt.contextLength / 1000)}k ctx`}
+                                }`}
+                            >
+                              {opt.name}
                             </span>
-                          ) : null}
-                          {opt.supportsVision && (
-                            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FFFBEB] border border-[#B45309]/40 text-[#B45309]">
-                              VISION
+                            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#18181B] font-bold">
+                              {opt.costTier}
                             </span>
-                          )}
+                            {opt.contextLength ? (
+                              <span className="font-mono-code text-[10px] px-1 py-0.5 bg-white border border-[#D4D4D8] text-[#71717A]">
+                                {opt.contextLength >= 1000000
+                                  ? `${(opt.contextLength / 1000000).toFixed(1)}M ctx`
+                                  : `${Math.round(opt.contextLength / 1000)}k ctx`}
+                              </span>
+                            ) : null}
+                            {opt.supportsVision && (
+                              <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FFFBEB] border border-[#B45309]/40 text-[#B45309]">
+                                VISION
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-mono-code text-[11px] text-[#52525B] mt-0.5 truncate">
+                            {opt.id}
+                          </div>
                         </div>
-                        <div className="font-mono-code text-[11px] text-[#52525B] mt-0.5 truncate">
-                          {opt.id}
-                        </div>
-                      </div>
-                      {isSelected && (
-                        <Check className="w-4 h-4 text-[#BE185D] shrink-0 mt-0.5" />
-                      )}
-                    </button>
-                  </li>
-                );
-              })}
+                        {isSelected && (
+                          <Check className="w-4 h-4 text-[#BE185D] shrink-0 mt-0.5" />
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
 
-              {search.trim() &&
-                !filteredModels.some(
-                  (m) => m.id.toLowerCase() === search.trim().toLowerCase()
-                ) && (
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const normalized = normalizeOpenRouterModelId(search.trim());
-                        onChange(normalized, catalog);
-                        setOpen(false);
-                      }}
-                      className="w-full text-left px-3.5 py-2.5 bg-[#FDF2F8] hover:bg-[#FCE7F3] flex items-center justify-between gap-2 cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#BE185D]">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Use model ID: "{search.trim()}"</span>
-                      </div>
-                      <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#BE185D] text-[#BE185D]">
-                        CUSTOM
-                      </span>
-                    </button>
-                  </li>
-                )}
+                {search.trim() &&
+                  !filteredModels.some(
+                    (m) => m.id.toLowerCase() === search.trim().toLowerCase()
+                  ) && (
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const normalized = normalizeOpenRouterModelId(search.trim());
+                          onChange(normalized, catalog);
+                          setOpen(false);
+                        }}
+                        className="w-full text-left px-3.5 py-2.5 bg-[#FDF2F8] hover:bg-[#FCE7F3] flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 text-xs font-bold text-[#BE185D]">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Use model ID: "{search.trim()}"</span>
+                        </div>
+                        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#BE185D] text-[#BE185D]">
+                          CUSTOM
+                        </span>
+                      </button>
+                    </li>
+                  )}
               </ul>
               <ScrollBar orientation="vertical" />
             </ScrollArea>

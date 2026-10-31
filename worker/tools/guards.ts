@@ -253,7 +253,13 @@ const TOOL_IDS: ToolId[] = [
   'diagram_generator',
   'interactive_playground',
   'eli5_intuition',
-  'formula_cheat_sheet'
+  'formula_cheat_sheet',
+  'socratic_hint_ladder',
+  'math_symbolic_solver',
+  'distractor_trap_analyzer',
+  'code_runner_sandbox',
+  'unit_dimension_checker',
+  'anki_deck_exporter'
 ];
 const LANGUAGE_CODE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
 const IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/;

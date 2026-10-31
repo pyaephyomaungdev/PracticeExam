@@ -16,7 +16,6 @@ import {
   type AppSettings,
   type OutputLanguage
 } from '../db/database';
-import { encryptOpenRouterKey } from '../lib/secretVault';
 import { CustomSelect } from './ui/CustomSelect';
 import { ModelPicker } from './ui/ModelPicker';
 
@@ -140,7 +139,9 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     e.preventDefault();
     let nextEncryptedKey = settings.encryptedOpenRouterKey;
     if (newApiKeyInput.trim()) {
-      nextEncryptedKey = await encryptOpenRouterKey(newApiKeyInput.trim());
+      nextEncryptedKey = await (
+        await import('../lib/secretVault')
+      ).encryptOpenRouterKey(newApiKeyInput.trim());
     }
     const updated: AppSettings = {
       ...settings,

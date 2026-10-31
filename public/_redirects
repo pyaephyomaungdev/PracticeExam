@@ -1,2 +1,4 @@
 # Cloudflare Pages SPA Routing
+# Static files (sw.js, manifest.webmanifest, logo.svg, /assets/*) are served by Pages before these
+# rules apply, so only unknown app routes fall through to the SPA shell.
 /* /index.html 200

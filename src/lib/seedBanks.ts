@@ -115,6 +115,19 @@ export async function loadExampleBank(): Promise<string> {
         commonTrap:
           'အမှားများတတ်သည့်အချက် — $(v - u)^2$ ဟု မှားတွက်မိတတ်ပါသည်။ အမှန်မှာ $v^2 - u^2$ (တစ်ခုချင်းစီ နှစ်ထပ်တင်ပြီးမှ နှုတ်ရန်) ဖြစ်ပါသည်။'
       },
+      socraticHints: {
+        nudge: 'Consider how kinetic energy depends on speed. Does total work relate to the change in speed or the change in speed squared?',
+        conceptClue: 'Work-Energy Theorem: $W_{\\text{net}} = \\Delta K = \\frac{1}{2}m v^2 - \\frac{1}{2}m u^2$.',
+        derivationBlueprint: '1. Compute initial kinetic energy $K_i$. 2. Compute final kinetic energy $K_f$. 3. Subtract $K_i$ from $K_f$ to find net work in Joules.'
+      },
+      unitAnalysis: {
+        dimension: '[M][L]^2[T]^-2 (Work & Energy)',
+        siUnit: 'Joules (J) = kg·m²/s²',
+        conversions: [
+          { from: 'calories', to: 'Joules', formula: '1 cal = 4.184 J' },
+          { from: 'electron-volts', to: 'Joules', formula: '1 eV = 1.602 × 10^-19 J' }
+        ]
+      },
       playgroundSpec: {
         title: 'Work-Energy Interactive Canvas Playground',
         description:
@@ -266,6 +279,43 @@ export async function loadExampleBank(): Promise<string> {
         'O(|E| log |log V|) even when negative-weight cycles are reachable'
       ],
       correctAnswer: 'O((|V| + |E|) log |V|) with non-negative edge weights w(u,v) ≥ 0',
+      distractorAnalysis: [
+        {
+          option: 'O(|V| · |E|) permitting arbitrary negative edge weights without cycles',
+          explanation: 'This describes the Bellman-Ford algorithm, not Dijkstra.',
+          misconception: 'Confusing Dijkstra with the Bellman-Ford algorithm'
+        },
+        {
+          option: 'O(|V|^3) requiring strictly positive integer edge weights only',
+          explanation: 'This describes the Floyd-Warshall all-pairs shortest paths algorithm.',
+          misconception: 'Confusing single-source with all-pairs algorithms'
+        },
+        {
+          option: 'O(|E| log |log V|) even when negative-weight cycles are reachable',
+          explanation: 'Shortest paths are undefined when negative cycles are reachable because distance diverges to -∞.',
+          misconception: 'Overlooking that negative cycles cause path lengths to diverge'
+        }
+      ],
+      codeRunnerSpec: {
+        language: 'python',
+        code: `import heapq
+
+def dijkstra(graph, start):
+    dist = {v: float('inf') for v in graph}
+    dist[start] = 0
+    pq = [(0, start)]
+    while pq:
+        d, u = heapq.heappop(pq)
+        if d > dist[u]: continue
+        for v, weight in graph[u]:
+            if dist[u] + weight < dist[v]:
+                dist[v] = dist[u] + weight
+                heapq.heappush(pq, (dist[v], v))
+    return dist`,
+        timeComplexity: 'O((|V| + |E|) log |V|)',
+        spaceComplexity: 'O(|V|)',
+        explanation: 'Standard binary min-heap Dijkstra in Python using heapq.'
+      },
       steps: [
         {
           title: 'Step 1 — Count Priority Queue Operations',

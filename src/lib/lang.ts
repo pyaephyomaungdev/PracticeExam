@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 import type {
   InstantiatedExamItem,
   Eli5IntuitionSpec,
-  InteractivePlaygroundSpec
+  InteractivePlaygroundSpec,
+  SocraticHintsSpec
 } from '../db/database';
 
 /** 'en' = primary English, language code = translation, 'both' = legacy mixed-text bilingual view */
@@ -143,12 +144,22 @@ export function localizeItem(item: InstantiatedExamItem, lang: DisplayLang): Loc
           }
         : item.eli5Spec;
 
+    const combinedSocratic: SocraticHintsSpec | undefined =
+      item.socraticHints && tr.socraticHints
+        ? {
+            nudge: combineText(item.socraticHints.nudge, tr.socraticHints.nudge, '\n\n'),
+            conceptClue: combineText(item.socraticHints.conceptClue, tr.socraticHints.conceptClue, '\n\n'),
+            derivationBlueprint: combineText(item.socraticHints.derivationBlueprint, tr.socraticHints.derivationBlueprint, '\n\n')
+          }
+        : item.socraticHints;
+
     return {
       ...item,
       renderedQuestionText: combineText(item.renderedQuestionText, tr.questionText, '\n\n'),
       renderedSteps: combinedSteps,
       answerRemark: combineText(item.answerRemark, tr.answerRemark, ' • ') || undefined,
       eli5Spec: combinedEli5,
+      socraticHints: combinedSocratic,
       optionLabels: Object.keys(combinedOptionLabels).length > 0 ? combinedOptionLabels : undefined
     };
   }
@@ -163,6 +174,15 @@ export function localizeItem(item: InstantiatedExamItem, lang: DisplayLang): Loc
       analogyBody: tr.eli5Spec.analogyBody || item.eli5Spec.analogyBody,
       mentalModel: tr.eli5Spec.mentalModel || item.eli5Spec.mentalModel,
       commonTrap: tr.eli5Spec.commonTrap || item.eli5Spec.commonTrap
+    };
+  }
+
+  let socraticHints: SocraticHintsSpec | undefined = item.socraticHints;
+  if (item.socraticHints && tr.socraticHints) {
+    socraticHints = {
+      nudge: tr.socraticHints.nudge || item.socraticHints.nudge,
+      conceptClue: tr.socraticHints.conceptClue || item.socraticHints.conceptClue,
+      derivationBlueprint: tr.socraticHints.derivationBlueprint || item.socraticHints.derivationBlueprint
     };
   }
 
@@ -187,6 +207,7 @@ export function localizeItem(item: InstantiatedExamItem, lang: DisplayLang): Loc
     renderedSteps: tr.steps && tr.steps.length > 0 ? tr.steps : item.renderedSteps,
     answerRemark: tr.answerRemark || item.answerRemark,
     eli5Spec,
+    socraticHints,
     playgroundSpec,
     optionLabels: tr.optionLabels
   };

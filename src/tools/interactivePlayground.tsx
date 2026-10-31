@@ -28,9 +28,19 @@ export const InteractivePlaygroundCanvas: React.FC<
   const [hoverX, setHoverX] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
+  // Depend on the *content* of the spec, never on object identity. Localized items are rebuilt
+  // on every render, so an identity dependency here would reset the sliders (or loop) while the
+  // student is dragging them.
+  const specSignature = JSON.stringify({
+    keys: spec.sliders.map((s) => [s.key, s.min, s.max, s.step, s.defaultValue]),
+    formula: spec.outputFormula,
+    graph: spec.graphExpression
+  });
+  const variablesSignature = JSON.stringify(initialVariables || {});
+
   useEffect(() => {
     setValues(buildDefaultMap());
-  }, [spec, initialVariables]);
+  }, [specSignature, variablesSignature]);
 
   const computedResult = evaluateFormula(spec.outputFormula, values);
   const formattedResult = Number(computedResult.toFixed(2));

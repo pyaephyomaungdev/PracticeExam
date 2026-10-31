@@ -606,7 +606,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       subjectCode,
       subjectTitle: bankTitle,
       hasYoutubeLinks: youtubeTranscripts.length > 0,
-      enableWebSearch
+      enableWebSearch,
+      questionTypes: selectedTypes
     });
     setEnabledTools(recommended);
   };
@@ -1128,7 +1129,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             subjectCode,
             subjectTitle: finalTitle,
             hasYoutubeLinks: youtubeTranscripts.length > 0,
-            enableWebSearch
+            enableWebSearch,
+            questionTypes: selectedTypes
           })
           : enabledTools;
 
@@ -1398,6 +1400,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             diagramSpec: raw.diagramSpec,
             playgroundSpec: raw.playgroundSpec,
             eli5Spec: raw.eli5Spec,
+            socraticHints: raw.socraticHints,
+            distractorAnalysis: Array.isArray(raw.distractorAnalysis) ? raw.distractorAnalysis : undefined,
+            codeRunnerSpec: raw.codeRunnerSpec,
+            unitAnalysis: raw.unitAnalysis,
             translations: raw.translations,
             sourceType: rawSourceType,
             sourceReference: resolvedSourceRef,
@@ -2693,7 +2699,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   <div className="flex items-center gap-2">
                     <Wrench className="w-4 h-4 text-[#BE185D]" />
                     <span className="font-mono-code text-xs font-bold text-[#18181B]">
-                      MODULAR AI TOOLBELT ({enabledTools.length} OF {TOOL_REGISTRY.length} ACTIVE)
+                      MODULAR AI TOOLBELT ({enabledTools.filter((id) => TOOL_REGISTRY.find((t) => t.id === id)?.kind === 'prompt').length} OF {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length} ACTIVE)
                     </span>
                   </div>
                   <div className="flex items-center gap-2 font-mono-code text-xs">
@@ -2715,13 +2721,22 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       }}
                       className="text-[#BE185D] hover:underline cursor-pointer"
                     >
-                      Enable all 8
+                      Enable all {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length}
                     </button>
                   </div>
                 </div>
 
+                <p className="font-mono-code text-[11px] text-[#3F3F46] leading-relaxed">
+                  Tools marked{' '}
+                  <span className="px-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                    +TOKENS
+                  </span>{' '}
+                  ask the model for extra structured output on every batch — that means a longer
+                  compile and a higher bill. Turn off the ones this subject does not need.
+                </p>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {TOOL_REGISTRY.map((tool) => {
+                  {TOOL_REGISTRY.filter((tool) => tool.kind === 'prompt').map((tool) => {
                     const isChecked = enabledTools.includes(tool.id);
                     return (
                       <button
@@ -2754,11 +2769,42 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           <p className="text-[11px] text-[#3F3F46] mt-1 leading-snug">
                             {tool.description}
                           </p>
+                          <span className="inline-block mt-1 font-mono-code text-[9px] font-bold px-1 py-0.5 border bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]">
+                            +TOKENS PER BATCH
+                          </span>
                         </div>
                       </button>
                     );
                   })}
                 </div>
+
+                {/* Tools that are not part of the generation prompt. Showing them as switches here
+                    implied they could be enabled/disabled per compile, which was never true. */}
+                <details className="border border-[#D4D4D8] bg-[#F4F4F6]">
+                  <summary className="px-3 py-2 font-mono-code text-[11px] font-bold text-[#3F3F46] cursor-pointer">
+                    Always available ({TOOL_REGISTRY.filter((t) => t.kind !== 'prompt').length}) — no token cost, no setup
+                  </summary>
+                  <div className="px-3 pb-3 space-y-2">
+                    {TOOL_REGISTRY.filter((tool) => tool.kind !== 'prompt').map((tool) => (
+                      <div
+                        key={tool.id}
+                        className="p-2.5 bg-white border border-[#D4D4D8] space-y-0.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="font-bold text-[11px] text-[#18181B]">
+                            {tool.name}
+                          </span>
+                          <span className="font-mono-code text-[9px] px-1 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                            FREE
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#3F3F46] leading-snug">
+                          {tool.description}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </details>
               </div>
 
               {/* Output Language & Difficulty Custom Dropdowns */}

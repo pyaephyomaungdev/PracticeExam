@@ -28,6 +28,10 @@ import { availableTranslationLanguages, localizeItem, useDisplayLang } from '../
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
 import { Eli5IntuitionCard } from '../tools/eli5Intuition';
+import { SocraticHintLadderCard } from '../tools/socraticHintLadder';
+import { DistractorAnalysisCard } from '../tools/distractorAnalyzer';
+import { CodeRunnerSandboxCard } from '../tools/codeRunnerSandbox';
+import { UnitDimensionCard } from '../tools/unitDimensionChecker';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 interface ExamReviewViewProps {
@@ -45,6 +49,11 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
   const translationLangs = availableTranslationLanguages(session.items);
   const activeLang = displayLang;
   const [filter, setFilter] = useState<'all' | 'wrong' | 'correct' | 'flagged'>('all');
+  /**
+   * A 100-question bank renders 100 full KaTeX derivations at once, which stalls phones.
+   * Show a page of results and let the student pull in more.
+   */
+  const [visibleCount, setVisibleCount] = useState(20);
   const [sandboxItemMap, setSandboxItemMap] = useState<
     Record<string, InstantiatedExamItem>
   >({});
@@ -89,6 +98,14 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
     topicSummary[it.topic].total += 1;
     if (it.isCorrect) topicSummary[it.topic].correct += 1;
   }
+
+  // Weakest topics first, so the "what to revise next" panel names real gaps rather than
+  // whatever order the items happened to be graded in.
+  const weakestTopics = Object.entries(topicSummary)
+    .map(([topic, stat]) => ({ topic, ...stat }))
+    .filter((t) => t.correct < t.total)
+    .sort((a, b) => a.correct / a.total - b.correct / b.total)
+    .slice(0, 5);
 
   const filteredItems = session.items.filter((it) => {
     if (filter === 'wrong') return !it.isCorrect;
@@ -239,6 +256,52 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* What to do next — a raw score alone does not tell a student what to revise. */}
+        {weakestTopics.length > 0 && (
+          <div className="p-4 sm:p-5 bg-[#FFFBEB] border border-[#B45309] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono-code text-xs font-bold text-[#B45309]">
+                WHAT TO REVISE NEXT
+              </span>
+              <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#B45309] text-[#B45309] font-bold">
+                {weakestTopics.length} WEAK TOPIC{weakestTopics.length === 1 ? '' : 'S'}
+              </span>
+            </div>
+            <p className="text-sm text-[#18181B] leading-relaxed">
+              You lost the most marks on{' '}
+              {weakestTopics.slice(0, 3).map((t, i) => (
+                <span key={t.topic}>
+                  {i > 0 ? (i === weakestTopics.length - 1 ? ' and ' : ', ') : ''}
+                  <strong>{t.topic}</strong>
+                  {t.total > 0 ? ` (${Math.round((t.correct / t.total) * 100)}%)` : ''}
+                </span>
+              ))}
+              . Read those derivations below first, then retake an exam built only from
+              the topics you have not mastered.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => onRetakeRandomized('weak_topics')}
+                className="px-3 py-2 bg-[#B45309] hover:bg-[#92400E] text-white font-mono-code text-xs font-bold cursor-pointer transition-colors"
+              >
+                Drill these weak topics
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter('wrong');
+                  setVisibleCount(20);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="px-3 py-2 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] cursor-pointer transition-colors"
+              >
+                Read only the {session.items.filter((i) => !i.isCorrect).length} missed answers
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Filter Bar */}
@@ -274,7 +337,10 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setFilter(tab.id)}
+              onClick={() => {
+                setFilter(tab.id);
+                setVisibleCount(20);
+              }}
               className={`px-3 py-1.5 border font-bold cursor-pointer ${
                 filter === tab.id
                   ? 'bg-[#18181B] border-[#18181B] text-white'
@@ -289,7 +355,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
 
       {/* Detailed Question & Step-by-Step Solution Sheets */}
       <div className="space-y-5">
-        {filteredItems.map((rawItem, idx) => {
+        {filteredItems.slice(0, visibleCount).map((rawItem, idx) => {
           const item = localizeItem(rawItem, activeLang);
           const sandboxRaw = sandboxItemMap[item.questionId];
           const sandbox = sandboxRaw ? localizeItem(sandboxRaw, activeLang) : undefined;
@@ -497,6 +563,28 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     })}
                   </div>
 
+                  {item.socraticHints && (
+                    <SocraticHintLadderCard
+                      key={`hints-${item.questionId}`}
+                      hints={item.socraticHints}
+                    />
+                  )}
+
+                  {item.distractorAnalysis && item.distractorAnalysis.length > 0 && (
+                    <DistractorAnalysisCard
+                      items={item.distractorAnalysis}
+                      correctAnswer={item.resolvedCorrectAnswer}
+                    />
+                  )}
+
+                  {item.codeRunnerSpec && (
+                    <CodeRunnerSandboxCard spec={item.codeRunnerSpec} />
+                  )}
+
+                  {item.unitAnalysis && (
+                    <UnitDimensionCard spec={item.unitAnalysis} />
+                  )}
+
                   {item.eli5Spec && <Eli5IntuitionCard spec={item.eli5Spec} />}
 
                   {item.playgroundSpec && (
@@ -602,6 +690,17 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             </div>
           );
         })}
+
+        {filteredItems.length > visibleCount && (
+          <button
+            type="button"
+            onClick={() => setVisibleCount((n) => n + 20)}
+            className="w-full py-3 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] cursor-pointer transition-colors"
+          >
+            Show next {Math.min(20, filteredItems.length - visibleCount)} of{' '}
+            {filteredItems.length - visibleCount} remaining
+          </button>
+        )}
       </div>
     </div>
   );

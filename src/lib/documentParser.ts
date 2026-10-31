@@ -1,11 +1,27 @@
-import mammoth from 'mammoth';
-import * as pdfjsLib from 'pdfjs-dist';
+// pdfjs-dist and mammoth are ~660 kB combined. They are only needed once a student actually
+// uploads a PDF or DOCX, so both are imported lazily to keep the first paint small.
+let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
+async function loadPdfJs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import('pdfjs-dist').then((mod) => {
+      // Configure the worker bundled by Vite for optimal performance and no cross-origin latency
+      mod.GlobalWorkerOptions.workerSrc = new URL(
+        'pdfjs-dist/build/pdf.worker.min.mjs',
+        import.meta.url
+      ).toString();
+      return mod;
+    });
+  }
+  return pdfjsPromise;
+}
 
-// Configure PDF.js worker bundled directly with Vite for optimal performance and no cross-origin latency
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
-  import.meta.url
-).toString();
+let mammothPromise: Promise<typeof import('mammoth')> | null = null;
+async function loadMammoth() {
+  if (!mammothPromise) {
+    mammothPromise = import('mammoth').then((mod) => mod.default ?? (mod as any));
+  }
+  return mammothPromise;
+}
 
 export interface ParsedSourceMaterial {
   id: string;
@@ -356,6 +372,7 @@ export async function parseUploadedFile(
 
   if (ext === 'pdf' || file.type === 'application/pdf') {
     const arrayBuffer = await file.arrayBuffer();
+    const pdfjsLib = await loadPdfJs();
     const loadingTask = pdfjsLib.getDocument({
       data: arrayBuffer,
       verbosity: 0 // Suppress internal TrueType font & hex stream warning spam in console
@@ -423,6 +440,7 @@ export async function parseUploadedFile(
     file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   ) {
     const arrayBuffer = await file.arrayBuffer();
+    const mammoth = await loadMammoth();
     const [rawResult, htmlResult] = await Promise.all([
       mammoth.extractRawText({ arrayBuffer }),
       mammoth.convertToHtml({ arrayBuffer }).catch(() => ({ value: '' }))

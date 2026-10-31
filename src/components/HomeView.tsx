@@ -5,6 +5,7 @@ import { db, type QuestionBankRecord, type QuestionRecord } from '../db/database
 import { ActionMenu } from './ui/ActionMenu';
 import { ConfirmModal } from './ui/ConfirmModal';
 import { parseBankImportJson, type BankImportResult } from '../lib/bankImport';
+import { StudyRoomPanel } from './StudyRoomPanel';
 
 interface HomeViewProps {
   banks: QuestionBankRecord[];
@@ -23,6 +24,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const [deleteTarget, setDeleteTarget] = useState<QuestionBankRecord | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [joinOpen, setJoinOpen] = useState(false);
   const [pendingImport, setPendingImport] = useState<BankImportResult | null>(null);
   const [contextMenuState, setContextMenuState] = useState<{
     bankId: string;
@@ -77,6 +79,38 @@ export const HomeView: React.FC<HomeViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  /** Saves a bank received from a study room into this device's library. */
+  const handleJoinedRoomPayload = async (payload: string) => {
+    const { bundles, report } = parseBankImportJson(payload);
+    if (bundles.length === 0) {
+      setErrorMessage(report.errors[0] || 'That shared bank could not be read.');
+      return;
+    }
+    try {
+      for (const bundle of bundles) {
+        const newBankId = `bank-room-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        await db.questionBanks.put({
+          ...bundle.bank,
+          id: newBankId,
+          title: `${bundle.bank.title} (shared)`,
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        });
+        await db.questions.bulkPut(
+          bundle.questions.map((q) => ({
+            ...q,
+            id: `q-${newBankId}-${Math.random().toString(36).slice(2, 9)}`,
+            bankId: newBankId
+          }))
+        );
+      }
+      setJoinOpen(false);
+      onRefresh();
+    } catch (err: any) {
+      setErrorMessage(`Failed to save the shared bank: ${err?.message || 'Database error'}`);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     const id = deleteTarget.id;
@@ -98,11 +132,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <button type="button" onClick={onLoadExample} className="text-[#BE185D] underline underline-offset-2 cursor-pointer">
         Load an example bank
       </button>
+      <button
+        type="button"
+        onClick={() => setJoinOpen(true)}
+        className="text-[#BE185D] underline underline-offset-2 cursor-pointer"
+      >
+        Join a study room
+      </button>
     </div>
   );
 
   const modals = (
     <>
+      {joinOpen && (
+        <div className="fixed inset-0 z-50 bg-[#18181B]/60 flex items-start justify-center p-4 overflow-y-auto">
+          <div className="w-full max-w-md my-8">
+            <StudyRoomPanel
+              shareableBank={null}
+              onHost={() => undefined}
+              onJoin={(_room, payload) => void handleJoinedRoomPayload(payload)}
+              onClose={() => setJoinOpen(false)}
+            />
+          </div>
+        </div>
+      )}
       <ConfirmModal
         open={Boolean(pendingImport)}
         title={

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   Link,
   Navigate,
@@ -20,9 +20,6 @@ import { selectQuestionsForExam } from './lib/parametricEngine';
 import { HomeView } from './components/HomeView';
 import { BankView } from './components/BankView';
 import { ExamSetupView } from './components/ExamSetupView';
-import { GeneratorStudioView } from './components/GeneratorStudioView';
-import { ExamSessionView } from './components/ExamSessionView';
-import { ExamReviewView } from './components/ExamReviewView';
 import { SettingsView } from './components/SettingsView';
 import { FeaturesView } from './components/FeaturesView';
 import { PrivacyView } from './components/PrivacyView';
@@ -31,6 +28,28 @@ import { LandingView } from './components/LandingView';
 import { MarketingLayout } from './components/MarketingLayout';
 import { Logo } from './components/Logo';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { ErrorBoundary } from './components/ErrorBoundary';
+
+// Route-level splitting: the compiler studio and both exam screens are the heaviest views and are
+// only reachable after a deliberate click, so they load on demand instead of blocking first paint.
+const GeneratorStudioView = lazy(() =>
+  import('./components/GeneratorStudioView').then((m) => ({ default: m.GeneratorStudioView }))
+);
+const ExamSessionView = lazy(() =>
+  import('./components/ExamSessionView').then((m) => ({ default: m.ExamSessionView }))
+);
+const ExamReviewView = lazy(() =>
+  import('./components/ExamReviewView').then((m) => ({ default: m.ExamReviewView }))
+);
+
+/** Neutral, layout-stable placeholder so lazy routes do not flash a spinner box on fast devices. */
+function RouteFallback() {
+  return (
+    <div className="p-6 sm:p-10 font-mono-code text-xs text-[#52525B]" role="status" aria-live="polite">
+      Loading…
+    </div>
+  );
+}
 
 /** Where the bank list lives. The marketing site owns `/`; everything the user operates lives outside it. */
 export const APP_HOME = '/app';
@@ -463,7 +482,19 @@ export function App() {
         className="h-screen bg-[#F4F4F6] text-[#18181B]"
       >
         <Routes>
-          <Route path="/exams/:sessionId" element={<ExamSessionRoute />} />
+          <Route
+            path="/exams/:sessionId"
+            element={
+              <ErrorBoundary
+                title="This exam screen could not be displayed"
+                description="Your answers are saved in this browser. Reload the page to return to your exam in progress — nothing you entered is lost."
+              >
+                <Suspense fallback={<RouteFallback />}>
+                  <ExamSessionRoute />
+                </Suspense>
+              </ErrorBoundary>
+            }
+          />
         </Routes>
       </ScrollArea>
     );
@@ -544,11 +575,32 @@ export function App() {
         <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8">
           <Routes>
             <Route path={APP_HOME} element={<HomeRoute />} />
-            <Route path="/create/*" element={<CreateBankRoute />} />
+            <Route
+              path="/create/*"
+              element={
+                <Suspense fallback={<RouteFallback />}>
+                  <CreateBankRoute />
+                </Suspense>
+              }
+            />
             <Route path="/banks/:bankId" element={<BankDetailRoute />} />
-            <Route path="/banks/:bankId/expand/*" element={<ExpandBankRoute />} />
+            <Route
+              path="/banks/:bankId/expand/*"
+              element={
+                <Suspense fallback={<RouteFallback />}>
+                  <ExpandBankRoute />
+                </Suspense>
+              }
+            />
             <Route path="/banks/:bankId/setup" element={<ExamSetupRoute />} />
-            <Route path="/exams/:sessionId/review" element={<ExamReviewRoute />} />
+            <Route
+              path="/exams/:sessionId/review"
+              element={
+                <Suspense fallback={<RouteFallback />}>
+                  <ExamReviewRoute />
+                </Suspense>
+              }
+            />
             <Route path="/settings" element={<SettingsRoute />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

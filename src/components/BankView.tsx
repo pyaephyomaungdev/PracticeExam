@@ -7,10 +7,13 @@ import {
   Edit3,
   ExternalLink,
   Flag,
+  Layers,
   Play,
   PlusCircle,
   ShieldAlert,
   Trash2,
+  Users,
+  Wand2,
   Wrench,
   X
 } from 'lucide-react';
@@ -26,6 +29,10 @@ import {
   FormulaCheatSheetPanel,
   synthesizeFormulaSheet
 } from '../tools/formulaCheatSheet';
+import { exportBankToAnki } from '../tools/ankiExporter';
+import { ForgeStudioPanel } from './ForgeStudioPanel';
+import { StudyRoomPanel } from './StudyRoomPanel';
+import { parseBankImportJson } from '../lib/bankImport';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   normalizeQuestionRecord,
@@ -53,6 +60,11 @@ export const BankView: React.FC<BankViewProps> = ({
   const [questions, setQuestions] = useState<QuestionRecord[]>([]);
   const [sessions, setSessions] = useState<ExamSessionRecord[]>([]);
   const [showQuestions, setShowQuestions] = useState(false);
+  const [showForge, setShowForge] = useState(false);
+  const [showRoom, setShowRoom] = useState(false);
+  const [roomNotice, setRoomNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(
+    null
+  );
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   // Separate Edit Bank Details state
@@ -207,6 +219,45 @@ export const BankView: React.FC<BankViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  /** Saves a bank shared through a study room into this device's own library. */
+  const handleJoinedRoom = async (payload: string) => {
+    const { bundles, report } = parseBankImportJson(payload);
+    if (bundles.length === 0) {
+      setRoomNotice({
+        tone: 'error',
+        text: report.errors[0] || 'That shared bank could not be read.'
+      });
+      return;
+    }
+
+    for (const bundle of bundles) {
+      // Always mint fresh ids: the host keeps their copy, and a rejoin must not overwrite it.
+      const newBankId = `bank-room-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      await db.questionBanks.put({
+        ...bundle.bank,
+        id: newBankId,
+        title: `${bundle.bank.title} (shared)`,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      });
+      await db.questions.bulkPut(
+        bundle.questions.map((q) => ({
+          ...q,
+          id: `q-${newBankId}-${Math.random().toString(36).slice(2, 9)}`,
+          bankId: newBankId
+        }))
+      );
+    }
+
+    setRoomNotice({
+      tone: 'ok',
+      text: `Saved "${
+        bundles[0].bank.title
+      }" (${bundles.reduce((n, b) => n + b.questions.length, 0)} questions) into your library.`
+    });
+    onBack();
+  };
+
   const confirmRemove = async () => {
     await db.transaction('rw', db.questionBanks, db.questions, db.examSessions, async () => {
       await db.questionBanks.delete(currentBank.id);
@@ -249,6 +300,24 @@ export const BankView: React.FC<BankViewProps> = ({
               label: 'Export Bank (.json)',
               icon: <Download className="w-3.5 h-3.5" />,
               onClick: exportBank
+            },
+            {
+              id: 'export_anki',
+              label: 'Export to Anki Flashcards (.tsv)',
+              icon: <Layers className="w-3.5 h-3.5" />,
+              onClick: () => exportBankToAnki(currentBank, questions)
+            },
+            {
+              id: 'study_forge',
+              label: 'Study Forge (slides, mind map, report…)',
+              icon: <Wand2 className="w-3.5 h-3.5" />,
+              onClick: () => setShowForge(true)
+            },
+            {
+              id: 'study_room',
+              label: 'Share with a study room (same network)',
+              icon: <Users className="w-3.5 h-3.5" />,
+              onClick: () => setShowRoom(true)
             },
             {
               id: 'delete',
@@ -312,6 +381,48 @@ export const BankView: React.FC<BankViewProps> = ({
       <FormulaCheatSheetPanel
         formulas={synthesizeFormulaSheet(currentBank, questions)}
       />
+
+      {showForge && (
+        <ForgeStudioPanel
+          bankId={currentBank.id}
+          bankTitle={currentBank.title}
+          subject={currentBank.subject}
+          questions={questions}
+          onClose={() => setShowForge(false)}
+        />
+      )}
+
+      {showRoom && (
+        <StudyRoomPanel
+          shareableBank={{
+            title: currentBank.title,
+            questionCount: questions.length,
+            payload: JSON.stringify({ schemaVersion: 1, bank: currentBank, questions })
+          }}
+          onHost={() => setRoomNotice({ tone: 'ok', text: 'Room open — share the code.' })}
+          onJoin={(_room, payload) => void handleJoinedRoom(payload)}
+          onClose={() => setShowRoom(false)}
+        />
+      )}
+
+      {roomNotice && (
+        <div
+          className={`p-3 border text-xs leading-relaxed flex items-start justify-between gap-2 ${
+            roomNotice.tone === 'ok'
+              ? 'bg-[#F0FDF4] border-[#15803D] text-[#18181B]'
+              : 'bg-[#FEF2F2] border-[#B91C1C] text-[#18181B]'
+          }`}
+        >
+          <span>{roomNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setRoomNotice(null)}
+            className="font-mono-code text-[11px] underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {currentBank.webSources && currentBank.webSources.length > 0 && (
         <section className="space-y-2">

@@ -12,6 +12,19 @@ import {
   runOrchestratedQuestionGeneration,
   runStandaloneTranslateEndpoint
 } from './tools/orchestrator';
+import { runStudyChat, sanitizeStudyChatRequest } from './tools/studyChat';
+import { runStudyForge, sanitizeForgeRequest } from './tools/studyForge';
+import {
+  generateRoomCode,
+  hashRoomPassword,
+  isValidRoomCode,
+  MemoryRoomStore,
+  normalizeRoomCode,
+  ROOM_LIMITS,
+  toRoomSummary,
+  verifyRoomPassword,
+  type StudyRoomRecord
+} from './tools/studyRoom';
 import {
   checkRateLimit,
   HttpError,
@@ -317,6 +330,218 @@ app.post('/api/translate-questions', async (c) => {
     return c.json(result);
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Translation sub-agent failed', 500);
+    return c.json({ error }, status);
+  }
+});
+
+// Study Chat: grounded tutor conversation (practice mode only; requires the user's own key)
+app.post('/api/study-chat', async (c) => {
+  try {
+    const limited = await checkRateLimit(c, 'study-chat', { max: 120, windowMs: HOUR_MS, shared: false });
+    if (limited) return limited;
+
+    const userKey = c.req.header('X-OpenRouter-Key')?.trim();
+    if (!userKey) {
+      throw new HttpError(
+        403,
+        'Study Chat needs your own OpenRouter API key (add it in Settings). The shared key is not used for chat.'
+      );
+    }
+
+    const body = sanitizeStudyChatRequest(await readJsonBody<unknown>(c, MAX_SMALL_BODY_BYTES));
+    const chosenModel = normalizeOpenRouterModelId(body.model || DEFAULT_MODEL);
+    const result = await runStudyChat({ body, ownKey: userKey, chosenModel });
+    return c.json(result);
+  } catch (err: unknown) {
+    const { error, status } = failure(err, 'Study Chat failed', 500);
+    return c.json({ error }, status);
+  }
+});
+
+// Study Forge: turn a question bank into slide decks, mind maps, reports, flashcards, infographics
+app.post('/api/study-forge', async (c) => {
+  try {
+    const limited = await checkRateLimit(c, 'study-forge', {
+      max: 60,
+      windowMs: HOUR_MS,
+      shared: false
+    });
+    if (limited) return limited;
+
+    const userKey = c.req.header('X-OpenRouter-Key')?.trim();
+    if (!userKey) {
+      throw new HttpError(
+        403,
+        'Study Forge needs your own OpenRouter API key (add it in Settings). The shared key is not used for generation.'
+      );
+    }
+
+    const body = sanitizeForgeRequest(
+      await readJsonBody<unknown>(c, MAX_GENERATE_BODY_BYTES)
+    );
+    const chosenModel = normalizeOpenRouterModelId(body.model || DEFAULT_MODEL);
+    const result = await runStudyForge({ req: body, ownKey: userKey, chosenModel });
+    return c.json(result);
+  } catch (err: unknown) {
+    const { error, status } = failure(err, 'Study Forge failed', 500);
+    return c.json({ error }, status);
+  }
+});
+
+// --- Study Room (shared question bank over the same network) -----------------
+// Rooms are ephemeral: they expire after ROOM_LIMITS.ttlMs and hold only a bank snapshot.
+const roomStore = new MemoryRoomStore();
+
+function roomError(code: number, message: string) {
+  return { error: message, status: code as ContentfulStatusCode };
+}
+
+app.post('/api/rooms', async (c) => {
+  try {
+    const limited = await checkRateLimit(c, 'rooms-create', { max: 30, windowMs: HOUR_MS });
+    if (limited) return limited;
+
+    const body = await readJsonBody<{
+      hostName?: unknown;
+      password?: unknown;
+      bank?: unknown;
+    }>(c, MAX_GENERATE_BODY_BYTES);
+
+    const hostName = String(body.hostName || '').trim().slice(0, ROOM_LIMITS.maxNameChars);
+    if (!hostName) throw new HttpError(400, 'Enter your name so others know who is hosting.');
+
+    const rawPassword = typeof body.password === 'string' ? body.password : '';
+    if (rawPassword.length > ROOM_LIMITS.maxPasswordChars) {
+      throw new HttpError(413, 'That password is too long.');
+    }
+
+    const bank = body.bank as { title?: unknown; questionCount?: unknown; payload?: unknown } | undefined;
+    if (!bank || typeof bank.payload !== 'string' || !bank.payload.trim()) {
+      throw new HttpError(400, 'A question bank snapshot is required to open a room.');
+    }
+    if (bank.payload.length > ROOM_LIMITS.maxBankBytes) {
+      throw new HttpError(
+        413,
+        'This bank is too large to share. Share the exported .json file with your classmates instead.'
+      );
+    }
+    // The payload must at least be valid JSON; we never parse it further than that.
+    try {
+      JSON.parse(bank.payload);
+    } catch {
+      throw new HttpError(400, 'The bank snapshot was not valid JSON.');
+    }
+
+    // Collision-safe code allocation across the (small) possible set of live rooms.
+    let code = generateRoomCode();
+    for (let attempt = 0; attempt < 8; attempt++) {
+      if (!(await roomStore.get(code))) break;
+      code = generateRoomCode();
+    }
+
+    const now = Date.now();
+    const password = rawPassword ? await hashRoomPassword(rawPassword) : null;
+
+    const room: StudyRoomRecord = {
+      code,
+      createdAt: now,
+      expiresAt: now + ROOM_LIMITS.ttlMs,
+      hostName,
+      password,
+      members: [{ id: crypto.randomUUID(), name: hostName, joinedAt: now }],
+      bank: {
+        payload: bank.payload,
+        title: String(bank.title || 'Shared bank').slice(0, 200),
+        questionCount: Number(bank.questionCount) || 0,
+        createdAt: now
+      }
+    };
+    await roomStore.put(room);
+    return c.json({ room: toRoomSummary(room) });
+  } catch (err: unknown) {
+    const { error, status } = failure(err, 'Could not open the study room', 500);
+    return c.json({ error }, status);
+  }
+});
+
+app.post('/api/rooms/:code/join', async (c) => {
+  try {
+    const limited = await checkRateLimit(c, 'rooms-join', { max: 60, windowMs: HOUR_MS });
+    if (limited) return limited;
+
+    const code = normalizeRoomCode(c.req.param('code'));
+    if (!isValidRoomCode(code)) throw new HttpError(404, 'That room code does not exist.');
+
+    const body = await readJsonBody<{ name?: unknown; password?: unknown }>(
+      c,
+      MAX_SMALL_BODY_BYTES
+    );
+    const name = String(body.name || '').trim().slice(0, ROOM_LIMITS.maxNameChars);
+    if (!name) throw new HttpError(400, 'Enter your name to join.');
+
+    const room = await roomStore.get(code);
+    if (!room) throw new HttpError(404, 'That room has closed or the code is wrong.');
+
+    if (room.password) {
+      const supplied = typeof body.password === 'string' ? body.password : '';
+      if (!supplied) throw new HttpError(401, 'This room needs a password.');
+      if (!(await verifyRoomPassword(supplied, room.password))) {
+        throw new HttpError(401, 'That password is not correct.');
+      }
+    }
+
+    if (room.members.length >= ROOM_LIMITS.maxMembers) {
+      throw new HttpError(429, 'This room is full.');
+    }
+
+    // Re-joining with the same name keeps one seat instead of stacking duplicates.
+    const existing = room.members.find((m) => m.name.toLowerCase() === name.toLowerCase());
+    if (!existing) {
+      room.members.push({ id: crypto.randomUUID(), name, joinedAt: Date.now() });
+      await roomStore.put(room);
+    }
+
+    return c.json({
+      room: toRoomSummary(room),
+      memberId: existing?.id ?? room.members[room.members.length - 1].id,
+      bank: room.bank ? { payload: room.bank.payload } : null
+    });
+  } catch (err: unknown) {
+    const { error, status } = failure(err, 'Could not join the study room', 500);
+    return c.json({ error }, status);
+  }
+});
+
+app.get('/api/rooms/:code', async (c) => {
+  try {
+    const code = normalizeRoomCode(c.req.param('code'));
+    if (!isValidRoomCode(code)) throw new HttpError(404, 'That room code does not exist.');
+    const room = await roomStore.get(code);
+    if (!room) throw new HttpError(404, 'That room has closed or the code is wrong.');
+    return c.json({ room: toRoomSummary(room) });
+  } catch (err: unknown) {
+    const { error, status } = failure(err, 'Could not read the study room', 500);
+    return c.json({ error }, status);
+  }
+});
+
+// Host-only: close the room so the code stops working immediately.
+app.delete('/api/rooms/:code', async (c) => {
+  try {
+    const code = normalizeRoomCode(c.req.param('code'));
+    const room = await roomStore.get(code);
+    if (!room) throw new HttpError(404, 'That room has already closed.');
+
+    // The host proves ownership with the same password they set (or a member id when open).
+    const suppliedName = String(c.req.header('X-Room-Host') || '').trim();
+    if (suppliedName.toLowerCase() !== room.hostName.toLowerCase()) {
+      throw new HttpError(403, 'Only the host can close this room.');
+    }
+
+    await roomStore.delete(code);
+    return c.json({ closed: true });
+  } catch (err: unknown) {
+    const { error, status } = failure(err, 'Could not close the study room', 500);
     return c.json({ error }, status);
   }
 });

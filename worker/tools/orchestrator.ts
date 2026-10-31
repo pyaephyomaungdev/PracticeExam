@@ -5,6 +5,7 @@ import type {
   TranslateQuestionsRequest
 } from './types';
 import { HttpError } from './guards';
+import { mergeValidatedTranslations } from './translationQuality';
 
 export const DEFAULT_SUB_AGENT_MODEL = 'google/gemini-2.5-flash-lite';
 
@@ -97,7 +98,13 @@ const DEFAULT_ENABLED_TOOLS: ToolId[] = [
   'diagram_generator',
   'interactive_playground',
   'eli5_intuition',
-  'formula_cheat_sheet'
+  'formula_cheat_sheet',
+  'socratic_hint_ladder',
+  'math_symbolic_solver',
+  'distractor_trap_analyzer',
+  'code_runner_sandbox',
+  'unit_dimension_checker',
+  'anki_deck_exporter'
 ];
 
 export function resolveActiveTools(body: GenerateRequest): Set<ToolId> {
@@ -235,11 +242,154 @@ export function safeParseQuestionsJson(rawContent: string): {
   };
 }
 
+/**
+ * Builds the OpenRouter Tool Search array containing { type: 'openrouter:tool_search' }
+ * and all active deferred function tools with defer_loading: true.
+ * This ensures the model does not pay token costs for schemas upfront, and dynamically searches
+ * tools on demand without causing accuracy degradation.
+ */
+export function buildOpenRouterDeferredTools(activeTools: Set<ToolId>): any[] {
+  const tools: any[] = [{ type: 'openrouter:tool_search' }];
+
+  if (activeTools.has('web_search')) {
+    const fnDef = {
+      name: 'web_search',
+      description:
+        'Searches academic past exam archives, university syllabi, and StackExchange for course problem archetypes and verified solutions.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: {
+            type: 'string',
+            description:
+              'Targeted academic query or university course code (e.g., "MIT 18.06 linear algebra past exam null space")'
+          }
+        },
+        required: ['query']
+      }
+    };
+    tools.push({
+      type: 'function',
+      ...fnDef,
+      function: fnDef,
+      defer_loading: true
+    });
+  }
+
+  if (activeTools.has('youtube_transcribe')) {
+    const fnDef = {
+      name: 'youtube_transcribe',
+      description:
+        'Extracts timestamped lecture captions and transcripts from YouTube course videos or playlists.',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: {
+            type: 'string',
+            description: 'YouTube watch URL or video ID'
+          }
+        },
+        required: ['url']
+      }
+    };
+    tools.push({
+      type: 'function',
+      ...fnDef,
+      function: fnDef,
+      defer_loading: true
+    });
+  }
+
+  if (activeTools.has('url_webpage_reader')) {
+    const fnDef = {
+      name: 'url_webpage_reader',
+      description:
+        'Fetches clean academic lecture notes, syllabus chapters, and equations from public university URLs or OpenStax textbook chapters.',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: {
+            type: 'string',
+            description: 'HTTP or HTTPS course webpage URL'
+          }
+        },
+        required: ['url']
+      }
+    };
+    tools.push({
+      type: 'function',
+      ...fnDef,
+      function: fnDef,
+      defer_loading: true
+    });
+  }
+
+  if (activeTools.has('math_symbolic_solver')) {
+    const fnDef = {
+      name: 'math_symbolic_solver',
+      description:
+        'Symbolic algebra and calculus derivation engine that computes exact roots, derivatives, integrals, and step-by-step mathematical proofs without hallucinating numbers.',
+      parameters: {
+        type: 'object',
+        properties: {
+          expression: {
+            type: 'string',
+            description: 'Mathematical expression or equation to solve or differentiate'
+          },
+          operation: {
+            type: 'string',
+            enum: ['solve', 'differentiate', 'integrate', 'simplify', 'matrix_multiply'],
+            description: 'Symbolic operation to perform'
+          }
+        },
+        required: ['expression', 'operation']
+      }
+    };
+    tools.push({
+      type: 'function',
+      ...fnDef,
+      function: fnDef,
+      defer_loading: true
+    });
+  }
+
+  if (activeTools.has('code_runner_sandbox')) {
+    const fnDef = {
+      name: 'code_runner_sandbox',
+      description:
+        'Executes Python and JavaScript code snippets in a sandbox to verify algorithmic output, test cases, and time/space complexity.',
+      parameters: {
+        type: 'object',
+        properties: {
+          language: {
+            type: 'string',
+            enum: ['python', 'javascript']
+          },
+          code: {
+            type: 'string',
+            description: 'Executable source code'
+          }
+        },
+        required: ['language', 'code']
+      }
+    };
+    tools.push({
+      type: 'function',
+      ...fnDef,
+      function: fnDef,
+      defer_loading: true
+    });
+  }
+
+  return tools;
+}
+
 async function callOpenRouterWithRetry(
   activeKey: string,
   model: string,
   systemPrompt: string,
-  userContent: Array<{ type: string; text?: string; image_url?: { url: string } }>
+  userContent: Array<{ type: string; text?: string; image_url?: { url: string } }>,
+  tools?: any[]
 ): Promise<{ data: any; modelUsed: string }> {
   // Never silently swap the user's chosen model: retry the same model only.
   const candidateModels = [model];
@@ -247,9 +397,29 @@ async function callOpenRouterWithRetry(
   let lastErrorText = '';
   let lastStatus = 500;
   let maxTokens = 24576;
+  let useTools = Boolean(tools && tools.length > 0);
 
   for (const candidate of candidateModels) {
     for (let attempt = 0; attempt < 3; attempt++) {
+      const requestPayload: Record<string, unknown> = {
+        model: candidate,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userContent }
+        ],
+        temperature: 0.4,
+        max_tokens: maxTokens,
+        usage: { include: true },
+        // Only route to providers that honor response_format (JSON). Otherwise the
+        // JSON contract that the question parser depends on can silently break.
+        provider: { require_parameters: true }
+      };
+
+      if (useTools && tools && tools.length > 0) {
+        requestPayload.tools = tools;
+      }
+
       const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -258,20 +428,7 @@ async function callOpenRouterWithRetry(
           'HTTP-Referer': 'https://practiceexam.pages.dev',
           'X-Title': 'PracticeExam Platform'
         },
-        body: JSON.stringify({
-          model: candidate,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userContent }
-          ],
-          temperature: 0.4,
-          max_tokens: maxTokens,
-          usage: { include: true },
-          // Only route to providers that honor response_format (JSON). Otherwise the
-          // JSON contract that the question parser depends on can silently break.
-          provider: { require_parameters: true }
-        })
+        body: JSON.stringify(requestPayload)
       });
 
       if (response.ok) {
@@ -284,6 +441,13 @@ async function callOpenRouterWithRetry(
 
       lastStatus = response.status;
       lastErrorText = await response.text();
+
+      // If a provider rejects the combination of tools and response_format or unsupported tool format,
+      // gracefully disable tools on subsequent attempts so compilation always succeeds.
+      if (response.status === 400 && useTools && (lastErrorText.includes('tool') || lastErrorText.includes('parameter') || lastErrorText.includes('response_format'))) {
+        useTools = false;
+        continue;
+      }
 
       // If a smaller-context model rejects 24576 max_tokens, fall back to 16000 immediately
       if (
@@ -368,11 +532,16 @@ export async function runQuestionTranslationSubAgent(params: {
   questions: any[];
   targetLanguages: Array<{ code: string; name: string }>;
   costBox?: { usd: number };
-}): Promise<{ translatedQuestions: any[]; modelUsed: string }> {
+}): Promise<{
+  translatedQuestions: any[];
+  modelUsed: string;
+  translationWarnings: Array<{ questionIndex: number; messages: string[] }>;
+}> {
   const { ownKey, questions, targetLanguages, costBox } = params;
   const subModel = normalizeOpenRouterModelId(params.subAgentModel || DEFAULT_SUB_AGENT_MODEL);
+  const translationWarnings: Array<{ questionIndex: number; messages: string[] }> = [];
   if (!ownKey || !questions.length || !targetLanguages.length) {
-    return { translatedQuestions: questions, modelUsed: subModel };
+    return { translatedQuestions: questions, modelUsed: subModel, translationWarnings };
   }
 
   const compactItems = questions.map((q, idx) => ({
@@ -432,35 +601,55 @@ CRITICAL TRANSLATION RULES:
       .trim();
     const parsed = JSON.parse(cleaned);
     const trList = Array.isArray(parsed?.items) ? parsed.items : [];
-    const byIdx = new Map<number, any>();
+    const byIdx = new Map<number, Record<string, unknown>>();
     for (const item of trList) {
-      if (typeof item?.idx === 'number' && item.translations) {
-        byIdx.set(item.idx, item.translations);
+      if (typeof item?.idx === 'number' && item.translations && typeof item.translations === 'object') {
+        byIdx.set(item.idx, item.translations as Record<string, unknown>);
       }
     }
 
-    const merged = questions.map((q, idx) => {
-      const tr = byIdx.get(idx);
-      if (!tr || typeof tr !== 'object') return q;
-      return {
-        ...q,
-        translations: {
-          ...(q.translations || {}),
-          ...tr
-        }
-      };
-    });
+    // Validate before merging: a dropped option or a short `steps` array used to be accepted
+    // silently, which shifted answers onto the wrong choice in the bilingual view.
+    const { merged, problems } = mergeValidatedTranslations(
+      questions,
+      byIdx,
+      targetLanguages.map((l) => l.code)
+    );
+    if (problems.length > 0) {
+      translationWarnings.push(
+        ...problems.slice(0, 5).map((p) => ({
+          questionIndex: p.index,
+          messages: p.issues.map((i) => i.message)
+        }))
+      );
+    }
 
-    return { translatedQuestions: merged, modelUsed };
-  } catch {
-    return { translatedQuestions: questions, modelUsed: subModel };
+    return { translatedQuestions: merged, modelUsed, translationWarnings };
+  } catch (err) {
+    return {
+      translatedQuestions: questions,
+      modelUsed: subModel,
+      translationWarnings: [
+        {
+          questionIndex: -1,
+          messages: [
+            `Translation sub-agent failed (${err instanceof Error ? err.message : 'unknown error'}). English text is shown for all items.`
+          ]
+        }
+      ]
+    };
   }
 }
 
 export async function runStandaloneTranslateEndpoint(params: {
   body: TranslateQuestionsRequest;
   ownKey?: string;
-}): Promise<{ translationsById: Record<string, any>; modelUsed: string; costUsd: number }> {
+}): Promise<{
+  translationsById: Record<string, any>;
+  modelUsed: string;
+  costUsd: number;
+  translationWarnings: Array<{ questionIndex: number; messages: string[] }>;
+}> {
   const { body, ownKey } = params;
   if (!ownKey) {
     throw new HttpError(
@@ -470,7 +659,7 @@ export async function runStandaloneTranslateEndpoint(params: {
   }
   const subModel = normalizeOpenRouterModelId(body.model || DEFAULT_SUB_AGENT_MODEL);
   const costBox = { usd: 0 };
-  const { translatedQuestions, modelUsed } = await runQuestionTranslationSubAgent({
+  const { translatedQuestions, modelUsed, translationWarnings } = await runQuestionTranslationSubAgent({
     ownKey,
     subAgentModel: subModel,
     questions: body.items,
@@ -487,7 +676,7 @@ export async function runStandaloneTranslateEndpoint(params: {
       translationsById[id] = langObj;
     }
   }
-  return { translationsById, modelUsed, costUsd: costBox.usd };
+  return { translationsById, modelUsed, costUsd: costBox.usd, translationWarnings };
 }
 
 export async function runOrchestratedQuestionGeneration(params: {
@@ -602,6 +791,47 @@ export async function runOrchestratedQuestionGeneration(params: {
         "graphExpression": "a * x"
       }`);
   }
+  if (activeTools.has('socratic_hint_ladder')) {
+    toolInstructions.push(`- Socratic 3-Tier Progressive Hint Ladder: Include "socraticHints" on EVERY quantitative, calculation, or multi-step question so students can solve independently before looking at the answer:
+      "socraticHints": {
+        "nudge": "Level 1: Gentle guiding question or reminder of initial condition (do NOT reveal formulas or answers)",
+        "conceptClue": "Level 2: The key governing equation, law, or theorem to apply (in LaTeX)",
+        "derivationBlueprint": "Level 3: Step-by-step roadmap of the derivation steps without the final arithmetic"
+      }`);
+  }
+  if (activeTools.has('math_symbolic_solver')) {
+    toolInstructions.push(`- Symbolic Math Verification: Cross-verify all arithmetic, algebraic substitutions, signs, and calculus derivations in "steps" to guarantee 100% mathematical accuracy. All fractions, roots, and derivatives MUST be mathematically exact without approximations.`);
+  }
+  if (activeTools.has('distractor_trap_analyzer')) {
+    toolInstructions.push(`- Distractor & Misconception Analysis: On ALL MCQ questions, include "distractorAnalysis" array detailing exactly why each incorrect option is wrong and what specific formula/sign trap leads to it:
+      "distractorAnalysis": [
+        { "option": "Option text", "explanation": "Why this choice is incorrect", "misconception": "Specific misconception or arithmetic blunder" }
+      ]`);
+  }
+  if (activeTools.has('code_runner_sandbox')) {
+    toolInstructions.push(`- Code & Complexity Sandbox: On programming or CS algorithm questions, include "codeRunnerSpec" with runnable code snippet, time complexity, and space complexity:
+      "codeRunnerSpec": {
+        "language": "python" | "javascript",
+        "code": "Definitive solution code",
+        "timeComplexity": "O(n log n)",
+        "spaceComplexity": "O(1)",
+        "explanation": "Key algorithmic insight"
+      }`);
+  }
+  if (activeTools.has('unit_dimension_checker')) {
+    toolInstructions.push(`- Dimensional & SI Unit Analysis: On physics/engineering calculation questions, include "unitAnalysis":
+      "unitAnalysis": {
+        "dimension": "[M][L]^2[T]^-2 (Energy)",
+        "siUnit": "Joules (J)",
+        "conversions": [ { "from": "calories", "to": "J", "formula": "1 cal = 4.184 J" } ]
+      }`);
+  }
+
+  // The formula sheet is part of the top-level JSON contract, so it has to be switchable here
+  // rather than always requested (it costs output tokens on every batch).
+  const formulaSheetInstruction = activeTools.has('formula_cheat_sheet')
+    ? `"formulaSheet" (array of 3-4 key course formulas: { "name", "latex", "whenToUse", "variablesMeaning" })`
+    : `"formulaSheet" (always return an empty array [] — the student disabled the formula sheet for this bank)`;
 
   const systemPrompt = `You are an expert University Examination Compiler, Visual Diagram Designer, and Zero-to-Hero Pedagogical Tutor.
 Your task is to generate ${requestedCount} high-rigor final exam preparation questions from the provided study material${body.enableWebSearch ? ' and online past exam patterns' : ''}.
@@ -650,7 +880,7 @@ ${webSearchInstruction}
 5. MANDATORY QUESTION COUNT & SYNTHESIS GUARANTEE:
    - You MUST generate and return EXACTLY ${requestedCount} complete question objects in the "questions" array (count them from 1 to ${requestedCount} before closing the array). NEVER stop early or output an empty "questions" array.
    - If the provided Source Material Chunk is brief, conceptual, a syllabus outline, a reading checklist, or references/bibliography, synthesize rigorous examination problems grounded in the core course topic ("${body.subjectTitle || 'Course Material'}") and past exam patterns. Treat the course topic as your primary syllabus anchor.
-Output STRICT JSON with keys "questions" (array of ${requestedCount} items) and "formulaSheet" (array of 3-4 key course formulas: { "name", "latex", "whenToUse", "variablesMeaning" }).`;
+Output STRICT JSON with keys "questions" (array of ${requestedCount} items) and ${formulaSheetInstruction}.`;
 
   const pastExamContextBlock =
     body.enableWebSearch &&
@@ -691,11 +921,14 @@ Output STRICT JSON with keys "questions" (array of ${requestedCount} items) and 
     }
   }
 
+  const openRouterTools = buildOpenRouterDeferredTools(activeTools);
+
   const { data, modelUsed } = await callOpenRouterWithRetry(
     activeKey,
     chosenModel,
     systemPrompt,
-    userContent
+    userContent,
+    openRouterTools
   );
 
   costBox.usd += Number(data.usage?.cost) || 0;
@@ -776,6 +1009,7 @@ Output STRICT JSON: {"questions": [...]}.`;
   let questions = usableQuestions.slice(0, requestedCount);
 
   // Delegate multilingual translation to the specialized cost-effective Translation Sub-Agent
+  const translationWarnings: Array<{ questionIndex: number; messages: string[] }> = [];
   if (delegateTranslationsToSubAgent) {
     const trRes = await runQuestionTranslationSubAgent({
       ownKey: userKey,
@@ -786,6 +1020,7 @@ Output STRICT JSON: {"questions": [...]}.`;
     });
     questions = trRes.translatedQuestions;
     subAgentModelsUsed.translation = trRes.modelUsed;
+    translationWarnings.push(...trRes.translationWarnings);
   }
 
   const formulaSheet = Array.isArray(parsed.formulaSheet) ? parsed.formulaSheet : [];
@@ -795,6 +1030,7 @@ Output STRICT JSON: {"questions": [...]}.`;
     formulaSheet,
     source: userKey ? 'openrouter_byok' : 'openrouter_shared_proxy',
     modelUsed: data.model || modelUsed || chosenModel,
+    ...(translationWarnings.length > 0 ? { translationWarnings } : {}),
     ...(Object.keys(subAgentModelsUsed).length > 0 ? { subAgentModelsUsed } : {}),
     costUsd: costBox.usd,
     requested: requestedCount,

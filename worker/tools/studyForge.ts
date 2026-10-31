@@ -1,0 +1,462 @@
+/**
+ * Study Forge: turn an existing question bank into other study artefacts.
+ *
+ * Five artefacts, each with its own strict JSON contract:
+ *  - slide_deck   → a deck outline (title + bullets) that prints cleanly
+ *  - mind_map     → a node/edge graph
+ *  - report       → long-form markdown with headings
+ *  - flashcards   → front/back pairs (also feeds the Anki export)
+ *  - infographic  → ordered stat/section blocks with no free-form HTML
+ *
+ * The model never returns HTML or SVG: every artefact is structured data rendered by our own
+ * components, so a malformed or hostile response cannot inject markup into the page.
+ */
+
+import { HttpError } from './guards';
+
+export type ForgeKind = 'slide_deck' | 'mind_map' | 'report' | 'flashcards' | 'infographic';
+
+export const FORGE_KINDS: ForgeKind[] = [
+  'slide_deck',
+  'mind_map',
+  'report',
+  'flashcards',
+  'infographic'
+];
+
+export interface ForgeSourceQuestion {
+  topic: string;
+  difficulty?: string;
+  questionText: string;
+  correctAnswer?: string | string[];
+  steps?: Array<{ title: string; explanation: string }>;
+  eli5?: string;
+  commonTrap?: string;
+  formula?: string;
+}
+
+export interface ForgeRequest {
+  kind: ForgeKind;
+  bankTitle: string;
+  subject?: string;
+  outputLanguage: string;
+  questions: ForgeSourceQuestion[];
+  model?: string;
+  /** Optional instruction, e.g. "focus on chapter 4" or "make it for a 10-minute presentation". */
+  focus?: string;
+}
+
+export const FORGE_LIMITS = {
+  maxQuestions: 40,
+  maxQuestionChars: 1200,
+  maxStepChars: 600,
+  maxSteps: 8,
+  maxFocusChars: 400,
+  maxTitleChars: 200
+} as const;
+
+const LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English',
+  my: 'Burmese (Myanmar Unicode)',
+  both: 'English followed by Burmese (Myanmar Unicode)'
+};
+
+function s(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.slice(0, max).trim() : '';
+}
+
+export function sanitizeForgeRequest(raw: unknown): ForgeRequest {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new HttpError(400, 'Request body must be a JSON object.');
+  }
+  const b = raw as Record<string, unknown>;
+
+  const kind = b.kind as ForgeKind;
+  if (!FORGE_KINDS.includes(kind)) {
+    throw new HttpError(
+      400,
+      `"kind" must be one of ${FORGE_KINDS.join(', ')}.`
+    );
+  }
+
+  const rawQs = Array.isArray(b.questions) ? b.questions : [];
+  const questions: ForgeSourceQuestion[] = [];
+  for (const q of rawQs.slice(0, FORGE_LIMITS.maxQuestions)) {
+    if (!q || typeof q !== 'object') continue;
+    const item = q as Record<string, unknown>;
+    const questionText = s(item.questionText, FORGE_LIMITS.maxQuestionChars);
+    if (!questionText) continue;
+    questions.push({
+      topic: s(item.topic, 160) || 'General',
+      difficulty: s(item.difficulty, 30) || undefined,
+      questionText,
+      correctAnswer: Array.isArray(item.correctAnswer)
+        ? item.correctAnswer.map((a) => s(a, 300)).filter(Boolean)
+        : s(item.correctAnswer, 300) || undefined,
+      steps: Array.isArray(item.steps)
+        ? item.steps.slice(0, FORGE_LIMITS.maxSteps).map((st: any, i: number) => ({
+            title: s(st?.title, 200) || `Step ${i + 1}`,
+            explanation: s(st?.explanation, FORGE_LIMITS.maxStepChars)
+          }))
+        : undefined,
+      eli5: s(item.eli5, 800) || undefined,
+      commonTrap: s(item.commonTrap, 600) || undefined,
+      formula: s(item.formula, 400) || undefined
+    });
+  }
+
+  if (questions.length === 0) {
+    throw new HttpError(400, 'At least one question is required to generate study material.');
+  }
+
+  return {
+    kind,
+    bankTitle: s(b.bankTitle, FORGE_LIMITS.maxTitleChars) || 'Question bank',
+    subject: s(b.subject, 120) || undefined,
+    outputLanguage: ['en', 'my', 'both'].includes(String(b.outputLanguage))
+      ? String(b.outputLanguage)
+      : 'en',
+    questions,
+    model: s(b.model, 120) || undefined,
+    focus: s(b.focus, FORGE_LIMITS.maxFocusChars) || undefined
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Artefact shapes                                                            */
+/* -------------------------------------------------------------------------- */
+
+export interface SlideItem {
+  title: string;
+  bullets: string[];
+  notes?: string;
+}
+export interface SlideDeckArtifact {
+  kind: 'slide_deck';
+  title: string;
+  slides: SlideItem[];
+}
+
+export interface MindMapNode {
+  id: string;
+  label: string;
+  /** 0 = centre, 1 = main branch, 2 = leaf */
+  level: number;
+}
+export interface MindMapEdge {
+  from: string;
+  to: string;
+}
+export interface MindMapArtifact {
+  kind: 'mind_map';
+  title: string;
+  nodes: MindMapNode[];
+  edges: MindMapEdge[];
+}
+
+export interface ReportArtifact {
+  kind: 'report';
+  title: string;
+  /** Markdown. Rendered through a restricted subset, never raw HTML. */
+  markdown: string;
+}
+
+export interface FlashcardItem {
+  front: string;
+  back: string;
+  topic?: string;
+}
+export interface FlashcardArtifact {
+  kind: 'flashcards';
+  title: string;
+  cards: FlashcardItem[];
+}
+
+export interface InfographicStat {
+  label: string;
+  value: string;
+  detail?: string;
+}
+export interface InfographicSection {
+  heading: string;
+  body: string;
+}
+export interface InfographicArtifact {
+  kind: 'infographic';
+  title: string;
+  stats: InfographicStat[];
+  sections: InfographicSection[];
+}
+
+export type ForgeArtifact =
+  | SlideDeckArtifact
+  | MindMapArtifact
+  | ReportArtifact
+  | FlashcardArtifact
+  | InfographicArtifact;
+
+/* -------------------------------------------------------------------------- */
+/* Prompt                                                                     */
+/* -------------------------------------------------------------------------- */
+
+const KIND_SPEC: Record<ForgeKind, string> = {
+  slide_deck: `Return {"title": string, "slides": [{"title": string, "bullets": string[], "notes": string}]}
+- 6 to 12 slides. Each slide has 2 to 5 short bullets (max 18 words each).
+- Slide 1 is a title/overview slide; the last slide is a summary or exam-tips slide.
+- "notes" is one sentence of speaker notes for that slide.
+- Use LaTeX for mathematics.`,
+  mind_map: `Return {"title": string, "nodes": [{"id": string, "label": string, "level": number}], "edges": [{"from": string, "to": string}]}
+- Exactly one level-0 node (the central topic). 3 to 7 level-1 branches. Level-2 leaves hang off branches.
+- Node ids are short slugs (letters, digits, underscores only) and unique.
+- Every edge connects an existing node id; no cycles.
+- Labels are short phrases (max 60 characters). Use LaTeX for mathematics.`,
+  report: `Return {"title": string, "markdown": string}
+- A structured study report in Markdown: use "##" for main sections and "###" for subsections.
+- Include: Overview, Key Concepts, Common Mistakes, Worked Example, Revision Checklist.
+- 600 to 1200 words. No HTML tags. Use LaTeX for mathematics and tables only where useful.`,
+  flashcards: `Return {"title": string, "cards": [{"front": string, "back": string, "topic": string}]}
+- 12 to 30 atomic cards. One idea per card.
+- "front" is a question or prompt (max 120 chars); "back" is a complete but concise answer.
+- Use LaTeX for mathematics.`,
+  infographic: `Return {"title": string, "stats": [{"label": string, "value": string, "detail": string}], "sections": [{"heading": string, "body": string}]}
+- 3 to 5 stats (a memorable number or formula per stat) and 3 to 6 short sections.
+- Keep each "body" under 40 words. Use LaTeX for mathematics.`
+};
+
+export function buildForgeSystemPrompt(req: ForgeRequest): string {
+  const language = LANGUAGE_NAMES[req.outputLanguage] || 'English';
+  return `You are a study-material designer. You convert an existing exam question bank into one specific study artefact.
+
+ARTEFACT: ${req.kind}
+${KIND_SPEC[req.kind]}
+
+RULES:
+1. Ground everything in the supplied questions. Do not invent topics that are not present.
+2. Every mathematical expression uses LaTeX ($...$ inline, $$...$$ display).
+3. Write in ${language}. For Burmese use polite formal Myanmar Unicode and never slang such as "လူပိန်း".
+4. Output STRICT JSON only — no prose before or after, no code fences.
+5. Do not include HTML tags, <script>, or style attributes anywhere.`;
+}
+
+export function buildForgeUserPrompt(req: ForgeRequest): string {
+  const qs = req.questions
+    .map((q, i) => {
+      const steps = q.steps?.length
+        ? `\n   Steps: ${q.steps.map((st) => `${st.title}: ${st.explanation}`).join(' | ')}`
+        : '';
+      const ans = q.correctAnswer
+        ? `\n   Answer: ${Array.isArray(q.correctAnswer) ? q.correctAnswer.join(', ') : q.correctAnswer}`
+        : '';
+      const extra = [
+        q.formula ? `\n   Formula: ${q.formula}` : '',
+        q.eli5 ? `\n   Intuition: ${q.eli5}` : '',
+        q.commonTrap ? `\n   Common trap: ${q.commonTrap}` : ''
+      ].join('');
+      return `${i + 1}. [${q.topic}${q.difficulty ? ` · ${q.difficulty}` : ''}] ${q.questionText}${ans}${steps}${extra}`;
+    })
+    .join('\n\n');
+
+  return `Bank: ${req.bankTitle}${req.subject ? ` (${req.subject})` : ''}
+${req.focus ? `\nExtra instruction from the student: ${req.focus}\n` : ''}
+Source questions:
+${qs}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Response validation                                                        */
+/* -------------------------------------------------------------------------- */
+
+const stripUnsafe = (value: string): string =>
+  value
+    // Artefacts are rendered as text/Markdown-lite; any tag would be shown literally, but strip
+    // the dangerous ones anyway so a copy-paste cannot smuggle markup into an export.
+    .replace(/<\/?(script|iframe|object|embed|style|link|meta)[^>]*>/gi, '')
+    .replace(/on\w+\s*=\s*"[^"]*"/gi, '')
+    .trim();
+
+function asString(v: unknown, max = 4000): string {
+  return typeof v === 'string' ? stripUnsafe(v.slice(0, max)) : '';
+}
+
+/**
+ * Validates and clamps a model response into a known artefact shape.
+ * Throws HttpError(502) when the response cannot be salvaged, so the UI shows a real error
+ * instead of an empty document.
+ */
+export function validateForgeArtifact(kind: ForgeKind, raw: unknown): ForgeArtifact {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new HttpError(502, 'The model did not return a usable study artefact.');
+  }
+  const r = raw as Record<string, unknown>;
+  const title = asString(r.title, 200) || 'Study material';
+
+  if (kind === 'slide_deck') {
+    const slides = (Array.isArray(r.slides) ? r.slides : [])
+      .slice(0, 30)
+      .map((sl: any) => ({
+        title: asString(sl?.title, 200),
+        bullets: (Array.isArray(sl?.bullets) ? sl.bullets : [])
+          .slice(0, 8)
+          .map((b: unknown) => asString(b, 400))
+          .filter(Boolean),
+        notes: asString(sl?.notes, 800) || undefined
+      }))
+      .filter((sl) => sl.title || sl.bullets.length > 0);
+    if (slides.length === 0) throw new HttpError(502, 'The slide deck came back empty.');
+    return { kind, title, slides };
+  }
+
+  if (kind === 'mind_map') {
+    const nodes = (Array.isArray(r.nodes) ? r.nodes : [])
+      .slice(0, 80)
+      .map((n: any, i: number) => {
+        const rawId = asString(n?.id, 60);
+        const id = /^[A-Za-z0-9_-]+$/.test(rawId) ? rawId : `node_${i}`;
+        const level = Number(n?.level);
+        return {
+          id,
+          label: asString(n?.label, 160),
+          level: Number.isFinite(level) ? Math.max(0, Math.min(3, Math.floor(level))) : 1
+        };
+      })
+      .filter((n) => n.label);
+
+    const ids = new Set(nodes.map((n) => n.id));
+    if (nodes.length < 2) throw new HttpError(502, 'The mind map needs at least two nodes.');
+
+    const edges = (Array.isArray(r.edges) ? r.edges : [])
+      .slice(0, 160)
+      .map((e: any) => ({ from: asString(e?.from, 60), to: asString(e?.to, 60) }))
+      // Only keep edges whose endpoints survived validation.
+      .filter((e) => e.from && e.to && ids.has(e.from) && ids.has(e.to) && e.from !== e.to);
+
+    if (edges.length === 0) {
+      // Synthesise a star from the root so a valid node list still renders.
+      const root = nodes.find((n) => n.level === 0) ?? nodes[0];
+      for (const n of nodes) {
+        if (n.id !== root.id) edges.push({ from: root.id, to: n.id });
+      }
+    }
+
+    return { kind, title, nodes, edges };
+  }
+
+  if (kind === 'report') {
+    const markdown = asString(r.markdown, 40_000);
+    if (markdown.length < 40) throw new HttpError(502, 'The report came back empty.');
+    return { kind, title, markdown };
+  }
+
+  if (kind === 'flashcards') {
+    const cards = (Array.isArray(r.cards) ? r.cards : [])
+      .slice(0, 60)
+      .map((c: any) => ({
+        front: asString(c?.front, 400),
+        back: asString(c?.back, 1200),
+        topic: asString(c?.topic, 120) || undefined
+      }))
+      .filter((c) => c.front && c.back);
+    if (cards.length === 0) throw new HttpError(502, 'The flashcard set came back empty.');
+    return { kind, title, cards };
+  }
+
+  // infographic
+  const stats = (Array.isArray(r.stats) ? r.stats : [])
+    .slice(0, 8)
+    .map((st: any) => ({
+      label: asString(st?.label, 80),
+      value: asString(st?.value, 60),
+      detail: asString(st?.detail, 200) || undefined
+    }))
+    .filter((st) => st.label && st.value);
+
+  const sections = (Array.isArray(r.sections) ? r.sections : [])
+    .slice(0, 10)
+    .map((sec: any) => ({
+      heading: asString(sec?.heading, 120),
+      body: asString(sec?.body, 900)
+    }))
+    .filter((sec) => sec.heading && sec.body);
+
+  if (stats.length === 0 && sections.length === 0) {
+    throw new HttpError(502, 'The infographic came back empty.');
+  }
+  return { kind: 'infographic', title, stats, sections };
+}
+
+/** Calls OpenRouter for one artefact. Requires the user's own key (same policy as chat/translate). */
+export async function runStudyForge(params: {
+  req: ForgeRequest;
+  ownKey?: string;
+  chosenModel: string;
+}): Promise<{ artifact: ForgeArtifact; modelUsed: string; costUsd: number }> {
+  const { req, ownKey, chosenModel } = params;
+  if (!ownKey) {
+    throw new HttpError(
+      403,
+      'Study Forge needs your own OpenRouter API key (add it in Settings). The shared key is not used for generation.'
+    );
+  }
+
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${ownKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': 'https://practiceexam.pages.dev',
+      'X-Title': 'PracticeExam Study Forge'
+    },
+    body: JSON.stringify({
+      model: chosenModel,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: buildForgeSystemPrompt(req) },
+        { role: 'user', content: buildForgeUserPrompt(req) }
+      ],
+      temperature: 0.4,
+      max_tokens: 8000,
+      usage: { include: true },
+      provider: { require_parameters: true }
+    })
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    let message = errText.slice(0, 300);
+    try {
+      message = JSON.parse(errText)?.error?.message || message;
+    } catch {
+      /* keep slice */
+    }
+    throw new HttpError(
+      response.status === 401 || response.status === 403 ? 401 : 502,
+      `Study Forge failed (${response.status}): ${message}`
+    );
+  }
+
+  const data = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    model?: string;
+    usage?: { cost?: number };
+  };
+
+  const raw = data.choices?.[0]?.message?.content || '';
+  const cleaned = raw
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    throw new HttpError(502, 'The model returned malformed JSON for this study artefact.');
+  }
+
+  return {
+    artifact: validateForgeArtifact(req.kind, parsed),
+    modelUsed: data.model || chosenModel,
+    costUsd: Number(data.usage?.cost) || 0
+  };
+}

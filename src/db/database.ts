@@ -48,7 +48,13 @@ export type ToolId =
   | 'diagram_generator'
   | 'interactive_playground'
   | 'eli5_intuition'
-  | 'formula_cheat_sheet';
+  | 'formula_cheat_sheet'
+  | 'socratic_hint_ladder'
+  | 'math_symbolic_solver'
+  | 'distractor_trap_analyzer'
+  | 'code_runner_sandbox'
+  | 'unit_dimension_checker'
+  | 'anki_deck_exporter';
 
 export interface QuestionSourceReference {
   title: string;
@@ -120,6 +126,33 @@ export interface Eli5IntuitionSpec {
   commonTrap: string;
 }
 
+export interface SocraticHintsSpec {
+  nudge: string;
+  conceptClue: string;
+  derivationBlueprint: string;
+}
+
+export interface DistractorItem {
+  option: string;
+  explanation: string;
+  misconception?: string;
+}
+
+export interface CodeRunnerSpec {
+  language: 'python' | 'javascript' | 'typescript';
+  code: string;
+  testCases?: Array<{ input: string; output: string }>;
+  timeComplexity?: string;
+  spaceComplexity?: string;
+  explanation?: string;
+}
+
+export interface UnitAnalysisSpec {
+  dimension: string;
+  siUnit: string;
+  conversions?: Array<{ from: string; to: string; formula: string }>;
+}
+
 export interface FormulaSheetItem {
   name: string;
   latex: string;
@@ -135,6 +168,7 @@ export interface QuestionTranslation {
   steps?: Array<{ title?: string; explanation?: string }>;
   answerRemark?: string;
   eli5Spec?: Partial<Eli5IntuitionSpec>;
+  socraticHints?: Partial<SocraticHintsSpec>;
   playground?: {
     title?: string;
     description?: string;
@@ -148,6 +182,7 @@ export interface RenderedTranslation {
   steps?: SolutionStep[];
   answerRemark?: string;
   eli5Spec?: Partial<Eli5IntuitionSpec>;
+  socraticHints?: Partial<SocraticHintsSpec>;
   playground?: QuestionTranslation['playground'];
   /** English option text -> translated option text */
   optionLabels?: Record<string, string>;
@@ -174,6 +209,10 @@ export interface QuestionRecord {
   diagramSpec?: DiagramSpec;
   playgroundSpec?: InteractivePlaygroundSpec;
   eli5Spec?: Eli5IntuitionSpec;
+  socraticHints?: SocraticHintsSpec;
+  distractorAnalysis?: DistractorItem[];
+  codeRunnerSpec?: CodeRunnerSpec;
+  unitAnalysis?: UnitAnalysisSpec;
   /** Per-language translations keyed by language code (see src/lib/languages.ts) */
   translations?: Record<string, QuestionTranslation>;
   /** Whether this question was reported/flagged by student or instructor */
@@ -228,6 +267,10 @@ export interface InstantiatedExamItem {
   diagramSpec?: DiagramSpec;
   playgroundSpec?: InteractivePlaygroundSpec;
   eli5Spec?: Eli5IntuitionSpec;
+  socraticHints?: SocraticHintsSpec;
+  distractorAnalysis?: DistractorItem[];
+  codeRunnerSpec?: CodeRunnerSpec;
+  unitAnalysis?: UnitAnalysisSpec;
   renderedTranslations?: Record<string, RenderedTranslation>;
   userAnswer?: string | string[];
   /** Options eliminated / crossed out by the student during exam */

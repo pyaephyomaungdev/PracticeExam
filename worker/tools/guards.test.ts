@@ -13,6 +13,7 @@ import {
   sanitizeGenerateRequest,
   type RateLimitRecord
 } from './guards';
+import { buildOpenRouterDeferredTools } from './orchestrator';
 
 function check(url: string) {
   return () => assertPublicHttpUrl(new URL(url));
@@ -297,5 +298,59 @@ describe('sanitizeGenerateRequest', () => {
         })
       )
     ).toBe(413);
+  });
+
+  it('filters and preserves valid enabledTools including new socratic, math, distractor, code, and unit tools', () => {
+    const out = sanitizeGenerateRequest({
+      ...base,
+      enabledTools: [
+        'web_search',
+        'socratic_hint_ladder',
+        'math_symbolic_solver',
+        'distractor_trap_analyzer',
+        'code_runner_sandbox',
+        'unit_dimension_checker',
+        'anki_deck_exporter',
+        'invalid_nonexistent_tool' as any
+      ]
+    });
+    expect(out.enabledTools).toEqual([
+      'web_search',
+      'socratic_hint_ladder',
+      'math_symbolic_solver',
+      'distractor_trap_analyzer',
+      'code_runner_sandbox',
+      'unit_dimension_checker',
+      'anki_deck_exporter'
+    ]);
+  });
+});
+
+describe('buildOpenRouterDeferredTools', () => {
+  it('activates openrouter:tool_search as the discovery engine', () => {
+    const tools = buildOpenRouterDeferredTools(new Set(['web_search', 'youtube_transcribe', 'url_webpage_reader']));
+    expect(tools[0]).toEqual({ type: 'openrouter:tool_search' });
+  });
+
+  it('marks existing tools (web_search, youtube_transcribe, url_webpage_reader) with defer_loading: true', () => {
+    const tools = buildOpenRouterDeferredTools(new Set(['web_search', 'youtube_transcribe', 'url_webpage_reader']));
+    const deferredTools = tools.filter((t) => t.type === 'function');
+    expect(deferredTools.length).toBe(3);
+
+    for (const tool of deferredTools) {
+      expect(tool.defer_loading).toBe(true);
+      expect(tool.function).toBeDefined();
+      expect(tool.function.name).toMatch(/^(web_search|youtube_transcribe|url_webpage_reader)$/);
+      expect(tool.function.description).toBeTruthy();
+      expect(tool.function.parameters).toBeDefined();
+    }
+  });
+
+  it('dynamically attaches math and code sandboxes when active', () => {
+    const tools = buildOpenRouterDeferredTools(new Set(['math_symbolic_solver', 'code_runner_sandbox']));
+    const toolNames = tools.filter((t) => t.type === 'function').map((t) => t.function.name);
+    expect(toolNames).toContain('math_symbolic_solver');
+    expect(toolNames).toContain('code_runner_sandbox');
+    expect(toolNames).not.toContain('web_search');
   });
 });

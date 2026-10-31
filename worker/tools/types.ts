@@ -6,7 +6,13 @@ export type ToolId =
   | 'diagram_generator'
   | 'interactive_playground'
   | 'eli5_intuition'
-  | 'formula_cheat_sheet';
+  | 'formula_cheat_sheet'
+  | 'socratic_hint_ladder'
+  | 'math_symbolic_solver'
+  | 'distractor_trap_analyzer'
+  | 'code_runner_sandbox'
+  | 'unit_dimension_checker'
+  | 'anki_deck_exporter';
 
 export interface WebSearchSource {
   title: string;
@@ -41,6 +47,12 @@ export interface GenerateResponse {
   requested: number;
   /** requested - questions.length; > 0 means the model returned fewer questions than requested */
   shortfall: number;
+  /**
+   * Problems detected in translated content (dropped options, shortened step lists).
+   * Present only when something was wrong, so the UI can warn instead of showing a broken
+   * bilingual view.
+   */
+  translationWarnings?: Array<{ questionIndex: number; messages: string[] }>;
 }
 
 export interface TranslateQuestionInputItem {
@@ -54,6 +66,11 @@ export interface TranslateQuestionInputItem {
     analogyBody?: string;
     mentalModel?: string;
     commonTrap?: string;
+  };
+  socraticHints?: {
+    nudge?: string;
+    conceptClue?: string;
+    derivationBlueprint?: string;
   };
 }
 

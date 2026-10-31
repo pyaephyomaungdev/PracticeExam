@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  MessageCircle,
   Clock,
   Bookmark,
   ChevronLeft,
@@ -44,6 +45,11 @@ import { ConfirmModal } from './ui/ConfirmModal';
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
 import { Eli5IntuitionCard } from '../tools/eli5Intuition';
+import { SocraticHintLadderCard } from '../tools/socraticHintLadder';
+import { DistractorAnalysisCard } from '../tools/distractorAnalyzer';
+import { CodeRunnerSandboxCard } from '../tools/codeRunnerSandbox';
+import { UnitDimensionCard } from '../tools/unitDimensionChecker';
+import { StudyChatPanel } from './StudyChatPanel';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   ExamFormulaReferenceDrawer,
@@ -175,7 +181,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const [eliminated, setEliminated] = useState<Record<number, string[]>>({});
 
   const startTimeRef = useRef(Date.now() - session.elapsedSec * 1000);
-  const handleFinalizeExamRef = useRef<(auto?: boolean) => void>(() => {});
+  const handleFinalizeExamRef = useRef<(auto?: boolean) => void>(() => { });
   const isSubmittingRef = useRef(false);
 
   useEffect(() => {
@@ -204,20 +210,20 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           const normQ = rawQ
             ? normalizeQuestionRecord(rawQ, session.bankId)
             : normalizeQuestionRecord(
-                {
-                  id: it.questionId,
-                  bankId: session.bankId,
-                  serialCode: it.serialCode,
-                  type: it.type,
-                  topic: it.topic,
-                  difficulty: it.difficulty,
-                  questionText: it.renderedQuestionText,
-                  options: it.shuffledOptions,
-                  correctAnswer: it.resolvedCorrectAnswer,
-                  steps: it.renderedSteps
-                },
-                session.bankId
-              );
+              {
+                id: it.questionId,
+                bankId: session.bankId,
+                serialCode: it.serialCode,
+                type: it.type,
+                topic: it.topic,
+                difficulty: it.difficulty,
+                questionText: it.renderedQuestionText,
+                options: it.shuffledOptions,
+                correctAnswer: it.resolvedCorrectAnswer,
+                steps: it.renderedSteps
+              },
+              session.bankId
+            );
 
           if (
             rawQ &&
@@ -299,7 +305,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       );
 
       if (repairedDbQuestions.length > 0) {
-        db.questions.bulkPut(repairedDbQuestions).catch(() => {});
+        db.questions.bulkPut(repairedDbQuestions).catch(() => { });
       }
 
       setFormulas(
@@ -425,10 +431,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             }
             const renderedSteps = Array.isArray(tr.steps)
               ? normalizeSolutionSteps(it.renderedSteps).map((enStep, i) => ({
-                  title: tr.steps[i]?.title || enStep.title,
-                  formula: enStep.formula,
-                  explanation: tr.steps[i]?.explanation || enStep.explanation
-                }))
+                title: tr.steps[i]?.title || enStep.title,
+                formula: enStep.formula,
+                explanation: tr.steps[i]?.explanation || enStep.explanation
+              }))
               : undefined;
 
             return {
@@ -495,6 +501,42 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   );
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const [highlightUnanswered, setHighlightUnanswered] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  /** True when the rail was hidden by opening chat, so closing chat can restore it. */
+  const railHiddenByChatRef = useRef(false);
+
+  /**
+   * Opens/closes the tutor panel.
+   *
+   * The panel is wide, so it takes the rail's place rather than squeezing three columns into
+   * the same width. If the student had already hidden the answer sheet themselves we leave it
+   * hidden on close — only a rail we hid ourself gets restored.
+   *
+   * Deliberately reads `chatOpen`/`railHidden` from the render scope instead of mutating a ref
+   * inside a state updater: React may invoke updaters more than once (StrictMode, concurrent
+   * rendering), which would corrupt the "who hid the rail" flag.
+   */
+  const toggleChat = () => {
+    if (chatOpen) {
+      setChatOpen(false);
+      if (railHiddenByChatRef.current) setRailHidden(false);
+      railHiddenByChatRef.current = false;
+      return;
+    }
+    setMobileSheetOpen(false);
+    railHiddenByChatRef.current = !railHidden;
+    setRailHidden(true);
+    setChatOpen(true);
+  };
+
+  /** Closes the panel from its own close button, restoring the rail the same way. */
+  const closeChat = () => {
+    setChatOpen(false);
+    if (railHiddenByChatRef.current) setRailHidden(false);
+    railHiddenByChatRef.current = false;
+  };
   useEffect(() => {
     localStorage.setItem('exam-rail-width', String(railWidth));
   }, [railWidth]);
@@ -699,10 +741,107 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     });
   };
 
-  const answeredCount = items.filter((it) => {
-    if (Array.isArray(it.userAnswer)) return it.userAnswer.length > 0;
-    return it.userAnswer !== undefined && String(it.userAnswer).trim() !== '';
-  }).length;
+  const isItemAnswered = (it: InstantiatedExamItem) =>
+    Array.isArray(it.userAnswer)
+      ? it.userAnswer.length > 0
+      : it.userAnswer !== undefined && String(it.userAnswer).trim() !== '';
+
+  const answeredCount = items.filter(isItemAnswered).length;
+  const unansweredIdx = items.reduce<number[]>((acc, it, idx) => {
+    if (!isItemAnswered(it)) acc.push(idx);
+    return acc;
+  }, []);
+  const flaggedIdx = items.reduce<number[]>((acc, it, idx) => {
+    if (it.flagged) acc.push(idx);
+    return acc;
+  }, []);
+
+  // Chat context: the topics present in this exam, and the ones already answered wrong.
+  const examTopics = Array.from(new Set(items.map((it) => it.topic).filter(Boolean)));
+  const recentWrongTopics = Array.from(
+    new Set(items.filter((it) => it.checkedInPractice && it.isCorrect === false).map((it) => it.topic))
+  );
+
+  /**
+   * Exam keyboard shortcuts. Only active on the exam screen, and never while the student is typing
+   * in the scratchpad or a numeric answer box.
+   *
+   *  A-F / 1-6  select option        → / N  next question
+   *  ← / P      previous question     F      flag for review
+   *  S          open submit review    Esc    close any open dialog
+   */
+  useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null): boolean => {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      return (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        el.isContentEditable === true
+      );
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+      if (showSubmitConfirm || showExitConfirm || showFormulaSheet) return;
+      if (isSubmittingRef.current) return;
+
+      const key = event.key;
+      const lower = key.toLowerCase();
+      const item = items[currentIndex];
+      if (!item) return;
+
+      if (lower === 'arrowright' || lower === 'n') {
+        event.preventDefault();
+        setCurrentIndex((i) => Math.min(i + 1, items.length - 1));
+        return;
+      }
+      if (lower === 'arrowleft' || lower === 'p') {
+        event.preventDefault();
+        setCurrentIndex((i) => Math.max(i - 1, 0));
+        return;
+      }
+      if (lower === 'f') {
+        event.preventDefault();
+        void handleToggleFlag();
+        return;
+      }
+      if (lower === 's') {
+        event.preventDefault();
+        setShowSubmitConfirm(true);
+        return;
+      }
+
+      // Option selection: A-H letters, or 1-8 digits, mapping onto the visible option order.
+      if (item.type === 'mcq_single' || item.type === 'mcq_multi' || item.type === 'true_false') {
+        const letterIdx = /^[a-h]$/i.test(key) ? key.toUpperCase().charCodeAt(0) - 65 : -1;
+        const digitIdx = /^[1-8]$/.test(key) ? Number(key) - 1 : -1;
+        const optIdx = letterIdx >= 0 ? letterIdx : digitIdx;
+        if (optIdx >= 0 && optIdx < item.shuffledOptions.length) {
+          event.preventDefault();
+          const optionText = item.shuffledOptions[optIdx];
+          if (item.type === 'mcq_multi') {
+            restoreOption(optionText);
+            handleToggleMultiAnswer(optionText);
+          } else {
+            handleSelectSingleAnswer(optionText);
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    items,
+    currentIndex,
+    showSubmitConfirm,
+    showExitConfirm,
+    showFormulaSheet
+  ]);
 
   return (
     <div className="p-2 sm:p-3 lg:p-5 min-h-screen lg:h-screen" style={{ ['--rail' as string]: `${railWidth}px` }}>
@@ -716,7 +855,16 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 : 'text-[#F472B6]'
                 }`}
             />
-            <span className="font-mono-code text-base font-bold tabular-nums">
+            <span
+              className="font-mono-code text-base font-bold tabular-nums"
+              role="timer"
+              aria-live={session.mode === 'timed' && remainingSec <= 300 ? 'polite' : 'off'}
+              aria-label={
+                session.mode === 'timed'
+                  ? `${Math.floor(remainingSec / 60)} minutes ${remainingSec % 60} seconds remaining`
+                  : `${Math.floor(elapsedSec / 60)} minutes elapsed`
+              }
+            >
               {session.mode === 'timed'
                 ? formatClock(remainingSec)
                 : formatClock(elapsedSec)}
@@ -792,7 +940,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     tone={currentItem.flagged ? 'danger' : 'neutral'}
                     onClick={handleToggleFlag}
                     pressed={Boolean(currentItem.flagged)}
-                    title="Flag this item to review later"
+                    title="Flag this item to review later (shortcut: F)"
                   >
                     <Bookmark className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-[#B91C1C]' : ''}`} />
                     {currentItem.flagged ? 'Flagged' : 'Flag'}
@@ -852,6 +1000,17 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     </span>
                   )}
                   <LangToggle languages={translationLangs} className="h-8" />
+                  {session.mode === 'practice' && (
+                    <ToolButton
+                      tone={chatOpen ? 'active' : 'neutral'}
+                      onClick={() => toggleChat()}
+                      pressed={chatOpen}
+                      title="Ask a tutor about this question (practice mode)"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 text-[#BE185D]" />
+                      Ask tutor
+                    </ToolButton>
+                  )}
                   <ToolButton
                     onClick={() => setRailHidden((h) => !h)}
                     className="hidden lg:inline-flex"
@@ -1048,6 +1207,13 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
                 return (
                   <div className="pt-2 space-y-4">
+                    {currentItem.socraticHints && !currentItem.checkedInPractice && (
+                      <SocraticHintLadderCard
+                        key={`hints-${currentItem.questionId}-${currentIndex}`}
+                        hints={currentItem.socraticHints}
+                      />
+                    )}
+
                     <button
                       type="button"
                       onClick={handleCheckInPractice}
@@ -1071,19 +1237,17 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                         {/* Detailed User vs Verified Answer Comparison Grid */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3 border-b border-[#D4D4D8]">
                           <div
-                            className={`p-3.5 border ${
-                              currentItem.isCorrect
+                            className={`p-3.5 border ${currentItem.isCorrect
                                 ? 'bg-[#F0FDF4] border-[#15803D]'
                                 : 'bg-[#FEF2F2] border-[#B91C1C]'
-                            }`}
+                              }`}
                           >
                             <span className="text-xs font-bold text-[#52525B] block">
                               Your answer
                             </span>
                             <div
-                              className={`font-mono-code text-sm font-bold mt-1 break-words ${
-                                currentItem.isCorrect ? 'text-[#15803D]' : 'text-[#B91C1C]'
-                              }`}
+                              className={`font-mono-code text-sm font-bold mt-1 break-words ${currentItem.isCorrect ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                                }`}
                             >
                               {!hasAnswer ? (
                                 <span className="text-[#B91C1C]">[No Answer Submitted Yet]</span>
@@ -1097,9 +1261,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                                 </div>
                               ) : (
                                 <MathText
-                                  text={`${currentItem.optionLabels?.[String(currentItem.userAnswer)] ?? currentItem.userAnswer}${
-                                    currentItem.unit ? ` ${currentItem.unit}` : ''
-                                  }`}
+                                  text={`${currentItem.optionLabels?.[String(currentItem.userAnswer)] ?? currentItem.userAnswer}${currentItem.unit ? ` ${currentItem.unit}` : ''
+                                    }`}
                                 />
                               )}
                             </div>
@@ -1120,9 +1283,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                                 </div>
                               ) : (
                                 <MathText
-                                  text={`${currentItem.optionLabels?.[String(currentItem.resolvedCorrectAnswer)] ?? currentItem.resolvedCorrectAnswer}${
-                                    currentItem.unit ? ` ${currentItem.unit}` : ''
-                                  }`}
+                                  text={`${currentItem.optionLabels?.[String(currentItem.resolvedCorrectAnswer)] ?? currentItem.resolvedCorrectAnswer}${currentItem.unit ? ` ${currentItem.unit}` : ''
+                                    }`}
                                 />
                               )}
                             </div>
@@ -1138,15 +1300,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                               <XCircle className="w-5 h-5 text-[#B91C1C]" />
                             )}
                             <span
-                              className={`font-bold text-sm ${
-                                currentItem.isCorrect ? 'text-[#15803D]' : 'text-[#B91C1C]'
-                              }`}
+                              className={`font-bold text-sm ${currentItem.isCorrect ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                                }`}
                             >
                               {currentItem.isCorrect
                                 ? 'Correct — verified against the derivation'
                                 : hasAnswer
-                                ? 'Incorrect — review the steps below'
-                                : 'Unanswered — review the steps below'}
+                                  ? 'Incorrect — review the steps below'
+                                  : 'Unanswered — review the steps below'}
                             </span>
                           </div>
                           {currentItem.tolerance !== undefined &&
@@ -1157,46 +1318,68 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                             )}
                         </div>
 
-                      <div className="space-y-3">
-                        {normalizeSolutionSteps(currentItem.renderedSteps).map((step, sIdx) => {
-                          const stepTitle = step.title?.trim() || `Step ${sIdx + 1}`;
-                          const stepExpl = step.explanation?.trim();
-                          const stepFormula = step.formula?.trim();
-                          return (
-                            <div
-                              key={sIdx}
-                              className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5"
-                            >
-                              <div className="font-bold text-xs text-[#18181B] font-mono-code">
-                                {stepTitle}
-                              </div>
-                              {stepFormula && (
-                                <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
-                                  <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
+                        <div className="space-y-3">
+                          {normalizeSolutionSteps(currentItem.renderedSteps).map((step, sIdx) => {
+                            const stepTitle = step.title?.trim() || `Step ${sIdx + 1}`;
+                            const stepExpl = step.explanation?.trim();
+                            const stepFormula = step.formula?.trim();
+                            return (
+                              <div
+                                key={sIdx}
+                                className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5"
+                              >
+                                <div className="font-bold text-xs text-[#18181B] font-mono-code">
+                                  {stepTitle}
                                 </div>
-                              )}
-                              {stepExpl && (
-                                <p className="text-sm text-[#3F3F46] leading-relaxed whitespace-pre-line">
-                                  <MathText text={sanitizeExplanation(stepExpl)} />
-                                </p>
-                              )}
-                            </div>
-                          );
-                        })}
+                                {stepFormula && (
+                                  <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
+                                    <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
+                                  </div>
+                                )}
+                                {stepExpl && (
+                                  <p className="text-sm text-[#3F3F46] leading-relaxed whitespace-pre-line">
+                                    <MathText text={sanitizeExplanation(stepExpl)} />
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {currentItem.socraticHints && (
+                          <SocraticHintLadderCard
+                            key={`hints-${currentItem.questionId}-${currentIndex}`}
+                            hints={currentItem.socraticHints}
+                          />
+                        )}
+
+                        {currentItem.distractorAnalysis && currentItem.distractorAnalysis.length > 0 && (
+                          <DistractorAnalysisCard
+                            items={currentItem.distractorAnalysis}
+                            correctAnswer={currentItem.resolvedCorrectAnswer}
+                          />
+                        )}
+
+                        {currentItem.codeRunnerSpec && (
+                          <CodeRunnerSandboxCard spec={currentItem.codeRunnerSpec} />
+                        )}
+
+                        {currentItem.unitAnalysis && (
+                          <UnitDimensionCard spec={currentItem.unitAnalysis} />
+                        )}
+
+                        {currentItem.eli5Spec && (
+                          <Eli5IntuitionCard spec={currentItem.eli5Spec} />
+                        )}
+
+                        {currentItem.playgroundSpec && (
+                          <InteractivePlaygroundCanvas
+                            spec={currentItem.playgroundSpec}
+                            initialVariables={currentItem.mutatedVariables}
+                          />
+                        )}
                       </div>
-
-                      {currentItem.eli5Spec && (
-                        <Eli5IntuitionCard spec={currentItem.eli5Spec} />
-                      )}
-
-                      {currentItem.playgroundSpec && (
-                        <InteractivePlaygroundCanvas
-                          spec={currentItem.playgroundSpec}
-                          initialVariables={currentItem.mutatedVariables}
-                        />
-                      )}
-                    </div>
-                  )}
+                    )}
                   </div>
                 );
               })()}
@@ -1254,6 +1437,24 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             className="hidden lg:block w-1.5 shrink-0 cursor-col-resize bg-[#18181B] hover:bg-[#BE185D] transition-colors touch-none"
           />
         )}
+        {chatOpen && session.mode === 'practice' && (
+          <div className="w-full lg:w-[360px] shrink-0 flex flex-col lg:min-h-0 border-t lg:border-t-0 border-[#18181B] max-h-[70vh] lg:max-h-none">
+            <StudyChatPanel
+              item={items[currentIndex] ?? null}
+              bankId={session.bankId}
+              bankTitle={session.bankTitle}
+              subject={undefined}
+              topics={examTopics}
+              recentWrongTopics={recentWrongTopics}
+              displayLanguage={displayLang}
+              answerRevealed={Boolean(items[currentIndex]?.checkedInPractice)}
+              onClose={closeChat}
+            />
+          </div>
+        )}
+        {/* While the tutor panel is open, the answer sheet is only reachable on mobile via the
+            OMR button; showing it here as well would leave three cramped columns. */}
+        {(mobileSheetOpen || (!railHidden && !chatOpen)) && (
         <div
           className={`${mobileSheetOpen ? 'flex' : 'hidden'} ${railHidden ? 'lg:hidden' : 'lg:flex'
             } lg:w-[var(--rail)] shrink-0 bg-[#F4F4F6] flex-col justify-between lg:min-h-0 border-t lg:border-t-0 border-[#18181B]`}
@@ -1267,7 +1468,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     ? 'Time remaining'
                     : 'Time elapsed'}
                 </span>
-                <span className="font-mono-code text-2xl font-bold tabular-nums tracking-tight">
+                <span
+                  className="font-mono-code text-2xl font-bold tabular-nums tracking-tight"
+                  role="timer"
+                  aria-live={session.mode === 'timed' && remainingSec <= 300 ? 'polite' : 'off'}
+                >
                   {session.mode === 'timed'
                     ? formatClock(remainingSec)
                     : formatClock(elapsedSec)}
@@ -1297,13 +1502,28 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
             {/* High-Density Scantron Bubble Rows */}
             <ScrollArea className="max-h-[360px] lg:max-h-none lg:flex-1 lg:min-h-0 bg-white border-b border-[#D4D4D8]">
+              {unansweredIdx.length > 0 && (
+                <div className="sticky top-0 z-10 px-4 py-2 bg-[#FEF2F2] border-b border-[#B91C1C] flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono-code text-[11px] font-bold text-[#B91C1C]">
+                    {unansweredIdx.length} unanswered
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCurrentIndex(unansweredIdx[0]);
+                      setMobileSheetOpen(false);
+                    }}
+                    className="font-mono-code text-[11px] font-bold text-[#B91C1C] underline cursor-pointer"
+                  >
+                    Jump to first
+                  </button>
+                </div>
+              )}
               <div className="divide-y divide-[#D4D4D8]">
                 {items.map((item, idx) => {
                   const isCurrent = idx === currentIndex;
-                  const hasAnswer = Array.isArray(item.userAnswer)
-                    ? item.userAnswer.length > 0
-                    : item.userAnswer !== undefined &&
-                    String(item.userAnswer).trim() !== '';
+                  const hasAnswer = isItemAnswered(item);
+                  const isMissing = highlightUnanswered && !hasAnswer;
 
                   return (
                     <button
@@ -1314,7 +1534,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                         setCurrentIndex(idx);
                         setMobileSheetOpen(false);
                       }}
-                      className={`w-full text-left px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${isCurrent ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
+                      className={`w-full text-left px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${isCurrent
+                          ? 'bg-[#FDF2F8]'
+                          : isMissing
+                            ? 'bg-[#FEF2F2] hover:bg-[#FEE2E2]'
+                            : 'hover:bg-[#F4F4F6]'
                         }`}
                     >
                       <span className="flex items-center gap-2.5">
@@ -1376,8 +1600,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           <div className="p-4 space-y-2 bg-[#E4E4E7]">
             <button
               type="button"
-              onClick={() => handleFinalizeExam(false)}
-              className="w-full py-2.5 px-4 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              onClick={() => setShowSubmitConfirm(true)}
+              disabled={isSubmitting}
+              className="w-full py-2.5 px-4 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               <Send className="w-4 h-4" />
               Submit exam ({answeredCount}/{items.length})
@@ -1391,7 +1616,53 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             </button>
           </div>
         </div>
+        )}
       </div>
+
+      <ConfirmModal
+        open={showSubmitConfirm}
+        title="Submit this exam now?"
+        description={
+          unansweredIdx.length > 0
+            ? 'Some questions are still unanswered and will be marked wrong. Review them first, or submit anyway to see graded results and full derivations.'
+            : 'Every question has an answer. Submitting will grade the paper and open the full step-by-step review.'
+        }
+        details={
+          <div className="space-y-1">
+            <div>
+              Answered: <strong>{answeredCount}</strong> of <strong>{items.length}</strong>
+            </div>
+            {unansweredIdx.length > 0 && (
+              <div className="text-[#B91C1C]">
+                Unanswered: {unansweredIdx.length} (Q
+                {unansweredIdx.slice(0, 8).map((i) => i + 1).join(', Q')}
+                {unansweredIdx.length > 8 ? '…' : ''})
+              </div>
+            )}
+            {flaggedIdx.length > 0 && (
+              <div className="text-[#B45309]">
+                Flagged for review: {flaggedIdx.length}
+              </div>
+            )}
+          </div>
+        }
+        confirmLabel={unansweredIdx.length > 0 ? 'Submit anyway' : 'Submit exam'}
+        cancelLabel="Keep working"
+        variant={unansweredIdx.length > 0 ? 'danger' : 'primary'}
+        onConfirm={() => {
+          setShowSubmitConfirm(false);
+          handleFinalizeExam(false);
+        }}
+        onCancel={() => {
+          setShowSubmitConfirm(false);
+          // Send the student straight to the first unanswered question instead of leaving them
+          // hunting through the answer sheet.
+          if (unansweredIdx.length > 0) {
+            setCurrentIndex(unansweredIdx[0]);
+            setHighlightUnanswered(true);
+          }
+        }}
+      />
 
       <ConfirmModal
         open={showExitConfirm}
