@@ -97,3 +97,47 @@ describe('wrapBareLatex', () => {
     expect(out).toContain('$');
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* Environments                                                               */
+/* -------------------------------------------------------------------------- */
+
+describe('wrapBareLatex — LaTeX environments', () => {
+  const cases = String.raw`\begin{cases} 2x + ky = 4 \\ 4x + 6y = 8 \end{cases}`;
+
+  it('wraps a cases block as one unit (not split at the first space)', () => {
+    const out = wrapBareLatex(cases);
+    expect(out).toBe(`$${cases}$`);
+    // The reported bug produced `$\begin{cases} 2x +$ ky $= 4 ...$`.
+    expect(out).not.toMatch(/\$\s*ky/);
+  });
+
+  it('wraps a cases block embedded in a sentence without swallowing the prose', () => {
+    const out = wrapBareLatex(`The system ${cases} has infinitely many solutions.`);
+    expect(out).toContain(`$${cases}$`);
+    expect(out).toContain('The system');
+    expect(out).toContain('has infinitely many solutions.');
+  });
+
+  it('wraps an aligned block', () => {
+    const aligned = String.raw`\begin{aligned} a &= 1 \\ b &= 2 \end{aligned}`;
+    expect(wrapBareLatex(aligned)).toBe(`$${aligned}$`);
+  });
+
+  it('wraps a pmatrix', () => {
+    const pmatrix = String.raw`\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}`;
+    expect(wrapBareLatex(pmatrix)).toBe(`$${pmatrix}$`);
+  });
+
+  it('does not double-wrap an environment that already has delimiters', () => {
+    const source = `$$${cases}$$`;
+    expect(wrapBareLatex(source)).toBe(source);
+  });
+
+  it('treats a short variable product like "ky" as math, not prose', () => {
+    const out = wrapBareLatex('$2x + ky = 4$ and then x = 1');
+    // Existing math untouched; the trailing equation wrapped.
+    expect(out).toContain('$2x + ky = 4$');
+    expect(out).toContain('$x = 1$');
+  });
+});

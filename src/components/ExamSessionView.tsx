@@ -328,23 +328,26 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     }
   }, [items]);
 
-  // Scroll back to top whenever the current exam question changes
+  // Scroll the question pane back to the top whenever the question changes.
+  //
+  // Only the booklet's own scroll container is reset. Resetting every Radix viewport also reset the
+  // OMR answer-sheet rail, so the student was thrown back to question 01 in the rail and had to
+  // scroll down again on every navigation.
+  const questionScrollRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-      document.documentElement.scrollTop = 0;
-      document.body.scrollTop = 0;
+    const el = questionScrollRef.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    el.scrollLeft = 0;
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     }
-    const viewports = document.querySelectorAll<HTMLElement>(
-      '[data-slot="scroll-area-viewport"], [data-radix-scroll-area-viewport]'
-    );
-    viewports.forEach((el) => {
-      el.scrollTop = 0;
-      el.scrollLeft = 0;
-      if (typeof el.scrollTo === 'function') {
-        el.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-      }
-    });
+    // The page itself does not scroll (the layout is a fixed-height sheet), but resetting it is
+    // harmless and covers browsers that still scroll the document.
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
   }, [currentIndex]);
 
   const displayLang = useDisplayLang();
@@ -1031,7 +1034,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             />
           </div>
 
-          <ScrollArea className="flex-1 lg:min-h-0">
+          <ScrollArea className="flex-1 lg:min-h-0" viewportRef={questionScrollRef}>
             {/* Collapsible Official Exam Formula & Constants Reference Sheet */}
             <ExamFormulaReferenceDrawer
               open={showFormulaSheet}

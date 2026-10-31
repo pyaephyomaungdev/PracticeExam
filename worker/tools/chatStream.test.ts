@@ -67,3 +67,73 @@ describe('parseOpenRouterStreamLine', () => {
     });
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* Reply language                                                             */
+/* -------------------------------------------------------------------------- */
+
+import { detectMessageLanguage, resolveReplyLanguage, buildStudyChatSystemPrompt } from './studyChat';
+
+describe('detectMessageLanguage', () => {
+  it('detects Burmese', () => {
+    expect(detectMessageLanguage('အပုဒ်မှားနေသလိုပဲ k ကိုရှာခိုင်းတဲ့အပုဒ်နော်')).toBe('my');
+  });
+
+  it('detects Burmese mixed with English technical terms', () => {
+    expect(detectMessageLanguage('slope ကို ဘယ်လိုရှာလဲ')).toBe('my');
+  });
+
+  it('detects English', () => {
+    expect(detectMessageLanguage('Why is the answer 1820 J?')).toBe('en');
+  });
+
+  it('returns null for empty or symbol-only input', () => {
+    expect(detectMessageLanguage('')).toBeNull();
+    expect(detectMessageLanguage('   ')).toBeNull();
+    expect(detectMessageLanguage('123 + 456')).toBeNull();
+  });
+});
+
+describe('resolveReplyLanguage', () => {
+  it('lets the student\'s own language win over the UI language (the reported bug)', () => {
+    // UI is English, but the student asked in Burmese: the reply must be Burmese.
+    expect(resolveReplyLanguage('en', 'ဒီမေးခွန်းကို ရှင်းပြပါ')).toBe('my');
+  });
+
+  it('falls back to the UI language when the message has no letters', () => {
+    expect(resolveReplyLanguage('my', '123')).toBe('my');
+    expect(resolveReplyLanguage('both', '123')).toBe('both');
+    expect(resolveReplyLanguage('en', '123')).toBe('en');
+  });
+
+  it('switches back to English when the student writes in English', () => {
+    expect(resolveReplyLanguage('my', 'Explain this in English please')).toBe('en');
+  });
+
+  it('defaults to English with no message and no UI language', () => {
+    expect(resolveReplyLanguage('', undefined)).toBe('en');
+  });
+});
+
+describe('system prompt language rule', () => {
+  it('instructs a Burmese answer when the student asked in Burmese', () => {
+    const prompt = buildStudyChatSystemPrompt(
+      { bankTitle: 'B', displayLanguage: 'en' },
+      'ဒီမေးခွန်းကို ရှင်းပြပါ'
+    );
+    expect(prompt).toContain('formal, polite Burmese');
+  });
+
+  it('instructs an English answer when the student asked in English', () => {
+    const prompt = buildStudyChatSystemPrompt(
+      { bankTitle: 'B', displayLanguage: 'my' },
+      'Explain this question'
+    );
+    expect(prompt).toContain('academic English');
+  });
+
+  it('honours the display language when there is no message yet', () => {
+    const prompt = buildStudyChatSystemPrompt({ bankTitle: 'B', displayLanguage: 'my' });
+    expect(prompt).toContain('formal, polite Burmese');
+  });
+});

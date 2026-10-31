@@ -40,6 +40,20 @@ function findBareMathRuns(text: string): Array<[number, number]> {
    * express "no prose word here".
    */
   const MATH_CHARS = /[0-9A-Za-z\\{}()[\]^_+\-*/=<>|.,:;&%!~'’]/;
+
+  /**
+   * Environments such as `\begin{cases} ... \end{cases}` and `\begin{aligned}` are single units.
+   * Scanning them as ordinary characters split the block at the first space, which produced
+   * `$\begin{cases} 2x +$ ky $= 4 \end{cases}$`.
+   */
+  const ENVIRONMENT = /\\begin\{([a-zA-Z*]+)\}[\s\S]*?\\end\{\1\}/g;
+  const environmentRanges: Array<[number, number]> = [];
+  for (const m of text.matchAll(ENVIRONMENT)) {
+    if (m.index === undefined) continue;
+    environmentRanges.push([m.index, m.index + m[0].length]);
+  }
+  const environmentEndAt = (i: number): number | undefined =>
+    environmentRanges.find(([start]) => start === i)?.[1];
   const nextTokenIsProse = (s: string, at: number): boolean => {
     const rest = s.slice(at);
     const m = /^ +([A-Za-z]+)/.exec(rest);
@@ -69,6 +83,15 @@ function findBareMathRuns(text: string): Array<[number, number]> {
     while (j < text.length) {
       const ch = text[j];
       if (ch === '\u0002') break; // masked existing math
+
+      // A whole `\begin{env}...\end{env}` block is consumed verbatim.
+      const envEnd = environmentEndAt(j);
+      if (envEnd !== undefined) {
+        sawCommand = true;
+        j = envEnd;
+        continue;
+      }
+
       if (ch === '{') {
         // Consume a balanced group wholesale.
         let depth = 0;
