@@ -71,6 +71,7 @@ import { normalizeSolutionSteps } from '../lib/parametricEngine';
 import { normalizeQuestionRecord, validateQuestionRecord } from '../lib/questionQuality';
 import {
   DEFAULT_MODEL_ID,
+  DEFAULT_SUB_AGENT_MODEL_ID,
   MODEL_CATALOG,
   estimateBankCompilationCost,
   fetchOpenRouterModelCatalog,
@@ -150,7 +151,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const setStep = (nextStep: 1 | 2) => {
     navigate(nextStep === 2 ? `${baseRoute}/configure` : baseRoute);
   };
-  const minAllowedQuestions = 10;
+  const minAllowedQuestions = appendToBank ? 1 : 5;
   const [bankTitle, setBankTitle] = useState(appendToBank?.title || '');
   const [subjectCode, setSubjectCode] = useState(appendToBank?.code || '');
   const [step1Validated, setStep1Validated] = useState(false);
@@ -177,6 +178,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       : ['my']
   );
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_ID);
+  const [agentRoutingMode, setAgentRoutingMode] = useState<'multi_agent' | 'single_model'>(
+    'multi_agent'
+  );
+  const [subAgentModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
   const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
 
   // Online Past Exam Web Search state
@@ -588,6 +593,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     imageCount: totalImages,
     targetQuestionCount: safeQuestionCount,
     modelId: selectedModel,
+    subAgentModelId: subAgentModel,
+    agentRoutingMode,
+    hasTranslations: outputLanguage !== 'en',
     enableWebSearch,
     catalog: modelCatalog
   });
@@ -619,7 +627,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           subjectTitle: bankTitle.trim() || customSearchQuery.trim() || 'University Course Exam',
           sampleText: combinedText.slice(0, 2500),
           customSearchQuery: customSearchQuery.trim(),
-          model: selectedModel
+          model: agentRoutingMode === 'multi_agent' ? subAgentModel : selectedModel
         })
       });
 
@@ -864,7 +872,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       .filter((f) => f.fileType === 'image' && f.imageDataUrl)
       .map((f) => ({ name: f.fileName, dataUrl: f.imageDataUrl! }));
 
-    if (!combinedText && imageAttachments.length === 0 && !enableWebSearch) {
+    if (!combinedText && imageAttachments.length === 0 && !enableWebSearch && !appendToBank) {
       setErrorMsg(
         'Please upload at least one study document (PDF, DOCX, MD, TXT, Image), paste notes, or enable Online Past Exam Web Search.'
       );
@@ -937,7 +945,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 subjectTitle: finalTitle,
                 sampleText: combinedText.slice(0, 2500),
                 customSearchQuery: customSearchQuery.trim(),
-                model: selectedModel
+                model: agentRoutingMode === 'multi_agent' ? subAgentModel : selectedModel
               })
             });
           if (ok && researchData) {
@@ -1043,6 +1051,31 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       let compiledFormulaSheet: FormulaSheetItem[] = [];
       let usedSourceLabel = 'openrouter';
 
+      const existingSyllabusFallback =
+        appendToBank && existingBankQuestions.length > 0
+          ? `Course: ${finalTitle} (${finalSubjectCode})\nCovered Topics: ${Array.from(
+              new Set(existingBankQuestions.map((q) => q.topic))
+            ).join(', ')}\nExisting Formulas: ${(appendToBank.formulaSheet || [])
+              .map((f) => `${f.name}: ${f.latex}`)
+              .join('; ')}\nGenerate new, distinct problems that do NOT duplicate these existing stems:\n${existingBankQuestions
+              .slice(-15)
+              .map((q, idx) => `${idx + 1}. ${q.questionText.slice(0, 100)}`)
+              .join('\n')}`
+          : '';
+
+      const effectiveChunks =
+        stratified.batchChunks.length > 0
+          ? stratified.batchChunks
+          : [
+              [
+                activePastExamDigest,
+                existingSyllabusFallback,
+                `${finalTitle} ${customSearchQuery}`.trim()
+              ]
+                .filter(Boolean)
+                .join('\n\n')
+            ];
+
       const activeToolsForRun: ToolId[] =
         toolOrchestrationMode === 'auto'
           ? autoRecommendTools({
@@ -1058,12 +1091,34 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         `[Tool Orchestrator] Active Tools (${activeToolsForRun.length}): ${activeToolsForRun.join(', ')}`
       ]);
 
-      for (let i = 0; i < totalBatches; i++) {
+      // Track seen question stems to prevent duplicates across batches or existing bank items
+      const normalizeStemKey = (text: string) =>
+        text
+          .toLowerCase()
+          .replace(/\s+/g, ' ')
+          .trim();
+      const seenStemKeys = new Set<string>(
+        existingBankQuestions.map((q) => normalizeStemKey(q.questionText))
+      );
+
+      const maxAllowedBatches = Math.max(totalBatches + 4, Math.ceil(totalBatches * 2));
+      let consecutiveBatchFailures = 0;
+      let repairedCount = 0;
+      let droppedCount = 0;
+      let rawGeneratedTotal = 0;
+
+      for (let i = 0; i < maxAllowedBatches && compiledQuestions.length < safeQuestionCount; i++) {
         const remainingNeeded = safeQuestionCount - compiledQuestions.length;
         const currentBatchCount = Math.min(batchSize, remainingNeeded);
         if (currentBatchCount <= 0) break;
 
-        const chunkForBatch = rawChunks[i % rawChunks.length];
+        const dynamicTotalBatches = Math.max(
+          totalBatches,
+          i + Math.ceil(remainingNeeded / batchSize)
+        );
+        const isTopUpBatch = i >= totalBatches;
+
+        const chunkForBatch = effectiveChunks[i % effectiveChunks.length];
         const normalizedModel = normalizeOpenRouterModelId(selectedModel);
         const isFreeModel = normalizedModel.endsWith(':free');
 
@@ -1072,7 +1127,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           for (let remaining = FREE_TIER_INTERVAL_SEC; remaining > 0; remaining--) {
             setCompileProgress((prev) => ({
               ...prev,
-              statusMessage: `Free tier pacing (OpenRouter 1 req/min limit). Next batch (${i + 1}/${totalBatches}) in ${remaining}s...`
+              totalBatches: dynamicTotalBatches,
+              statusMessage: `Free tier pacing (OpenRouter 1 req/min limit). Next batch (${i + 1}/${dynamicTotalBatches}) in ${remaining}s...`
             }));
             await new Promise((resolve) => setTimeout(resolve, 1000));
           }
@@ -1083,14 +1139,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
         setCompileLogs((prev) => [
           ...prev,
-          `${cliPrefix} • Compiling Batch ${i + 1}/${totalBatches} (${currentBatchCount} questions${enableWebSearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${normalizedModel}...`
+          `${cliPrefix} • Compiling ${isTopUpBatch ? `Replenishment Batch ${i + 1}` : `Batch ${i + 1}/${dynamicTotalBatches}`} (${currentBatchCount} questions${enableWebSearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${normalizedModel}...`
         ]);
 
         setCompileProgress((prev) => ({
           ...prev,
           stage: 'generating',
           currentBatch: i + 1,
-          statusMessage: `Compiling Batch ${i + 1}/${totalBatches} (${currentBatchCount} questions) via ${normalizedModel}...`
+          totalBatches: dynamicTotalBatches,
+          statusMessage: `Compiling Batch ${i + 1}/${dynamicTotalBatches} (${currentBatchCount} questions needed to reach ${safeQuestionCount}) via ${normalizedModel}...`
         }));
 
         let batchData: any = null;
@@ -1118,6 +1175,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       .filter(Boolean),
               subjectTitle: finalTitle,
               model: normalizedModel,
+              agentRoutingMode,
+              subAgentModel,
               enableWebSearch,
               pastExamBlendRatio,
               pastExamDigest: activePastExamDigest,
@@ -1148,11 +1207,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             const cooldownSec = isFreeModel ? FREE_TIER_UPSTREAM_COOLDOWN_SEC : attempt * 4;
             setCompileLogs((prev) => [
               ...prev,
-              `⚠️ Upstream rate limit on ${normalizedModel}. Cooling down for ${cooldownSec}s before retrying Batch ${i + 1}/${totalBatches} (attempt ${attempt + 1}/3)...`
+              `⚠️ Upstream rate limit on ${normalizedModel}. Cooling down for ${cooldownSec}s before retrying Batch ${i + 1}/${dynamicTotalBatches} (attempt ${attempt + 1}/3)...`
             ]);
             setCompileProgress((prev) => ({
               ...prev,
-              statusMessage: `Rate limit cooldown (${cooldownSec}s) — retrying Batch ${i + 1}/${totalBatches}...`
+              statusMessage: `Rate limit cooldown (${cooldownSec}s) — retrying Batch ${i + 1}/${dynamicTotalBatches}...`
             }));
             await new Promise((r) => setTimeout(r, cooldownSec * 1000));
             continue;
@@ -1163,12 +1222,21 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         }
 
         if (!batchData) {
-          // Graceful Partial-Save: If earlier batches already produced verified questions,
-          // DO NOT crash and discard them! Save the questions compiled so far so no user money is wasted.
+          consecutiveBatchFailures++;
+          // If one batch failed transiently and we still have batches left, continue to next batch chunk
+          if (consecutiveBatchFailures < 2 && i + 1 < maxAllowedBatches) {
+            setCompileLogs((prev) => [
+              ...prev,
+              `⚠️ Notice: Batch ${i + 1} encountered an error (${lastBatchErr.replace(/^OpenRouter API error \(\d+\): /i, '')}). Continuing with next batch to reach ${safeQuestionCount} questions...`
+            ]);
+            continue;
+          }
+
+          // Graceful Partial-Save if multiple consecutive batches fail
           if (compiledQuestions.length > 0) {
             setCompileLogs((prev) => [
               ...prev,
-              `⚠️ Notice: Batch ${i + 1}/${totalBatches} returned no questions (${lastBatchErr.replace(/^OpenRouter API error \(\d+\): /i, '')}). Gracefully saving ${compiledQuestions.length} verified questions generated from earlier batches.`
+              `⚠️ Notice: Batch ${i + 1}/${dynamicTotalBatches} returned no questions (${lastBatchErr.replace(/^OpenRouter API error \(\d+\): /i, '')}). Gracefully saving ${compiledQuestions.length} verified questions generated from earlier batches.`
             ]);
             break;
           }
@@ -1193,6 +1261,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           throw new Error(lastBatchErr);
         }
 
+        consecutiveBatchFailures = 0;
         const data = batchData;
 
         usedSourceLabel = `${data.source} (${data.modelUsed})`;
@@ -1204,19 +1273,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           compiledFormulaSheet = data.formulaSheet;
         }
         const rawList = Array.isArray(data.questions) ? data.questions : [];
+        rawGeneratedTotal += rawList.length;
+        let batchAcceptedCount = 0;
 
         for (let idx = 0; idx < rawList.length; idx++) {
-          const raw = rawList[idx];
-          const serialNum = baseSerialOffset + compiledQuestions.length + 1;
-          const typeCode =
-            raw.type === 'parametric'
-              ? 'P'
-              : raw.type === 'numerical'
-                ? 'N'
-                : raw.type === 'true_false'
-                  ? 'T'
-                  : 'M';
+          if (compiledQuestions.length >= safeQuestionCount) break;
 
+          const raw = rawList[idx];
           const rawSourceType: QuestionSourceType | undefined =
             raw.sourceType === 'past_exam_web' ||
               raw.sourceType === 'hybrid' ||
@@ -1270,10 +1333,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             }
           }
 
-          compiledQuestions.push({
-            id: `q-${bankId}-${Date.now()}-${serialNum}`,
+          const candidateQuestion: QuestionRecord = {
+            id: `q-${bankId}-${Date.now()}-${i}-${idx}`,
             bankId,
-            serialCode: `${finalSubjectCode || 'EXM'}-${typeCode}${String(serialNum).padStart(2, '0')}`,
+            serialCode: 'TEMP',
             type: (raw.type as QuestionType) || 'mcq_single',
             topic: raw.topic || finalTitle,
             difficulty: (raw.difficulty as DifficultyLevel) || 'exam_level',
@@ -1281,10 +1344,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             options: Array.isArray(raw.options) ? raw.options : [],
             correctAnswer: raw.correctAnswer ?? '',
             tolerance: raw.tolerance ?? 0.05,
+            unit: raw.unit,
+            decimals: raw.decimals,
+            answerRemark: raw.answerRemark,
             parametricSpec: raw.parametricSpec,
             diagramSpec: raw.diagramSpec,
             playgroundSpec: raw.playgroundSpec,
             eli5Spec: raw.eli5Spec,
+            translations: raw.translations,
             sourceType: rawSourceType,
             sourceReference: resolvedSourceRef,
             steps: normalizeSolutionSteps(raw.steps),
@@ -1295,7 +1362,47 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               bookmarked: false
             },
             createdAt: Date.now()
-          });
+          };
+
+          // Normalize & validate immediately inside the batch so any dropped items are automatically replenished
+          const norm = normalizeQuestionRecord(candidateQuestion, bankId);
+          const report = validateQuestionRecord(norm);
+          if (!report.healthy) {
+            droppedCount++;
+            continue;
+          }
+
+          const stemKey = normalizeStemKey(norm.questionText);
+          if (seenStemKeys.has(stemKey)) {
+            continue;
+          }
+          seenStemKeys.add(stemKey);
+
+          if (
+            norm.correctAnswer !== candidateQuestion.correctAnswer ||
+            norm.questionText !== candidateQuestion.questionText ||
+            norm.type !== candidateQuestion.type ||
+            (norm.options?.length || 0) !== (candidateQuestion.options?.length || 0) ||
+            norm.tolerance !== candidateQuestion.tolerance
+          ) {
+            repairedCount++;
+          }
+
+          const serialNum = baseSerialOffset + compiledQuestions.length + 1;
+          const typeCode =
+            norm.type === 'parametric'
+              ? 'P'
+              : norm.type === 'numerical'
+                ? 'N'
+                : norm.type === 'true_false'
+                  ? 'T'
+                  : 'M';
+
+          norm.id = `q-${bankId}-${Date.now()}-${serialNum}`;
+          norm.serialCode = `${finalSubjectCode || 'EXM'}-${typeCode}${String(serialNum).padStart(2, '0')}`;
+
+          compiledQuestions.push(norm);
+          batchAcceptedCount++;
         }
 
         const updatedQCount = compiledQuestions.length;
@@ -1303,45 +1410,20 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
         setCompileLogs((prev) => [
           ...prev,
-          `${updatedCliPrefix} • ✓ Chunk ${i + 1} yielded ${rawList.length} verified questions with step-by-step derivations.`
+          `${updatedCliPrefix} • ✓ Batch ${i + 1} verified ${batchAcceptedCount} healthy questions (${compiledQuestions.length}/${safeQuestionCount} total).`
         ]);
 
         setCompileProgress((prev) => ({
           ...prev,
           generatedCount: compiledQuestions.length,
-          statusMessage: `Batch ${i + 1}/${totalBatches} complete (${compiledQuestions.length}/${safeQuestionCount} questions verified).`
+          statusMessage: `Batch ${i + 1}/${dynamicTotalBatches} complete (${compiledQuestions.length}/${safeQuestionCount} questions verified).`
         }));
-      }
-
-      // Quality Guard: sanitize formulas, repair answers, and drop un-gradable questions
-      let repairedCount = 0;
-      let droppedCount = 0;
-      const verifiedQuestions: QuestionRecord[] = [];
-
-      for (const q of compiledQuestions) {
-        const norm = normalizeQuestionRecord(q);
-        const report = validateQuestionRecord(norm);
-        if (!report.healthy) {
-          droppedCount++;
-          continue;
-        }
-        if (
-          norm.correctAnswer !== q.correctAnswer ||
-          norm.questionText !== q.questionText ||
-          (norm.options?.length || 0) !== (q.options?.length || 0) ||
-          norm.tolerance !== q.tolerance
-        ) {
-          repairedCount++;
-        }
-        verifiedQuestions.push(norm);
       }
 
       setCompileLogs((prev) => [
         ...prev,
-        `[Quality Guard] Validated ${compiledQuestions.length} questions (${repairedCount} auto-repaired, ${droppedCount} dropped for unresolvable issues). Final healthy pool: ${verifiedQuestions.length} questions.`
+        `[Quality Guard] Validated ${rawGeneratedTotal} raw items (${repairedCount} auto-repaired, ${droppedCount} dropped). Final healthy pool: ${compiledQuestions.length}/${safeQuestionCount} questions.`
       ]);
-
-      compiledQuestions = verifiedQuestions;
 
       if (compiledQuestions.length === 0) {
         throw new Error('No usable questions could be compiled from the selected materials. Please try a different model or adjust your study materials.');
@@ -1467,6 +1549,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       Boolean(pastedText.trim()) ||
       parsedFiles.length > 0 ||
       youtubeTranscripts.length > 0 ||
+      Boolean(appendToBank) ||
       (enableWebSearch && Boolean(bankTitle.trim() || customSearchQuery.trim()));
 
     if (!hasMaterials) {
@@ -2839,7 +2922,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       type="number"
                       min={minAllowedQuestions}
                       max={1000}
-                      step={5}
+                      step={1}
                       value={customCountInput}
                       onChange={(e) => {
                         const raw = e.target.value;
@@ -2876,17 +2959,24 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   <div className="flex items-center gap-2">
                     <Coins className="w-4 h-4 text-[#BE185D]" />
                     <span className="font-mono-code text-xs font-bold text-[#18181B]">
-                      AI TOKEN & COST ESTIMATE
+                      AI ORCHESTRATOR &amp; COST ESTIMATE
                     </span>
                   </div>
-                  <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D]">
-                    Est. Total: ${costEstimate.totalCostUsd.toFixed(4)} USD
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {agentRoutingMode === 'multi_agent' && costEstimate.savingsPercent > 0 && (
+                      <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-[#DCFCE7] border border-[#15803D] text-[#15803D]">
+                        SAVES ~{costEstimate.savingsPercent}% (${costEstimate.savedUsd.toFixed(4)})
+                      </span>
+                    )}
+                    <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D]">
+                      Est. Total: ${costEstimate.totalCostUsd.toFixed(4)} USD
+                    </span>
+                  </div>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-[#3F3F46] mb-1.5">
-                    OpenRouter AI Model (Search 300+ models or enter custom ID)
+                    Main Control &amp; Math Derivation Model (User-Selected Primary Reasoning Agent)
                   </label>
                   <ModelPicker
                     value={selectedModel}
@@ -2895,6 +2985,89 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       setModelCatalog(cat);
                     }}
                   />
+                </div>
+
+                {/* Coding-Agent Style Multi-Model Sub-Agent Router */}
+                <div className="p-3.5 bg-[#F4F4F6] border border-[#18181B] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#BE185D]" />
+                      <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                        AGENTIC SUB-MODEL ROUTING (STUDENT COST-SAVER)
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 font-mono-code text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setAgentRoutingMode('multi_agent')}
+                        className={`px-2.5 py-0.5 border font-bold cursor-pointer ${
+                          agentRoutingMode === 'multi_agent'
+                            ? 'bg-[#18181B] border-[#18181B] text-white'
+                            : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
+                        }`}
+                      >
+                        Multi-Agent (Recommended)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAgentRoutingMode('single_model')}
+                        className={`px-2.5 py-0.5 border font-bold cursor-pointer ${
+                          agentRoutingMode === 'single_model'
+                            ? 'bg-[#18181B] border-[#18181B] text-white'
+                            : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
+                        }`}
+                      >
+                        Single Model
+                      </button>
+                    </div>
+                  </div>
+
+                  {agentRoutingMode === 'multi_agent' ? (
+                    <div className="space-y-2 text-xs text-[#3F3F46]">
+                      <p className="leading-snug">
+                        Works like a Coding Agent: your chosen <strong>Main Control Model</strong> focuses purely on exam problem design &amp; verified math derivations, while lightweight <strong>Sub-Agents</strong> handle translations, web search digests, and image OCR to cut token costs and prevent truncation:
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-code text-[11px]">
+                        <div className="p-2 bg-white border border-[#D4D4D8]">
+                          <span className="text-[10px] text-[#BE185D] font-bold block">
+                            1. MAIN CONTROL AGENT
+                          </span>
+                          <span className="font-bold text-[#18181B] truncate block">
+                            {normalizeOpenRouterModelId(selectedModel)}
+                          </span>
+                          <span className="text-[10px] text-[#52525B] block">
+                            Exam Stems &amp; 3-Step Math
+                          </span>
+                        </div>
+                        <div className="p-2 bg-white border border-[#D4D4D8]">
+                          <span className="text-[10px] text-[#15803D] font-bold block">
+                            2. TRANSLATION SUB-AGENT
+                          </span>
+                          <span className="font-bold text-[#18181B] truncate block">
+                            {subAgentModel}
+                          </span>
+                          <span className="text-[10px] text-[#52525B] block">
+                            Burmese / Multilingual i18n
+                          </span>
+                        </div>
+                        <div className="p-2 bg-white border border-[#D4D4D8]">
+                          <span className="text-[10px] text-[#B45309] font-bold block">
+                            3. RESEARCH &amp; OCR AGENT
+                          </span>
+                          <span className="font-bold text-[#18181B] truncate block">
+                            {subAgentModel}
+                          </span>
+                          <span className="text-[10px] text-[#52525B] block">
+                            Past Papers &amp; Vision OCR
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#52525B] leading-snug">
+                      Single-Model Mode: All tasks (research, math derivations, tool specs, and translations) run on <strong>{normalizeOpenRouterModelId(selectedModel)}</strong>.
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono-code text-xs">

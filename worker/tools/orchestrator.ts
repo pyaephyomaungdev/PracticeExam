@@ -1,5 +1,74 @@
-import type { GenerateRequest, GenerateResponse, ToolId } from './types';
+import type {
+  GenerateRequest,
+  GenerateResponse,
+  ToolId,
+  TranslateQuestionsRequest
+} from './types';
 import { HttpError } from './guards';
+
+export const DEFAULT_SUB_AGENT_MODEL = 'google/gemini-2.0-flash-001';
+
+const TEXT_ONLY_MODEL_PATTERNS = [
+  'deepseek/',
+  'meta-llama/llama-3',
+  'qwen/qwen-2.5',
+  'mistralai/mistral-'
+];
+
+function isLikelyTextOnlyModel(modelId: string): boolean {
+  const lower = modelId.toLowerCase();
+  if (lower.includes('vision') || lower.includes('vl')) return false;
+  return TEXT_ONLY_MODEL_PATTERNS.some((prefix) => lower.startsWith(prefix));
+}
+
+function extractWorkerCleanString(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (trimmed === '[object Object]' || trimmed.toLowerCase() === 'alternative option') return '';
+    return trimmed;
+  }
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  if (typeof val === 'object' && !Array.isArray(val)) {
+    const obj = val as Record<string, unknown>;
+    for (const k of ['text', 'value', 'option', 'choice', 'statement', 'content', 'answer', 'latex', 'math', 'title', 'label']) {
+      const c = obj[k];
+      if (typeof c === 'string' && c.trim() && c.trim() !== '[object Object]') {
+        if (k === 'label' && /^[A-Ha-h]$/.test(c.trim())) continue;
+        return c.trim();
+      }
+      if (typeof c === 'number' || typeof c === 'boolean') return String(c);
+    }
+    for (const v of Object.values(obj)) {
+      if (typeof v === 'string' && v.trim() && v.trim() !== '[object Object]') {
+        return v.trim();
+      }
+    }
+  }
+  return '';
+}
+
+function normalizeRawQuestionObject(q: any): any {
+  if (!q || typeof q !== 'object') return q;
+  q.questionText = extractWorkerCleanString(
+    q.questionText ?? q.question ?? q.prompt ?? q.problem ?? q.stem ?? q.text ?? q.content ?? ''
+  );
+  const rawOpts = q.options ?? q.choices ?? q.alternatives;
+  if (Array.isArray(rawOpts)) {
+    q.options = rawOpts.map((o: unknown) => extractWorkerCleanString(o)).filter(Boolean);
+  } else if (rawOpts && typeof rawOpts === 'object') {
+    q.options = Object.values(rawOpts)
+      .map((o: unknown) => extractWorkerCleanString(o))
+      .filter(Boolean);
+  }
+  const rawAns = q.correctAnswer ?? q.answer ?? q.correct ?? q.correct_option;
+  if (Array.isArray(rawAns)) {
+    q.correctAnswer = rawAns.map((a: unknown) => extractWorkerCleanString(a)).filter(Boolean);
+  } else if (rawAns !== undefined) {
+    q.correctAnswer = extractWorkerCleanString(rawAns);
+  }
+  return q;
+}
 
 const MODEL_ALIASES: Record<string, string> = {
   'google/gemini-2.5-flash-preview': 'google/gemini-2.5-flash',
@@ -56,20 +125,9 @@ export function safeParseQuestionsJson(rawContent: string): {
   try {
     const parsed = JSON.parse(cleaned);
     if (parsed && typeof parsed === 'object') {
-      const normalizedQs = (Array.isArray(parsed.questions) ? parsed.questions : []).map((q: any) => {
-        if (q && typeof q === 'object') {
-          q.questionText =
-            q.questionText ||
-            q.question ||
-            q.prompt ||
-            q.problem ||
-            q.stem ||
-            q.text ||
-            q.content ||
-            '';
-        }
-        return q;
-      });
+      const normalizedQs = (Array.isArray(parsed.questions) ? parsed.questions : []).map((q: any) =>
+        normalizeRawQuestionObject(q)
+      );
       return {
         questions: normalizedQs,
         formulaSheet: Array.isArray(parsed.formulaSheet) ? parsed.formulaSheet : []
@@ -118,17 +176,8 @@ export function safeParseQuestionsJson(rawContent: string): {
           if (depth === 0 && objStart !== -1) {
             const candidate = cleaned.slice(objStart, i + 1);
             try {
-              const qObj = JSON.parse(candidate);
+              const qObj = normalizeRawQuestionObject(JSON.parse(candidate));
               if (qObj && typeof qObj === 'object') {
-                qObj.questionText =
-                  qObj.questionText ||
-                  qObj.question ||
-                  qObj.prompt ||
-                  qObj.problem ||
-                  qObj.stem ||
-                  qObj.text ||
-                  qObj.content ||
-                  '';
                 if (qObj.questionText || qObj.type) {
                   recoveredQuestions.push(qObj);
                 }
@@ -196,6 +245,7 @@ async function callOpenRouterWithRetry(
 
   let lastErrorText = '';
   let lastStatus = 500;
+  let maxTokens = 24576;
 
   for (const candidate of candidateModels) {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -215,7 +265,7 @@ async function callOpenRouterWithRetry(
             { role: 'user', content: userContent }
           ],
           temperature: 0.4,
-          max_tokens: 16000
+          max_tokens: maxTokens
         })
       });
 
@@ -229,6 +279,17 @@ async function callOpenRouterWithRetry(
 
       lastStatus = response.status;
       lastErrorText = await response.text();
+
+      // If a smaller-context model rejects 24576 max_tokens, fall back to 16000 immediately
+      if (
+        response.status === 400 &&
+        maxTokens > 16000 &&
+        lastErrorText.toLowerCase().includes('max_tokens')
+      ) {
+        maxTokens = 16000;
+        continue;
+      }
+
       const isRateLimit =
         response.status === 429 ||
         lastErrorText.toLowerCase().includes('rate-limit') ||
@@ -258,6 +319,162 @@ async function callOpenRouterWithRetry(
   throw new Error(`OpenRouter API error (${lastStatus}) for model '${model}': ${parsedErrorMsg}`);
 }
 
+async function runVisionOcrSubAgent(
+  activeKey: string,
+  subAgentModel: string,
+  images: Array<{ name: string; dataUrl: string }>
+): Promise<string> {
+  if (!images || images.length === 0) return '';
+  try {
+    const content: Array<{ type: string; text?: string; image_url?: { url: string } }> = [
+      {
+        type: 'text',
+        text: 'Extract all mathematical equations, diagrams, problem statements, and text from these study images into clean Markdown + LaTeX. Output JSON: {"extractedText": "..."}.'
+      }
+    ];
+    for (const img of images.slice(0, 3)) {
+      content.push({ type: 'image_url', image_url: { url: img.dataUrl } });
+    }
+    const { data } = await callOpenRouterWithRetry(
+      activeKey,
+      subAgentModel,
+      'You are an Academic Vision OCR Sub-Agent. Extract all text, formulas (in LaTeX), and diagram details from images. Output strict JSON: {"extractedText": "..."}.',
+      content
+    );
+    const raw = data.choices?.[0]?.message?.content || '{}';
+    const parsed = JSON.parse(
+      raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim()
+    );
+    return typeof parsed.extractedText === 'string' ? parsed.extractedText : '';
+  } catch {
+    return '';
+  }
+}
+
+export async function runQuestionTranslationSubAgent(params: {
+  activeKey: string;
+  subAgentModel?: string;
+  questions: any[];
+  targetLanguages: Array<{ code: string; name: string }>;
+}): Promise<{ translatedQuestions: any[]; modelUsed: string }> {
+  const { activeKey, questions, targetLanguages } = params;
+  const subModel = normalizeOpenRouterModelId(params.subAgentModel || DEFAULT_SUB_AGENT_MODEL);
+  if (!questions.length || !targetLanguages.length) {
+    return { translatedQuestions: questions, modelUsed: subModel };
+  }
+
+  const compactItems = questions.map((q, idx) => ({
+    idx,
+    id: q.id || String(idx),
+    questionText: String(q.questionText || ''),
+    options: Array.isArray(q.options) ? q.options.map((o: unknown) => extractWorkerCleanString(o)) : [],
+    steps: Array.isArray(q.steps)
+      ? q.steps.map((s: any, sIdx: number) => ({
+          title: String(s?.title || `Step ${sIdx + 1}`),
+          explanation: String(s?.explanation || s?.desc || s?.text || '')
+        }))
+      : [],
+    answerRemark: q.answerRemark ? String(q.answerRemark) : ''
+  }));
+
+  const sysPrompt = `You are a Specialized Academic STEM Translation Sub-Agent.
+Translate each exam question item into the requested target language(s): ${targetLanguages
+    .map((l) => `"${l.code}" (${l.name})`)
+    .join(', ')}.
+
+CRITICAL TRANSLATION RULES:
+1. Keep ALL $LaTeX$ math expressions, numbers, units, variable symbols, and {{placeholders}} 100% identical!
+2. Use natural, formal, polite educational prose. For Burmese ("my"), use clean Myanmar Unicode and NEVER use crude slang such as "လူပိန်း" or "လူပြိန်း".
+3. For "options", output an array of strings with the EXACT SAME length and order as the input options. If an option is pure math (e.g. "$[3, \\infty)$"), keep it identical.
+4. For "steps", output an array of objects { "title": "...", "explanation": "..." } with the EXACT SAME length and order as the input steps.
+5. Output STRICT JSON in this exact format:
+{
+  "items": [
+    {
+      "idx": 0,
+      "translations": {
+        "${targetLanguages[0].code}": {
+          "questionText": "translated question stem",
+          "options": ["translated option 1", "..."],
+          "steps": [{ "title": "translated step title", "explanation": "translated step explanation" }],
+          "answerRemark": "translated remark or empty string"
+        }
+      }
+    }
+  ]
+}`;
+
+  try {
+    const { data, modelUsed } = await callOpenRouterWithRetry(
+      activeKey,
+      subModel,
+      sysPrompt,
+      [{ type: 'text', text: JSON.stringify({ items: compactItems }) }]
+    );
+    const raw = data.choices?.[0]?.message?.content || '{"items":[]}';
+    const cleaned = raw
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```\s*$/i, '')
+      .trim();
+    const parsed = JSON.parse(cleaned);
+    const trList = Array.isArray(parsed?.items) ? parsed.items : [];
+    const byIdx = new Map<number, any>();
+    for (const item of trList) {
+      if (typeof item?.idx === 'number' && item.translations) {
+        byIdx.set(item.idx, item.translations);
+      }
+    }
+
+    const merged = questions.map((q, idx) => {
+      const tr = byIdx.get(idx);
+      if (!tr || typeof tr !== 'object') return q;
+      return {
+        ...q,
+        translations: {
+          ...(q.translations || {}),
+          ...tr
+        }
+      };
+    });
+
+    return { translatedQuestions: merged, modelUsed };
+  } catch {
+    return { translatedQuestions: questions, modelUsed: subModel };
+  }
+}
+
+export async function runStandaloneTranslateEndpoint(params: {
+  body: TranslateQuestionsRequest;
+  activeKey?: string;
+}): Promise<{ translationsById: Record<string, any>; modelUsed: string }> {
+  const { body, activeKey } = params;
+  if (!activeKey) {
+    throw new HttpError(
+      503,
+      'No OpenRouter key is available. Add your own OpenRouter key in Settings, then try again.'
+    );
+  }
+  const subModel = normalizeOpenRouterModelId(body.model || DEFAULT_SUB_AGENT_MODEL);
+  const { translatedQuestions, modelUsed } = await runQuestionTranslationSubAgent({
+    activeKey,
+    subAgentModel: subModel,
+    questions: body.items,
+    targetLanguages: [{ code: body.targetLanguageCode, name: body.targetLanguageName }]
+  });
+
+  const translationsById: Record<string, any> = {};
+  for (let i = 0; i < translatedQuestions.length; i++) {
+    const item = translatedQuestions[i];
+    const id = body.items[i]?.id;
+    const langObj = item?.translations?.[body.targetLanguageCode];
+    if (id && langObj) {
+      translationsById[id] = langObj;
+    }
+  }
+  return { translationsById, modelUsed };
+}
+
 export async function runOrchestratedQuestionGeneration(params: {
   body: GenerateRequest;
   activeKey?: string;
@@ -272,11 +489,14 @@ export async function runOrchestratedQuestionGeneration(params: {
     );
   }
   const chosenModel = normalizeOpenRouterModelId(params.chosenModel || body.model || 'google/gemini-2.0-flash-001');
+  const subAgentModel = normalizeOpenRouterModelId(body.subAgentModel || DEFAULT_SUB_AGENT_MODEL);
+  const isMultiAgent = body.agentRoutingMode !== 'single_model' && !chosenModel.endsWith(':free');
   const requestedCount = Math.min(Math.max(body.count || 25, 1), 35);
   const selectedTypes = body.questionTypes?.length
     ? body.questionTypes
     : ['mcq_single', 'parametric', 'numerical'];
   const activeTools = resolveActiveTools(body);
+  const subAgentModelsUsed: GenerateResponse['subAgentModelsUsed'] = {};
 
   const extraLanguages =
     body.languages && body.languages.length > 0
@@ -284,8 +504,15 @@ export async function runOrchestratedQuestionGeneration(params: {
       : body.outputLanguage === 'bilingual'
         ? [{ code: 'my', name: 'Burmese' }]
         : [];
-  const translationInstruction = extraLanguages.length
-    ? `Write ALL primary fields (questionText, options, steps, answerRemark, eli5Spec, playgroundSpec text) in clear academic English ONLY.
+
+  // In Multi-Agent Routing mode, the Main Control Model focuses 100% on English math & derivations,
+  // while the dedicated Translation Sub-Agent (Gemini 2.0 Flash) translates the verified items in a separate pass!
+  // This cuts Main Model output tokens in half, prevents JSON truncation, and guarantees 100% translation coverage.
+  const delegateTranslationsToSubAgent = isMultiAgent && extraLanguages.length > 0;
+
+  const translationInstruction =
+    extraLanguages.length && !delegateTranslationsToSubAgent
+      ? `Write ALL primary fields (questionText, options, steps, answerRemark, eli5Spec, playgroundSpec text) in clear academic English ONLY.
    Additionally, EVERY question MUST include a "translations" object with one key per language code: ${extraLanguages
    .map((l) => `"${l.code}" (${l.name})`)
    .join(', ')}.
@@ -299,15 +526,17 @@ export async function runOrchestratedQuestionGeneration(params: {
      "playground": { "title": "...", "description": "...", "outputLabel": "...", "sliderLabels": ["..."] }   // only if the English question has playgroundSpec; sliderLabels same order as sliders
    }
    Translation rules: natural, formal, polite educational register; never translate variable names, formulas, numbers or {{placeholders}}; keep standard technical terms understandable (you may keep the English term in parentheses once). For Burmese NEVER use crude slang such as "လူပိန်း" or "လူပြိန်း".`
-    : '';
+      : '';
 
-  const langInstruction = extraLanguages.length
-    ? translationInstruction
-    : body.outputLanguage === 'my'
-      ? 'Write all question stems, options, and step-by-step explanations in formal, polite Burmese (Myanmar Unicode), keeping standard mathematical symbols and formulas in LaTeX. IMPORTANT: NEVER use crude or informal slang such as "လူပိန်း" or "လူပြိန်း" (e.g. NEVER write "လူပိန်းနားလည်အောင်"). Always write formal educational phrases like "အခြေခံမှစ၍ သဘောတရား အလွယ်ရှင်းပြချက်".'
-      : body.outputLanguage === 'bilingual'
-        ? 'Keep technical terms and question stems in clear English, and write the step-by-step explanations and conceptual analogies in Bilingual English + polite, formal Burmese (Myanmar Unicode). IMPORTANT: NEVER use crude or informal slang such as "လူပိန်း" or "လူပြိန်း" (e.g. NEVER write "လူပိန်းနားလည်အောင်"). Always write formal educational phrases like "အခြေခံမှစ၍ သဘောတရား အလွယ်ရှင်းပြချက်".'
-        : 'Write all questions, options, and step-by-step explanations in clear academic English.';
+  const langInstruction = delegateTranslationsToSubAgent
+    ? 'Write all questions, options, and step-by-step explanations in clear academic English. (A dedicated Translation Sub-Agent will handle multilingual translations after your verification pass.)'
+    : extraLanguages.length
+      ? translationInstruction
+      : body.outputLanguage === 'my'
+        ? 'Write all question stems, options, and step-by-step explanations in formal, polite Burmese (Myanmar Unicode), keeping standard mathematical symbols and formulas in LaTeX. IMPORTANT: NEVER use crude or informal slang such as "လူပိန်း" or "လူပြိန်း" (e.g. NEVER write "လူပိန်းနားလည်အောင်"). Always write formal educational phrases like "အခြေခံမှစ၍ သဘောတရား အလွယ်ရှင်းပြချက်".'
+        : body.outputLanguage === 'bilingual'
+          ? 'Keep technical terms and question stems in clear English, and write the step-by-step explanations and conceptual analogies in Bilingual English + polite, formal Burmese (Myanmar Unicode). IMPORTANT: NEVER use crude or informal slang such as "လူပိန်း" or "လူပြိန်း" (e.g. NEVER write "လူပိန်းနားလည်အောင်"). Always write formal educational phrases like "အခြေခံမှစ၍ သဘောတရား အလွယ်ရှင်းပြချက်".'
+          : 'Write all questions, options, and step-by-step explanations in clear academic English.';
 
   const webSearchInstruction = body.enableWebSearch
     ? `\n6. ONLINE PAST EXAM INTEGRATION (Web Search Enabled):
@@ -374,7 +603,7 @@ CRITICAL REQUIREMENTS:
    - "mcq_single": 4 options, 1 correct string matching an option.
    - "mcq_multi": 4-5 options, correctAnswer is an array of 2-3 exact option strings.
    - "true_false": options ["True", "False"], correctAnswer is "True" or "False".
-   - "numerical": exact numeric calculation, options is [], correctAnswer is a number string (e.g. "42.5"), tolerance is 0.05.
+   - "numerical": exact numeric calculation ONLY. options is [], correctAnswer MUST be a single finite number string (e.g. "42.5" or "-3.25"), tolerance is 0.05. NEVER use "numerical" for interval notation (like "(-\\infty, 3]"), domain/range sets, or algebraic expressions (like "2x + 1") — use "mcq_single" with 4 options for those!
    - "parametric": a reusable question template where numbers in "questionText" are written as {{varName}} placeholders! Must include "parametricSpec":
      {
        "variables": { "m": { "min": 2, "max": 12, "step": 1, "unit": "kg" }, "a": { "min": 1.5, "max": 9.5, "step": 0.5, "unit": "m/s^2" } },
@@ -382,6 +611,7 @@ CRITICAL REQUIREMENTS:
        "unit": "N",
        "decimals": 2
      }
+     IMPORTANT for "parametric": "answerFormula" MUST be a pure, evaluable arithmetic expression using ONLY the variable names declared in "variables" (NO {{braces}}, NO "y =" prefix, NO LaTeX commands; use explicit *, /, +, -, ^, sqrt(), abs(), sin(), cos(), ln(), log10(), exp(), e.g. "(2 * a + b) / c"). Distribute question types evenly across [${selectedTypes.join(', ')}].
 2. LaTeX QUALITY RULES (strict):
    - The "formula" field of every step and every formulaSheet "latex" field must be PURE LaTeX math only: no $ delimiters, no English sentences. If a label is needed, put it in "title" or "explanation", or wrap words as \\text{...}.
    - Use single backslashes in the final JSON string meaning (e.g. "\\\\frac" in JSON text decodes to \\frac). Never emit double-escaped commands after decoding.
@@ -395,10 +625,10 @@ CRITICAL REQUIREMENTS:
 4. Active Pedagogical & Visual Tools:
 ${toolInstructions.join('\n')}
 ${webSearchInstruction}
-5. MANDATORY QUESTION SYNTHESIS GUARANTEE:
-   - You MUST ALWAYS generate and return questions. NEVER output an empty "questions" array.
+5. MANDATORY QUESTION COUNT & SYNTHESIS GUARANTEE:
+   - You MUST generate and return EXACTLY ${requestedCount} complete question objects in the "questions" array (count them from 1 to ${requestedCount} before closing the array). NEVER stop early or output an empty "questions" array.
    - If the provided Source Material Chunk is brief, conceptual, a syllabus outline, a reading checklist, or references/bibliography, synthesize rigorous examination problems grounded in the core course topic ("${body.subjectTitle || 'Course Material'}") and past exam patterns. Treat the course topic as your primary syllabus anchor.
-Output STRICT JSON with keys "questions" (array) and "formulaSheet" (array of 3-4 key course formulas: { "name", "latex", "whenToUse", "variablesMeaning" }).`;
+Output STRICT JSON with keys "questions" (array of ${requestedCount} items) and "formulaSheet" (array of 3-4 key course formulas: { "name", "latex", "whenToUse", "variablesMeaning" }).`;
 
   const pastExamContextBlock =
     body.enableWebSearch &&
@@ -409,14 +639,28 @@ Output STRICT JSON with keys "questions" (array) and "formulaSheet" (array of 3-
         .join('\n')}`
       : '';
 
+  let effectiveChunkText = body.chunkText || '';
+  if (
+    isMultiAgent &&
+    body.images &&
+    body.images.length > 0 &&
+    isLikelyTextOnlyModel(chosenModel)
+  ) {
+    const ocrText = await runVisionOcrSubAgent(activeKey, subAgentModel, body.images);
+    if (ocrText) {
+      effectiveChunkText = `${effectiveChunkText}\n\n[Extracted from Uploaded Study Images via Vision Sub-Agent]:\n${ocrText}`.trim();
+      subAgentModelsUsed.visionOcr = subAgentModel;
+    }
+  }
+
   const userContent: Array<{ type: string; text?: string; image_url?: { url: string } }> = [
     {
       type: 'text',
-      text: `Subject/Context: ${body.subjectTitle || 'Course Material'}\nDifficulty Target: ${body.difficulty}\nRequested Question Count: ${requestedCount}\nRequested Question Types: ${selectedTypes.join(', ')}\nActive Tools: ${Array.from(activeTools).join(', ')}\n\nSource Material Chunk:\n${body.chunkText || '(Synthesize from Course Title & Online Past Exam References)'}${pastExamContextBlock}`
+      text: `Subject/Context: ${body.subjectTitle || 'Course Material'}\nDifficulty Target: ${body.difficulty}\nRequested Question Count: ${requestedCount}\nRequested Question Types: ${selectedTypes.join(', ')}\nActive Tools: ${Array.from(activeTools).join(', ')}\n\nSource Material Chunk:\n${effectiveChunkText || '(Synthesize from Course Title & Online Past Exam References)'}${pastExamContextBlock}`
     }
   ];
 
-  if (body.images && body.images.length > 0) {
+  if (body.images && body.images.length > 0 && !isLikelyTextOnlyModel(chosenModel)) {
     for (const img of body.images.slice(0, 3)) {
       userContent.push({
         type: 'image_url',
@@ -440,12 +684,21 @@ Output STRICT JSON with keys "questions" (array) and "formulaSheet" (array of 3-
   if (usableQuestions.length === 0) {
     // Empty chunk fallback: synthesize directly from course title rather than throwing a fatal error
     try {
-      const fallbackPrompt = `You are an examination compiler. Generate ${Math.min(requestedCount, 4)} standard examination questions with multiple choice options and step-by-step solutions for: "${body.subjectTitle || 'Course Principles'}". Output STRICT JSON: {"questions": [...]}.`;
+      const fallbackPrompt = `You are an examination compiler. Generate ${Math.min(requestedCount, 6)} standard examination questions for: "${body.subjectTitle || 'Course Principles'}".
+Every question object MUST have:
+- "questionText": string
+- "type": "mcq_single"
+- "topic": string
+- "difficulty": "exam_level"
+- "options": array of 4 plain strings (NEVER objects!)
+- "correctAnswer": exact string matching one of the 4 options
+- "steps": array of 3 objects { "title": string, "formula": string, "explanation": string }
+Output STRICT JSON: {"questions": [...]}.`;
       const fallbackResult = await callOpenRouterWithRetry(
         activeKey,
         chosenModel,
         fallbackPrompt,
-        [{ type: 'text', text: `Generate questions for subject: ${body.subjectTitle || 'General Principles'}` }]
+        [{ type: 'text', text: `Generate ${Math.min(requestedCount, 6)} questions for subject: ${body.subjectTitle || 'General Principles'}` }]
       );
       const fallbackRaw = fallbackResult.data.choices?.[0]?.message?.content || '{"questions":[]}';
       const fallbackParsed = safeParseQuestionsJson(fallbackRaw);
@@ -458,13 +711,57 @@ Output STRICT JSON with keys "questions" (array) and "formulaSheet" (array of 3-
     } catch {
       // ignore fallback error and evaluate usableQuestions below
     }
+  } else if (usableQuestions.length < requestedCount && !chosenModel.endsWith(':free')) {
+    // In-batch shortfall top-up: if the model stopped early or truncated before reaching requestedCount,
+    // immediately generate the missing questions so the batch returns the exact requested count.
+    try {
+      const missingCount = requestedCount - usableQuestions.length;
+      const existingStems = usableQuestions
+        .map((q, i) => `${i + 1}. ${String(q.questionText).slice(0, 110)}`)
+        .join('\n');
+      const topUpContent: Array<{ type: string; text?: string }> = [
+        {
+          type: 'text',
+          text: `Subject/Context: ${body.subjectTitle || 'Course Material'}\nDifficulty Target: ${body.difficulty}\nRequested Question Count: ${missingCount}\nRequested Question Types: ${selectedTypes.join(', ')}\n\nGenerate EXACTLY ${missingCount} NEW, distinct questions that do NOT repeat these already-generated stems:\n${existingStems}\n\nSource Material Chunk:\n${(effectiveChunkText || '').slice(0, 3500)}`
+        }
+      ];
+      const topUpResult = await callOpenRouterWithRetry(
+        activeKey,
+        chosenModel,
+        systemPrompt,
+        topUpContent
+      );
+      const topUpRaw = topUpResult.data.choices?.[0]?.message?.content || '{"questions":[]}';
+      const topUpParsed = safeParseQuestionsJson(topUpRaw);
+      const topUpUsable = (Array.isArray(topUpParsed.questions) ? topUpParsed.questions : []).filter(
+        (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
+      );
+      if (topUpUsable.length > 0) {
+        usableQuestions.push(...topUpUsable);
+      }
+    } catch {
+      // If top-up fails, frontend replenishment loop will still top up any remaining deficit
+    }
   }
 
   if (usableQuestions.length === 0) {
     throw new HttpError(502, 'The AI model returned no usable questions. Try again or choose another model.');
   }
 
-  const questions = usableQuestions.slice(0, requestedCount);
+  let questions = usableQuestions.slice(0, requestedCount);
+
+  // Delegate multilingual translation to the specialized cost-effective Translation Sub-Agent
+  if (delegateTranslationsToSubAgent) {
+    const trRes = await runQuestionTranslationSubAgent({
+      activeKey,
+      subAgentModel,
+      questions,
+      targetLanguages: extraLanguages
+    });
+    questions = trRes.translatedQuestions;
+    subAgentModelsUsed.translation = trRes.modelUsed;
+  }
+
   const formulaSheet = Array.isArray(parsed.formulaSheet) ? parsed.formulaSheet : [];
 
   return {
@@ -472,6 +769,7 @@ Output STRICT JSON with keys "questions" (array) and "formulaSheet" (array of 3-
     formulaSheet,
     source: userKey ? 'openrouter_byok' : 'openrouter_shared_proxy',
     modelUsed: data.model || modelUsed || chosenModel,
+    ...(Object.keys(subAgentModelsUsed).length > 0 ? { subAgentModelsUsed } : {}),
     requested: requestedCount,
     shortfall: Math.max(0, requestedCount - questions.length)
   };

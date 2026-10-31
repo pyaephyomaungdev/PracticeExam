@@ -45,6 +45,16 @@ describe('answerMatching engine', () => {
       expect(parseNumericAnswer('3/4 kg')).toBe(0.75);
     });
 
+    it('parses LaTeX math delimiters, equation prefixes, and LaTeX fractions', () => {
+      expect(parseNumericAnswer('$42.5$')).toBe(42.5);
+      expect(parseNumericAnswer('$$-12$$')).toBe(-12);
+      expect(parseNumericAnswer('x = 15')).toBe(15);
+      expect(parseNumericAnswer('f(2) = -4.5')).toBe(-4.5);
+      expect(parseNumericAnswer('\\frac{3}{4}')).toBe(0.75);
+      expect(parseNumericAnswer('$-\\frac{7}{2}$')).toBe(-3.5);
+      expect(parseNumericAnswer('\\sqrt{16}')).toBe(4);
+    });
+
     it('parses scientific notation in various standard and superscript formats', () => {
       expect(parseNumericAnswer('1.5e-3')).toBe(0.0015);
       expect(parseNumericAnswer('2.4E4')).toBe(24000);

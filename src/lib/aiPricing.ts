@@ -11,6 +11,7 @@ export interface ModelPricingInfo {
 }
 
 export const DEFAULT_MODEL_ID = 'google/gemini-2.5-flash';
+export const DEFAULT_SUB_AGENT_MODEL_ID = 'google/gemini-2.0-flash-001';
 
 // Bare minimum fallback ONLY used if user is completely offline before network response
 export const FALLBACK_MODELS: ModelPricingInfo[] = [
@@ -203,6 +204,8 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
 
 export interface TokenCostEstimate {
   model: ModelPricingInfo;
+  subAgentModel: ModelPricingInfo;
+  agentRoutingMode: 'multi_agent' | 'single_model';
   batchCount: number;
   sourceTokens: number;
   webSearchTokens: number;
@@ -212,6 +215,9 @@ export interface TokenCostEstimate {
   inputCostUsd: number;
   outputCostUsd: number;
   totalCostUsd: number;
+  singleModelCostUsd: number;
+  savedUsd: number;
+  savingsPercent: number;
 }
 
 export function resolveModelInfo(
@@ -239,10 +245,19 @@ export function estimateBankCompilationCost(params: {
   imageCount: number;
   targetQuestionCount: number;
   modelId: string;
+  subAgentModelId?: string;
+  agentRoutingMode?: 'multi_agent' | 'single_model';
+  hasTranslations?: boolean;
   enableWebSearch?: boolean;
   catalog?: ModelPricingInfo[];
 }): TokenCostEstimate {
   const model = resolveModelInfo(params.modelId, params.catalog);
+  const subAgentModel = resolveModelInfo(
+    params.subAgentModelId || DEFAULT_SUB_AGENT_MODEL_ID,
+    params.catalog
+  );
+  const agentRoutingMode = params.agentRoutingMode || 'multi_agent';
+  const hasTranslations = params.hasTranslations !== false;
 
   const safeQuestions = Math.max(1, params.targetQuestionCount || 20);
   const batchCount = Math.max(1, Math.ceil(safeQuestions / 10));
@@ -263,19 +278,79 @@ export function estimateBankCompilationCost(params: {
   const webSearchOutputTokens = params.enableWebSearch ? 500 : 0;
   const webSearchTokens = webSearchInputTokens + webSearchOutputTokens;
 
-  // Input tokens = chunk source tokens + system prompt per batch + web research context
-  const inputTokens = sourceTokens + batchCount * systemPromptTokensPerBatch + webSearchInputTokens;
+  // Core English question + derivation output tokens vs Translation tokens
+  const coreOutputTokens = safeQuestions * 120;
+  const translationOutputTokens = hasTranslations ? safeQuestions * 95 : 0;
+  const translationInputTokens = hasTranslations ? safeQuestions * 90 : 0;
 
-  // Output tokens: ~180 tokens per question + research digest
-  const outputTokens = safeQuestions * 180 + webSearchOutputTokens;
+  // Single-model baseline (everything runs on the main model)
+  const singleInputTokens =
+    sourceTokens + batchCount * systemPromptTokensPerBatch + webSearchInputTokens;
+  const singleOutputTokens =
+    coreOutputTokens + translationOutputTokens + webSearchOutputTokens;
+  const singleModelCostUsd =
+    (singleInputTokens / 1_000_000) * model.inputPer1M +
+    (singleOutputTokens / 1_000_000) * model.outputPer1M;
+
+  if (agentRoutingMode === 'single_model' || model.id.endsWith(':free')) {
+    const inputCostUsd = (singleInputTokens / 1_000_000) * model.inputPer1M;
+    const outputCostUsd = (singleOutputTokens / 1_000_000) * model.outputPer1M;
+    const totalCostUsd = inputCostUsd + outputCostUsd;
+    return {
+      model,
+      subAgentModel,
+      agentRoutingMode,
+      batchCount,
+      sourceTokens,
+      webSearchTokens,
+      inputTokens: singleInputTokens,
+      outputTokens: singleOutputTokens,
+      totalTokens: singleInputTokens + singleOutputTokens,
+      inputCostUsd,
+      outputCostUsd,
+      totalCostUsd,
+      singleModelCostUsd,
+      savedUsd: 0,
+      savingsPercent: 0
+    };
+  }
+
+  // Multi-Agent Routing:
+  // - Main Controller handles core question synthesis & derivations
+  // - Sub-Agent (Gemini 2.0 Flash) handles Web Research Digest, Translation, & Vision OCR
+  const mainInputTokens =
+    rawTextTokens +
+    (model.supportsVision ? imageTokens : 0) +
+    batchCount * systemPromptTokensPerBatch +
+    (params.enableWebSearch ? batchCount * 250 : 0);
+  const mainOutputTokens = coreOutputTokens;
+
+  const subInputTokens =
+    (params.enableWebSearch ? 1200 : 0) +
+    (!model.supportsVision ? imageTokens : 0) +
+    translationInputTokens;
+  const subOutputTokens = webSearchOutputTokens + translationOutputTokens;
+
+  const inputTokens = mainInputTokens + subInputTokens;
+  const outputTokens = mainOutputTokens + subOutputTokens;
   const totalTokens = inputTokens + outputTokens;
 
-  const inputCostUsd = (inputTokens / 1_000_000) * model.inputPer1M;
-  const outputCostUsd = (outputTokens / 1_000_000) * model.outputPer1M;
+  const inputCostUsd =
+    (mainInputTokens / 1_000_000) * model.inputPer1M +
+    (subInputTokens / 1_000_000) * subAgentModel.inputPer1M;
+  const outputCostUsd =
+    (mainOutputTokens / 1_000_000) * model.outputPer1M +
+    (subOutputTokens / 1_000_000) * subAgentModel.outputPer1M;
   const totalCostUsd = inputCostUsd + outputCostUsd;
+
+  const savedUsd = Math.max(0, singleModelCostUsd - totalCostUsd);
+  const savingsPercent =
+    singleModelCostUsd > 0 ? Math.max(0, Math.round((savedUsd / singleModelCostUsd) * 100)) : 0;
 
   return {
     model,
+    subAgentModel,
+    agentRoutingMode,
     batchCount,
     sourceTokens,
     webSearchTokens,
@@ -284,6 +359,9 @@ export function estimateBankCompilationCost(params: {
     totalTokens,
     inputCostUsd,
     outputCostUsd,
-    totalCostUsd
+    totalCostUsd,
+    singleModelCostUsd,
+    savedUsd,
+    savingsPercent
   };
 }

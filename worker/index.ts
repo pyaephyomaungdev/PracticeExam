@@ -9,7 +9,8 @@ import { runWebSearchPastExamsTool } from './tools/webSearchTool';
 import { runUrlWebpageReaderTool } from './tools/urlWebpageReaderTool';
 import {
   normalizeOpenRouterModelId,
-  runOrchestratedQuestionGeneration
+  runOrchestratedQuestionGeneration,
+  runStandaloneTranslateEndpoint
 } from './tools/orchestrator';
 import {
   checkRateLimit,
@@ -24,6 +25,7 @@ import {
   sanitizeGenerateRequest,
   sanitizeModelId,
   sanitizeResearchRequest,
+  sanitizeTranslateRequest,
   type RateLimiterBinding
 } from './tools/guards';
 
@@ -289,6 +291,32 @@ app.post('/api/generate-questions', async (c) => {
     return c.json(result);
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Unexpected compiler error', 500);
+    return c.json({ error }, status);
+  }
+});
+
+// Tool 9: Dedicated Multilingual Translation Sub-Agent (for on-demand bank/exam localization)
+app.post('/api/translate-questions', async (c) => {
+  try {
+    const body = sanitizeTranslateRequest(await readJsonBody<unknown>(c, MAX_SMALL_BODY_BYTES));
+    const userKey = c.req.header('X-OpenRouter-Key')?.trim();
+    const sharedKey = c.env?.OPENROUTER_API_KEY?.trim();
+    const activeKey = userKey || sharedKey;
+
+    const limited = await checkRateLimit(c, 'translate-questions', {
+      max: 60,
+      windowMs: HOUR_MS,
+      shared: !userKey && Boolean(sharedKey)
+    });
+    if (limited) return limited;
+
+    const result = await runStandaloneTranslateEndpoint({
+      body,
+      activeKey
+    });
+    return c.json(result);
+  } catch (err: unknown) {
+    const { error, status } = failure(err, 'Translation sub-agent failed', 500);
     return c.json({ error }, status);
   }
 });

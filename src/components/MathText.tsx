@@ -2,6 +2,7 @@ import React from 'react';
 import katex from 'katex';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { pickLang, useDisplayLang } from '../lib/lang';
+import { fixDoubleEscapes, normalizeInlineMath, sanitizeFormula } from '../lib/mathSanitize';
 
 interface MathTextProps {
   text: string;
@@ -11,12 +12,13 @@ interface MathTextProps {
 
 export const MathText: React.FC<MathTextProps> = ({ text: rawText, className = '', block = false }) => {
   const lang = useDisplayLang();
-  const text = block ? rawText : pickLang(rawText, lang);
+  const normalizedRaw = block ? fixDoubleEscapes(String(rawText ?? '')) : normalizeInlineMath(String(rawText ?? ''));
+  const text = block ? normalizedRaw : pickLang(normalizedRaw, lang);
   if (!text) return null;
 
   if (block) {
     try {
-      const html = katex.renderToString(text, {
+      const html = katex.renderToString(sanitizeFormula(text) || text, {
         displayMode: true,
         throwOnError: false
       });
@@ -37,7 +39,7 @@ export const MathText: React.FC<MathTextProps> = ({ text: rawText, className = '
     <span className={className}>
       {tokens.map((part, idx) => {
         if (part.startsWith('$$') && part.endsWith('$$') && part.length > 4) {
-          const expr = part.slice(2, -2);
+          const expr = fixDoubleEscapes(part.slice(2, -2));
           try {
             const html = katex.renderToString(expr, {
               displayMode: true,
@@ -55,7 +57,7 @@ export const MathText: React.FC<MathTextProps> = ({ text: rawText, className = '
           }
         }
         if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
-          const expr = part.slice(1, -1);
+          const expr = fixDoubleEscapes(part.slice(1, -1));
           try {
             const html = katex.renderToString(expr, {
               displayMode: false,

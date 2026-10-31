@@ -1,4 +1,12 @@
-import type { GenerateRequest, ResearchPastExamsRequest, ToolId, WebSearchSource } from './types';
+import type {
+  AgentRoutingMode,
+  GenerateRequest,
+  ResearchPastExamsRequest,
+  ToolId,
+  TranslateQuestionInputItem,
+  TranslateQuestionsRequest,
+  WebSearchSource
+} from './types';
 
 /* -------------------------------------------------------------------------- */
 /* Errors                                                                     */
@@ -358,6 +366,12 @@ export function sanitizeGenerateRequest(raw: unknown): GenerateRequest {
     ? Array.from(new Set(b.enabledTools.filter((t): t is ToolId => TOOL_IDS.includes(t as ToolId))))
     : undefined;
 
+  const agentRoutingMode: AgentRoutingMode | undefined =
+    b.agentRoutingMode === 'multi_agent' || b.agentRoutingMode === 'single_model'
+      ? b.agentRoutingMode
+      : undefined;
+  const subAgentModel = sanitizeModelId(b.subAgentModel) || undefined;
+
   return {
     chunkText,
     images: sanitizeImages(b.images),
@@ -368,11 +382,58 @@ export function sanitizeGenerateRequest(raw: unknown): GenerateRequest {
     languages: sanitizeLanguages(b.languages),
     subjectTitle,
     model: sanitizeModelId(b.model) || undefined,
+    ...(agentRoutingMode ? { agentRoutingMode } : {}),
+    ...(subAgentModel ? { subAgentModel } : {}),
     enableWebSearch: b.enableWebSearch === true,
     pastExamBlendRatio,
     pastExamDigest,
     pastExamSources: sanitizeSources(b.pastExamSources),
     enabledTools
+  };
+}
+
+export function sanitizeTranslateRequest(raw: unknown): TranslateQuestionsRequest {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new HttpError(400, 'Request body must be a JSON object.');
+  }
+  const b = raw as Record<string, unknown>;
+  const targetLanguageCode = optionalString(b.targetLanguageCode, 'targetLanguageCode', 16) || 'my';
+  const targetLanguageName = optionalString(b.targetLanguageName, 'targetLanguageName', 60) || 'Burmese';
+  const rawItems = Array.isArray(b.items) ? b.items.slice(0, 20) : [];
+  const items: TranslateQuestionInputItem[] = [];
+
+  for (const rawItem of rawItems) {
+    if (!rawItem || typeof rawItem !== 'object') continue;
+    const it = rawItem as Record<string, unknown>;
+    const id = optionalString(it.id, 'id', 120);
+    const questionText = optionalString(it.questionText, 'questionText', 4000);
+    if (!id || !questionText) continue;
+    const options = Array.isArray(it.options)
+      ? it.options
+          .filter((o): o is string => typeof o === 'string')
+          .slice(0, 8)
+          .map((o) => o.slice(0, 600))
+      : undefined;
+    const steps = Array.isArray(it.steps)
+      ? it.steps.slice(0, 10).map((s: any, idx: number) => ({
+          title: typeof s?.title === 'string' ? s.title.slice(0, 250) : `Step ${idx + 1}`,
+          explanation: typeof s?.explanation === 'string' ? s.explanation.slice(0, 2000) : ''
+        }))
+      : undefined;
+    items.push({
+      id,
+      questionText,
+      options,
+      steps,
+      answerRemark: typeof it.answerRemark === 'string' ? it.answerRemark.slice(0, 500) : undefined
+    });
+  }
+
+  return {
+    items,
+    targetLanguageCode,
+    targetLanguageName,
+    model: sanitizeModelId(b.model) || undefined
   };
 }
 

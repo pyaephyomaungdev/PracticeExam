@@ -93,6 +93,66 @@ export type LocalizedItem = InstantiatedExamItem & {
 
 /** Returns a display copy of the item in the requested language (falls back to English per field). */
 export function localizeItem(item: InstantiatedExamItem, lang: DisplayLang): LocalizedItem {
+  if (!item || lang === 'en') return item;
+
+  if (lang === 'both') {
+    const trMap = item.renderedTranslations || {};
+    const primaryLang = trMap.my ? 'my' : Object.keys(trMap)[0];
+    const tr = primaryLang ? trMap[primaryLang] : undefined;
+    if (!tr) return item;
+
+    const combineText = (en?: string, translated?: string, sep = '\n\n') => {
+      if (!en) return translated || '';
+      if (!translated || translated.trim() === en.trim()) return en;
+      return `${en}${sep}${translated}`;
+    };
+
+    const combinedOptionLabels: Record<string, string> = {};
+    if (tr.optionLabels) {
+      for (const [opt, translatedOpt] of Object.entries(tr.optionLabels)) {
+        combinedOptionLabels[opt] =
+          translatedOpt && translatedOpt.trim() !== opt.trim()
+            ? `${opt} — ${translatedOpt}`
+            : opt;
+      }
+    }
+
+    const combinedSteps =
+      tr.steps && tr.steps.length > 0
+        ? item.renderedSteps.map((enStep, idx) => {
+            const trStep = tr.steps?.[idx];
+            if (!trStep) return enStep;
+            return {
+              title:
+                trStep.title && trStep.title.trim() !== enStep.title.trim()
+                  ? `${enStep.title} • ${trStep.title}`
+                  : enStep.title,
+              formula: enStep.formula,
+              explanation: combineText(enStep.explanation, trStep.explanation, '\n\n')
+            };
+          })
+        : item.renderedSteps;
+
+    const combinedEli5: Eli5IntuitionSpec | undefined =
+      item.eli5Spec && tr.eli5Spec
+        ? {
+            analogyTitle: combineText(item.eli5Spec.analogyTitle, tr.eli5Spec.analogyTitle, ' • '),
+            analogyBody: combineText(item.eli5Spec.analogyBody, tr.eli5Spec.analogyBody, '\n\n'),
+            mentalModel: combineText(item.eli5Spec.mentalModel, tr.eli5Spec.mentalModel, '\n'),
+            commonTrap: combineText(item.eli5Spec.commonTrap, tr.eli5Spec.commonTrap, '\n\n')
+          }
+        : item.eli5Spec;
+
+    return {
+      ...item,
+      renderedQuestionText: combineText(item.renderedQuestionText, tr.questionText, '\n\n'),
+      renderedSteps: combinedSteps,
+      answerRemark: combineText(item.answerRemark, tr.answerRemark, ' • ') || undefined,
+      eli5Spec: combinedEli5,
+      optionLabels: Object.keys(combinedOptionLabels).length > 0 ? combinedOptionLabels : undefined
+    };
+  }
+
   const tr = item.renderedTranslations?.[lang];
   if (!tr) return item;
 

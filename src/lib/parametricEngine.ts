@@ -16,7 +16,7 @@ import {
   gradeTrueFalseAnswer,
   resolveCorrectAnswerToOption
 } from './answerMatching';
-import { isQuestionHealthy } from './questionQuality';
+import { isQuestionHealthy, normalizeQuestionRecord } from './questionQuality';
 
 /**
  * Safely evaluates a mathematical formula using the sandboxed expression evaluator.
@@ -140,7 +140,7 @@ export function normalizeSolutionSteps(
  * Builds display-ready translations for an instantiated item. Parametric items substitute the same
  * mutated variables into every language so numbers always stay consistent.
  */
-function buildRenderedTranslations(
+export function buildRenderedTranslations(
   q: QuestionRecord,
   englishSteps: SolutionStep[],
   interp?: Record<string, number | string>
@@ -192,7 +192,8 @@ function buildRenderedTranslations(
  * Instantiates a QuestionRecord into an active exam item, mutating any parametric variables,
  * recomputing the exact answer & step-by-step derivations, and shuffling MCQ options.
  */
-export function instantiateQuestionItem(q: QuestionRecord): InstantiatedExamItem {
+export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamItem {
+  const q = normalizeQuestionRecord(rawQ, rawQ.bankId);
   if (q.type === 'parametric' && q.parametricSpec) {
     const spec = q.parametricSpec;
     const mutatedVars: Record<string, number> = {};

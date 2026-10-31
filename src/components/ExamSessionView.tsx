@@ -20,16 +20,21 @@ import {
 } from 'lucide-react';
 import {
   db,
+  getDecryptedOpenRouterApiKey,
   type ExamSessionRecord,
   type FormulaSheetItem,
   type InstantiatedExamItem
 } from '../db/database';
 import {
+  buildRenderedTranslations,
   gradeExamItem,
   instantiateQuestionItem,
   interpolateTemplate,
   normalizeSolutionSteps
 } from '../lib/parametricEngine';
+import { normalizeQuestionRecord } from '../lib/questionQuality';
+import { languageInfo } from '../lib/languages';
+import { safeFetchJson } from '../lib/utils';
 import { loadExampleBank } from '../lib/seedBanks';
 import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { MathText } from './MathText';
@@ -190,16 +195,61 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         db.questions.where('bankId').equals(session.bankId).toArray()
       ]);
       const qMap = new Map(bankQuestions.map((q) => [q.id, q]));
+      const repairedDbQuestions: typeof bankQuestions = [];
 
       setItems((prev) =>
         prev.map((it) => {
-          const q = qMap.get(it.questionId);
-          if (!q) return it;
+          const rawQ = qMap.get(it.questionId);
+          // Even if rawQ is missing, normalize the item itself to repair any [object Object] corruption
+          const normQ = rawQ
+            ? normalizeQuestionRecord(rawQ, session.bankId)
+            : normalizeQuestionRecord(
+                {
+                  id: it.questionId,
+                  bankId: session.bankId,
+                  serialCode: it.serialCode,
+                  type: it.type,
+                  topic: it.topic,
+                  difficulty: it.difficulty,
+                  questionText: it.renderedQuestionText,
+                  options: it.shuffledOptions,
+                  correctAnswer: it.resolvedCorrectAnswer,
+                  steps: it.renderedSteps
+                },
+                session.bankId
+              );
+
+          if (
+            rawQ &&
+            (JSON.stringify(normQ.options) !== JSON.stringify(rawQ.options) ||
+              normQ.correctAnswer !== rawQ.correctAnswer)
+          ) {
+            repairedDbQuestions.push(normQ);
+          }
+
+          const hasCorruptedOptions =
+            Array.isArray(it.shuffledOptions) &&
+            (it.shuffledOptions.some(
+              (o) =>
+                String(o).includes('[object Object]') ||
+                String(o).trim().toLowerCase() === 'alternative option'
+            ) ||
+              String(it.resolvedCorrectAnswer).includes('[object Object]'));
+
+          const repairedOptions =
+            hasCorruptedOptions && normQ.options && normQ.options.length >= 2
+              ? normQ.options
+              : it.shuffledOptions;
+          const repairedCorrectAnswer =
+            hasCorruptedOptions && normQ.correctAnswer
+              ? normQ.correctAnswer
+              : it.resolvedCorrectAnswer;
+
           const interpMap: Record<string, number | string> = {
             ...(it.mutatedVariables || {}),
-            ans: Array.isArray(it.resolvedCorrectAnswer)
-              ? it.resolvedCorrectAnswer.join(', ')
-              : it.resolvedCorrectAnswer
+            ans: Array.isArray(repairedCorrectAnswer)
+              ? repairedCorrectAnswer.join(', ')
+              : repairedCorrectAnswer
           };
 
           let cleanText = it.renderedQuestionText || '';
@@ -210,29 +260,47 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             }
           }
 
+          const hasRealExistingSteps =
+            it.renderedSteps &&
+            it.renderedSteps.some(
+              (s) =>
+                s.explanation &&
+                !s.explanation.includes('Step-by-step verification based on course principles.')
+            );
+
           const cleanSteps = normalizeSolutionSteps(
-            it.renderedSteps && it.renderedSteps.some((s) => s.explanation || s.title)
-              ? it.renderedSteps
-              : q.steps
+            hasRealExistingSteps ? it.renderedSteps : normQ.steps
           );
+
+          const hydratedTranslations =
+            it.renderedTranslations && Object.keys(it.renderedTranslations).length > 0
+              ? it.renderedTranslations
+              : buildRenderedTranslations(normQ, cleanSteps, interpMap);
 
           return {
             ...it,
             renderedQuestionText: cleanText || it.renderedQuestionText,
+            shuffledOptions: repairedOptions,
+            resolvedCorrectAnswer: repairedCorrectAnswer,
             renderedSteps: cleanSteps,
-            unit: it.unit ?? q.parametricSpec?.unit ?? q.unit,
-            decimals: it.decimals ?? q.parametricSpec?.decimals ?? q.decimals,
+            renderedTranslations: hydratedTranslations,
+            unit: it.unit ?? normQ.parametricSpec?.unit ?? normQ.unit,
+            decimals: it.decimals ?? normQ.parametricSpec?.decimals ?? normQ.decimals,
             answerRemark:
               it.answerRemark ??
-              (q.answerRemark
-                ? interpolateTemplate(q.answerRemark, interpMap)
+              (normQ.answerRemark
+                ? interpolateTemplate(normQ.answerRemark, interpMap)
                 : undefined),
-            diagramSpec: it.diagramSpec ?? q.diagramSpec,
-            playgroundSpec: it.playgroundSpec ?? q.playgroundSpec,
-            eli5Spec: it.eli5Spec ?? q.eli5Spec
+            diagramSpec: it.diagramSpec ?? normQ.diagramSpec,
+            playgroundSpec: it.playgroundSpec ?? normQ.playgroundSpec,
+            eli5Spec: it.eli5Spec ?? normQ.eli5Spec
           };
         })
       );
+
+      if (repairedDbQuestions.length > 0) {
+        db.questions.bulkPut(repairedDbQuestions).catch(() => {});
+      }
 
       setFormulas(
         synthesizeFormulaSheet(
@@ -275,7 +343,127 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
   const displayLang = useDisplayLang();
   const translationLangs = availableTranslationLanguages(items);
-  const currentItem = localizeItem(items[currentIndex], translationLangs.includes(displayLang) ? displayLang : 'en');
+  const currentItem = localizeItem(items[currentIndex], displayLang);
+  const [isTranslatingOnDemand, setIsTranslatingOnDemand] = useState(false);
+  const attemptedTranslationIdsRef = useRef<Set<string>>(new Set());
+
+  // On-demand Translation Sub-Agent for existing banks that were compiled before translations were stored
+  useEffect(() => {
+    if (!displayLang || displayLang === 'en') return;
+    const targetCode = displayLang === 'both' ? (translationLangs[0] || 'my') : displayLang;
+    const curr = items[currentIndex];
+    if (!curr) return;
+
+    const alreadyHasTr = Boolean(curr.renderedTranslations?.[targetCode]?.questionText);
+    const hasMyanmarInStem = /[\u1000-\u109F]/.test(curr.renderedQuestionText || '');
+    const attemptKey = `${curr.questionId}:${targetCode}`;
+    if (alreadyHasTr || (targetCode === 'my' && hasMyanmarInStem) || attemptedTranslationIdsRef.current.has(attemptKey)) {
+      return;
+    }
+
+    // Collect up to 4 items starting from currentIndex that lack this translation
+    const batchToTranslate = items
+      .slice(currentIndex, currentIndex + 4)
+      .filter((it) => {
+        const key = `${it.questionId}:${targetCode}`;
+        return !it.renderedTranslations?.[targetCode]?.questionText && !attemptedTranslationIdsRef.current.has(key);
+      });
+
+    if (batchToTranslate.length === 0) return;
+    batchToTranslate.forEach((it) => attemptedTranslationIdsRef.current.add(`${it.questionId}:${targetCode}`));
+
+    let cancelled = false;
+    setIsTranslatingOnDemand(true);
+
+    (async () => {
+      try {
+        const apiKey = await getDecryptedOpenRouterApiKey();
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (apiKey) headers['X-OpenRouter-Key'] = apiKey;
+
+        const langName = languageInfo(targetCode)?.name || 'Burmese';
+        const { ok, data } = await safeFetchJson<{ translationsById?: Record<string, any> }>(
+          '/api/translate-questions',
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              targetLanguageCode: targetCode,
+              targetLanguageName: langName,
+              items: batchToTranslate.map((it) => ({
+                id: it.questionId,
+                questionText: it.renderedQuestionText,
+                options: it.shuffledOptions,
+                steps: normalizeSolutionSteps(it.renderedSteps).map((s) => ({
+                  title: s.title,
+                  explanation: s.explanation
+                })),
+                answerRemark: it.answerRemark
+              }))
+            })
+          }
+        );
+
+        if (cancelled || !ok || !data?.translationsById) return;
+        const trMap = data.translationsById;
+
+        setItems((prev) =>
+          prev.map((it) => {
+            const tr = trMap[it.questionId];
+            if (!tr) return it;
+            const optionLabels: Record<string, string> = {};
+            if (Array.isArray(tr.options) && Array.isArray(it.shuffledOptions)) {
+              it.shuffledOptions.forEach((opt, i) => {
+                if (tr.options[i]) optionLabels[opt] = String(tr.options[i]);
+              });
+            }
+            const renderedSteps = Array.isArray(tr.steps)
+              ? normalizeSolutionSteps(it.renderedSteps).map((enStep, i) => ({
+                  title: tr.steps[i]?.title || enStep.title,
+                  formula: enStep.formula,
+                  explanation: tr.steps[i]?.explanation || enStep.explanation
+                }))
+              : undefined;
+
+            return {
+              ...it,
+              renderedTranslations: {
+                ...(it.renderedTranslations || {}),
+                [targetCode]: {
+                  questionText: tr.questionText || it.renderedQuestionText,
+                  steps: renderedSteps,
+                  answerRemark: tr.answerRemark || it.answerRemark,
+                  optionLabels: Object.keys(optionLabels).length > 0 ? optionLabels : undefined
+                }
+              }
+            };
+          })
+        );
+
+        // Also persist the newly generated translations back into IndexedDB questions table
+        for (const [qId, tr] of Object.entries(trMap)) {
+          const existingQ = await db.questions.get(qId);
+          if (existingQ) {
+            await db.questions.put({
+              ...existingQ,
+              translations: {
+                ...(existingQ.translations || {}),
+                [targetCode]: tr
+              }
+            });
+          }
+        }
+      } catch {
+        // ignore transient network errors
+      } finally {
+        if (!cancelled) setIsTranslatingOnDemand(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [displayLang, currentIndex, items]);
 
   const RAIL_MIN = 340;
   const RAIL_MAX = 520;
@@ -640,6 +828,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {isTranslatingOnDemand && (
+                    <span className="px-2 py-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-mono-code text-[10px] font-bold animate-pulse">
+                      Translating via Sub-Agent…
+                    </span>
+                  )}
                   <LangToggle languages={translationLangs} className="h-8" />
                   <ToolButton
                     onClick={() => setRailHidden((h) => !h)}
@@ -673,7 +866,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
             {/* Question Prompt & Answer Controls */}
             <div className="p-4 sm:p-8 lg:p-10 space-y-6 max-w-3xl mx-auto w-full">
-              <div className="font-serif-exam text-lg sm:text-xl leading-relaxed text-[#18181B] max-w-[70ch]">
+              <div className="font-serif-exam text-lg sm:text-xl leading-relaxed text-[#18181B] max-w-[70ch] whitespace-pre-line">
                 <MathText text={currentItem.renderedQuestionText.replace(/Question prompt missing\s*/gi, '')} />
               </div>
 
@@ -877,10 +1070,16 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                               {!hasAnswer ? (
                                 <span className="text-[#B91C1C]">[No Answer Submitted Yet]</span>
                               ) : Array.isArray(currentItem.userAnswer) ? (
-                                currentItem.userAnswer.join(' | ')
+                                <div className="space-y-1">
+                                  {currentItem.userAnswer.map((ans, aIdx) => (
+                                    <div key={aIdx}>
+                                      • <MathText text={currentItem.optionLabels?.[ans] ?? ans} />
+                                    </div>
+                                  ))}
+                                </div>
                               ) : (
                                 <MathText
-                                  text={`${currentItem.userAnswer}${
+                                  text={`${currentItem.optionLabels?.[String(currentItem.userAnswer)] ?? currentItem.userAnswer}${
                                     currentItem.unit ? ` ${currentItem.unit}` : ''
                                   }`}
                                 />
@@ -894,10 +1093,16 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                             </span>
                             <div className="font-mono-code text-sm font-bold text-[#18181B] mt-1 break-words">
                               {Array.isArray(currentItem.resolvedCorrectAnswer) ? (
-                                currentItem.resolvedCorrectAnswer.join(' | ')
+                                <div className="space-y-1">
+                                  {currentItem.resolvedCorrectAnswer.map((ans, aIdx) => (
+                                    <div key={aIdx}>
+                                      • <MathText text={currentItem.optionLabels?.[ans] ?? ans} />
+                                    </div>
+                                  ))}
+                                </div>
                               ) : (
                                 <MathText
-                                  text={`${currentItem.resolvedCorrectAnswer}${
+                                  text={`${currentItem.optionLabels?.[String(currentItem.resolvedCorrectAnswer)] ?? currentItem.resolvedCorrectAnswer}${
                                     currentItem.unit ? ` ${currentItem.unit}` : ''
                                   }`}
                                 />
@@ -953,7 +1158,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                                 </div>
                               )}
                               {stepExpl && (
-                                <p className="text-sm text-[#3F3F46] leading-relaxed">
+                                <p className="text-sm text-[#3F3F46] leading-relaxed whitespace-pre-line">
                                   <MathText text={sanitizeExplanation(stepExpl)} />
                                 </p>
                               )}

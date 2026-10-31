@@ -56,8 +56,24 @@ const FUNCTIONS: Record<string, (...args: number[]) => number> = {
 const CONSTANTS: Record<string, number> = {
   PI: Math.PI,
   pi: Math.PI,
-  E: Math.E
+  E: Math.E,
+  e: Math.E
 };
+
+const BLOCKED_IDENTIFIERS = new Set([
+  'eval',
+  'function',
+  'Function',
+  'window',
+  'document',
+  'globalThis',
+  'process',
+  'constructor',
+  'prototype',
+  '__proto__',
+  'return',
+  'alert'
+]);
 
 type Node =
   | { t: 'num'; v: number }
@@ -74,18 +90,55 @@ type Token =
 const hasOwn = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
 
 function normalizeSource(source: string): string {
-  return source
+  let s = source
     .replace(/^\s*\$+|\$+\s*$/g, '')
+    .replace(/^\s*\\\(\s*|\s*\\\)\s*$/g, '')
+    .replace(/^\s*\\\[\s*|\s*\\\]\s*$/g, '')
+    // Strip Mustache {{varName}} placeholders if AI wrapped formula variables in braces
+    .replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, '$1')
+    // Strip leading LHS assignment like "y = ...", "f(x) = ...", "ans = ..."
+    .replace(/^\s*[A-Za-z_][A-Za-z0-9_]*(?:\s*\([^=()]*\))?\s*=\s*(?!=)/, '')
     .replace(/\u2212/g, '-')
     .replace(/[×·⋅]/g, '*')
     .replace(/÷/g, '/')
     .replace(/π/g, 'PI')
     .replace(/\bMath\./g, '')
+    // Normalize common LaTeX math macros
+    .replace(/\\left\s*\(/g, '(')
+    .replace(/\\right\s*\)/g, ')')
+    .replace(/\\left\s*\[/g, '(')
+    .replace(/\\right\s*\]/g, ')')
+    .replace(/\\left\s*\|([^|]+)\\right\s*\|/g, 'abs($1)')
+    .replace(/\\(?:cdot|times|ast)\b/g, '*')
+    .replace(/\\div\b/g, '/')
+    .replace(/\\pi\b/g, 'PI')
+    .replace(/\\(?:ln|log|sin|cos|tan|asin|acos|atan|sinh|cosh|tanh|exp|abs|min|max)\b/g, (m) =>
+      m.slice(1)
+    )
     .trim();
+
+  // Iteratively expand \frac{a}{b}, \dfrac{a}{b}, \tfrac{a}{b}
+  for (let pass = 0; pass < 6; pass++) {
+    const next = s
+      .replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '(($1)/($2))')
+      .replace(/\\sqrt\s*\[([^\][]+)\]\s*\{([^{}]*)\}/g, '(($2)^(1/($1)))')
+      .replace(/\\sqrt\s*\{([^{}]*)\}/g, 'sqrt($1)');
+    if (next === s) break;
+    s = next;
+  }
+
+  s = s
+    .replace(/\\sqrt\b/g, 'sqrt')
+    // Convert remaining LaTeX grouping braces (e.g. a^{2} or x^{n+1}) into parentheses when safe
+    .replace(/\^\s*\{([^{};]*)\}/g, '^($1)')
+    .replace(/\{([^{};]*)\}/g, '($1)')
+    .trim();
+
+  return s;
 }
 
 function tokenize(src: string): Token[] {
-  const tokens: Token[] = [];
+  const rawTokens: Token[] = [];
   let i = 0;
   while (i < src.length) {
     const ch = src[i];
@@ -95,28 +148,58 @@ function tokenize(src: string): Token[] {
     }
     const numberMatch = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(src.slice(i));
     if (numberMatch) {
-      tokens.push({ k: 'num', v: Number(numberMatch[0]) });
+      rawTokens.push({ k: 'num', v: Number(numberMatch[0]) });
       i += numberMatch[0].length;
       continue;
     }
     const idMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(i));
     if (idMatch) {
-      tokens.push({ k: 'id', v: idMatch[0] });
+      if (BLOCKED_IDENTIFIERS.has(idMatch[0])) {
+        throw new FormulaError(`Unsupported identifier "${idMatch[0]}" in formula.`);
+      }
+      rawTokens.push({ k: 'id', v: idMatch[0] });
       i += idMatch[0].length;
       continue;
     }
     if (ch === '*' && src[i + 1] === '*') {
-      tokens.push({ k: 'op', v: '^' });
+      rawTokens.push({ k: 'op', v: '^' });
       i += 2;
       continue;
     }
     if ('+-*/%^(),'.includes(ch)) {
-      tokens.push({ k: 'op', v: ch });
+      rawTokens.push({ k: 'op', v: ch });
       i++;
       continue;
     }
     throw new FormulaError(`Unsupported character "${ch}" in formula.`);
   }
+
+  // Insert explicit '*' for standard algebraic implicit multiplication:
+  // e.g. 2a -> 2*a, 2(x+1) -> 2*(x+1), (a+b)(c+d) -> (a+b)*(c+d), (a+b)x -> (a+b)*x, a(x+1) -> a*(x+1)
+  const tokens: Token[] = [];
+  for (let idx = 0; idx < rawTokens.length; idx++) {
+    const curr = rawTokens[idx];
+    if (tokens.length > 0) {
+      const prev = tokens[tokens.length - 1];
+      const prevIsNum = prev.k === 'num';
+      const prevIsCloseParen = prev.k === 'op' && prev.v === ')';
+      const prevIsVarId = prev.k === 'id' && !hasOwn(FUNCTIONS, prev.v);
+
+      const currIsId = curr.k === 'id';
+      const currIsNum = curr.k === 'num';
+      const currIsOpenParen = curr.k === 'op' && curr.v === '(';
+
+      if (
+        (prevIsNum && (currIsId || currIsOpenParen)) ||
+        (prevIsCloseParen && (currIsId || currIsNum || currIsOpenParen)) ||
+        (prevIsVarId && (currIsOpenParen || currIsNum))
+      ) {
+        tokens.push({ k: 'op', v: '*' });
+      }
+    }
+    tokens.push(curr);
+  }
+
   return tokens;
 }
 

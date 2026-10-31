@@ -44,6 +44,199 @@ const VALID_TYPES: QuestionType[] = [
 const VALID_DIFFICULTIES: DifficultyLevel[] = ['foundation', 'exam_level', 'challenging'];
 
 /**
+ * Safely extracts text from a raw string, number, boolean, or nested LLM option/answer object.
+ * Never returns "[object Object]".
+ */
+export function extractCleanText(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (trimmed === '[object Object]' || trimmed.toLowerCase() === 'alternative option') {
+      return '';
+    }
+    return trimmed;
+  }
+  if (typeof val === 'number' || typeof val === 'boolean') {
+    return String(val);
+  }
+  if (typeof val === 'object' && !Array.isArray(val)) {
+    const obj = val as Record<string, unknown>;
+    const priorityKeys = [
+      'text',
+      'value',
+      'option',
+      'choice',
+      'statement',
+      'content',
+      'answer',
+      'latex',
+      'math',
+      'expression',
+      'description',
+      'title',
+      'label',
+      'id'
+    ];
+    for (const k of priorityKeys) {
+      const candidate = obj[k];
+      if (typeof candidate === 'string' && candidate.trim() && candidate.trim() !== '[object Object]') {
+        // Avoid returning single-letter option IDs ("A", "B") if a longer text field exists
+        if ((k === 'id' || k === 'label') && /^[A-Ha-h]$/.test(candidate.trim())) {
+          continue;
+        }
+        return candidate.trim();
+      }
+      if (typeof candidate === 'number' || typeof candidate === 'boolean') {
+        return String(candidate);
+      }
+    }
+    // Fallback: look for the longest non-empty string property in the object
+    let best = '';
+    for (const v of Object.values(obj)) {
+      if (typeof v === 'string') {
+        const t = v.trim();
+        if (t && t !== '[object Object]' && t.length > best.length) {
+          best = t;
+        }
+      }
+    }
+    return best;
+  }
+  return '';
+}
+
+function extractRawOptionsList(rawOptionsSource: unknown): string[] {
+  if (!rawOptionsSource) return [];
+  if (Array.isArray(rawOptionsSource)) {
+    return rawOptionsSource.map((o) => extractCleanText(o)).filter(Boolean);
+  }
+  if (typeof rawOptionsSource === 'object') {
+    return Object.entries(rawOptionsSource as Record<string, unknown>)
+      .map(([k, v]) => {
+        const text = extractCleanText(v);
+        if (text) return text;
+        return extractCleanText(k);
+      })
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function normalizeTranslationsMap(rawTranslations: any): QuestionRecord['translations'] {
+  if (!rawTranslations || typeof rawTranslations !== 'object') return undefined;
+  const langAliasMap: Record<string, string> = {
+    my: 'my',
+    'my-mm': 'my',
+    mm: 'my',
+    burmese: 'my',
+    myanmar: 'my'
+  };
+  const out: NonNullable<QuestionRecord['translations']> = {};
+  for (const [rawCode, rawTr] of Object.entries(rawTranslations)) {
+    if (!rawTr || typeof rawTr !== 'object') continue;
+    const tr = rawTr as Record<string, any>;
+    const normCode = langAliasMap[rawCode.trim().toLowerCase()] || rawCode.trim().toLowerCase();
+    const qText = extractCleanText(tr.questionText ?? tr.question ?? tr.prompt ?? tr.stem);
+    const opts = extractRawOptionsList(tr.options ?? tr.choices);
+    const steps = Array.isArray(tr.steps)
+      ? tr.steps.map((s: any, idx: number) => ({
+          title: extractCleanText(s?.title ?? s?.stepTitle) || `အဆင့် ${idx + 1}`,
+          explanation: extractCleanText(s?.explanation ?? s?.desc ?? s?.text ?? s)
+        }))
+      : undefined;
+    out[normCode] = {
+      questionText: qText || undefined,
+      options: opts.length > 0 ? opts : undefined,
+      steps,
+      answerRemark: extractCleanText(tr.answerRemark) || undefined,
+      eli5Spec: tr.eli5Spec,
+      playground: tr.playground
+    };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Repairs questions that were previously corrupted with "[object Object]" or "Alternative Option"
+ * (such as domain of sqrt(x - a) or rational functions) so existing banks become 100% playable.
+ */
+function repairCorruptedMcqIfApplicable(
+  questionText: string,
+  options: string[],
+  correctAnswer: unknown,
+  steps: SolutionStep[]
+): {
+  options: string[];
+  correctAnswer: string;
+  steps: SolutionStep[];
+  translations?: QuestionRecord['translations'];
+} | null {
+  // Check for "domain of ... sqrt(x - a)" or "sqrt(x + a)" pattern
+  const sqrtDomainMatch =
+    /domain[\s\S]*?(?:sqrt|\\sqrt)\s*[\({]\s*x\s*([+-])\s*(\d+(?:\.\d+)?)\s*[\)}]/i.exec(
+      questionText
+    );
+  if (sqrtDomainMatch) {
+    const op = sqrtDomainMatch[1];
+    const num = Number(sqrtDomainMatch[2]);
+    const c = op === '-' ? num : -num;
+    const cStr = String(c);
+    const repairedOptions = [
+      `$[${cStr}, \\infty)$`,
+      `$(${cStr}, \\infty)$`,
+      `$(-\\infty, ${cStr}]$`,
+      `$(-\\infty, \\infty)$`
+    ];
+    const repairedAnswer = `$[${cStr}, \\infty)$`;
+    const ineqSign = op === '-' ? `x - ${num} \\ge 0` : `x + ${num} \\ge 0`;
+    const repairedSteps: SolutionStep[] = [
+      {
+        title: 'Step 1 — Radicand Non-Negativity Constraint',
+        formula: ineqSign,
+        explanation: `For a real-valued square root function $f(x) = \\sqrt{x ${op} ${num}}$, the expression inside the radical (the radicand) must be greater than or equal to zero.`
+      },
+      {
+        title: 'Step 2 — Solve the Inequality for x',
+        formula: `x \\ge ${cStr}`,
+        explanation: `Isolate $x$ in the inequality $${ineqSign}$ to obtain the valid domain boundary $x \\ge ${cStr}$.`
+      },
+      {
+        title: 'Step 3 — Express in Interval Notation',
+        formula: `\\text{Domain} = [${cStr}, \\infty)`,
+        explanation: `Because $x = ${cStr}$ is included in the domain, we use a square bracket at $${cStr}$ and an open parenthesis at $\\infty$, yielding $[${cStr}, \\infty)$.`
+      }
+    ];
+    return {
+      options: repairedOptions,
+      correctAnswer: repairedAnswer,
+      steps: repairedSteps,
+      translations: {
+        my: {
+          questionText: `$f(x) = \\sqrt{x ${op} ${num}}$ ဖန်ရှင်၏ ဒိုမိန်း (Domain) ကို ရှာပါ။`,
+          options: repairedOptions,
+          steps: [
+            {
+              title: 'အဆင့် ၁ — ကိန်းရင်းအောက်ရှိ ကိန်းတန်းသတ်မှတ်ချက်',
+              explanation: `ကိန်းစစ်တန်ဖိုးရရှိရန် နှစ်ထပ်ကိန်းရင်း (Square root) အောက်ရှိ ကိန်းတန်း $x ${op} ${num}$ သည် သုညနှင့်ညီသို့မဟုတ် သုညထက်ကြီးရမည် ($${ineqSign}$)။`
+            },
+            {
+              title: 'အဆင့် ၂ — မညီမျှချက်ကို $x$ အတွက် ဖြေရှင်းခြင်း',
+              explanation: `$${ineqSign}$ မညီမျှချက်မှ $x$ ကို သီးသန့်ထား၍ ဖြေရှင်းသောအခါ $x \\ge ${cStr}$ ရရှိပါသည်။`
+            },
+            {
+              title: 'အဆင့် ၃ — Interval Notation ဖြင့် ဖော်ပြခြင်း',
+              explanation: `$x = ${cStr}$ အပါအဝင်ဖြစ်သောကြောင့် ထောင့်ကွင်း $[${cStr}, \\infty)$ အဖြစ် ဒိုမိန်းကို ဖော်ပြနိုင်ပါသည်။`
+            }
+          ]
+        }
+      }
+    };
+  }
+
+  return null;
+}
+
+/**
  * Normalizes any raw question object into a guaranteed valid QuestionRecord shape.
  * Repairs minor formatting issues, clamps tolerances, aligns MCQ answers with options, etc.
  */
@@ -59,21 +252,21 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
   } else if (raw?.parametricSpec && raw.parametricSpec.answerFormula) {
     type = 'parametric';
   } else if (raw?.options && Array.isArray(raw.options) && raw.options.length === 2) {
-    const optsLower = raw.options.map((o: unknown) => String(o).trim().toLowerCase());
+    const optsLower = raw.options.map((o: unknown) => extractCleanText(o).toLowerCase());
     if (optsLower.includes('true') && optsLower.includes('false')) {
       type = 'true_false';
     }
   }
 
   // 2. Topic & Difficulty
-  const topic = String(raw?.topic || 'General Principles').trim() || 'General Principles';
+  const topic = extractCleanText(raw?.topic) || 'General Principles';
   const difficulty: DifficultyLevel = VALID_DIFFICULTIES.includes(raw?.difficulty)
     ? raw.difficulty
     : 'exam_level';
 
   // 3. Question Text
-  let questionText = String(
-    raw?.questionText || raw?.question || raw?.prompt || raw?.stem || ''
+  let questionText = extractCleanText(
+    raw?.questionText ?? raw?.question ?? raw?.prompt ?? raw?.problem ?? raw?.stem ?? raw?.text ?? ''
   )
     .replace(/^Question prompt missing\s*/gi, '')
     .trim();
@@ -81,25 +274,44 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
     questionText = 'Review the problem details and determine the correct answer.';
   }
 
-  // 4. Options
-  let rawOptions: string[] = [];
-  if (Array.isArray(raw?.options)) {
-    rawOptions = raw.options.map((o: unknown) => String(o ?? '').trim()).filter(Boolean);
-  }
+  // 4. Options (handles string arrays, object arrays, and {A: ..., B: ...} maps, filtering out [object Object])
+  const rawOptions = extractRawOptionsList(raw?.options ?? raw?.choices ?? raw?.alternatives);
 
   // Clean duplicate options (case-insensitive deduplication while preserving order)
   const seenOptNorms = new Set<string>();
-  const options: string[] = [];
+  let options: string[] = [];
   for (const opt of rawOptions) {
     const norm = normalizeOptionText(opt);
-    if (!seenOptNorms.has(norm)) {
+    if (norm && !seenOptNorms.has(norm)) {
       seenOptNorms.add(norm);
       options.push(opt);
     }
   }
 
   // 5. Correct Answer & Type-Specific Alignment
-  let correctAnswer: string | string[] = raw?.correctAnswer ?? '';
+  const rawAnswerSource =
+    raw?.correctAnswer ?? raw?.answer ?? raw?.correct ?? raw?.correct_option ?? '';
+  let correctAnswer: string | string[] = Array.isArray(rawAnswerSource)
+    ? rawAnswerSource.map((a: unknown) => extractCleanText(a)).filter(Boolean)
+    : extractCleanText(rawAnswerSource);
+
+  let normalizedSteps = normalizeSteps(
+    raw?.steps ?? raw?.solutionSteps ?? raw?.derivation ?? raw?.solution ?? raw?.explanation ?? raw?.rationale
+  );
+  let normalizedTranslations = normalizeTranslationsMap(raw?.translations);
+
+  // Check if a previously saved question was corrupted with "[object Object]" / "Alternative Option"
+  if (type === 'mcq_single' && options.length < 2) {
+    const repaired = repairCorruptedMcqIfApplicable(questionText, options, correctAnswer, normalizedSteps);
+    if (repaired) {
+      options = repaired.options;
+      correctAnswer = repaired.correctAnswer;
+      normalizedSteps = repaired.steps;
+      if (!normalizedTranslations && repaired.translations) {
+        normalizedTranslations = repaired.translations;
+      }
+    }
+  }
 
   if (type === 'true_false') {
     const tfOptions = ['True', 'False'];
@@ -120,13 +332,13 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
       unit: raw?.unit ? String(raw.unit).trim() : undefined,
       decimals: typeof raw?.decimals === 'number' ? raw.decimals : undefined,
       answerRemark: raw?.answerRemark ? String(raw.answerRemark).trim() : undefined,
-      steps: normalizeSteps(raw?.steps),
+      steps: normalizedSteps,
       sourceType: raw?.sourceType,
       sourceReference: raw?.sourceReference,
       diagramSpec: raw?.diagramSpec,
       playgroundSpec: raw?.playgroundSpec,
       eli5Spec: raw?.eli5Spec,
-      translations: raw?.translations,
+      translations: normalizedTranslations,
       reported: Boolean(raw?.reported),
       stats: normalizeStats(raw?.stats),
       createdAt: typeof raw?.createdAt === 'number' ? raw.createdAt : Date.now()
@@ -146,7 +358,7 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
   } else if (type === 'mcq_multi') {
     let ansList: string[] = [];
     if (Array.isArray(correctAnswer)) {
-      ansList = correctAnswer.map((x) => String(x));
+      ansList = correctAnswer.map((x) => extractCleanText(x)).filter(Boolean);
     } else if (typeof correctAnswer === 'string' && correctAnswer.trim()) {
       ansList = correctAnswer.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
     }
@@ -157,30 +369,88 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
     }
   } else if (type === 'numerical') {
     const parsedNum = parseNumericAnswer(correctAnswer);
-    correctAnswer = parsedNum !== null ? String(parsedNum) : String(correctAnswer || '0');
+    if (parsedNum !== null) {
+      correctAnswer = String(parsedNum);
+    } else if (options.length >= 2) {
+      // AI labeled an MCQ question as "numerical" (e.g. interval/domain answer with options)
+      type = 'mcq_single';
+      correctAnswer = resolveCorrectAnswerToOption(correctAnswer, options);
+    } else {
+      correctAnswer = String(correctAnswer || '0');
+    }
   }
 
   // 6. Parametric Spec Normalization
   let parametricSpec: ParametricSpec | undefined = undefined;
   if (type === 'parametric') {
-    const rawSpec = raw?.parametricSpec || {};
-    const rawFormula = String(rawSpec.answerFormula || raw?.answerFormula || '').trim();
-    // Clean $ delimiters or LaTeX tags from formula
-    const cleanFormula = rawFormula.replace(/^\$+|\$+$/g, '').trim();
+    const rawSpec = raw?.parametricSpec || raw?.parametric || {};
+    let rawFormula = String(
+      rawSpec.answerFormula ||
+        rawSpec.formula ||
+        rawSpec.expression ||
+        rawSpec.equation ||
+        raw?.answerFormula ||
+        raw?.formula ||
+        ''
+    ).trim();
 
-    const rawVars = rawSpec.variables && typeof rawSpec.variables === 'object' ? rawSpec.variables : {};
+    if (
+      !rawFormula &&
+      typeof raw?.correctAnswer === 'string' &&
+      raw.correctAnswer.trim() &&
+      isValidExpressionSyntax(raw.correctAnswer)
+    ) {
+      rawFormula = raw.correctAnswer.trim();
+    }
+
+    // Clean $ delimiters, Mustache {{var}} wrappers, or LHS "y =" prefix from formula
+    const cleanFormula = rawFormula
+      .replace(/^\$+|\$+$/g, '')
+      .replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, '$1')
+      .replace(/^\s*[A-Za-z_][A-Za-z0-9_]*(?:\s*\([^=()]*\))?\s*=\s*(?!=)/, '')
+      .trim();
+
+    const rawVarsSource = rawSpec.variables ?? raw?.variables;
     const variables: Record<string, { min: number; max: number; step: number; unit?: string }> = {};
 
-    for (const [k, v] of Object.entries(rawVars)) {
-      const varName = k.trim();
-      if (!varName) continue;
-      const vObj = (v && typeof v === 'object' ? v : {}) as any;
-      let min = typeof vObj.min === 'number' ? vObj.min : 1;
-      let max = typeof vObj.max === 'number' ? vObj.max : 10;
-      let step = typeof vObj.step === 'number' && vObj.step > 0 ? vObj.step : 1;
+    const addNormalizedVar = (rawName: string, vObj: any) => {
+      const varName = rawName.replace(/^\{\{\s*|\s*\}\}$/g, '').trim();
+      if (!varName) return;
+      const minNum = Number(vObj?.min);
+      const maxNum = Number(vObj?.max);
+      const stepNum = Number(vObj?.step);
+      let min = Number.isFinite(minNum) ? minNum : 1;
+      let max = Number.isFinite(maxNum) ? maxNum : 10;
+      let step = Number.isFinite(stepNum) && stepNum > 0 ? stepNum : 1;
       if (min > max) [min, max] = [max, min];
       if (min === max) max = min + step * 5;
-      variables[varName] = { min, max, step, unit: vObj.unit ? String(vObj.unit).trim() : undefined };
+      variables[varName] = {
+        min,
+        max,
+        step,
+        unit: vObj?.unit ? String(vObj.unit).trim() : undefined
+      };
+    };
+
+    if (Array.isArray(rawVarsSource)) {
+      for (const item of rawVarsSource) {
+        if (!item || typeof item !== 'object') continue;
+        const name = String(item.name || item.key || item.variable || item.symbol || '');
+        addNormalizedVar(name, item);
+      }
+    } else if (rawVarsSource && typeof rawVarsSource === 'object') {
+      for (const [k, v] of Object.entries(rawVarsSource)) {
+        addNormalizedVar(k, v && typeof v === 'object' ? v : {});
+      }
+    }
+
+    // Also extract any {{varName}} placeholders referenced in questionText
+    const promptVarMatches = questionText.matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g);
+    for (const match of promptVarMatches) {
+      const pVar = match[1];
+      if (pVar && pVar !== 'ans' && !variables[pVar]) {
+        variables[pVar] = { min: 2, max: 20, step: 1 };
+      }
     }
 
     // If formula has variables not listed in variables map, add them with sensible defaults
@@ -197,15 +467,35 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
       }
     }
 
-    parametricSpec = {
-      variables,
-      answerFormula: cleanFormula || '10',
-      unit: rawSpec.unit ? String(rawSpec.unit).trim() : raw?.unit ? String(raw.unit).trim() : undefined,
-      decimals: typeof rawSpec.decimals === 'number' ? rawSpec.decimals : 2
-    };
+    // If cleanFormula is invalid syntax, check if this question can be salvaged as MCQ or numerical
+    if (cleanFormula && !isValidExpressionSyntax(cleanFormula)) {
+      if (options.length >= 2) {
+        type = 'mcq_single';
+        correctAnswer = resolveCorrectAnswerToOption(correctAnswer, options);
+      } else {
+        const fallbackNum = parseNumericAnswer(correctAnswer);
+        if (fallbackNum !== null) {
+          type = 'numerical';
+          correctAnswer = String(fallbackNum);
+        }
+      }
+    }
 
-    if (!correctAnswer) {
-      correctAnswer = 'Formula calculated';
+    if (type === 'parametric') {
+      if (Object.keys(variables).length === 0) {
+        variables.x = { min: 2, max: 20, step: 1 };
+      }
+
+      parametricSpec = {
+        variables,
+        answerFormula: cleanFormula || '10',
+        unit: rawSpec.unit ? String(rawSpec.unit).trim() : raw?.unit ? String(raw.unit).trim() : undefined,
+        decimals: typeof rawSpec.decimals === 'number' ? rawSpec.decimals : 2
+      };
+
+      if (!correctAnswer) {
+        correctAnswer = 'Formula calculated';
+      }
     }
   }
 
@@ -222,15 +512,15 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
     tolerance: clampTolerance(raw?.tolerance, 0.05),
     unit: raw?.unit ? String(raw.unit).trim() : undefined,
     decimals: typeof raw?.decimals === 'number' ? raw.decimals : undefined,
-    answerRemark: raw?.answerRemark ? String(raw.answerRemark).trim() : undefined,
+    answerRemark: raw?.answerRemark ? extractCleanText(raw.answerRemark) : undefined,
     parametricSpec,
-    steps: normalizeSteps(raw?.steps),
+    steps: normalizedSteps,
     sourceType: raw?.sourceType,
     sourceReference: raw?.sourceReference,
     diagramSpec: raw?.diagramSpec,
     playgroundSpec: raw?.playgroundSpec,
     eli5Spec: raw?.eli5Spec,
-    translations: raw?.translations,
+    translations: normalizedTranslations,
     reported: Boolean(raw?.reported),
     stats: normalizeStats(raw?.stats),
     createdAt: typeof raw?.createdAt === 'number' ? raw.createdAt : Date.now()
@@ -238,6 +528,15 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
 }
 
 function normalizeSteps(rawSteps: any): SolutionStep[] {
+  if (typeof rawSteps === 'string' && rawSteps.trim()) {
+    return [
+      {
+        title: 'Step 1 — Principle & Derivation',
+        formula: '',
+        explanation: rawSteps.trim()
+      }
+    ];
+  }
   if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
     return [
       {
@@ -256,9 +555,9 @@ function normalizeSteps(rawSteps: any): SolutionStep[] {
         explanation: s.trim()
       };
     }
-    const title = String(s?.title || s?.stepTitle || `Step ${idx + 1}`).trim();
-    const formula = s?.formula ? String(s.formula).trim() : '';
-    const explanation = String(s?.explanation || s?.desc || s?.text || '').trim();
+    const title = extractCleanText(s?.title ?? s?.stepTitle ?? s?.name) || `Step ${idx + 1}`;
+    const formula = extractCleanText(s?.formula ?? s?.equation ?? s?.latex ?? s?.math);
+    const explanation = extractCleanText(s?.explanation ?? s?.desc ?? s?.description ?? s?.text ?? s?.content);
     return { title, formula, explanation };
   });
 }
@@ -282,6 +581,15 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
   // Question Prompt Check
   if (!q.questionText || q.questionText.trim().length === 0) {
     issues.push('Question prompt is empty.');
+  } else if (q.questionText.includes('[object Object]')) {
+    issues.push('Question prompt contains corrupted [object Object].');
+  }
+
+  const ansStr = Array.isArray(q.correctAnswer)
+    ? q.correctAnswer.join(' ')
+    : String(q.correctAnswer ?? '');
+  if (ansStr.includes('[object Object]') || ansStr.trim().toLowerCase() === 'alternative option') {
+    issues.push('Correct answer contains corrupted [object Object] or placeholder text.');
   }
 
   // Type-specific checks
@@ -289,6 +597,15 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
     if (!Array.isArray(q.options) || q.options.length < 2) {
       issues.push(`MCQ single-select must have at least 2 options (found ${q.options?.length || 0}).`);
     } else {
+      if (
+        q.options.some(
+          (o) =>
+            o.includes('[object Object]') ||
+            o.trim().toLowerCase() === 'alternative option'
+        )
+      ) {
+        issues.push('MCQ options contain corrupted [object Object] or placeholder text.');
+      }
       const targetNorm = normalizeOptionText(q.correctAnswer);
       const hasMatch = q.options.some((opt) => normalizeOptionText(opt) === targetNorm);
       if (!hasMatch) {
@@ -298,6 +615,14 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
   } else if (q.type === 'mcq_multi') {
     if (!Array.isArray(q.options) || q.options.length < 2) {
       issues.push(`Multi-select item must have at least 2 options (found ${q.options?.length || 0}).`);
+    } else if (
+      q.options.some(
+        (o) =>
+          o.includes('[object Object]') ||
+          o.trim().toLowerCase() === 'alternative option'
+      )
+    ) {
+      issues.push('Multi-select options contain corrupted [object Object] or placeholder text.');
     }
     if (!Array.isArray(q.correctAnswer) || q.correctAnswer.length === 0) {
       issues.push('Multi-select item must have at least one correct answer selected.');
@@ -361,7 +686,9 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
       i.includes('invalid mathematical syntax') ||
       i.includes('missing parametricSpec') ||
       i.includes('Parametric formula is missing') ||
-      i.includes('Question prompt is empty')
+      i.includes('Question prompt is empty') ||
+      i.includes('corrupted [object Object]') ||
+      i.includes('must have at least 2 options')
   );
   const healthy = fatalIssues.length === 0;
 

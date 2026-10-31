@@ -12,6 +12,8 @@
  * - Multi-select array and delimiter splitting
  */
 
+import { tryEvaluateExpression } from './safeMath';
+
 // Unicode minus and multiplication normalization
 const UNICODE_MINUS = /[\u2212\u2012\u2013\u2014\u2015\uFE63\uFF0D]/g;
 const UNICODE_MULT = /[\u00D7\u00B7\u22C5\u2219]/g;
@@ -29,10 +31,37 @@ export function parseNumericAnswer(raw: unknown): number | null {
   let s = String(raw).trim();
   if (!s) return null;
 
+  // Strip surrounding LaTeX math delimiters ($...$, $$...$$, \(...\), \[...\])
+  s = s
+    .replace(/^\s*\$+|\$+\s*$/g, '')
+    .replace(/^\s*\\\(\s*|\s*\\\)\s*$/g, '')
+    .replace(/^\s*\\\[\s*|\s*\\\]\s*$/g, '')
+    .trim();
+
+  // Strip leading variable/function assignment or approximation prefixes:
+  // e.g. "x = 5", "y = -3.5", "f(2) = 14", "f^{-1}(x) = 4", "≈ 3.14", "= 42"
+  s = s
+    .replace(/^\s*(?:[A-Za-z_][A-Za-z0-9_^\\{}]*(?:\s*\([^=]*\))?\s*)?[=≈≃≅]\s*/, '')
+    .trim();
+
   // Replace unicode minuses with standard hyphen-minus
   s = s.replace(UNICODE_MINUS, '-');
   // Replace unicode multiplication with asterisk
   s = s.replace(UNICODE_MULT, '*');
+
+  // Convert simple LaTeX fractions: \frac{a}{b}, -\frac{a}{b}, \dfrac{a}{b}
+  const latexFracMatch =
+    /^\s*([+-]?)\s*\\[dt]?frac\s*\{\s*([+-]?\d+(?:\.\d+)?)\s*\}\s*\{\s*([+-]?\d+(?:\.\d+)?)\s*\}\s*(?:[a-zA-Z%].*)?$/.exec(
+      s
+    );
+  if (latexFracMatch) {
+    const sign = latexFracMatch[1] === '-' ? -1 : 1;
+    const num = Number(latexFracMatch[2]);
+    const denom = Number(latexFracMatch[3]);
+    if (Number.isFinite(num) && Number.isFinite(denom) && denom !== 0) {
+      return sign * (num / denom);
+    }
+  }
 
   // 1. Check for simple fraction format: e.g. "3/4", "-7/8", "12 / 5"
   const fractionMatch = /^\s*([+-]?\d+(?:\.\d+)?)\s*\/\s*([+-]?\d+(?:\.\d+)?)\s*(?:[a-zA-Z%].*)?$/.exec(s);
@@ -103,6 +132,14 @@ export function parseNumericAnswer(raw: unknown): number | null {
   if (leadingNumMatch) {
     const parsed = Number(leadingNumMatch[1]);
     return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  // 5. Fallback: evaluate constant math expressions containing digits (e.g. "\sqrt{2}", "2\pi", "(3+5)/2")
+  if (/\d/.test(s)) {
+    const evaluated = tryEvaluateExpression(s);
+    if (evaluated !== null) {
+      return evaluated;
+    }
   }
 
   return null;

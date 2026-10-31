@@ -78,6 +78,77 @@ describe('questionQuality audit and normalization engine', () => {
       expect(normalized.steps[1].formula).toBe('F = m*a');
       expect(normalized.steps[1].explanation).toBe('Apply Newton second law');
     });
+
+    it('repairs parametric questions with array variables, implicit multiplication, and template placeholders', () => {
+      const raw: any = {
+        type: 'parametric',
+        questionText: 'Evaluate $f(x) = {{a}}x + {{b}}$ at $x = {{x}}$.',
+        parametricSpec: {
+          formula: 'y = {{a}}x + {{b}}',
+          variables: [
+            { name: 'a', min: 2, max: 8, step: 1 },
+            { name: 'b', min: 1, max: 10, step: 1 }
+          ]
+        }
+      };
+      const normalized = normalizeQuestionRecord(raw);
+      const report = validateQuestionRecord(normalized);
+      expect(report.healthy).toBe(true);
+      expect(normalized.parametricSpec?.variables.a).toBeDefined();
+      expect(normalized.parametricSpec?.variables.b).toBeDefined();
+      expect(normalized.parametricSpec?.variables.x).toBeDefined();
+    });
+
+    it('salvages numerical questions that include MCQ options and symbolic answers into mcq_single', () => {
+      const raw: any = {
+        type: 'numerical',
+        questionText: 'Find the domain of $f(x) = \\frac{1}{x - 3}$.',
+        options: ['$(-\\infty, 3) \\cup (3, \\infty)$', '$[3, \\infty)$', '$(-\\infty, 3]$', 'All real numbers'],
+        correctAnswer: '$(-\\infty, 3) \\cup (3, \\infty)$'
+      };
+      const normalized = normalizeQuestionRecord(raw);
+      const report = validateQuestionRecord(normalized);
+      expect(normalized.type).toBe('mcq_single');
+      expect(report.healthy).toBe(true);
+    });
+
+    it('extracts clean text from option objects instead of producing [object Object]', () => {
+      const raw: any = {
+        type: 'mcq_single',
+        questionText: 'What is the domain of $f(x) = \\sqrt{x - 3}$?',
+        options: [
+          { id: 'A', text: '$[3, \\infty)$' },
+          { id: 'B', text: '$(3, \\infty)$' },
+          { id: 'C', text: '$(-\\infty, 3]$' },
+          { id: 'D', text: '$(-\\infty, \\infty)$' }
+        ],
+        correctAnswer: { id: 'A', text: '$[3, \\infty)$' }
+      };
+      const normalized = normalizeQuestionRecord(raw);
+      expect(normalized.options).toEqual([
+        '$[3, \\infty)$',
+        '$(3, \\infty)$',
+        '$(-\\infty, 3]$',
+        '$(-\\infty, \\infty)$'
+      ]);
+      expect(normalized.correctAnswer).toBe('$[3, \\infty)$');
+      expect(validateQuestionRecord(normalized).healthy).toBe(true);
+    });
+
+    it('repairs previously corrupted [object Object] / Alternative Option domain questions', () => {
+      const raw: any = {
+        type: 'mcq_single',
+        questionText: 'What is the domain of the function f(x) = sqrt(x - 3)?',
+        options: ['Alternative Option', '[object Object]'],
+        correctAnswer: '[object Object]'
+      };
+      const normalized = normalizeQuestionRecord(raw);
+      expect(normalized.options).toHaveLength(4);
+      expect(normalized.correctAnswer).toBe('$[3, \\infty)$');
+      expect(normalized.steps.length).toBeGreaterThanOrEqual(3);
+      expect(normalized.translations?.my?.questionText).toBeTruthy();
+      expect(validateQuestionRecord(normalized).healthy).toBe(true);
+    });
   });
 
   describe('validateQuestionRecord', () => {

@@ -43,7 +43,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
 }) => {
   const displayLang = useDisplayLang();
   const translationLangs = availableTranslationLanguages(session.items);
-  const activeLang = translationLangs.includes(displayLang) ? displayLang : 'en';
+  const activeLang = displayLang;
   const [filter, setFilter] = useState<'all' | 'wrong' | 'correct' | 'flagged'>('all');
   const [sandboxItemMap, setSandboxItemMap] = useState<
     Record<string, InstantiatedExamItem>
@@ -380,7 +380,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
 
               {/* Prompt & Answer Comparison */}
               <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
-                <div className="font-serif-exam text-base sm:text-lg text-[#18181B] leading-relaxed">
+                <div className="font-serif-exam text-base sm:text-lg text-[#18181B] leading-relaxed whitespace-pre-line">
                   <MathText text={item.renderedQuestionText.replace(/Question prompt missing\s*/gi, '')} />
                 </div>
 
@@ -412,10 +412,16 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                           [No Answer Submitted]
                         </span>
                       ) : Array.isArray(item.userAnswer) ? (
-                        item.userAnswer.join(' | ')
+                        <div className="space-y-1">
+                          {item.userAnswer.map((ans, aIdx) => (
+                            <div key={aIdx}>
+                              • <MathText text={item.optionLabels?.[ans] ?? ans} />
+                            </div>
+                          ))}
+                        </div>
                       ) : (
                         <MathText
-                          text={`${item.userAnswer}${
+                          text={`${item.optionLabels?.[String(item.userAnswer)] ?? item.userAnswer}${
                             item.unit ? ` ${item.unit}` : ''
                           }`}
                         />
@@ -429,10 +435,16 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     </span>
                     <div className="font-mono-code text-sm font-bold text-[#18181B] mt-1 break-words">
                       {Array.isArray(item.resolvedCorrectAnswer) ? (
-                        item.resolvedCorrectAnswer.join(' | ')
+                        <div className="space-y-1">
+                          {item.resolvedCorrectAnswer.map((ans, aIdx) => (
+                            <div key={aIdx}>
+                              • <MathText text={item.optionLabels?.[ans] ?? ans} />
+                            </div>
+                          ))}
+                        </div>
                       ) : (
                         <MathText
-                          text={`${item.resolvedCorrectAnswer}${
+                          text={`${item.optionLabels?.[String(item.resolvedCorrectAnswer)] ?? item.resolvedCorrectAnswer}${
                             item.unit ? ` ${item.unit}` : ''
                           }`}
                         />
@@ -476,7 +488,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                             </ScrollArea>
                           )}
                           {stepExpl && (
-                            <p className="text-sm text-[#18181B] leading-relaxed break-words">
+                            <p className="text-sm text-[#18181B] leading-relaxed break-words whitespace-pre-line">
                               <MathText text={sanitizeExplanation(stepExpl)} />
                             </p>
                           )}

@@ -20,6 +20,46 @@ export function fixDoubleEscapes(text: string): string {
   return text.replace(/\\\\(?=[a-zA-Z])/g, '\\');
 }
 
+/**
+ * Normalizes prose containing inline math so KaTeX renders all formulas cleanly:
+ * - Converts \(...\) -> $...$ and \[...\] -> $$...$$
+ * - Fixes double-escaped LaTeX macros (\\frac -> \frac)
+ * - Converts plain-text sqrt(...) outside $...$ into $\sqrt{...}$
+ * - Wraps bare LaTeX macros (\frac{a}{b}, \sqrt{x}, \infty, etc.) outside $...$ into $...$
+ */
+export function normalizeInlineMath(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw) return '';
+  let text = fixDoubleEscapes(raw);
+
+  // Convert standard LaTeX \(...\) and \[...\] delimiters to $...$ and $$...$$
+  text = text
+    .replace(/\\\[([\s\S]+?)\\\]/g, '$$$$$1$$$$')
+    .replace(/\\\(([\s\S]+?)\\\)/g, '$$$1$$');
+
+  // Protect existing $$...$$ and $...$ math segments while normalizing bare math in prose
+  const mathSegments: string[] = [];
+  const masked = text.replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+?\$/g, (m) => {
+    mathSegments.push(m);
+    return `\u0002${mathSegments.length - 1}\u0002`;
+  });
+
+  let processed = masked
+    // Convert plain function equations like "f(x) = sqrt(x - 3)" -> "$f(x) = \sqrt{x - 3}$"
+    .replace(
+      /\b([fghpFGH]\s*\(\s*[a-zA-Z]\s*\)\s*=\s*)sqrt\s*\(([^()]+)\)/g,
+      '$$$1\\sqrt{$2}$$'
+    )
+    // Convert standalone plain "sqrt(x - 3)" -> "$\sqrt{x - 3}$"
+    .replace(/\bsqrt\s*\(([^()]+)\)/g, '$\\sqrt{$1}$')
+    // Wrap bare \frac{...}{...} and \sqrt{...} outside $...$
+    .replace(
+      /(?:[a-zA-Z]\([a-zA-Z]\)\s*=\s*)?\\(?:d?frac\s*\{[^{}]*\}\s*\{[^{}]*\}|sqrt\s*\{[^{}]*\})/g,
+      (m) => `$${m}$`
+    );
+
+  return processed.replace(/\u0002(\d+)\u0002/g, (_, idx) => mathSegments[Number(idx)]);
+}
+
 function stripDelimiters(expr: string): string {
   let out = expr.trim();
   const pairs: Array<[string, string]> = [
@@ -94,8 +134,13 @@ export function sanitizeFormula(raw: unknown): string {
   return balanceBraces(expr);
 }
 
-/** Light cleanup for prose that contains inline $...$ math. */
+/** Light cleanup for prose that contains inline $...$ math and multi-bullet option breakdowns. */
 export function sanitizeExplanation(raw: unknown): string {
   if (typeof raw !== 'string') return '';
-  return fixDoubleEscapes(raw);
+  let out = normalizeInlineMath(raw);
+  // Break inline bullet points like ". - $g(x)$" onto separate lines for readability
+  out = out
+    .replace(/^\s*-\s+/, '• ')
+    .replace(/([.!?])\s+-\s+(?=\$|[A-Za-z`])/g, '$1\n• ');
+  return out;
 }

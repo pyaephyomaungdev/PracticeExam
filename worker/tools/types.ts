@@ -22,15 +22,43 @@ export interface ResearchPastExamsRequest {
   model?: string;
 }
 
+export type AgentRoutingMode = 'multi_agent' | 'single_model';
+
 export interface GenerateResponse {
   questions: any[];
   formulaSheet: any[];
   source: 'openrouter_byok' | 'openrouter_shared_proxy';
   modelUsed: string;
+  subAgentModelsUsed?: {
+    translation?: string;
+    visionOcr?: string;
+    research?: string;
+  };
   /** Number of questions the client asked for (after clamping) */
   requested: number;
   /** requested - questions.length; > 0 means the model returned fewer questions than requested */
   shortfall: number;
+}
+
+export interface TranslateQuestionInputItem {
+  id: string;
+  questionText: string;
+  options?: string[];
+  steps?: Array<{ title: string; explanation: string }>;
+  answerRemark?: string;
+  eli5Spec?: {
+    analogyTitle?: string;
+    analogyBody?: string;
+    mentalModel?: string;
+    commonTrap?: string;
+  };
+}
+
+export interface TranslateQuestionsRequest {
+  items: TranslateQuestionInputItem[];
+  targetLanguageCode: string;
+  targetLanguageName: string;
+  model?: string;
 }
 
 export interface YouTubeTranscriptSegment {
@@ -50,6 +78,8 @@ export interface GenerateRequest {
   languages?: Array<{ code: string; name: string }>;
   subjectTitle?: string;
   model?: string;
+  agentRoutingMode?: AgentRoutingMode;
+  subAgentModel?: string;
   enableWebSearch?: boolean;
   pastExamBlendRatio?: number;
   pastExamDigest?: string;

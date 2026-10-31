@@ -53,6 +53,16 @@ describe('safeMath expression evaluator', () => {
       expect(evaluateExpression('Math.sqrt(16)')).toBe(4);
       expect(evaluateExpression('Math.min(10, 4)')).toBe(4);
     });
+
+    it('supports implicit multiplication, Mustache placeholders, LHS equations, and LaTeX fractions/roots', () => {
+      expect(evaluateExpression('2a + 3b', { a: 4, b: 5 })).toBe(23);
+      expect(evaluateExpression('a(x - h)^2 + k', { a: 2, x: 5, h: 3, k: 1 })).toBe(9);
+      expect(evaluateExpression('(a + b)(a - b)', { a: 5, b: 3 })).toBe(16);
+      expect(evaluateExpression('{{m}} * {{a}}', { m: 6, a: 7 })).toBe(42);
+      expect(evaluateExpression('f(x) = 3x^2 - 2x + 1', { x: 2 })).toBe(9);
+      expect(evaluateExpression('\\frac{a + b}{c}', { a: 7, b: 5, c: 3 })).toBe(4);
+      expect(evaluateExpression('\\sqrt{a^{2} + b^{2}}', { a: 3, b: 4 })).toBe(5);
+    });
   });
 
   describe('math functions and constants', () => {
