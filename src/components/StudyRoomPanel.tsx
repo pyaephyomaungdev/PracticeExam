@@ -33,6 +33,8 @@ interface LocalRoomCacheEntry {
   summary: RoomSummary;
   payload: string;
   passwordPlain?: string;
+  /** Per-room host secret issued at creation; proves hostship for reuse and close. */
+  hostSecret?: string;
 }
 
 interface StudyRoomPanelProps {
@@ -227,13 +229,14 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       // If server returned 404 before expiry and we have the bank payload, rehydrate with same code
       if (status === 404 && shareableBank) {
         const cached = readLocalRoomCache()[createdRoom.code];
-        const rehydrate = await safeFetchJson<{ room?: RoomSummary }>('/api/rooms', {
+        const rehydrate = await safeFetchJson<{ room?: RoomSummary; hostSecret?: string }>('/api/rooms', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             hostName: createdRoom.hostName,
             preferredCode: createdRoom.code,
             password: cached?.passwordPlain || undefined,
+            hostSecret: cached?.hostSecret,
             bank: {
               title: shareableBank.title,
               questionCount: shareableBank.questionCount,
@@ -243,6 +246,10 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         });
         if (!cancelled && rehydrate.ok && rehydrate.data?.room) {
           updateHostedRoomState(rehydrate.data.room);
+          // Reuse rotates the host secret, so keep the cached one current for closing the room.
+          if (cached && rehydrate.data.hostSecret) {
+            saveLocalRoomCacheEntry({ ...cached, hostSecret: rehydrate.data.hostSecret });
+          }
         }
       }
     };
@@ -291,6 +298,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       const roomPassword = protectRoom && password ? password : undefined;
       const { ok, data, error: err } = await safeFetchJson<{
         room?: RoomSummary;
+        hostSecret?: string;
         error?: string;
       }>('/api/rooms', {
         method: 'POST',
@@ -310,7 +318,8 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       saveLocalRoomCacheEntry({
         summary: data.room,
         payload: shareableBank.payload,
-        passwordPlain: roomPassword
+        passwordPlain: roomPassword,
+        hostSecret: data.hostSecret
       });
       onHost(
         {
@@ -333,10 +342,12 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
     setClosingRoom(true);
     setError(null);
     try {
+      const cached = readLocalRoomCache()[createdRoom.code];
       await safeFetchJson(`/api/rooms/${createdRoom.code}`, {
         method: 'DELETE',
         headers: {
-          'X-Room-Host': createdRoom.hostName
+          // The per-room host secret proves ownership; a display name is public information.
+          'X-Room-Host': cached?.hostSecret ?? ''
         }
       });
     } catch {
