@@ -475,10 +475,19 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           prev.map((it) => {
             const tr = trMap[it.questionId];
             if (!tr) return it;
+            // The response options are in the question's ORIGINAL order (that is what we sent),
+            // but this session displays the shuffled order. Key the labels by option text —
+            // mapping positionally against the shuffle used to misattach them.
             const optionLabels: Record<string, string> = {};
-            if (Array.isArray(tr.options) && Array.isArray(it.shuffledOptions)) {
-              it.shuffledOptions.forEach((opt, i) => {
-                if (tr.options[i]) optionLabels[opt] = String(tr.options[i]);
+            const sentOptions = originalOptionsById.get(it.questionId);
+            if (Array.isArray(tr.options) && sentOptions) {
+              const byOriginalText = new Map<string, string>();
+              sentOptions.forEach((opt, i) => {
+                if (tr.options[i]) byOriginalText.set(opt, String(tr.options[i]));
+              });
+              it.shuffledOptions.forEach((opt) => {
+                const label = byOriginalText.get(opt);
+                if (label) optionLabels[opt] = label;
               });
             }
             const renderedSteps = Array.isArray(tr.steps)
