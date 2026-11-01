@@ -1502,17 +1502,6 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   </button>
                 ))}
               </div>
-              {bankQuestions && bankQuestions.length > 0 && (
-                <div className="pt-2 border-t border-[#E4E4E7]">
-                  <GuidedPrompts
-                    questions={bankQuestions}
-                    currentQuestion={currentBankQuestion}
-                    onAsk={(prompt) => void handleSend(prompt)}
-                    disabled={isStreaming}
-                    compact={Boolean(item)}
-                  />
-                </div>
-              )}
             </div>
           )}
 
