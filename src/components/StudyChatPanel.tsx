@@ -716,6 +716,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
        */
       let acc = '';
       let cost = 0;
+      // Throttle the token→state flush: without this, every SSE delta re-renders the whole
+      // transcript (and re-parses every message), and a long conversation freezes mid-stream.
+      // acc stays the source of truth; the visible state mirrors it ~10×/second. Declared here
+      // (outside try) so the catch path can also cancel + flush.
+      let flushTimer: ReturnType<typeof setTimeout> | null = null;
+      const flushAcc = () => {
+        flushTimer = null;
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantMessage.id ? { ...m, content: acc } : m))
+        );
+      };
       let truncated = false;
       let modelUsed: string | undefined;
 
@@ -756,9 +767,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
         const applyDelta = (delta: string) => {
           acc += delta;
-          setMessages((prev) =>
-            prev.map((m) => (m.id === assistantMessage.id ? { ...m, content: acc } : m))
-          );
+          if (flushTimer === null) {
+            flushTimer = setTimeout(flushAcc, 90);
+          }
         };
 
         outer: for (; ;) {
@@ -797,6 +808,13 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         if (!acc.trim()) {
           throw new Error('The tutor returned an empty reply. Try again or pick a different model.');
         }
+        // Cancel the pending throttle tick and flush the tail so the last tokens are on screen
+        // (and in the store) the moment the stream ends.
+        if (flushTimer !== null) {
+          clearTimeout(flushTimer);
+          flushTimer = null;
+        }
+        flushAcc();
 
         // Persist the finished reply so it survives navigation and reload.
         const finished: StoredChatMessage[] = [
@@ -837,6 +855,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
          * student chose to keep is still there after a reload — and mark it so it is not silently
          * mistaken for a complete reply.
          */
+        if (flushTimer !== null) {
+          clearTimeout(flushTimer);
+          flushTimer = null;
+        }
         if (err instanceof DOMException && err.name === 'AbortError') {
           // Nothing had arrived yet: keep the question but drop the empty bubble, so the stored
           // transcript is not a blank answer the student cannot tell apart from a broken one.

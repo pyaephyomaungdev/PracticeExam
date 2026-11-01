@@ -295,6 +295,9 @@ function parseCodeRunner(raw: unknown): CodeRunnerSpec | null {
  * so we attempt common fixes before falling back to plain text. Returns `null` when nothing works.
  */
 export function repairLooseJson(raw: string): unknown | null {
+  // Repair work is regex + repeated JSON.parse — bound the input so a pathological block can
+  // never stall the render loop (this runs inside streaming re-renders).
+  if (raw.length > 20_000) return null;
   const attempts: Array<(s: string) => string> = [
     // 1. trailing commas before } or ]
     (s) => s.replace(/,\s*([}\]])/g, '$1'),
@@ -337,7 +340,29 @@ export function repairLooseJson(raw: string): unknown | null {
   return null;
 }
 
+const PARSE_CACHE = new Map<string, ParsedChatContent>();
+const PARSE_CACHE_MAX = 300;
+
+/**
+ * Parses a tutor message into text + visuals, memoized per source string.
+ *
+ * Streaming re-renders the whole transcript on every token: unchanged messages used to re-run
+ * the parser (and the pe: repair attempts inside it) for identical input. Same input always
+ * yields the same output, so a bounded FIFO cache turns that into a Map lookup.
+ */
 export function parseChatVisuals(markdown: string): ParsedChatContent {
+  const cached = PARSE_CACHE.get(markdown);
+  if (cached) return cached;
+  const result = parseChatVisualsUncached(markdown);
+  if (PARSE_CACHE.size >= PARSE_CACHE_MAX) {
+    const first = PARSE_CACHE.keys().next().value;
+    if (first !== undefined) PARSE_CACHE.delete(first);
+  }
+  PARSE_CACHE.set(markdown, result);
+  return result;
+}
+
+function parseChatVisualsUncached(markdown: string): ParsedChatContent {
   const source = String(markdown ?? '');
   const visuals: ChatVisual[] = [];
   const replacements: Array<{ from: string; to: string }> = [];
