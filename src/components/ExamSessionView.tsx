@@ -772,10 +772,13 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
     // Update per-question statistics in IndexedDB
     await db.transaction('rw', db.questions, db.examSessions, async () => {
-      for (const item of gradedItems) {
-        const q = await db.questions.get(item.questionId);
-        if (q) {
-          await db.questions.put({
+      const questionIds = gradedItems.map((it) => it.questionId);
+      const questions = await db.questions.bulkGet(questionIds);
+      const updated = questions
+        .map((q, i) => {
+          if (!q) return null;
+          const item = gradedItems[i];
+          return {
             ...q,
             stats: {
               timesSeen: (q.stats?.timesSeen || 0) + 1,
@@ -786,9 +789,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               lastAttemptedAt: Date.now(),
               bookmarked: item.flagged
             }
-          });
-        }
-      }
+          };
+        })
+        .filter((q): q is NonNullable<typeof q> => q !== null);
+      if (updated.length > 0) await db.questions.bulkPut(updated);
 
       const completedRecord: ExamSessionRecord = {
         ...session,
