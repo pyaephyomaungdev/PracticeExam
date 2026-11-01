@@ -231,7 +231,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           aria-label={`Tutor model: ${selectedModel.name}. Change model.`}
           onClick={() => setOpen((v) => !v)}
           className={cn(
-            'h-7 w-auto max-w-[220px] px-2.5 bg-white hover:bg-[#FDF2F8] border shadow-[2px_2px_0px_#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all text-left text-[#18181B] truncate',
+            'h-7 w-auto max-w-[220px] px-2.5 bg-white hover:bg-[#FDF2F8] border shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all text-left text-[#18181B] truncate',
             // Border colour is chosen, not layered: emitting `border-transparent` alongside a
             // real colour loses at CSS order, because Tailwind decides utility order internally.
             bordered ? BORDER_CLASS[borderColor] : 'border-[#18181B]'

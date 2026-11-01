@@ -1981,7 +1981,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           className="w-full px-2.5 py-2 bg-white border border-[#18181B] text-xs text-[#18181B] resize-none"
         />
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1">
+          <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
             <ModelPicker
               value={model}
               onChange={(id) => setModel(id)}
@@ -1995,13 +1995,13 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               aria-pressed={showModelRecommender}
               title="Get subject-aware model recommendations for this bank"
               className={cn(
-                'h-7 px-2 border border-[#18181B] font-mono-code text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors',
+                'h-7 px-2 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-[10px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all',
                 showModelRecommender
                   ? 'bg-[#FDF2F8] text-[#BE185D]'
-                  : 'bg-white text-[#3F3F46] hover:bg-[#F4F4F6]'
+                  : 'bg-white hover:bg-[#FDF2F8] text-[#18181B]'
               )}
             >
-              <Sparkles className="w-3 h-3 text-[#BE185D]" />
+              <Sparkles className="w-3.5 h-3.5 text-[#BE185D] shrink-0" />
               <span className="hidden sm:inline">Recommend</span>
             </button>
             <AttachButton
@@ -2015,17 +2015,24 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setShowSpendCapMenu((v) => !v)}
-                title=" Pre-send turn cost estimate & per-bank chat spend cap"
-                className="h-7 px-2 bg-[#F4F4F6] hover:bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[10px] text-[#3F3F46] tabular-nums inline-flex items-center gap-1 cursor-pointer transition-colors"
+                aria-haspopup="true"
+                aria-expanded={showSpendCapMenu}
+                title="Pre-send turn cost estimate & per-bank chat spend cap"
+                className={cn(
+                  'h-7 px-2 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-[10px] font-bold tabular-nums inline-flex items-center gap-1.5 cursor-pointer transition-all',
+                  showSpendCapMenu
+                    ? 'bg-[#FDF2F8] text-[#BE185D]'
+                    : 'bg-white hover:bg-[#FDF2F8] text-[#18181B]'
+                )}
               >
-                <Coins className="w-3 h-3 text-[#BE185D]" />
+                <Coins className="w-3.5 h-3.5 text-[#BE185D] shrink-0" />
                 <span>
                   {estimatedNextTurnUsd === 0
                     ? 'Free'
                     : `~$${estimatedNextTurnUsd < 0.001 ? estimatedNextTurnUsd.toFixed(4) : estimatedNextTurnUsd.toFixed(3)} est.`}
                 </span>
                 {spendCapUsd !== null && (
-                  <span className="text-[#BE185D] font-bold">
+                  <span className="text-[#BE185D]">
                     · cap ${spendCapUsd.toFixed(2)}
                   </span>
                 )}
@@ -2092,7 +2099,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 isPreparing ||
                 isOverSpendCap
               }
-              className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              className="h-7 px-3 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
               Send

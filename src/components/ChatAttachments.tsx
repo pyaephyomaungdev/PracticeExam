@@ -107,8 +107,8 @@ export const AttachButton: React.FC<{
         aria-label="Attach files"
         className={
           full
-            ? 'w-full h-7 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all'
-            : 'h-7 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-all shrink-0'
+            ? 'w-full h-7 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all'
+            : 'h-7 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-all shrink-0'
         }
       >
         <Paperclip className="w-3.5 h-3.5" />

@@ -1154,7 +1154,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
               aria-label="Study tools"
               className="hidden lg:flex flex-col w-[var(--study-rail)] shrink-0 bg-[#F4F4F6] border-r border-[#18181B] min-h-0"
             >
-              <ScrollArea className={tool === 'tutor' ? 'shrink-0 h-[42%]' : 'flex-1 min-h-0'}>
+              <ScrollArea className={tool === 'tutor' ? 'shrink-0 max-h-[48%] h-auto' : 'flex-1 min-h-0'}>
                 <div className="p-3 space-y-4">
                   {grouped.map(({ group, tools }) => (
                     <div key={group} className="space-y-1.5">
