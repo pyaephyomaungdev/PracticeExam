@@ -74,11 +74,17 @@ export const RATE_LIMIT_PURGE_THRESHOLD = 500;
 
 const memoryStore = new Map<string, RateLimitRecord>();
 
+/**
+ * Identity used to shard per-IP rate-limit buckets.
+ *
+ * `CF-Connecting-IP` is set by Cloudflare and cannot be spoofed by the client. Proxy-forwarded
+ * headers are client-controlled, so trusting them would let any caller rotate their value and
+ * bypass the per-IP limits; on non-Cloudflare mounts every caller therefore shares the 'local'
+ * bucket.
+ */
 export function getClientKey(c: Pick<RateLimitContext, 'req'>): string {
-  const cf = c.req.header('CF-Connecting-IP')?.trim();
+  const cf = c.req.header('CF-Connecting-IP')?.trim().slice(0, 64);
   if (cf) return cf;
-  const forwarded = c.req.header('X-Forwarded-For')?.split(',')[0]?.trim();
-  if (forwarded) return forwarded;
   return 'local';
 }
 

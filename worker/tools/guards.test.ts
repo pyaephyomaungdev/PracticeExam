@@ -14,6 +14,7 @@ import {
   type RateLimitRecord
 } from './guards';
 import { buildOpenRouterDeferredTools } from './orchestrator';
+import { DEFAULT_ALLOWED_MODELS, resolveAllowedModels } from '../index';
 
 function check(url: string) {
   return () => assertPublicHttpUrl(new URL(url));
@@ -117,6 +118,21 @@ describe('model allowlist', () => {
   });
 });
 
+describe('resolveAllowedModels', () => {
+  it('falls back to the 7-model default when env is missing or blank', () => {
+    expect(DEFAULT_ALLOWED_MODELS).toHaveLength(7);
+    expect(resolveAllowedModels()).toEqual(new Set(DEFAULT_ALLOWED_MODELS));
+    expect(resolveAllowedModels(undefined)).toEqual(new Set(DEFAULT_ALLOWED_MODELS));
+    expect(resolveAllowedModels('')).toEqual(new Set(DEFAULT_ALLOWED_MODELS));
+    expect(resolveAllowedModels('   ')).toEqual(new Set(DEFAULT_ALLOWED_MODELS));
+  });
+
+  it('parses a custom comma separated list, trimming whitespace and dropping empties', () => {
+    expect(resolveAllowedModels(' a/b , c/d ,')).toEqual(new Set(['a/b', 'c/d']));
+    expect(resolveAllowedModels('  a/b  ,   ')).toEqual(new Set(['a/b']));
+  });
+});
+
 describe('rate limiting', () => {
   it('consumeRateLimit allows up to max then blocks until the window resets', () => {
     const store = new Map<string, RateLimitRecord>();
@@ -153,10 +169,17 @@ describe('rate limiting', () => {
     env
   });
 
-  it('derives the client key from CF-Connecting-IP, then X-Forwarded-For, then local', () => {
+  it('derives the client key from CF-Connecting-IP and ignores spoofable X-Forwarded-For', () => {
     expect(getClientKey(ctx({ 'CF-Connecting-IP': '1.2.3.4', 'X-Forwarded-For': '5.6.7.8' }))).toBe('1.2.3.4');
-    expect(getClientKey(ctx({ 'X-Forwarded-For': '5.6.7.8, 9.9.9.9' }))).toBe('5.6.7.8');
+    expect(getClientKey(ctx({ 'X-Forwarded-For': '5.6.7.8, 9.9.9.9' }))).toBe('local');
+    expect(getClientKey(ctx({ 'X-Forwarded-For': '5.6.7.8' }))).toBe('local');
     expect(getClientKey(ctx({}))).toBe('local');
+    expect(getClientKey(ctx({ 'CF-Connecting-IP': '   ' }))).toBe('local');
+  });
+
+  it('caps the CF-Connecting-IP client key at 64 characters', () => {
+    expect(getClientKey(ctx({ 'CF-Connecting-IP': 'a'.repeat(80) }))).toHaveLength(64);
+    expect(getClientKey(ctx({ 'CF-Connecting-IP': `  ${'b'.repeat(80)}  ` }))).toHaveLength(64);
   });
 
   it('checkRateLimit (in-memory) returns a 429 with Retry-After once over the limit', async () => {
