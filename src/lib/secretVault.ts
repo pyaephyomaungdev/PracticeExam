@@ -77,6 +77,39 @@ export async function encryptOpenRouterKey(
   };
 }
 
+export type OpenRouterKeyStatus = 'none' | 'ok' | 'unreadable';
+
+/**
+ * Distinguishes "no key saved" from "a key is saved but cannot be decrypted on this device".
+ *
+ * The non-extractable master CryptoKey lives in its own IndexedDB record and can be lost while the
+ * `settings` record survives (Safari eviction quirks, partial restores). In that state every AI
+ * feature used to report "no key" while Settings still showed a saved key — now the caller can
+ * explain the unreadable state and ask for a re-entry instead.
+ */
+export async function resolveOpenRouterKeyStatus(
+  envelope?: EncryptedApiKeyEnvelope | null
+): Promise<{ status: OpenRouterKeyStatus; key: string }> {
+  if (!envelope || !envelope.ivBase64 || !envelope.ciphertextBase64) {
+    return { status: 'none', key: '' };
+  }
+  try {
+    const masterKey = await getOrCreateNonExtractableMasterKey();
+    const iv = base64ToBytes(envelope.ivBase64);
+    const ciphertext = base64ToBytes(envelope.ciphertextBase64);
+
+    const decryptedBuffer = await window.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv },
+      masterKey,
+      ciphertext
+    );
+    const key = new TextDecoder().decode(decryptedBuffer);
+    return key ? { status: 'ok', key } : { status: 'unreadable', key: '' };
+  } catch {
+    return { status: 'unreadable', key: '' };
+  }
+}
+
 export async function decryptOpenRouterKey(
   envelope?: EncryptedApiKeyEnvelope | null
 ): Promise<string> {

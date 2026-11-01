@@ -394,3 +394,18 @@ export async function getDecryptedOpenRouterApiKey(): Promise<string> {
   const { decryptOpenRouterKey } = await import('../lib/secretVault');
   return decryptOpenRouterKey(settings.encryptedOpenRouterKey);
 }
+
+/**
+ * Key resolution with status: 'none' (no saved key), 'ok' (usable key), or 'unreadable' (a key is
+ * saved but its ciphertext cannot be decrypted on this device — the non-extractable master key was
+ * lost while the settings record survived). UI uses 'unreadable' to ask for a re-entry instead of
+ * misleadingly claiming no key exists.
+ */
+export async function getOpenRouterKeyStatus(): Promise<{
+  status: 'none' | 'ok' | 'unreadable';
+  key: string;
+}> {
+  const settings = await getOrCreateSettings();
+  const { resolveOpenRouterKeyStatus } = await import('../lib/secretVault');
+  return resolveOpenRouterKeyStatus(settings.encryptedOpenRouterKey);
+}
