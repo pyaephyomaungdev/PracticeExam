@@ -10,6 +10,26 @@ interface MathTextProps {
   block?: boolean;
 }
 
+// Identical math input always produces identical KaTeX output, so rendered HTML is cached
+// module-level. The exam view re-renders on a per-second clock and chat streaming re-renders
+// every previously rendered math span per token — without the cache each of those re-runs
+// the KaTeX converter for unchanged input.
+const KATEX_CACHE = new Map<string, string>();
+const KATEX_CACHE_MAX = 500;
+
+function renderKatexCached(expr: string, displayMode: boolean): string {
+  const key = `${displayMode ? 'b' : 'i'}\u0000${expr}`;
+  const hit = KATEX_CACHE.get(key);
+  if (hit !== undefined) return hit;
+  const html = katex.renderToString(expr, { displayMode, throwOnError: false });
+  if (KATEX_CACHE.size >= KATEX_CACHE_MAX) {
+    const first = KATEX_CACHE.keys().next().value;
+    if (first !== undefined) KATEX_CACHE.delete(first);
+  }
+  KATEX_CACHE.set(key, html);
+  return html;
+}
+
 const MathTextInner: React.FC<MathTextProps> = ({ text: rawText, className = '', block = false }) => {
   const lang = useDisplayLang();
   // `wrapBareLatex` runs on the raw string first: models often omit the `$...$` delimiters, which
@@ -23,10 +43,7 @@ const MathTextInner: React.FC<MathTextProps> = ({ text: rawText, className = '',
 
   if (block) {
     try {
-      const html = katex.renderToString(sanitizeFormula(text) || text, {
-        displayMode: true,
-        throwOnError: false
-      });
+      const html = renderKatexCached(sanitizeFormula(text) || text, true);
       return (
         <ScrollArea className={`py-1 ${className}`}>
           <div dangerouslySetInnerHTML={{ __html: html }} />
@@ -46,10 +63,7 @@ const MathTextInner: React.FC<MathTextProps> = ({ text: rawText, className = '',
         if (part.startsWith('$$') && part.endsWith('$$') && part.length > 4) {
           const expr = fixDoubleEscapes(part.slice(2, -2));
           try {
-            const html = katex.renderToString(expr, {
-              displayMode: true,
-              throwOnError: false
-            });
+            const html = renderKatexCached(expr, true);
             return (
               <span
                 key={idx}
@@ -64,10 +78,7 @@ const MathTextInner: React.FC<MathTextProps> = ({ text: rawText, className = '',
         if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
           const expr = fixDoubleEscapes(part.slice(1, -1));
           try {
-            const html = katex.renderToString(expr, {
-              displayMode: false,
-              throwOnError: false
-            });
+            const html = renderKatexCached(expr, false);
             return (
               <span
                 key={idx}
