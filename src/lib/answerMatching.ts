@@ -158,7 +158,10 @@ export function clampTolerance(rawTolerance: unknown, defaultTolerance = 0.05): 
   if (typeof rawTolerance === 'number') {
     tol = rawTolerance;
   } else if (typeof rawTolerance === 'string') {
-    tol = parseNumericAnswer(rawTolerance);
+    const raw = rawTolerance.trim();
+    const hasPercentSuffix = raw.endsWith('%');
+    tol = parseNumericAnswer(raw);
+    if (hasPercentSuffix && tol !== null) tol = tol / 100;
   }
 
   if (tol === null || !Number.isFinite(tol) || tol <= 0) {
@@ -234,7 +237,7 @@ export function resolveCorrectAnswerToOption(
   }
 
   const rawStr = String(correctAnswer ?? '').trim();
-  if (!rawStr) return options[0] || '';
+  if (!rawStr) return rawStr;
 
   // 1. Direct exact match in options
   if (options.includes(rawStr)) {

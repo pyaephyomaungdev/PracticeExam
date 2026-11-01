@@ -246,5 +246,35 @@ describe('questionQuality audit and normalization engine', () => {
       };
       expect(isQuestionHealthy(q)).toBe(true);
     });
+
+    it('returns false when correctAnswer does not match any option (fatal)', () => {
+      const q: any = {
+        questionText: 'What is the powerhouse of the cell?',
+        type: 'mcq_single',
+        options: ['Nucleus', 'Mitochondria'],
+        correctAnswer: 'Ribosome'
+      };
+      const result = validateQuestionRecord(q);
+      expect(result.healthy).toBe(false);
+      expect(
+        result.issues.some((i) => i.includes('does not match any of the provided options'))
+      ).toBe(true);
+      expect(isQuestionHealthy(q)).toBe(false);
+    });
+
+    it('returns false when correctAnswer is an empty string (no silent option-A default)', () => {
+      const q: any = {
+        questionText: 'What is the powerhouse of the cell?',
+        type: 'mcq_single',
+        options: ['Nucleus', 'Mitochondria'],
+        correctAnswer: ''
+      };
+      const result = validateQuestionRecord(q);
+      expect(result.healthy).toBe(false);
+      expect(
+        result.issues.some((i) => i.includes('does not match any of the provided options'))
+      ).toBe(true);
+      expect(isQuestionHealthy(q)).toBe(false);
+    });
   });
 });

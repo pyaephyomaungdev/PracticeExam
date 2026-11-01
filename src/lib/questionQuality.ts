@@ -696,7 +696,8 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
       i.includes('Parametric formula is missing') ||
       i.includes('Question prompt is empty') ||
       i.includes('corrupted [object Object]') ||
-      i.includes('must have at least 2 options')
+      i.includes('must have at least 2 options') ||
+      i.includes('does not match any of the provided options')
   );
   const healthy = fatalIssues.length === 0;
 
