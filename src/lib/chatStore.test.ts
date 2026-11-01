@@ -1,13 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  addThreadCost,
   createThread,
   deriveFallbackThreadTitle,
   deriveThreadTitle,
+  getThread,
   MAX_THREAD_MESSAGES,
+  renameThread,
   replayableMessages,
+  saveThread,
+  saveThreadFields,
   searchThreads,
   threadToMarkdown,
   trimThreadMessages,
+  type ChatThread,
   type StoredChatMessage
 } from './chatStore';
 
@@ -260,5 +266,220 @@ describe('replayableMessages', () => {
 
   it('returns an empty list for an empty thread', () => {
     expect(replayableMessages([])).toEqual([]);
+  });
+});
+
+/**
+ * Minimal in-memory IndexedDB stub covering exactly the surface `chatStore` touches: open (the
+ * database is always treated as upgraded), object-store get/put/delete, and transaction
+ * completion. Requests settle on microtasks, so concurrent callers genuinely interleave — which
+ * is what the race tests below need. Hand-rolled so no new dev dependency (fake-indexed-db) is
+ * required for this narrow surface.
+ */
+function installFakeIndexedDb(): { written: ChatThread[] } {
+  const threads = new Map<string, ChatThread>();
+  // Every record handed to put(), in write order — lets the ordering test see the accumulation.
+  const written: ChatThread[] = [];
+
+  const makeRequest = <T>(produce: () => T): IDBRequest => {
+    const req = {} as IDBRequest;
+    const slot = req as unknown as { result?: T; error: Error | null };
+    queueMicrotask(() => {
+      try {
+        slot.result = produce();
+        (req.onsuccess as unknown as (() => void) | null)?.();
+      } catch (err) {
+        slot.error = err instanceof Error ? err : new Error(String(err));
+        (req.onerror as unknown as (() => void) | null)?.();
+      }
+    });
+    return req;
+  };
+
+  const store = {
+    get: (id: string) => makeRequest(() => threads.get(id)),
+    put: (record: ChatThread) => {
+      written.push(record);
+      return makeRequest(() => {
+        threads.set(record.id, record);
+        return record.id;
+      });
+    },
+    delete: (id: string) =>
+      makeRequest(() => {
+        threads.delete(id);
+        return undefined;
+      })
+  };
+
+  const transaction = (): IDBTransaction => {
+    const tx = {
+      objectStore: () => store,
+      oncomplete: null as unknown,
+      onerror: null as unknown
+    };
+    // Completes one microtask after the store requests, which were scheduled synchronously inside
+    // the transaction body (microtasks run FIFO), so results are applied before completion.
+    queueMicrotask(() => (tx.oncomplete as unknown as (() => void) | null)?.());
+    return tx as unknown as IDBTransaction;
+  };
+
+  const db = {
+    objectStoreNames: { contains: (name: string) => name === 'threads' },
+    createObjectStore: () => ({ createIndex: () => undefined }),
+    transaction: (_names: string | string[], _mode?: IDBTransactionMode) => transaction(),
+    close: () => undefined
+  };
+
+  const open = (): IDBOpenDBRequest => {
+    const req = { result: db } as unknown as IDBOpenDBRequest;
+    queueMicrotask(() => (req.onsuccess as unknown as (() => void) | null)?.());
+    return req;
+  };
+
+  (globalThis as unknown as { indexedDB: IDBFactory }).indexedDB =
+    { open } as unknown as IDBFactory;
+  return { written };
+}
+
+describe('queued thread writes', () => {
+  let written: ChatThread[];
+
+  const seedThread = async (over: Partial<ChatThread> = {}): Promise<ChatThread> => {
+    const thread: ChatThread = {
+      id: 't-race',
+      bankId: 'bank-1',
+      title: 'Old title',
+      messages: [msg({ id: 'm1', content: 'first' })],
+      createdAt: 1000,
+      updatedAt: 1000,
+      ...over
+    };
+    await saveThread(thread);
+    return thread;
+  };
+
+  beforeEach(() => {
+    ({ written } = installFakeIndexedDb());
+  });
+
+  it('keeps both the messages and the accumulated cost when a cost lands mid-save', async () => {
+    await seedThread({ costUsd: 0.5 });
+
+    // Fired together, exactly like the send path's persist() beside addThreadCost().
+    await Promise.all([
+      saveThreadFields('t-race', {
+        messages: [
+          msg({ id: 'm1', content: 'first' }),
+          msg({ id: 'm2', role: 'assistant', content: 'answer' })
+        ],
+        replaceMessages: true
+      }),
+      addThreadCost('t-race', 0.25)
+    ]);
+
+    const final = await getThread('t-race');
+    expect(final?.messages.map((m) => m.id)).toEqual(['m1', 'm2']);
+    expect(final?.costUsd).toBe(0.75);
+  });
+
+  it('keeps the rename and the newer messages when a rename queues behind a save', async () => {
+    await seedThread();
+
+    await Promise.all([
+      saveThreadFields('t-race', {
+        messages: [
+          msg({ id: 'm1', content: 'first' }),
+          msg({ id: 'm2', role: 'assistant', content: 'answer' })
+        ],
+        replaceMessages: true
+      }),
+      renameThread('t-race', 'Better title')
+    ]);
+
+    const final = await getThread('t-race');
+    expect(final?.title).toBe('Better title');
+    expect(final?.messages.map((m) => m.id)).toEqual(['m1', 'm2']);
+  });
+
+  it('rejects a stale shorter transcript, but accepts longer ones and explicit replaces', async () => {
+    const three = ['a', 'b', 'c'].map((content, i) => msg({ id: `m${i}`, content }));
+    await seedThread({ messages: three });
+
+    // A lagging writer holding a one-message transcript must not truncate the record.
+    await saveThreadFields('t-race', { messages: [msg({ id: 'stale', content: 'stale' })] });
+    expect((await getThread('t-race'))?.messages.map((m) => m.id)).toEqual(['m0', 'm1', 'm2']);
+
+    // An explicit replace bypasses the guard (persist owns the transcript, even to shrink it).
+    await saveThreadFields('t-race', {
+      messages: [...three, msg({ id: 'm3', content: 'd' })],
+      replaceMessages: true
+    });
+    expect((await getThread('t-race'))?.messages.map((m) => m.id)).toEqual([
+      'm0',
+      'm1',
+      'm2',
+      'm3'
+    ]);
+
+    // A longer array replaces on its own merits, no flag needed.
+    await saveThreadFields('t-race', {
+      messages: [
+        ...three,
+        msg({ id: 'm3', content: 'd' }),
+        msg({ id: 'm4', role: 'assistant', content: 'e' })
+      ]
+    });
+    expect((await getThread('t-race'))?.messages.map((m) => m.id)).toEqual([
+      'm0',
+      'm1',
+      'm2',
+      'm3',
+      'm4'
+    ]);
+  });
+
+  it('applies queued writes strictly in submission order', async () => {
+    await seedThread({ messages: [], costUsd: 0 });
+
+    const totals = await Promise.all([
+      addThreadCost('t-race', 1),
+      addThreadCost('t-race', 2),
+      addThreadCost('t-race', 3)
+    ]);
+
+    // Each call sees the previous one's write: 1, then 1+2, then 1+2+3.
+    expect(totals).toEqual([1, 3, 6]);
+    expect((await getThread('t-race'))?.costUsd).toBe(6);
+    // And the underlying writes show the same accumulation, in submission order. The log also
+    // holds the seed's own write, so only the last three (the queued ops) are compared.
+    expect(written.slice(-3).map((r) => r.costUsd)).toEqual([1, 3, 6]);
+  });
+
+  it('creates a record from the creation fields when none exists yet', async () => {
+    await saveThreadFields('t-new', {
+      messages: [msg({ id: 'm1' })],
+      replaceMessages: true,
+      title: 'Fresh',
+      create: { bankId: 'bank-9', createdAt: 1234, questionId: 'q1', questionLabel: 'Q-1 · Topic' }
+    });
+
+    const final = await getThread('t-new');
+    expect(final?.bankId).toBe('bank-9');
+    expect(final?.createdAt).toBe(1234);
+    expect(final?.title).toBe('Fresh');
+    expect(final?.questionId).toBe('q1');
+    expect(final?.questionLabel).toBe('Q-1 · Topic');
+    expect(final?.messages.map((m) => m.id)).toEqual(['m1']);
+  });
+
+  it('does not conjure an unlistable record for a thread that does not exist', async () => {
+    expect(await addThreadCost('ghost', 1)).toBe(0);
+    await renameThread('ghost', 'X');
+    await saveThreadFields('ghost', {
+      messages: [msg({ id: 'm1' })],
+      replaceMessages: true
+    });
+    expect(await getThread('ghost')).toBeNull();
   });
 });
