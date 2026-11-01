@@ -578,10 +578,23 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
    */
   const activeIdRef = useRef<string | null>(null);
   const threadsRef = useRef<ChatThread[]>([]);
+  /**
+   * Live mirror of `isStreaming` for event listeners.
+   *
+   * The thread-reload handler is registered once and closes over the first render, so it can never
+   * see the current `isStreaming` state. Without this ref it re-read the stored thread and called
+   * `setMessages` in the middle of a reply, wiping the optimistic bubbles the stream was writing
+   * into — the question appeared late, nothing streamed, and only a reload showed the answer.
+   */
+  const isStreamingRef = useRef(false);
 
   useEffect(() => {
     activeIdRef.current = activeId;
   }, [activeId]);
+
+  useEffect(() => {
+    isStreamingRef.current = isStreaming;
+  }, [isStreaming]);
 
   useEffect(() => {
     threadsRef.current = threads;
@@ -700,15 +713,34 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   useEffect(() => {
     const reload = async () => {
       const stored = await listThreads(bankId);
+
+      /**
+       * While a reply is streaming, the in-memory transcript is the only correct one.
+       *
+       * `persist()` dispatches this event on *every* save, so without this the reload lands
+       * mid-stream and replaces the optimistic user bubble and the partial answer with the stored
+       * copy. The throttled token flush then writes into a message id that no longer exists, so the
+       * reply appears to stop streaming entirely — and only a reload (which reads the finished,
+       * persisted answer) brings it back.
+       *
+       * Checked twice on purpose: `listThreads` awaits IndexedDB, and `isStreaming` can become true
+       * during that await (send starts, then a queued event fires). Checking only before the await
+       * would still let a stale snapshot through.
+       */
+      if (isStreamingRef.current) return;
+
       setThreads(stored);
       threadsRef.current = stored;
 
       const stillExists = stored.find((t) => t.id === activeIdRef.current);
       if (stillExists) {
-        // Refresh the transcript in case the thread was continued elsewhere.
-        setMessages(stillExists.messages);
+        // Refresh the transcript in case the thread was continued elsewhere — but never during a
+        // reply, which may have started while the read above was in flight.
+        if (!isStreamingRef.current) setMessages(stillExists.messages);
         return;
       }
+      if (isStreamingRef.current) return;
+
       if (stored.length > 0) {
         setActiveId(stored[0].id);
         activeIdRef.current = stored[0].id;
@@ -739,6 +771,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
       // Abandon any in-flight reply before switching transcripts.
       abortRef.current?.abort();
+      // Clear the mirror with the state, or the reload guard would stay latched and the new
+      // thread's transcript could never be read back in.
+      isStreamingRef.current = false;
       setIsStreaming(false);
 
       if (!detail.threadId) {
@@ -1066,6 +1101,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       setMessages([...history, assistantMessage]);
       setInput('');
       setAttachments([]);
+      /**
+       * Set the mirror synchronously, before the state update commits.
+       *
+       * `persist()` dispatches its change event on the very next line, and an effect that syncs the
+       * ref runs only after the render — so a listener firing in between would still read `false`
+       * and reload the transcript out from under the stream.
+       */
+      isStreamingRef.current = true;
       setIsStreaming(true);
       setError(null);
 
@@ -1267,6 +1310,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         }
       } finally {
         abortRef.current = null;
+        // Clear the mirror before the state update, for the same reason as above: the finish also
+        // persists, and that dispatch must be allowed to refresh the list afterwards.
+        isStreamingRef.current = false;
         setIsStreaming(false);
         inputRef.current?.focus();
       }
@@ -1309,6 +1355,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
   const stopStreaming = () => {
     abortRef.current?.abort();
+    // The abort path in handleSend also clears this, but Stop must unblock reloads immediately —
+    // otherwise a stop followed by a conversation switch could refuse to load the new transcript.
+    isStreamingRef.current = false;
     setIsStreaming(false);
   };
 
