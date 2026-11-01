@@ -70,7 +70,7 @@ describe('Study rail labels', () => {
     ['Mind Map', 'The topic graph, from the centre outward.'],
     ['Report', 'A written study report with a checklist.'],
     ['Infographic', 'Key numbers on a one-pager.'],
-    ['Ask Tutor', 'Ask about this bank in your own words.']
+    ['Ask Tutor Q', 'Ask about this bank in your own words.']
   ];
 
   it.each(expectedLabels)('renders "%s" with its blurb', (label, blurb) => {

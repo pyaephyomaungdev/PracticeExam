@@ -96,6 +96,15 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
     window.addEventListener('study-chat-open-thread', onOpen);
     window.addEventListener('study-chat-active-thread', onActive);
 
+    /**
+     * Ask which thread is open now.
+     *
+     * This rail can mount late — the mobile drawer is created only when the student opens it — and
+     * by then the panel has already announced the active thread. Without this request the list
+     * would guess "newest" and highlight the wrong row.
+     */
+    window.dispatchEvent(new Event('study-chat-request-active'));
+
     return () => {
       window.removeEventListener('study-chat-threads-changed', handler);
       window.removeEventListener('study-chat-open-thread', onOpen);

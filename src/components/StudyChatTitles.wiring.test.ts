@@ -21,7 +21,10 @@ describe('conversation title wiring', () => {
   it('the panel announces the active thread and its title', () => {
     expect(panel).toContain("'study-chat-active-thread'");
     // The event must carry the title, not just the id — otherwise the header needs a DB read.
-    expect(panel).toMatch(/detail:\s*\{\s*threadId:\s*activeId,\s*title:/);
+    // It reads the ref rather than the render value so a late listener still gets the live thread.
+    expect(panel).toMatch(
+      /detail:\s*\{\s*threadId:\s*activeIdRef\.current,\s*title:/
+    );
   });
 
   it('the section header listens for the announcement', () => {

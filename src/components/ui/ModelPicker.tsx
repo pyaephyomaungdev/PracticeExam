@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, ChevronDown, Search, Sparkles } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  Search,
+  Sparkles,
+  Eye,
+  Coins,
+  Layers
+} from 'lucide-react';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { cn } from '../../lib/utils';
 import {
@@ -54,6 +63,99 @@ const BORDER_CLASS: Record<ModelPickerBorderColor, string> = {
   amber: 'border-[#B45309]'
 };
 
+/** Compact context window: 1_048_576 → "1M", 128_000 → "128k". */
+export function formatContext(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (tokens >= 1000) return `${Math.round(tokens / 1000)}k`;
+  return String(tokens);
+}
+
+/** Price with the trailing zeros trimmed: 0.30 → "$0.30", 0 → "Free". */
+export function formatPrice(perMillion: number): string {
+  if (perMillion === 0) return 'Free';
+  return `$${perMillion < 0.01 ? perMillion.toFixed(4) : perMillion.toFixed(2)}`;
+}
+
+/**
+ * One capability badge, icon-led.
+ *
+ * The tooltip carries the full wording ("Vision: can read images") while the visible label stays
+ * two characters wide, so a row of four badges still leaves room for the model name — which is
+ * what the student is actually scanning for. Icon-only would be worse: these symbols are not
+ * universal, so the short number stays next to the glyph.
+ */
+const CapabilityBadge: React.FC<{
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  title: string;
+  tone: 'vision' | 'context' | 'cost' | 'free';
+}> = ({ icon: Icon, label, title, tone }) => {
+  const classes: Record<typeof tone, string> = {
+    vision: 'border-[#B45309]/40 bg-[#FFFBEB] text-[#B45309]',
+    context: 'border-[#D4D4D8] bg-white text-[#52525B]',
+    cost: 'border-[#D4D4D8] bg-[#F4F4F6] text-[#3F3F46]',
+    free: 'border-[#15803D]/40 bg-[#F0FDF4] text-[#15803D]'
+  };
+
+  return (
+    <span
+      title={title}
+      className={`inline-flex items-center gap-1 font-mono-code text-[10px] font-bold px-1.5 py-0.5 border shrink-0 ${classes[tone]}`}
+    >
+      <Icon className="w-3 h-3" aria-hidden />
+      {label}
+      <span className="sr-only">{title}</span>
+    </span>
+  );
+};
+
+/**
+ * The pricing / context / vision badges for one model.
+ *
+ * `dense` is used inside the dropdown list, where vertical space is scarce: the model id moves to
+ * its own line instead of wrapping the badges.
+ */
+const ModelCapabilities: React.FC<{ model: ModelPricingInfo; dense?: boolean }> = ({
+  model
+}) => {
+  const isFree = model.inputPer1M === 0 && model.outputPer1M === 0;
+
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      {model.supportsVision && (
+        <CapabilityBadge
+          icon={Eye}
+          label="vision"
+          title="Vision: can read images you paste or attach"
+          tone="vision"
+        />
+      )}
+      {model.contextLength ? (
+        <CapabilityBadge
+          icon={Layers}
+          label={formatContext(model.contextLength)}
+          title={`Context window: ${model.contextLength.toLocaleString()} tokens`}
+          tone="context"
+        />
+      ) : null}
+      <CapabilityBadge
+        icon={Coins}
+        label={
+          isFree
+            ? 'Free'
+            : `${formatPrice(model.inputPer1M)} / ${formatPrice(model.outputPer1M)}`
+        }
+        title={
+          isFree
+            ? 'Free — no charge per token'
+            : `Price per 1M tokens — in ${formatPrice(model.inputPer1M)}, out ${formatPrice(model.outputPer1M)}`
+        }
+        tone={isFree ? 'free' : 'cost'}
+      />
+    </span>
+  );
+};
+
 export const ModelPicker: React.FC<ModelPickerProps> = ({
   value,
   onChange,
@@ -66,7 +168,9 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<'recommended' | 'google' | 'deepseek' | 'openai' | 'free' | 'all' | 'custom'>('recommended');
+  const [tab, setTab] = useState<
+    'recommended' | 'vision' | 'google' | 'deepseek' | 'openai' | 'free' | 'all' | 'custom'
+  >('recommended');
   const [customId, setCustomId] = useState(value);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -119,6 +223,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           );
         }
         if (tab === 'recommended') return Boolean(m.recommended);
+        if (tab === 'vision') return m.supportsVision;
         if (tab === 'free') return m.inputPer1M === 0 && m.outputPer1M === 0;
         if (tab === 'google') return m.provider.toLowerCase().includes('google') || m.id.startsWith('google/');
         if (tab === 'deepseek') return m.provider.toLowerCase().includes('deepseek') || m.id.startsWith('deepseek/');
@@ -170,16 +275,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
             <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B] truncate max-w-[200px]">
               {selectedModel.id}
             </span>
-            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#18181B] font-bold shrink-0">
-              {selectedModel.costTier}
-            </span>
-            {selectedModel.contextLength ? (
-              <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#71717A] shrink-0">
-                {selectedModel.contextLength >= 1000000
-                  ? `${(selectedModel.contextLength / 1000000).toFixed(1)}M ctx`
-                  : `${Math.round(selectedModel.contextLength / 1000)}k ctx`}
-              </span>
-            ) : null}
+            <ModelCapabilities model={selectedModel} />
           </div>
           <ChevronDown
             className={`w-4 h-4 text-[#18181B] shrink-0 transition-transform ${open ? 'rotate-180' : ''
@@ -210,6 +306,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
               {(
                 [
                   { id: 'recommended', label: 'Popular' },
+                  // Placed early: a student who wants to paste a screenshot is looking for this.
+                  { id: 'vision', label: 'Vision' },
                   { id: 'google', label: 'Google / Gemini' },
                   { id: 'deepseek', label: 'DeepSeek' },
                   { id: 'openai', label: 'OpenAI' },
@@ -315,21 +413,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                             >
                               {opt.name}
                             </span>
-                            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#18181B] font-bold">
-                              {opt.costTier}
-                            </span>
-                            {opt.contextLength ? (
-                              <span className="font-mono-code text-[10px] px-1 py-0.5 bg-white border border-[#D4D4D8] text-[#71717A]">
-                                {opt.contextLength >= 1000000
-                                  ? `${(opt.contextLength / 1000000).toFixed(1)}M ctx`
-                                  : `${Math.round(opt.contextLength / 1000)}k ctx`}
-                              </span>
-                            ) : null}
-                            {opt.supportsVision && (
-                              <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FFFBEB] border border-[#B45309]/40 text-[#B45309]">
-                                VISION
-                              </span>
-                            )}
+                            <ModelCapabilities model={opt} dense />
                           </div>
                           <div className="font-mono-code text-[11px] text-[#52525B] mt-0.5 truncate">
                             {opt.id}

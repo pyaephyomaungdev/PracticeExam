@@ -31,14 +31,16 @@ import {
   displayMessageContent,
   filesFromClipboard,
   imageDataUrls,
+  isImageFile,
   prepareAttachments,
   toStoredAttachments,
   type ChatAttachment
 } from '../lib/chatAttachments';
 import { parseUploadedFile } from '../lib/documentParser';
+import { STUDENT_SPEAKER, TUTOR_SPEAKER } from '../lib/tutorIdentity';
 import { AttachButton, AttachmentChips, DropHint } from './ChatAttachments';
 import { cn } from '../lib/utils';
-import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
+import { DEFAULT_MODEL_ID, modelSupportsVision, resolveModelInfoAsync } from '../lib/aiPricing';
 import type { InstantiatedExamItem, QuestionRecord } from '../db/database';
 import { GuidedPrompts } from './GuidedPrompts';
 import { ChatFlashcards } from './ChatFlashcards';
@@ -136,6 +138,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   /** True while a dropped document is being parsed, so Send cannot fire with a half-built message. */
   const [isPreparing, setIsPreparing] = useState(false);
+  /**
+   * Whether the selected model can accept images.
+   *
+   * Resolved from the live OpenRouter catalog rather than assumed: attaching a screenshot to a
+   * text-only model produces a routing error *after* the image has been prepared, and reads to the
+   * student as "the app is broken". Unknown models resolve to false.
+   */
+  const [visionEnabled, setVisionEnabled] = useState<boolean | null>(null);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -171,6 +181,43 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       cancelled = true;
     };
   }, []);
+
+  /**
+   * Re-check vision support whenever the model changes.
+   *
+   * The catalog is fetched once and cached by `aiPricing`, so switching models is cheap; the guard
+   * matters because a student can flip from Gemini to a text-only model while an image is pending.
+   */
+  useEffect(() => {
+    let cancelled = false;
+    void resolveModelInfoAsync(model)
+      .then((info) => {
+        if (!cancelled) setVisionEnabled(modelSupportsVision(info));
+      })
+      .catch(() => {
+        if (!cancelled) setVisionEnabled(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [model]);
+
+  /**
+   * Drops pending images when the model can no longer read them.
+   *
+   * Otherwise a student attaches a screenshot, switches to a text-only model, and sends — the
+   * request fails at the provider with a message that has nothing to do with what they did.
+   */
+  useEffect(() => {
+    if (visionEnabled !== false) return;
+    setAttachments((prev) => {
+      if (!prev.some((a) => a.kind === 'image')) return prev;
+      setAttachmentNotice(
+        'Image removed: the selected model cannot read images. Switch to a VISION model, or attach a PDF/text file.'
+      );
+      return prev.filter((a) => a.kind !== 'image');
+    });
+  }, [visionEnabled]);
 
   // Load saved conversations for this bank and open the most relevant one.
   useEffect(() => {
@@ -278,11 +325,23 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
    */
   useEffect(() => {
     const active = activeId ? threads.find((t) => t.id === activeId) : null;
-    window.dispatchEvent(
-      new CustomEvent('study-chat-active-thread', {
-        detail: { threadId: activeId, title: active?.title ?? null }
-      })
-    );
+    const announce = () => {
+      window.dispatchEvent(
+        new CustomEvent('study-chat-active-thread', {
+          detail: { threadId: activeIdRef.current, title: active?.title ?? null }
+        })
+      );
+    };
+    announce();
+
+    /**
+     * A rail mounted *after* this announcement (the mobile drawer, which only exists while open)
+     * would otherwise miss it and fall back to "newest thread" — marking the wrong conversation as
+     * active while a different transcript is on screen. Answering the request fixes that without
+     * polling or duplicating state.
+     */
+    window.addEventListener('study-chat-request-active', announce);
+    return () => window.removeEventListener('study-chat-request-active', announce);
   }, [activeId, threads]);
 
   /**
@@ -787,9 +846,27 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     async (files: File[]) => {
       if (files.length === 0) return;
       setAttachmentNotice(null);
+
+      /**
+       * Images need a vision model; documents do not. Filtering by kind (rather than blocking the
+       * attach button outright) is what lets a student still attach a PDF while on a text-only
+       * model — the tutor can read that perfectly well.
+       */
+      const hasImages = files.some((f) => isImageFile(f));
+      const allowed = visionEnabled
+        ? files
+        : files.filter((f) => !isImageFile(f));
+
+      if (hasImages && visionEnabled === false) {
+        setAttachmentNotice(
+          'This model cannot read images. Switch to a VISION model to attach a screenshot, or attach a PDF/text file instead.'
+        );
+      }
+      if (allowed.length === 0) return;
+
       setIsPreparing(true);
       try {
-        const added = await prepareAttachments(files, attachments, {
+        const added = await prepareAttachments(allowed, attachments, {
           parseFile: async (file) => {
             const parsed = await parseUploadedFile(file);
             // The parser returns far more than text (page ranges, YouTube ids); only the extracted
@@ -805,7 +882,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         setIsPreparing(false);
       }
     },
-    [attachments]
+    [attachments, visionEnabled]
   );
 
   const removeAttachment = (id: string) => {
@@ -962,7 +1039,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <MessageCircle className="w-4 h-4 text-[#F472B6] shrink-0" />
             <div className="min-w-0">
-              <div className="font-mono-code text-xs font-bold">STUDY CHAT</div>
+              <div className="font-mono-code text-xs font-bold">{TUTOR_SPEAKER}</div>
               <div className="font-mono-code text-[10px] text-[#A1A1AA] truncate">
                 {item ? `${item.serialCode} · ${item.topic}` : bankTitle}
               </div>
@@ -1153,7 +1230,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                           : 'text-[#52525B]'
                     )}
                   >
-                    {entry.role === 'user' ? 'YOU' : entry.error ? 'ERROR' : 'TUTOR'}
+                    {entry.role === 'user'
+                      ? STUDENT_SPEAKER
+                      : entry.error
+                        ? 'ERROR'
+                        : TUTOR_SPEAKER}
                   </div>
 
                   {!isPending && entry.content.trim() && (
@@ -1412,8 +1493,19 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             />
             <AttachButton
               onFiles={(files) => void addFiles(files)}
-              disabled={isStreaming || isPreparing || attachments.length >= ATTACHMENT_LIMITS.maxCount}
+              acceptsImages={visionEnabled !== false}
+              disabled={
+                isStreaming || isPreparing || attachments.length >= ATTACHMENT_LIMITS.maxCount
+              }
             />
+            {visionEnabled === false && (
+              <span
+                className="font-mono-code text-[9px] text-[#71717A] leading-tight max-w-[120px]"
+                title="The selected model is text-only. Documents still attach; screenshots need a VISION model."
+              >
+                Text only — no images
+              </span>
+            )}
             {isPreparing && (
               <span className="font-mono-code text-[9px] text-[#71717A] inline-flex items-center gap-1">
                 <Loader2 className="w-3 h-3 animate-spin" />

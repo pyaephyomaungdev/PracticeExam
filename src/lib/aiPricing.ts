@@ -202,6 +202,23 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
   }
 }
 
+/** Resolves a model, preferring a live catalog, then the bundled fallbacks, then a live fetch. */
+export async function resolveModelInfoAsync(modelId: string): Promise<ModelPricingInfo> {
+  const live = await fetchOpenRouterModelCatalog().catch(() => FALLBACK_MODELS);
+  return resolveModelInfo(modelId, live.length > 0 ? live : FALLBACK_MODELS);
+}
+
+/**
+ * Whether image attachments can be sent to this model.
+ *
+ * An unknown model is treated as *not* vision-capable: guessing "yes" sends images to a text-only
+ * endpoint, which fails with a confusing routing error after the student has already paid to
+ * prepare them.
+ */
+export function modelSupportsVision(info: ModelPricingInfo | null | undefined): boolean {
+  return Boolean(info?.supportsVision);
+}
+
 export interface TokenCostEstimate {
   model: ModelPricingInfo;
   subAgentModel: ModelPricingInfo;

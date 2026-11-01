@@ -67,7 +67,13 @@ export const AttachButton: React.FC<{
   onFiles: (files: File[]) => void;
   disabled?: boolean;
   full?: boolean;
-}> = ({ onFiles, disabled = false, full = false }) => {
+  /**
+   * False when the selected model cannot read images. The file dialog then offers documents only —
+   * letting a student pick a screenshot that will be silently rejected is worse than not offering
+   * it at all.
+   */
+  acceptsImages?: boolean;
+}> = ({ onFiles, disabled = false, full = false, acceptsImages = true }) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   return (
@@ -77,7 +83,11 @@ export const AttachButton: React.FC<{
         type="file"
         multiple
         className="hidden"
-        accept="image/*,.pdf,.docx,.txt,.md,.markdown,.csv,.tex,.html,.json"
+        accept={
+          acceptsImages
+            ? 'image/*,.pdf,.docx,.txt,.md,.markdown,.csv,.tex,.html,.json'
+            : '.pdf,.docx,.txt,.md,.markdown,.csv,.tex,.html,.json'
+        }
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
           if (files.length > 0) onFiles(files);
@@ -89,12 +99,16 @@ export const AttachButton: React.FC<{
         type="button"
         onClick={() => inputRef.current?.click()}
         disabled={disabled}
-        title={`Attach files (max ${ATTACHMENT_LIMITS.maxCount})`}
+        title={
+          acceptsImages
+            ? `Attach files (max ${ATTACHMENT_LIMITS.maxCount})`
+            : 'Attach a document — this model cannot read images'
+        }
         aria-label="Attach files"
         className={
           full
-            ? 'w-full px-2 py-1.5 bg-white border border-[#D4D4D8] hover:border-[#18181B] disabled:opacity-40 font-mono-code text-[10px] font-bold text-[#3F3F46] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors'
-            : 'px-2 py-1.5 bg-white border border-[#D4D4D8] hover:border-[#18181B] disabled:opacity-40 text-[#3F3F46] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0'
+            ? 'w-full px-1 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] disabled:opacity-40 font-mono-code text-[10px] font-bold text-[#3F3F46] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors'
+            : 'px-1 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] disabled:opacity-40 text-[#3F3F46] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0'
         }
       >
         <Paperclip className="w-3.5 h-3.5" />

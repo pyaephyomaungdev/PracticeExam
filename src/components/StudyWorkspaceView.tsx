@@ -22,7 +22,9 @@ import {
   Rotate3d,
   Check,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  MessagesSquare,
+  X
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { QuestionBankRecord, QuestionRecord } from '../db/database';
@@ -122,7 +124,7 @@ const TOOLS: ToolDefinition[] = [
   },
   {
     id: 'tutor',
-    label: 'Ask Tutor',
+    label: 'Ask Tutor Q',
     blurb: 'Ask about this bank in your own words.',
     icon: MessageCircle,
     group: 'ask'
@@ -696,6 +698,13 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
    * `study-chat-open-thread` event that switches the transcript.
    */
   const [activeThreadTitle, setActiveThreadTitle] = useState<string | null>(null);
+  /**
+   * Mobile conversation drawer.
+   *
+   * On lg+ the conversation list is the left rail, but that rail is `hidden lg:flex` — on a phone
+   * there was no way to see or switch conversations at all. This drawer is the mobile equivalent.
+   */
+  const [mobileThreadsOpen, setMobileThreadsOpen] = useState(false);
 
   useEffect(() => {
     // The chat panel is the only place that knows which transcript is open, so it announces the
@@ -801,6 +810,25 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
     tool === 'tutor' && activeThreadTitle && activeThreadTitle !== 'New conversation'
       ? activeThreadTitle
       : activeTool.label;
+
+  /**
+   * Closes the mobile drawer when the student switches away from the tutor, and on Escape.
+   *
+   * Leaving the drawer open over another tool would show a conversation list for a screen that no
+   * longer has a transcript.
+   */
+  useEffect(() => {
+    if (tool !== 'tutor') setMobileThreadsOpen(false);
+  }, [tool]);
+
+  useEffect(() => {
+    if (!mobileThreadsOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileThreadsOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileThreadsOpen]);
 
   return (
     <div
@@ -976,9 +1004,26 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                     : activeTool.blurb}
                 </p>
               </div>
-              <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B] font-bold uppercase shrink-0">
-                {GROUP_LABEL[activeTool.group]}
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {/* Mobile-only: the conversation list lives in a drawer, because the left rail is
+                    desktop-only. Without this trigger a phone could read a transcript but never
+                    switch to another one. */}
+                {tool === 'tutor' && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileThreadsOpen(true)}
+                    aria-expanded={mobileThreadsOpen}
+                    aria-controls="mobile-threads-drawer"
+                    className="lg:hidden h-8 px-2.5 border border-[#18181B] bg-white hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <MessagesSquare className="w-3.5 h-3.5" />
+                    Chats
+                  </button>
+                )}
+                <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B] font-bold uppercase shrink-0">
+                  {GROUP_LABEL[activeTool.group]}
+                </span>
+              </div>
             </div>
 
             <div className="flex-1 min-h-0">
@@ -1107,6 +1152,57 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
           </button>
         </div>
       </div>
+
+      {/*
+        Mobile conversation drawer.
+        Mounted next to the shell rather than inside the rail, because the rail is desktop-only.
+        Selecting a thread closes the drawer so the student lands straight in the transcript.
+      */}
+      {mobileThreadsOpen && tool === 'tutor' && (
+        <div className="lg:hidden fixed inset-0 z-40 flex">
+          <div
+            id="mobile-threads-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Conversations"
+            className="w-[85vw] max-w-[320px] h-full bg-[#F4F4F6] border-r border-[#18181B] flex flex-col min-h-0"
+          >
+            <div className="shrink-0 h-11 px-2 flex items-center justify-between border-b border-[#18181B] bg-white">
+              <span className="font-mono-code text-[11px] font-bold text-[#18181B]">
+                Conversations
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileThreadsOpen(false)}
+                aria-label="Close conversations"
+                className="h-9 w-9 grid place-items-center text-[#18181B] hover:bg-[#FDF2F8] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0">
+              <StudyChatThreadsRail
+                bankId={bank.id}
+                bankTitle={bank.title}
+                onBack={() => {
+                  setMobileThreadsOpen(false);
+                  setTool('flashcards');
+                }}
+                // Closing on selection is the point of the drawer: pick a chat, read it.
+                onOpenThread={() => setMobileThreadsOpen(false)}
+              />
+            </div>
+          </div>
+
+          {/* Scrim. Tapping outside closes, which is the gesture people expect from a drawer. */}
+          <button
+            type="button"
+            aria-label="Close conversations"
+            onClick={() => setMobileThreadsOpen(false)}
+            className="flex-1 bg-[#18181B]/45 cursor-pointer"
+          />
+        </div>
+      )}
     </div>
   );
 };
