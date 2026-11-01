@@ -1,0 +1,13 @@
+# Cloudflare Pages security headers (applied to every path on the Pages deploy)
+# CSP ships in Report-Only mode first: watch the browser console for violations
+# before flipping to an enforcing Content-Security-Policy.
+# style-src 'unsafe-inline' is required by React/Tailwind injected <style> tags and
+# KaTeX inline style attributes.
+# External origins verified in use (grep index.html): Google Fonts stylesheets
+# (fonts.googleapis.com) and KaTeX CSS from jsDelivr (cdn.jsdelivr.net) -> style-src;
+# Google Font binaries (fonts.gstatic.com) -> font-src. Extend further only with evidence.
+/*
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
