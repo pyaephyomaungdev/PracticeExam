@@ -770,7 +770,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
     const totalCorrect = gradedItems.filter((it) => it.isCorrect).length;
 
-    // Update per-question statistics in IndexedDB
+    // Update per-question statistics in IndexedDB. Navigation (onSessionCompleted) is
+    // deliberately fired AFTER the transaction commits — a throw there must not roll back
+    // the stats + session save.
+    let completedRecord: ExamSessionRecord | null = null;
     await db.transaction('rw', db.questions, db.examSessions, async () => {
       const questionIds = gradedItems.map((it) => it.questionId);
       const questions = await db.questions.bulkGet(questionIds);
@@ -794,7 +797,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         .filter((q): q is NonNullable<typeof q> => q !== null);
       if (updated.length > 0) await db.questions.bulkPut(updated);
 
-      const completedRecord: ExamSessionRecord = {
+      completedRecord = {
         ...session,
         elapsedSec: autoTriggered ? session.timeLimitSec : elapsedSec,
         completedAt: Date.now(),
@@ -806,8 +809,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       };
 
       await db.examSessions.put(completedRecord);
-      onSessionCompleted(completedRecord);
     });
+    if (completedRecord) onSessionCompleted(completedRecord);
   };
 
   const isItemAnswered = (it: InstantiatedExamItem) =>
