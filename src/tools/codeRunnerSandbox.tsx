@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Terminal, Copy, Check, Clock, Database, ChevronRight } from 'lucide-react';
 import type { CodeRunnerSpec } from '../db/database';
 import { MathText } from '../components/MathText';
+import { ScrollArea } from '../components/ui/scroll-area';
 import { tokenizeCode, CODE_TOKEN_CLASS } from '../lib/codeHighlight';
 
 interface CodeRunnerSandboxCardProps {
@@ -93,19 +94,21 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
 
       {/* Tab content */}
       {activeTab === 'code' ? (
-        <pre className="p-3 bg-[#F4F4F6] text-[#18181B] font-mono-code text-xs overflow-x-auto leading-relaxed border border-[#D4D4D8]">
-          <code>
-            {tokenizeCode(spec.code, spec.language).map((token, idx) => (
-              <span key={idx} className={CODE_TOKEN_CLASS[token.type]}>
-                {token.text}
-              </span>
-            ))}
-          </code>
-        </pre>
+        <ScrollArea className="w-full border border-[#18181B] bg-[#F4F4F6]">
+          <pre className="p-3 text-[#18181B] font-mono-code text-xs leading-relaxed">
+            <code>
+              {tokenizeCode(spec.code, spec.language).map((token, idx) => (
+                <span key={idx} className={CODE_TOKEN_CLASS[token.type]}>
+                  {token.text}
+                </span>
+              ))}
+            </code>
+          </pre>
+        </ScrollArea>
       ) : (
         <div className="space-y-2">
           {spec.testCases?.map((tc, idx) => (
-            <div key={idx} className="p-2.5 bg-white border border-[#D4D4D8] font-mono-code text-xs space-y-1">
+            <div key={idx} className="p-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-xs space-y-1">
               <div className="flex items-center gap-1 text-[#18181B] font-bold text-[11px]">
                 <ChevronRight className="w-3 h-3" />
                 <span>Example {idx + 1}</span>

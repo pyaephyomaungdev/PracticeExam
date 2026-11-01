@@ -387,7 +387,7 @@ export const BankView: React.FC<BankViewProps> = ({
         const activeHostedRoom = getActiveHostedRoomForBank(currentBank.title);
         if (!activeHostedRoom) return null;
         return (
-          <div className="p-3 bg-[#FDF2F8] border-2 border-[#BE185D] flex flex-wrap items-center justify-between gap-3">
+          <div className="p-3 bg-[#FDF2F8] border-2 border-[#BE185D] shadow-[3px_3px_0px_#18181B] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <Users className="w-4 h-4 text-[#BE185D] shrink-0" />
               <div className="text-xs text-[#18181B]">
@@ -403,7 +403,7 @@ export const BankView: React.FC<BankViewProps> = ({
             <button
               type="button"
               onClick={() => setShowRoom(true)}
-              className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] text-white font-mono-code text-[11px] font-bold cursor-pointer shrink-0"
+              className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#BE185D] text-white font-mono-code text-[11px] font-bold cursor-pointer shrink-0 transition-all"
             >
               Manage room
             </button>
@@ -479,7 +479,7 @@ export const BankView: React.FC<BankViewProps> = ({
           <h2 className="font-bold text-sm text-[#18181B]">
             Online past exam & academic references ({currentBank.webSources.length})
           </h2>
-          <ul className="border border-[#D4D4D8] bg-white divide-y divide-[#D4D4D8]">
+          <ul className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white divide-y divide-[#D4D4D8]">
             {currentBank.webSources.map((src, idx) => (
               <li key={idx} className="px-4 py-2.5 text-xs flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -571,7 +571,7 @@ export const BankView: React.FC<BankViewProps> = ({
 
         {/* Bank Health Audit Notice Banner */}
         {questions.length > 0 && (healthStats.unhealthy > 0 || healthStats.reported > 0) && (
-          <div className="p-4 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-3">
+          <div className="p-4 bg-[#FFFBEB] border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 text-[#B45309]" />
@@ -590,7 +590,7 @@ export const BankView: React.FC<BankViewProps> = ({
               <button
                 type="button"
                 onClick={handleAutoFixAll}
-                className="px-3.5 py-1.5 bg-[#B45309] hover:bg-[#92400E] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="px-3.5 py-1.5 bg-[#B45309] hover:bg-[#92400E] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
               >
                 <Wrench className="w-3.5 h-3.5" />
                 Fix Issues Automatically
@@ -645,7 +645,7 @@ export const BankView: React.FC<BankViewProps> = ({
                         type="button"
                         onClick={() => handleStartEditQuestion(q)}
                         title="Edit question text and answers"
-                        className="p-1.5 text-[#52525B] hover:text-[#18181B] hover:bg-white border border-transparent hover:border-[#D4D4D8] cursor-pointer transition-colors"
+                        className="p-1.5 text-[#52525B] hover:text-[#18181B] bg-white border border-[#D4D4D8] hover:border-[#18181B] hover:shadow-[2px_2px_0px_#18181B] cursor-pointer transition-all"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
@@ -653,9 +653,9 @@ export const BankView: React.FC<BankViewProps> = ({
                         type="button"
                         onClick={() => handleToggleReportQuestion(q)}
                         title={q.reported ? 'Restore question to active exam pool' : 'Report question as defective (excludes from exams)'}
-                        className={`p-1.5 border transition-colors cursor-pointer ${q.reported
-                            ? 'text-[#B91C1C] border-[#B91C1C] bg-[#FEF2F2]'
-                            : 'text-[#71717A] border-transparent hover:text-[#B91C1C] hover:border-[#D4D4D8] hover:bg-white'
+                        className={`p-1.5 border transition-all cursor-pointer ${q.reported
+                            ? 'text-[#B91C1C] border-[#B91C1C] bg-[#FEF2F2] shadow-[2px_2px_0px_#18181B]'
+                            : 'text-[#71717A] bg-white border-[#D4D4D8] hover:text-[#B91C1C] hover:border-[#18181B] hover:shadow-[2px_2px_0px_#18181B]'
                           }`}
                       >
                         <Flag className="w-3.5 h-3.5" />
@@ -664,7 +664,7 @@ export const BankView: React.FC<BankViewProps> = ({
                         type="button"
                         onClick={() => setDeletingQuestion(q)}
                         title="Delete question permanently"
-                        className="p-1.5 text-[#71717A] hover:text-[#B91C1C] hover:bg-white border border-transparent hover:border-[#D4D4D8] cursor-pointer transition-colors"
+                        className="p-1.5 text-[#71717A] hover:text-[#B91C1C] bg-white border border-[#D4D4D8] hover:border-[#18181B] hover:shadow-[2px_2px_0px_#18181B] cursor-pointer transition-all"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

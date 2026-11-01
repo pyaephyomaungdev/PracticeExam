@@ -355,7 +355,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                       setOpen(false);
                     }
                   }}
-                  className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold cursor-pointer"
+                  className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold cursor-pointer transition-all"
                 >
                   Use
                 </button>

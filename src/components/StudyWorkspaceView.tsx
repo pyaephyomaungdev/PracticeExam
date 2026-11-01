@@ -668,7 +668,7 @@ const GeneratedPane: React.FC<{
     return (
       <div className="flex flex-col h-full min-h-0 bg-[#F8F8FA]">
         <div className="px-4 sm:px-6 py-3 border-b border-[#D4D4D8] flex flex-wrap items-center gap-2 shrink-0 bg-white justify-between">
-          <div className="flex-1 min-w-[200px] max-w-[280px]">
+          <div>
             <ModelPicker value={model} onChange={(id) => setModel(id)} variant="compact" bordered />
           </div>
           <div className="flex items-center gap-2">
