@@ -368,7 +368,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                   }}
                   className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold cursor-pointer"
                 >
-                  Use Model
+                  Use
                 </button>
               </div>
               <p className="text-[11px] text-[#52525B]">
@@ -414,9 +414,6 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                               {opt.name}
                             </span>
                             <ModelCapabilities model={opt} dense />
-                          </div>
-                          <div className="font-mono-code text-[11px] text-[#52525B] mt-0.5 truncate">
-                            {opt.id}
                           </div>
                         </div>
                         {isSelected && (

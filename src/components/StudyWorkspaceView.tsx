@@ -259,11 +259,10 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
                       setPosition(0);
                       setFlipped(false);
                     }}
-                    className={`shrink-0 px-2.5 py-1.5 border font-bold cursor-pointer max-w-[170px] truncate ${
-                      active
+                    className={`shrink-0 px-2.5 py-1.5 border font-bold cursor-pointer max-w-[170px] truncate ${active
                         ? 'bg-[#18181B] text-white border-[#18181B]'
                         : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
-                    }`}
+                      }`}
                   >
                     {key === 'all' ? 'All' : key} ({count})
                   </button>
@@ -434,190 +433,190 @@ const GeneratedPane: React.FC<{
   artifact,
   onArtifact
 }) => {
-  const navigate = useNavigate();
-  const [repairNotice, setRepairNotice] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [hasKey, setHasKey] = useState<boolean | null>(null);
-  const [model, setModel] = useState(DEFAULT_MODEL_ID);
+    const navigate = useNavigate();
+    const [repairNotice, setRepairNotice] = useState<string | null>(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [hasKey, setHasKey] = useState<boolean | null>(null);
+    const [model, setModel] = useState(DEFAULT_MODEL_ID);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const settings = await db.settings.get('default');
-      if (!cancelled && settings?.preferredModel) setModel(settings.preferredModel);
-      const key = await getDecryptedOpenRouterApiKey();
-      if (!cancelled) setHasKey(Boolean(key));
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    useEffect(() => {
+      let cancelled = false;
+      (async () => {
+        const settings = await db.settings.get('default');
+        if (!cancelled && settings?.preferredModel) setModel(settings.preferredModel);
+        const key = await getDecryptedOpenRouterApiKey();
+        if (!cancelled) setHasKey(Boolean(key));
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }, []);
 
-  const usable = useMemo(
-    () => questions.filter((q) => q.questionText && q.questionText.trim().length > 10),
-    [questions]
-  );
+    const usable = useMemo(
+      () => questions.filter((q) => q.questionText && q.questionText.trim().length > 10),
+      [questions]
+    );
 
-  const generate = async () => {
-    setError(null);
-    setLoading(true);
-    try {
-      const apiKey = await getDecryptedOpenRouterApiKey();
-      if (!apiKey) {
-        setHasKey(false);
-        setError('This needs your own OpenRouter API key. Add one in Settings.');
-        return;
-      }
-      const { ok, data, error: err } = await safeFetchJson<{
-        artifact?: ForgeArtifact;
-        costUsd?: number;
-        modelUsed?: string;
-        repaired?: boolean;
-        repairStrategy?: string;
-        degraded?: boolean;
-      }>('/api/study-forge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
-        body: JSON.stringify({
-          kind,
-          model,
-          bankTitle,
-          subject,
-          outputLanguage: getDisplayLang() === 'both' ? 'both' : getDisplayLang(),
-          questions: usable.slice(0, 40).map((q) => ({
-            topic: q.topic,
-            difficulty: q.difficulty,
-            questionText: q.questionText,
-            correctAnswer: q.correctAnswer,
-            formula: q.steps?.find((s) => s.formula)?.formula,
-            steps: q.steps?.map((s) => ({ title: s.title, explanation: s.explanation })),
-            eli5: q.eli5Spec?.analogyBody,
-            commonTrap: q.eli5Spec?.commonTrap
-          }))
-        })
-      });
-      if (!ok || !data?.artifact) throw new Error(err || 'The model returned nothing usable.');
-      // A salvaged reply is usually truncated, so the artefact may be missing its tail.
-      setRepairNotice(
-        data.repaired && data.repairStrategy === 'truncated'
-          ? 'The model stopped early, so this may be incomplete. Regenerate for the full version.'
-          : null
-      );
-      onArtifact(data.artifact, {
-        modelUsed: data.modelUsed,
-        repairNotice:
+    const generate = async () => {
+      setError(null);
+      setLoading(true);
+      try {
+        const apiKey = await getDecryptedOpenRouterApiKey();
+        if (!apiKey) {
+          setHasKey(false);
+          setError('This needs your own OpenRouter API key. Add one in Settings.');
+          return;
+        }
+        const { ok, data, error: err } = await safeFetchJson<{
+          artifact?: ForgeArtifact;
+          costUsd?: number;
+          modelUsed?: string;
+          repaired?: boolean;
+          repairStrategy?: string;
+          degraded?: boolean;
+        }>('/api/study-forge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
+          body: JSON.stringify({
+            kind,
+            model,
+            bankTitle,
+            subject,
+            outputLanguage: getDisplayLang() === 'both' ? 'both' : getDisplayLang(),
+            questions: usable.slice(0, 40).map((q) => ({
+              topic: q.topic,
+              difficulty: q.difficulty,
+              questionText: q.questionText,
+              correctAnswer: q.correctAnswer,
+              formula: q.steps?.find((s) => s.formula)?.formula,
+              steps: q.steps?.map((s) => ({ title: s.title, explanation: s.explanation })),
+              eli5: q.eli5Spec?.analogyBody,
+              commonTrap: q.eli5Spec?.commonTrap
+            }))
+          })
+        });
+        if (!ok || !data?.artifact) throw new Error(err || 'The model returned nothing usable.');
+        // A salvaged reply is usually truncated, so the artefact may be missing its tail.
+        setRepairNotice(
           data.repaired && data.repairStrategy === 'truncated'
             ? 'The model stopped early, so this may be incomplete. Regenerate for the full version.'
             : null
-      });
+        );
+        onArtifact(data.artifact, {
+          modelUsed: data.modelUsed,
+          repairNotice:
+            data.repaired && data.repairStrategy === 'truncated'
+              ? 'The model stopped early, so this may be incomplete. Regenerate for the full version.'
+              : null
+        });
 
-      if (data.costUsd && data.costUsd > 0) {
-        const bank = await db.questionBanks.get(bankId);
-        if (bank) {
-          await db.questionBanks.put({
-            ...bank,
-            actualCostUsd: (bank.actualCostUsd || 0) + data.costUsd,
-            updatedAt: Date.now()
-          });
+        if (data.costUsd && data.costUsd > 0) {
+          const bank = await db.questionBanks.get(bankId);
+          if (bank) {
+            await db.questionBanks.put({
+              ...bank,
+              actualCostUsd: (bank.actualCostUsd || 0) + data.costUsd,
+              updatedAt: Date.now()
+            });
+          }
         }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Generation failed.');
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Generation failed.');
-    } finally {
-      setLoading(false);
+    };
+
+    if (usable.length === 0) {
+      return <div className="p-6 text-sm text-[#52525B]">{emptyHint}</div>;
     }
-  };
 
-  if (usable.length === 0) {
-    return <div className="p-6 text-sm text-[#52525B]">{emptyHint}</div>;
-  }
-
-  return (
-    <div className="flex flex-col h-full min-h-0">
-      <div className="px-4 sm:px-6 py-3 border-b border-[#D4D4D8] flex flex-wrap items-center gap-2 shrink-0 bg-white justify-between">
-        <div className="flex-1 min-w-[200px] max-w-[280px]">
-          <ModelPicker value={model} onChange={(id) => setModel(id)} variant="compact" bordered />
+    return (
+      <div className="flex flex-col h-full min-h-0">
+        <div className="px-4 sm:px-6 py-3 border-b border-[#D4D4D8] flex flex-wrap items-center gap-2 shrink-0 bg-white justify-between">
+          <div className="flex-1 min-w-[200px] max-w-[280px]">
+            <ModelPicker value={model} onChange={(id) => setModel(id)} variant="compact" bordered />
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void generate()}
+              disabled={loading}
+              className="px-3 py-2 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-50 text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              {loading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Wand2 className="w-3.5 h-3.5" />
+              )}
+              {artifact ? 'Regenerate' : buttonLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => artifact && downloadTextFile(`${bankTitle.replace(/[^\w-]+/g, '-')}-${kind}.md`, artifactToMarkdown(artifact), 'text/markdown;charset=utf-8')}
+              disabled={!artifact}
+              className="px-2 py-2 bg-white border border-[#D4D4D8] hover:border-[#18181B] disabled:opacity-40 font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3 h-3" /> Markdown
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void generate()}
-            disabled={loading}
-            className="px-3 py-2 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-50 text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-          >
-            {loading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Wand2 className="w-3.5 h-3.5" />
+
+        <ScrollArea className="flex-1 min-h-0">
+          <div className="p-4 sm:p-6 space-y-3">
+            {hasKey === false && (
+              <div className="p-3 bg-[#FFFBEB] border border-[#B45309] flex items-start gap-2">
+                <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
+                <div className="text-[11px] text-[#18181B] leading-relaxed">
+                  Generated material uses your own OpenRouter key.{' '}
+                  <button
+                    type="button"
+                    onClick={() => navigate('/settings')}
+                    className="underline font-bold text-[#B45309] cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <SettingsIcon className="w-3 h-3" /> Add a key
+                  </button>
+                </div>
+              </div>
             )}
-            {artifact ? 'Regenerate' : buttonLabel}
-          </button>
-          <button
-            type="button"
-            onClick={() => artifact && downloadTextFile(`${bankTitle.replace(/[^\w-]+/g, '-')}-${kind}.md`, artifactToMarkdown(artifact), 'text/markdown;charset=utf-8')}
-            disabled={!artifact}
-            className="px-2 py-2 bg-white border border-[#D4D4D8] hover:border-[#18181B] disabled:opacity-40 font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
-          >
-            <Download className="w-3 h-3" /> Markdown
-          </button>
-        </div>
-      </div>
 
-      <ScrollArea className="flex-1 min-h-0">
-        <div className="p-4 sm:p-6 space-y-3">
-          {hasKey === false && (
-            <div className="p-3 bg-[#FFFBEB] border border-[#B45309] flex items-start gap-2">
-              <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
-              <div className="text-[11px] text-[#18181B] leading-relaxed">
-                Generated material uses your own OpenRouter key.{' '}
+            {error && (
+              <div className="p-3 bg-[#FEF2F2] border border-[#B91C1C] text-[11px] text-[#18181B] leading-relaxed flex items-start gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 text-[#B91C1C] shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {!artifact && !loading && !error && (
+              <p className="text-xs text-[#52525B] leading-relaxed max-w-[60ch]">
+                Generates from the {usable.length} questions in this bank. Nothing is generated
+                until you press the button, so no tokens are spent by opening this page.
+              </p>
+            )}
+
+            {repairNotice && (
+              <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] text-[11px] text-[#18181B] leading-relaxed flex items-start justify-between gap-2">
+                <span className="flex items-start gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
+                  <span>{repairNotice}</span>
+                </span>
                 <button
                   type="button"
-                  onClick={() => navigate('/settings')}
-                  className="underline font-bold text-[#B45309] cursor-pointer inline-flex items-center gap-1"
+                  onClick={() => setRepairNotice(null)}
+                  className="font-mono-code text-[10px] underline shrink-0 cursor-pointer"
                 >
-                  <SettingsIcon className="w-3 h-3" /> Add a key
+                  Dismiss
                 </button>
               </div>
-            </div>
-          )}
+            )}
 
-          {error && (
-            <div className="p-3 bg-[#FEF2F2] border border-[#B91C1C] text-[11px] text-[#18181B] leading-relaxed flex items-start gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 text-[#B91C1C] shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {!artifact && !loading && !error && (
-            <p className="text-xs text-[#52525B] leading-relaxed max-w-[60ch]">
-              Generates from the {usable.length} questions in this bank. Nothing is generated
-              until you press the button, so no tokens are spent by opening this page.
-            </p>
-          )}
-
-          {repairNotice && (
-            <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] text-[11px] text-[#18181B] leading-relaxed flex items-start justify-between gap-2">
-              <span className="flex items-start gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
-                <span>{repairNotice}</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setRepairNotice(null)}
-                className="font-mono-code text-[10px] underline shrink-0 cursor-pointer"
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
-
-          {artifact && <ForgeArtifactView artifact={artifact} />}
-        </div>
-      </ScrollArea>
-    </div>
-  );
-};
+            {artifact && <ForgeArtifactView artifact={artifact} />}
+          </div>
+        </ScrollArea>
+      </div>
+    );
+  };
 
 /** Markdown serialiser shared by the generated panes. */
 function artifactToMarkdown(artifact: ForgeArtifact): string {
@@ -897,7 +896,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   bankTitle={bank.title}
                   onBack={() => setTool('flashcards')}
                 />
-              ) : (              <ScrollArea className="flex-1 min-h-0">
+              ) : (<ScrollArea className="flex-1 min-h-0">
                 <div className="p-2 space-y-3">
                   {grouped.map(({ group, tools }) => (
                     <div key={group}>
@@ -1020,9 +1019,6 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                     Chats
                   </button>
                 )}
-                <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B] font-bold uppercase shrink-0">
-                  {GROUP_LABEL[activeTool.group]}
-                </span>
               </div>
             </div>
 
