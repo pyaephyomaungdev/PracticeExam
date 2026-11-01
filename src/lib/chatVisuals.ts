@@ -20,9 +20,13 @@
  */
 
 import type {
+  CodeRunnerSpec,
   DiagramSpec,
+  Eli5IntuitionSpec,
+  FormulaSheetItem,
   InteractivePlaygroundSpec,
-  PlaygroundSliderSpec
+  PlaygroundSliderSpec,
+  SocraticHintsSpec
 } from '../db/database';
 import type { FlashcardItem } from '../../worker/tools/studyForge';
 
@@ -39,7 +43,11 @@ export type ChatVisual =
   | { kind: 'playground'; spec: InteractivePlaygroundSpec }
   | { kind: 'diagram'; spec: DiagramSpec }
   | { kind: 'flashcards'; cards: FlashcardItem[] }
-  | { kind: 'checkpoint'; title: string; questions: CheckpointQuestion[] };
+  | { kind: 'checkpoint'; title: string; questions: CheckpointQuestion[] }
+  | { kind: 'hints'; hints: SocraticHintsSpec }
+  | { kind: 'eli5'; spec: Eli5IntuitionSpec }
+  | { kind: 'formulas'; formulas: FormulaSheetItem[] }
+  | { kind: 'code_runner'; spec: CodeRunnerSpec };
 
 export interface ParsedChatContent {
   /** Markdown with the visual blocks removed. */
@@ -47,7 +55,8 @@ export interface ParsedChatContent {
   visuals: ChatVisual[];
 }
 
-const VISUAL_FENCE = /```pe:(playground|diagram|flashcards|checkpoint)\s*\n([\s\S]*?)```/g;
+const VISUAL_FENCE =
+  /```pe:(playground|diagram|flashcards|checkpoint|hints|eli5|formulas|code_runner)\s*\n([\s\S]*?)```/g;
 
 const num = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -201,6 +210,79 @@ function parseCheckpoint(raw: unknown): { title: string; questions: CheckpointQu
   return { title: text(o?.title, 120) || 'Quick check', questions };
 }
 
+function parseHints(raw: unknown): SocraticHintsSpec | null {
+  const o = raw as Record<string, unknown>;
+  if (!o || typeof o !== 'object') return null;
+  const nudge = text(o.nudge, 800);
+  const conceptClue = text(o.conceptClue, 800);
+  const derivationBlueprint = text(o.derivationBlueprint, 1200);
+  if (!nudge && !conceptClue && !derivationBlueprint) return null;
+  return {
+    nudge: nudge || 'Identify the given quantities and the target variable.',
+    conceptClue: conceptClue || '',
+    derivationBlueprint: derivationBlueprint || ''
+  };
+}
+
+function parseEli5(raw: unknown): Eli5IntuitionSpec | null {
+  const o = raw as Record<string, unknown>;
+  if (!o || typeof o !== 'object') return null;
+  const analogyBody = text(o.analogyBody, 1200);
+  if (!analogyBody) return null;
+  return {
+    analogyTitle: text(o.analogyTitle, 140) || 'Real-world intuition',
+    analogyBody,
+    mentalModel: text(o.mentalModel, 600) || '',
+    commonTrap: text(o.commonTrap, 600) || 'Double-check units and signs before answering.'
+  };
+}
+
+function parseFormulas(raw: unknown): FormulaSheetItem[] | null {
+  const o = raw as Record<string, unknown>;
+  const list = Array.isArray(o?.formulas) ? o.formulas : Array.isArray(raw) ? raw : [];
+  const formulas = list
+    .slice(0, 20)
+    .map((f: any) => ({
+      name: text(f?.name, 140),
+      latex: text(f?.latex, 500),
+      whenToUse: text(f?.whenToUse, 500) || 'Core course relationship',
+      variablesMeaning: text(f?.variablesMeaning, 500) || 'Standard SI / course notation'
+    }))
+    .filter((f: FormulaSheetItem) => Boolean(f.name && f.latex));
+  return formulas.length > 0 ? formulas : null;
+}
+
+function parseCodeRunner(raw: unknown): CodeRunnerSpec | null {
+  const o = raw as Record<string, unknown>;
+  if (!o || typeof o !== 'object') return null;
+  const code = typeof o.code === 'string' ? o.code.slice(0, 6000).trim() : '';
+  if (!code) return null;
+  const rawLang = text(o.language, 20).toLowerCase();
+  const language: CodeRunnerSpec['language'] =
+    rawLang === 'javascript' || rawLang === 'js'
+      ? 'javascript'
+      : rawLang === 'typescript' || rawLang === 'ts'
+        ? 'typescript'
+        : 'python';
+  const testCases = Array.isArray(o.testCases)
+    ? (o.testCases as any[])
+        .slice(0, 10)
+        .map((tc) => ({
+          input: text(tc?.input, 300),
+          output: text(tc?.output, 300)
+        }))
+        .filter((tc) => Boolean(tc.input || tc.output))
+    : undefined;
+  return {
+    language,
+    code,
+    explanation: text(o.explanation, 800) || undefined,
+    timeComplexity: text(o.timeComplexity, 60) || undefined,
+    spaceComplexity: text(o.spaceComplexity, 60) || undefined,
+    testCases: testCases && testCases.length > 0 ? testCases : undefined
+  };
+}
+
 /**
  * Splits a tutor reply into Markdown text and structured visuals.
  *
@@ -244,6 +326,30 @@ export function parseChatVisuals(markdown: string): ParsedChatContent {
       const checkpoint = parseCheckpoint(parsed);
       if (checkpoint) {
         visuals.push({ kind: 'checkpoint', title: checkpoint.title, questions: checkpoint.questions });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'hints') {
+      const hints = parseHints(parsed);
+      if (hints) {
+        visuals.push({ kind: 'hints', hints });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'eli5') {
+      const spec = parseEli5(parsed);
+      if (spec) {
+        visuals.push({ kind: 'eli5', spec });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'formulas') {
+      const formulas = parseFormulas(parsed);
+      if (formulas) {
+        visuals.push({ kind: 'formulas', formulas });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'code_runner') {
+      const spec = parseCodeRunner(parsed);
+      if (spec) {
+        visuals.push({ kind: 'code_runner', spec });
         replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
       }
     }

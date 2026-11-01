@@ -9,12 +9,31 @@
  * the most recent messages, which is also what gets replayed to the model.
  */
 
+import { compactFileAttachmentsInMessage } from './chatAttachments';
+
 export interface StoredChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   /** True when the message records a failure, so it is shown but never replayed to the model. */
   error?: boolean;
+  /** True when the stream was cut off mid-reply by a network error, preserving partial text. */
+  interrupted?: boolean;
+  /** Error detail when an interrupted message preserved partial streamed text. */
+  errorMessage?: string;
+  /** True when the model stopped with finish_reason === 'length'. */
+  truncated?: boolean;
+  /** Cost of this assistant turn in USD, when reported by OpenRouter. */
+  costUsd?: number;
+  /** Model ID that generated this assistant turn. */
+  modelUsed?: string;
+  /** Recorded checkpoint score on this assistant message, if the student completed it. */
+  checkpointResult?: {
+    correct: number;
+    total: number;
+    missed: string[];
+    completedAt: number;
+  };
   createdAt: number;
   /**
    * Attachment chips worth showing under the bubble after a reload.
@@ -52,6 +71,11 @@ export interface ChatThread {
    * credit" — the question students ask when a free model starts charging.
    */
   costUsd?: number;
+  /**
+   * Rolling summary of earlier turns beyond the live 12-turn replay window, so the tutor does not
+   * silently lose memory of what the student worked on earlier in the thread.
+   */
+  rollingSummary?: string;
 }
 
 const DB_NAME = 'PracticeExamStudyChat';
@@ -325,11 +349,77 @@ export function replayableMessages(
   messages: StoredChatMessage[],
   limit = 12
 ): Array<{ role: 'user' | 'assistant'; content: string }> {
-  // Attachments are intentionally not replayed: file text is already part of `content`, and an
-  // image's data URL would be re-sent (and re-billed) on every later turn. The multimodal payload
-  // is assembled separately, only for the turn the images belong to.
-  return messages
-    .filter((m) => !m.error && m.content.trim())
-    .slice(-limit)
-    .map((m) => ({ role: m.role, content: m.content }));
+  // Attachments are intentionally not replayed: file text is kept in full only on the newest user
+  // turn and compacted to `[file out of context]` on older turns, and an image's data URL would be
+  // re-sent (and re-billed) on every later turn.
+  const valid = messages.filter((m) => !m.error && m.content.trim()).slice(-limit);
+  let lastUserIdx = -1;
+  for (let i = valid.length - 1; i >= 0; i -= 1) {
+    if (valid[i].role === 'user') {
+      lastUserIdx = i;
+      break;
+    }
+  }
+
+  return valid.map((m, idx) => ({
+    role: m.role,
+    content:
+      m.role === 'user' && idx !== lastUserIdx
+        ? compactFileAttachmentsInMessage(m.content)
+        : m.content
+  }));
+}
+
+/**
+ * Builds a concise rolling summary of turns that have aged out of the 12-turn replay window.
+ *
+ * Keeps the student's earlier questions, key formulas/headings from the tutor's answers, and any
+ * checkpoint outcomes so the tutor remembers the start of a long study session without replaying
+ * every full message.
+ */
+export function buildRollingSummary(
+  messages: StoredChatMessage[],
+  replayLimit = 12,
+  maxChars = 1600
+): string | undefined {
+  const valid = messages.filter((m) => !m.error && m.content.trim());
+  if (valid.length <= replayLimit) return undefined;
+
+  const older = valid.slice(0, valid.length - replayLimit);
+  const bullets: string[] = [];
+
+  for (const m of older) {
+    const clean = compactFileAttachmentsInMessage(m.content)
+      .replace(/```pe:[a-z_]+[\s\S]*?```/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) continue;
+
+    if (m.role === 'user') {
+      const snippet = clean.length <= 140 ? clean : `${clean.slice(0, 139)}…`;
+      bullets.push(`- Student asked: ${snippet}`);
+    } else {
+      const snippet = clean.length <= 160 ? clean : `${clean.slice(0, 159)}…`;
+      const checkNote = m.checkpointResult
+        ? ` (Checkpoint: ${m.checkpointResult.correct}/${m.checkpointResult.total} correct)`
+        : '';
+      bullets.push(`- Tutor explained: ${snippet}${checkNote}`);
+    }
+  }
+
+  if (bullets.length === 0) return undefined;
+
+  // Keep the most recent summary bullets within maxChars.
+  const kept: string[] = [];
+  let total = 0;
+  for (let i = bullets.length - 1; i >= 0; i -= 1) {
+    const line = bullets[i];
+    if (total + line.length + 1 > maxChars) break;
+    kept.unshift(line);
+    total += line.length + 1;
+  }
+
+  return kept.length > 0
+    ? `Earlier in this conversation (${older.length} older messages):\n${kept.join('\n')}`
+    : undefined;
 }

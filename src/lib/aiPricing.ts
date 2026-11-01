@@ -411,3 +411,35 @@ export function estimateBankCompilationCost(params: {
     savingsPercent
   };
 }
+
+/**
+ * Estimates the USD cost of a single Study Chat turn before sending.
+ */
+export function estimateChatTurnCost(params: {
+  inputChars: number;
+  historyChars: number;
+  attachmentChars?: number;
+  imageCount?: number;
+  model: ModelPricingInfo;
+  expectedOutputTokens?: number;
+}): number {
+  const {
+    inputChars,
+    historyChars,
+    attachmentChars = 0,
+    imageCount = 0,
+    model,
+    expectedOutputTokens = 450
+  } = params;
+  if (model.id.endsWith(':free') || (model.inputPer1M === 0 && model.outputPer1M === 0)) {
+    return 0;
+  }
+  const systemPromptTokens = 550;
+  const textTokens = Math.ceil((Math.max(0, inputChars) + Math.max(0, historyChars) + Math.max(0, attachmentChars)) / 4);
+  const imageTokens = Math.max(0, imageCount) * 850;
+  const totalInputTokens = systemPromptTokens + textTokens + imageTokens;
+  const inputCost = (totalInputTokens / 1_000_000) * model.inputPer1M;
+  const outputCost = (expectedOutputTokens / 1_000_000) * model.outputPer1M;
+  return inputCost + outputCost;
+}
+

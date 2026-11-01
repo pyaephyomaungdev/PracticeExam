@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MessageCircle,
   Clock,
@@ -27,8 +27,11 @@ import {
   getDecryptedOpenRouterApiKey,
   type ExamSessionRecord,
   type FormulaSheetItem,
-  type InstantiatedExamItem
+  type InstantiatedExamItem,
+  type QuestionRecord
 } from '../db/database';
+import { formatMasteryForPrompt, summarizeMastery } from '../lib/mastery';
+
 import {
   buildRenderedTranslations,
   gradeExamItem,
@@ -189,6 +192,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const [elapsedSec, setElapsedSec] = useState(wallClockElapsedSec);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formulas, setFormulas] = useState<FormulaSheetItem[]>([]);
+  const [bankSubject, setBankSubject] = useState<string | undefined>(undefined);
+  const [bankQuestions, setBankQuestions] = useState<QuestionRecord[]>([]);
   const [showFormulaSheet, setShowFormulaSheet] = useState(false);
   const [showScratchpad, setShowScratchpad] = useState(false);
   const [eliminated, setEliminated] = useState<Record<number, string[]>>({});
@@ -214,12 +219,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       if (session.bankId === 'bank-stem-final-2026') {
         await loadExampleBank().catch(() => { });
       }
-      const [bankRecord, bankQuestions] = await Promise.all([
+      const [bankRecord, loadedQuestions] = await Promise.all([
         db.questionBanks.get(session.bankId),
         db.questions.where('bankId').equals(session.bankId).toArray()
       ]);
-      const qMap = new Map(bankQuestions.map((q) => [q.id, q]));
-      const repairedDbQuestions: typeof bankQuestions = [];
+      setBankSubject(bankRecord?.subject);
+      setBankQuestions(loadedQuestions);
+      const qMap = new Map(loadedQuestions.map((q) => [q.id, q]));
+      const repairedDbQuestions: typeof loadedQuestions = [];
+
 
       setItems((prev) =>
         prev.map((it) => {
@@ -329,11 +337,27 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       setFormulas(
         synthesizeFormulaSheet(
           bankRecord,
-          bankQuestions.length > 0 ? bankQuestions : session.items
+          loadedQuestions.length > 0 ? loadedQuestions : session.items
         )
       );
     })();
   }, [session.id]);
+
+  useEffect(() => {
+    const onMasteryUpdated = () => {
+      void db.questions
+        .where('bankId')
+        .equals(session.bankId)
+        .toArray()
+        .then((rows) => {
+          if (rows && rows.length > 0) setBankQuestions(rows);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('study-chat-mastery-updated', onMasteryUpdated);
+    return () => window.removeEventListener('study-chat-mastery-updated', onMasteryUpdated);
+  }, [session.bankId]);
+
 
   // Persist in-progress answers to IndexedDB so route refreshes preserve state
   useEffect(() => {
@@ -823,9 +847,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
   // Chat context: the topics present in this exam, and the ones already answered wrong.
   const examTopics = Array.from(new Set(items.map((it) => it.topic).filter(Boolean)));
+  const bankMastery = useMemo(() => summarizeMastery(bankQuestions), [bankQuestions]);
+  const masterySummary = useMemo(() => formatMasteryForPrompt(bankMastery), [bankMastery]);
   const recentWrongTopics = Array.from(
-    new Set(items.filter((it) => it.checkedInPractice && it.isCorrect === false).map((it) => it.topic))
+    new Set([
+      ...items.filter((it) => it.checkedInPractice && it.isCorrect === false).map((it) => it.topic),
+      ...bankMastery.weakestTopics
+    ])
   );
+
 
   /**
    * Exam keyboard shortcuts. Only active on the exam screen, and never while the student is typing
@@ -1576,15 +1606,18 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               item={items[currentIndex] ?? null}
               bankId={session.bankId}
               bankTitle={session.bankTitle}
-              subject={undefined}
+              subject={bankSubject}
               topics={examTopics}
               recentWrongTopics={recentWrongTopics}
+              masterySummary={masterySummary}
+              bankQuestions={bankQuestions}
               displayLanguage={displayLang}
               answerRevealed={Boolean(items[currentIndex]?.checkedInPractice)}
               onClose={closeChat}
             />
           </div>
         )}
+
         {/* While the tutor panel is open, the answer sheet is only reachable on mobile via the
             OMR button; showing it here as well would leave three cramped columns. */}
         {(mobileSheetOpen || (!railHidden && !chatOpen)) && (

@@ -57,6 +57,11 @@ export interface StudyChatContext {
    * never-attempted topics). Computed on the client so the worker needs no database access.
    */
   masterySummary?: string;
+  /**
+   * Rolling summary of earlier turns in a long thread (>12 messages), so the tutor keeps context
+   * from the start of the study session without replaying every full turn.
+   */
+  conversationSummary?: string;
 }
 
 export interface StudyChatRequest {
@@ -73,6 +78,8 @@ export const LIMITS = {
   maxRecentTopics: 12,
   /** Bounded so a large bank cannot inflate the prompt; the client already trims to ~8 topics. */
   maxMasteryChars: 1600,
+  /** Bounded rolling summary of older turns beyond the live replay window. */
+  maxSummaryChars: 2000,
   /**
    * Images per user message. A worksheet photo plus a diagram plus a screenshot of the graph is
    * already three; six is generous without letting one message become a whole photo album.
@@ -180,6 +187,7 @@ export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
     displayLanguage: str(rawCtx.displayLanguage, 20) || 'en',
     recentWrongTopics: strArray(rawCtx.recentWrongTopics, LIMITS.maxRecentTopics),
     masterySummary: str(rawCtx.masterySummary, LIMITS.maxMasteryChars) || undefined,
+    conversationSummary: str(rawCtx.conversationSummary, LIMITS.maxSummaryChars) || undefined,
     currentQuestion: rawQ
       ? {
           serialCode: str(rawQ.serialCode, 40) || undefined,
@@ -348,6 +356,9 @@ export function buildStudyChatSystemPrompt(
     context.masterySummary
       ? `<student_performance>\n${context.masterySummary}\n</student_performance>`
       : '',
+    context.conversationSummary
+      ? `<earlier_conversation_summary>\n${context.conversationSummary}\n</earlier_conversation_summary>`
+      : '',
     '</bank>'  ]
     .filter(Boolean)
     .join('\n');
@@ -375,11 +386,11 @@ ${questionBlock}
 4. **One idea per paragraph.** Short paragraphs. Bold the key term or result. Students skim.
 5. **Show the reasoning, not just the outcome.** State the principle, then the substitution, then the result. Label each step.
 6. **Name the trap.** When a question has a classic mistake (sign error, forgetting the domain restriction, confusing permutation with combination), say so explicitly.
-6. **Check understanding with a checkpoint, not just a question.** After teaching a method or a multi-step derivation, emit a ${'`'}pe:checkpoint${'`'} block with multiple-choice questions that test exactly what you just explained. This is how you find out whether the student actually followed, and it gives them a chance to fail safely. Do not use it for simple definitions, and do not put more than one checkpoint in a reply.
+7. **Check understanding with a checkpoint, not just a question.** After teaching a method or a multi-step derivation, emit a ${'`'}pe:checkpoint${'`'} block with multiple-choice questions that test exactly what you just explained. This is how you find out whether the student actually followed, and it gives them a chance to fail safely. Do not use it for simple definitions, and do not put more than one checkpoint in a reply.
    - **If the student asks for a specific number of questions, deliver exactly that number.** If they say "4 questions", the checkpoint block must contain 4 entries. Never announce a count in prose and then emit a different number — the widget shows the real count, so a mismatch is immediately visible and looks broken.
    - Without an explicit count, use 2–3 questions.
    - If you promise a set and then cannot fit it in one reply, say so instead of quietly giving fewer.
-7. **Match their level.** Read the question's difficulty: use plainer language for foundation items, and skip the basics for challenging ones.
+8. **Match their level.** Read the question's difficulty: use plainer language for foundation items, and skip the basics for challenging ones.
 
 ## Formatting
 - Use Markdown: "##" for a section heading, "-" for bullets, "1." for ordered steps, "**bold**" for the key term, and fenced code blocks for code.
@@ -407,6 +418,26 @@ ${'```'}
 Comprehension check (best after explaining a method — this is how you confirm the student followed):
 ${'```'}pe:checkpoint
 {"title":"Quick check","questions":[{"prompt":"If $f(x)=x+2$ and $g(x)=3x$, what is $(f-g)(x)$?","options":["$-2x+2$","$4x+2$","$2x-2$"],"correctIndex":0,"explanation":"Subtract term by term: $x+2-3x=-2x+2$."}]}
+${'```'}
+
+Socratic hint ladder (best when the student asks for progressive hints without spoiling the final answer):
+${'```'}pe:hints
+{"nudge":"Start by identifying which quantity stays constant.","conceptClue":"Apply conservation of energy: $K_i + U_i = K_f + U_f$.","derivationBlueprint":"Substitute $U_i = mgh$ and solve $\\frac{1}{2}mv^2 = mgh$ for $v$."}
+${'```'}
+
+Concept intuition & exam trap card (best when the student asks for an intuitive analogy or ELI5):
+${'```'}pe:eli5
+{"analogyTitle":"Water pressure in a pipe","analogyBody":"Voltage acts like water pressure pushing charges through a circuit.","mentalModel":"Higher pressure difference drives more flow for the same resistance.","commonTrap":"Do not confuse current (flow rate) with voltage (pressure difference across two points)."}
+${'```'}
+
+Formula reference sheet (best when summarizing key equations and symbol definitions for a topic):
+${'```'}pe:formulas
+{"formulas":[{"name":"Quadratic Formula","latex":"x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}","whenToUse":"Find roots of $ax^2 + bx + c = 0$ when $a \\neq 0$","variablesMeaning":"$a, b, c$: quadratic coefficients"}]}
+${'```'}
+
+Code runner sandbox (best for algorithms, data structures, or numeric verification in Python/JS/TS):
+${'```'}pe:code_runner
+{"language":"python","code":"def solve(n):\n    return n * (n + 1) // 2","explanation":"Closed-form Gauss sum avoids loop overhead.","timeComplexity":"O(1)","spaceComplexity":"O(1)","testCases":[{"input":"solve(10)","output":"55"}]}
 ${'```'}
 
 Rules for visuals:
@@ -544,7 +575,7 @@ export async function runStudyChat(params: {
   body: StudyChatRequest;
   ownKey?: string;
   chosenModel: string;
-}): Promise<{ reply: string; modelUsed: string; costUsd: number }> {
+}): Promise<{ reply: string; modelUsed: string; costUsd: number; truncated?: boolean }> {
   const { body, ownKey, chosenModel } = params;
   if (!ownKey) {
     throw new HttpError(
@@ -570,7 +601,7 @@ export async function runStudyChat(params: {
         ...body.messages.map(toOpenRouterMessage)
       ],
       temperature: 0.3,
-      max_tokens: 1600,
+      max_tokens: 3200,
       usage: { include: true }
     })
   });
@@ -605,7 +636,7 @@ export async function runStudyChat(params: {
   }
 
   const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ message?: { content?: string }; finish_reason?: string | null }>;
     model?: string;
     usage?: { cost?: number };
   };
@@ -615,10 +646,13 @@ export async function runStudyChat(params: {
     throw new HttpError(502, 'The tutor model returned an empty reply. Try again.');
   }
 
+  const truncated = data.choices?.[0]?.finish_reason === 'length';
+
   return {
     reply,
     modelUsed: data.model || chosenModel,
-    costUsd: Number(data.usage?.cost) || 0
+    costUsd: Number(data.usage?.cost) || 0,
+    ...(truncated ? { truncated: true } : {})
   };
 }
 
@@ -628,7 +662,7 @@ export async function runStudyChat(params: {
 
 export type ChatStreamEvent =
   | { type: 'delta'; text: string }
-  | { type: 'done'; modelUsed: string; costUsd: number }
+  | { type: 'done'; modelUsed: string; costUsd: number; truncated?: boolean }
   | { type: 'error'; message: string };
 
 /**
@@ -640,6 +674,8 @@ export type ChatStreamEvent =
 export function parseOpenRouterStreamLine(line: string): {
   delta?: string;
   done?: boolean;
+  finishReason?: string;
+  truncated?: boolean;
   model?: string;
   cost?: number;
 } | null {
@@ -652,11 +688,16 @@ export function parseOpenRouterStreamLine(line: string): {
   try {
     const json = JSON.parse(payload);
     const delta = json?.choices?.[0]?.delta?.content;
+    const rawFinish = json?.choices?.[0]?.finish_reason;
+    const finishReason =
+      typeof rawFinish === 'string' && rawFinish.trim().length > 0 ? rawFinish.trim() : undefined;
     return {
       delta: typeof delta === 'string' && delta ? delta : undefined,
       model: typeof json?.model === 'string' ? json.model : undefined,
       cost: typeof json?.usage?.cost === 'number' ? json.usage.cost : undefined,
-      done: json?.choices?.[0]?.finish_reason ? true : undefined
+      done: finishReason ? true : undefined,
+      finishReason,
+      truncated: finishReason === 'length' ? true : undefined
     };
   } catch {
     return null;
@@ -702,7 +743,7 @@ export async function streamStudyChat(params: {
         ...body.messages.map(toOpenRouterMessage)
       ],
       temperature: 0.3,
-      max_tokens: 1600
+      max_tokens: 3200
     })
   });
 
@@ -750,6 +791,7 @@ export async function streamStudyChat(params: {
       let modelUsed = chosenModel;
       let costUsd = 0;
       let sawAnyText = false;
+      let truncated = false;
 
       try {
         for (;;) {
@@ -766,6 +808,7 @@ export async function streamStudyChat(params: {
             if (!parsed) continue;
             if (parsed.model) modelUsed = parsed.model;
             if (typeof parsed.cost === 'number') costUsd = parsed.cost;
+            if (parsed.truncated) truncated = true;
             if (parsed.delta) {
               sawAnyText = true;
               emit({ type: 'delta', text: parsed.delta });
@@ -779,7 +822,12 @@ export async function streamStudyChat(params: {
             message: 'The tutor returned an empty reply. Try again or pick a different model.'
           });
         } else {
-          emit({ type: 'done', modelUsed, costUsd });
+          emit({
+            type: 'done',
+            modelUsed,
+            costUsd,
+            ...(truncated ? { truncated: true } : {})
+          });
         }
       } catch (err) {
         emit({

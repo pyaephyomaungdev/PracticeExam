@@ -432,8 +432,20 @@ export function displayMessageContent(content: string, hasAttachments: boolean):
   // Remove attached-file blocks, keeping nothing: the file is a chip, and its body was for the
   // model, not for the student to re-read in their own message.
   text = text.replace(/\[Attached file: [^\]]*\]\n<<<FILE [^>]*>>>[\s\S]*?<<<END FILE [^>]*>>>/g, '');
+  text = text.replace(/\[Attached file: [^\]]*\]\n\[file out of context\]/g, '');
 
   return text.trim();
+}
+
+/**
+ * Compacts attached file bodies in an older message so a 12,000-character document is sent in full
+ * only on the turn it was attached, and reduced to `[file out of context]` on later turns.
+ */
+export function compactFileAttachmentsInMessage(content: string): string {
+  return String(content ?? '').replace(
+    /(\[Attached file: [^\]]*\])\n<<<FILE [^>]*>>>[\s\S]*?<<<END FILE [^>]*>>>/g,
+    '$1\n[file out of context]'
+  );
 }
 
 /**

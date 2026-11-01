@@ -8,9 +8,21 @@ interface MathTextProps {
   text: string;
   className?: string;
   block?: boolean;
+  /**
+   * When true, skips the `pickLang` sentence filter.
+   *
+   * Used for Study Chat / Tutor replies, where the reply language is chosen dynamically from the
+   * student's message (`resolveReplyLanguage`) rather than the static UI language setting.
+   */
+  preserveLang?: boolean;
 }
 
-export const MathText: React.FC<MathTextProps> = ({ text: rawText, className = '', block = false }) => {
+const MathTextComponent: React.FC<MathTextProps> = ({
+  text: rawText,
+  className = '',
+  block = false,
+  preserveLang = false
+}) => {
   const lang = useDisplayLang();
   // `wrapBareLatex` runs on the raw string first: models often omit the `$...$` delimiters, which
   // left `\frac{...}` / `\cup` / `\neq` showing as literal text. Wrapping before the language split
@@ -18,7 +30,7 @@ export const MathText: React.FC<MathTextProps> = ({ text: rawText, className = '
   const base = block ? fixDoubleEscapes(String(rawText ?? '')) : String(rawText ?? '');
   const withMath = wrapBareLatex(base);
   const normalizedRaw = block ? withMath : normalizeInlineMath(withMath);
-  const text = block ? normalizedRaw : pickLang(normalizedRaw, lang);
+  const text = block || preserveLang ? normalizedRaw : pickLang(normalizedRaw, lang);
   if (!text) return null;
 
   if (block) {
@@ -84,3 +96,5 @@ export const MathText: React.FC<MathTextProps> = ({ text: rawText, className = '
     </span>
   );
 };
+
+export const MathText = React.memo(MathTextComponent);

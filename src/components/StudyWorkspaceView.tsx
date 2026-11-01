@@ -29,7 +29,13 @@ import { useNavigate } from 'react-router-dom';
 import type { QuestionBankRecord, QuestionRecord } from '../db/database';
 import { db, getDecryptedOpenRouterApiKey } from '../db/database';
 import type { ForgeArtifact, ForgeKind } from '../../worker/tools/studyForge';
-import { buildLocalFlashcards, flashcardsToAnkiTsv, groupByTopic } from '../lib/flashcards';
+import {
+  buildLocalFlashcards,
+  flashcardsToAnkiTsv,
+  groupByTopic,
+  loadSavedChatFlashcards
+} from '../lib/flashcards';
+
 import { loadArtifact, saveArtifact } from '../lib/artifactStore';
 import { formatMasteryForPrompt, summarizeMastery } from '../lib/mastery';
 import { cn, safeFetchJson } from '../lib/utils';
@@ -98,12 +104,24 @@ const GROUP_LABEL: Record<ToolDefinition['group'], string> = {
 /* Flashcards: a real flip card                                               */
 /* -------------------------------------------------------------------------- */
 
-const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string }> = ({
-  questions,
-  bankTitle
-}) => {
-  const cards = useMemo(() => buildLocalFlashcards(questions), [questions]);
+const FlashcardsPane: React.FC<{
+  questions: QuestionRecord[];
+  bankTitle: string;
+  bankId?: string;
+}> = ({ questions, bankTitle, bankId }) => {
+  const [savedChatCards, setSavedChatCards] = useState(() => loadSavedChatFlashcards(bankId));
+  useEffect(() => {
+    setSavedChatCards(loadSavedChatFlashcards(bankId));
+    const onSaved = () => setSavedChatCards(loadSavedChatFlashcards(bankId));
+    window.addEventListener('study-chat-flashcards-saved', onSaved);
+    return () => window.removeEventListener('study-chat-flashcards-saved', onSaved);
+  }, [bankId]);
+  const cards = useMemo(
+    () => [...savedChatCards, ...buildLocalFlashcards(questions)],
+    [savedChatCards, questions]
+  );
   const topics = useMemo(() => groupByTopic(cards), [cards]);
+
 
   const [topicFilter, setTopicFilter] = useState<string>('all');
   /**
@@ -962,14 +980,33 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
   };
 
   const activeTool = TOOLS.find((t) => t.id === tool) ?? TOOLS[0];
-  const topics = Array.from(new Set(questions.map((q) => q.topic).filter(Boolean)));
+  const [liveQuestions, setLiveQuestions] = useState<QuestionRecord[]>(questions);
+  useEffect(() => {
+    setLiveQuestions(questions);
+  }, [questions]);
+  useEffect(() => {
+    const onMasteryUpdated = () => {
+      void db.questions
+        .where('bankId')
+        .equals(bank.id)
+        .toArray()
+        .then((rows) => {
+          if (rows && rows.length > 0) setLiveQuestions(rows);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('study-chat-mastery-updated', onMasteryUpdated);
+    return () => window.removeEventListener('study-chat-mastery-updated', onMasteryUpdated);
+  }, [bank.id]);
+
+  const topics = Array.from(new Set(liveQuestions.map((q) => q.topic).filter(Boolean)));
 
   /**
    * The tutor is given the student's real attempt history, not an empty list. Before this, the
    * context always said `recentWrongTopics: []`, so "which topics am I weakest at?" was answered
    * from guesswork even though every question already stores timesSeen/timesWrong.
    */
-  const mastery = useMemo(() => summarizeMastery(questions), [questions]);
+  const mastery = useMemo(() => summarizeMastery(liveQuestions), [liveQuestions]);
   const masterySummary = useMemo(() => formatMasteryForPrompt(mastery), [mastery]);
   const recentWrongTopics = useMemo(() => mastery.weakestTopics, [mastery]);
   const grouped = (['recall', 'make', 'ask'] as const).map((g) => ({
@@ -1000,12 +1037,37 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
 
   useEffect(() => {
     if (!mobileThreadsOpen) return;
+    const drawer = document.getElementById('mobile-threads-drawer');
+    const focusableSelector =
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const firstFocusable = drawer?.querySelector<HTMLElement>(focusableSelector);
+    firstFocusable?.focus();
+
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMobileThreadsOpen(false);
+      if (event.key === 'Escape') {
+        setMobileThreadsOpen(false);
+        return;
+      }
+      if (event.key === 'Tab' && drawer) {
+        const focusables = Array.from(
+          drawer.querySelectorAll<HTMLElement>(focusableSelector)
+        ).filter((el) => el.offsetParent !== null);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [mobileThreadsOpen]);
+
 
   const ActiveHeaderIcon = activeTool.icon;
   const accuracyPct =
@@ -1226,14 +1288,18 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
 
             <div className="flex-1 min-h-0">
               {tool === 'flashcards' && (
-                <FlashcardsPane questions={questions} bankTitle={bank.title} />
+                <FlashcardsPane
+                  questions={liveQuestions}
+                  bankTitle={bank.title}
+                  bankId={bank.id}
+                />
               )}
               {tool === 'make' && (
                 <MakePane
                   bankId={bank.id}
                   bankTitle={bank.title}
                   subject={bank.subject}
-                  questions={questions}
+                  questions={liveQuestions}
                   artifacts={artifacts}
                   onArtifact={handleArtifact}
                 />
@@ -1252,8 +1318,9 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   onClose={() => openTool(lastToolRef.current)}
                   hideHeader
                   hideThreadControls
-                  bankQuestions={questions}
+                  bankQuestions={liveQuestions}
                   onPractiseTopic={(topics) => {
+
                     // Hand the topics to the setup screen through the URL so the flow survives a
                     // reload, and so the student can adjust the exam before starting it.
                     const params = new URLSearchParams();

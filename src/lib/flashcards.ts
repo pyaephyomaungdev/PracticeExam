@@ -111,3 +111,64 @@ export function groupByTopic(cards: LocalFlashcard[]): Array<{ topic: string; ca
     .map(([topic, list]) => ({ topic, cards: list }))
     .sort((a, b) => b.cards.length - a.cards.length);
 }
+
+const SAVED_CHAT_FLASHCARDS_PREFIX = 'pe-chat-flashcards:';
+
+/** Loads flashcards that the student saved from Tutor Q chat into this bank's Study deck. */
+export function loadSavedChatFlashcards(bankId?: string): LocalFlashcard[] {
+  if (!bankId || typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(`${SAVED_CHAT_FLASHCARDS_PREFIX}${bankId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (c): c is LocalFlashcard =>
+        c &&
+        typeof c.id === 'string' &&
+        typeof c.front === 'string' &&
+        typeof c.back === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Saves flashcards from a Tutor Q reply into the bank's Study deck (deduplicated by front+back). */
+export function saveChatFlashcardsToDeck(
+  bankId: string,
+  cards: Array<{ front: string; back: string; topic?: string }>
+): LocalFlashcard[] {
+  if (!bankId || typeof window === 'undefined' || !window.localStorage) return [];
+  const existing = loadSavedChatFlashcards(bankId);
+  const seen = new Set(existing.map((c) => `${c.front.trim().toLowerCase()}::${c.back.trim().toLowerCase()}`));
+  const additions: LocalFlashcard[] = [];
+  for (let i = 0; i < cards.length; i++) {
+    const c = cards[i];
+    if (!c?.front?.trim() || !c?.back?.trim()) continue;
+    const key = `${c.front.trim().toLowerCase()}::${c.back.trim().toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    additions.push({
+      id: `chat-fc-${Date.now()}-${i}`,
+      topic: c.topic?.trim() || 'Tutor Q',
+      front: c.front.trim(),
+      back: c.back.trim(),
+      kind: 'concept',
+      difficulty: 'Medium'
+    });
+  }
+  const merged = [...additions, ...existing].slice(0, 300);
+  try {
+    window.localStorage.setItem(`${SAVED_CHAT_FLASHCARDS_PREFIX}${bankId}`, JSON.stringify(merged));
+    window.dispatchEvent(
+      new CustomEvent('study-chat-flashcards-saved', {
+        detail: { bankId, addedCount: additions.length, totalCount: merged.length }
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+  return merged;
+}
+

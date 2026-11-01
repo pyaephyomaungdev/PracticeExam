@@ -15,13 +15,17 @@ import {
   Pencil,
   Download,
   Target,
-  FileText
+  FileText,
+  Coins,
+  ArrowRight
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ModelPicker } from './ui/ModelPicker';
 import { ChatMarkdown } from './ChatMarkdown';
 import { CopyButton } from './CopyButton';
+import { GuidedPrompts } from './GuidedPrompts';
+import { ModelRecommendationPanel } from './ModelRecommendationPanel';
 import { getDecryptedOpenRouterApiKey, db } from '../db/database';
 import { downloadTextFile } from '../lib/download';
 import {
@@ -40,15 +44,29 @@ import { parseUploadedFile } from '../lib/documentParser';
 import { STUDENT_SPEAKER, TUTOR_SPEAKER } from '../lib/tutorIdentity';
 import { AttachButton, AttachmentChips, DropHint } from './ChatAttachments';
 import { cn } from '../lib/utils';
-import { DEFAULT_MODEL_ID, modelSupportsVision, resolveModelInfoAsync } from '../lib/aiPricing';
+import {
+  DEFAULT_MODEL_ID,
+  FALLBACK_MODELS,
+  estimateChatTurnCost,
+  fetchOpenRouterModelCatalog,
+  modelSupportsVision,
+  resolveModelInfo,
+  resolveModelInfoAsync,
+  type ModelPricingInfo
+} from '../lib/aiPricing';
 import type { InstantiatedExamItem, QuestionRecord } from '../db/database';
 import { ChatFlashcards } from './ChatFlashcards';
 import { ChatCheckpoint } from './ChatCheckpoint';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
 import { QuestionDiagram } from '../tools/diagramGenerator';
+import { SocraticHintLadderCard } from '../tools/socraticHintLadder';
+import { Eli5IntuitionCard } from '../tools/eli5Intuition';
+import { CodeRunnerSandboxCard } from '../tools/codeRunnerSandbox';
+import { FormulaCheatSheetPanel } from '../tools/formulaCheatSheet';
 import { normalizeSolutionSteps } from '../lib/parametricEngine';
 import { localizeItem } from '../lib/lang';
 import {
+  buildRollingSummary,
   createThread,
   deleteThread,
   deriveFallbackThreadTitle,
@@ -62,6 +80,7 @@ import {
   type ChatThread,
   type StoredChatMessage
 } from '../lib/chatStore';
+
 
 interface StudyChatPanelProps {
   /** Current question, or null when the student is browsing the bank overview. */
@@ -92,6 +111,14 @@ interface StudyChatPanelProps {
 }
 
 const REPLAY_TURNS = 12;
+const SPEND_CAP_PREFIX = 'pe-chat-spend-cap:';
+const SPEND_CAP_PRESETS: Array<{ label: string; value: number | null }> = [
+  { label: 'No cap', value: null },
+  { label: '$0.10', value: 0.1 },
+  { label: '$0.25', value: 0.25 },
+  { label: '$0.50', value: 0.5 },
+  { label: '$1.00', value: 1.0 }
+];
 
 interface StreamEvent {
   type: 'delta' | 'done' | 'error';
@@ -99,6 +126,7 @@ interface StreamEvent {
   message?: string;
   modelUsed?: string;
   costUsd?: number;
+  truncated?: boolean;
 }
 
 export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
@@ -125,6 +153,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   const [input, setInput] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
+  const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(FALLBACK_MODELS);
+  const [showModelRecommender, setShowModelRecommender] = useState(false);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [showThreads, setShowThreads] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -145,8 +175,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
    * student as "the app is broken". Unknown models resolve to false.
    */
   const [visionEnabled, setVisionEnabled] = useState<boolean | null>(null);
+  const [spendCapUsd, setSpendCapUsd] = useState<number | null>(() => {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(`${SPEND_CAP_PREFIX}${bankId}`);
+    const parsed = raw ? Number(raw) : NaN;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  });
+  const [showSpendCapMenu, setShowSpendCapMenu] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollViewportRef = useRef<HTMLDivElement>(null);
+  const userScrolledUpRef = useRef(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   /**
@@ -167,7 +206,30 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     threadsRef.current = threads;
   }, [threads]);
 
-  // Preferred model + whether an API key exists.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const raw = window.localStorage.getItem(`${SPEND_CAP_PREFIX}${bankId}`);
+    const parsed = raw ? Number(raw) : NaN;
+    setSpendCapUsd(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
+  }, [bankId]);
+
+  const updateSpendCap = (nextCap: number | null) => {
+    setSpendCapUsd(nextCap);
+    setShowSpendCapMenu(false);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        if (nextCap === null) {
+          window.localStorage.removeItem(`${SPEND_CAP_PREFIX}${bankId}`);
+        } else {
+          window.localStorage.setItem(`${SPEND_CAP_PREFIX}${bankId}`, String(nextCap));
+        }
+      } catch {
+        /* ignore quota errors */
+      }
+    }
+  };
+
+  // Preferred model + whether an API key exists + live model catalog.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -175,6 +237,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       if (!cancelled && settings?.preferredModel) setModel(settings.preferredModel);
       const key = await getDecryptedOpenRouterApiKey();
       if (!cancelled) setHasKey(Boolean(key));
+      const catalog = await fetchOpenRouterModelCatalog().catch(() => FALLBACK_MODELS);
+      if (!cancelled && catalog.length > 0) setModelCatalog(catalog);
     })();
     return () => {
       cancelled = true;
@@ -311,8 +375,15 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     return () => window.removeEventListener('study-chat-open-thread', open);
   }, []);
 
+  const handleViewportScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    userScrolledUpRef.current = distanceFromBottom > 90;
+  }, []);
+
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if (userScrolledUpRef.current) return;
+    bottomRef.current?.scrollIntoView({ behavior: isStreaming ? 'auto' : 'smooth', block: 'end' });
   }, [messages, isStreaming]);
 
   /**
@@ -418,6 +489,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             : {})
         });
 
+      const rollingSummary = buildRollingSummary(nextMessages, REPLAY_TURNS);
       const updated: ChatThread = {
         ...thread,
         /**
@@ -427,7 +499,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
          * overwritten.
          */
         title: thread.title,
-        messages: nextMessages
+        messages: nextMessages,
+        ...(rollingSummary ? { rollingSummary } : {})
       };
 
       void saveThread(updated);
@@ -447,14 +520,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         (!thread.title.trim() || thread.title === 'New conversation');
 
       if (needsName && seedTitle) {
+        const fallback = deriveFallbackThreadTitle({
+          firstMessage: seedTitle,
+          topics,
+          subject,
+          questionTopic: item?.topic
+        });
+        // Install the deterministic fallback immediately so there is zero latency or blank
+        // placeholder, then let the AI title refine it when available.
+        void applyThreadTitle(updated.id, fallback);
         void nameThread(updated.id, seedTitle).then((named) => {
           if (named) return;
-          const fallback = deriveFallbackThreadTitle({
-            firstMessage: seedTitle,
-            topics,
-            subject,
-            questionTopic: item?.topic
-          });
           void applyThreadTitle(updated.id, fallback);
         });
       }
@@ -498,6 +574,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
   const buildContext = useCallback(() => {
     const localized = item ? localizeItem(item, displayLanguage) : null;
+    const conversationSummary = buildRollingSummary(messages, REPLAY_TURNS);
     return {
       bankTitle,
       subject,
@@ -505,6 +582,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       displayLanguage,
       recentWrongTopics: recentWrongTopics.slice(0, 12),
       masterySummary,
+      ...(conversationSummary ? { conversationSummary } : {}),
       currentQuestion:
         localized && item
           ? {
@@ -528,7 +606,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           }
           : undefined
     };
-  }, [item, displayLanguage, bankTitle, subject, topics, recentWrongTopics, masterySummary, answerRevealed]);
+  }, [item, displayLanguage, bankTitle, subject, topics, recentWrongTopics, masterySummary, answerRevealed, messages]);
+
 
   /**
    * Sends a message and streams the reply.
@@ -574,6 +653,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       };
 
       const history = [...base, userMessage];
+      userScrolledUpRef.current = false;
       setMessages([...history, assistantMessage]);
       setInput('');
       setAttachments([]);
@@ -592,6 +672,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
        */
       let acc = '';
       let cost = 0;
+      let truncated = false;
+      let modelUsed: string | undefined;
 
       try {
         const response = await fetch('/api/study-chat?stream=1', {
@@ -660,13 +742,24 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               throw new Error(event.message || 'The tutor could not answer.');
             } else if (event.type === 'done') {
               if (typeof event.costUsd === 'number') cost = event.costUsd;
+              if (event.truncated) truncated = true;
+              if (event.modelUsed) modelUsed = event.modelUsed;
               break outer;
             }
           }
         }
 
         // Persist the finished reply so it survives navigation and reload.
-        const finished = [...history, { ...assistantMessage, content: acc }];
+        const finished: StoredChatMessage[] = [
+          ...history,
+          {
+            ...assistantMessage,
+            content: acc,
+            ...(truncated ? { truncated: true } : {}),
+            ...(cost > 0 ? { costUsd: cost } : {}),
+            ...(modelUsed ? { modelUsed } : {})
+          }
+        ];
         setMessages(finished);
         persist(finished, activeId, text);
 
@@ -681,7 +774,13 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             });
           }
           const threadId = activeIdRef.current;
-          if (threadId) await addThreadCost(threadId, cost);
+          if (threadId) {
+            await addThreadCost(threadId, cost);
+            threadsRef.current = threadsRef.current.map((t) =>
+              t.id === threadId ? { ...t, costUsd: (t.costUsd ?? 0) + cost } : t
+            );
+            setThreads(threadsRef.current);
+          }
         }
       } catch (err) {
         /**
@@ -700,16 +799,29 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         } else {
           const message = err instanceof Error ? err.message : 'The tutor could not be reached.';
           setError(message);
-          const failed = [
-            ...history,
-            {
-              id: assistantMessage.id,
-              role: 'assistant' as const,
-              error: true,
-              createdAt: Date.now(),
-              content: message
-            }
-          ];
+          // Preserve partial streamed text when a network/stream error occurs mid-reply,
+          // instead of destroying what the student was already reading.
+          const failed: StoredChatMessage[] = acc.trim()
+            ? [
+              ...history,
+              {
+                ...assistantMessage,
+                interrupted: true,
+                errorMessage: message,
+                content: acc
+              }
+            ]
+            : [
+              ...history,
+              {
+                id: assistantMessage.id,
+                role: 'assistant' as const,
+                error: true,
+                errorMessage: message,
+                createdAt: Date.now(),
+                content: message
+              }
+            ];
           setMessages(failed);
           persist(failed, activeId, text);
         }
@@ -733,6 +845,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       attachments
     ]
   );
+
 
   /**
    * Re-runs the question that produced a given answer.
@@ -758,6 +871,57 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     abortRef.current?.abort();
     setIsStreaming(false);
   };
+
+  /**
+   * Persists a completed checkpoint result into both the chat message and the bank's Dexie
+   * question mastery stats so `summarizeMastery` and the tutor's weak-topic awareness stay real.
+   */
+  const handleCheckpointCompleted = useCallback(
+    async (
+      messageId: string,
+      result: { correct: number; total: number; missed: string[] }
+    ) => {
+      const checkpointResult = {
+        ...result,
+        completedAt: Date.now()
+      };
+      setMessages((prev) => {
+        const next = prev.map((m) =>
+          m.id === messageId ? { ...m, checkpointResult } : m
+        );
+        persist(next, activeIdRef.current);
+        return next;
+      });
+
+
+      try {
+        const targetQuestionId =
+          item?.questionId ??
+          threadsRef.current.find((t) => t.id === activeIdRef.current)?.questionId ??
+          bankQuestions?.[0]?.id;
+        if (targetQuestionId) {
+          const q = await db.questions.get(targetQuestionId);
+          if (q) {
+            const wrongCount = Math.max(0, result.total - result.correct);
+            await db.questions.put({
+              ...q,
+              stats: {
+                timesSeen: (q.stats?.timesSeen || 0) + result.total,
+                timesCorrect: (q.stats?.timesCorrect || 0) + result.correct,
+                timesWrong: (q.stats?.timesWrong || 0) + wrongCount,
+                lastAttemptedAt: Date.now(),
+                bookmarked: Boolean(q.stats?.bookmarked)
+              }
+            });
+            window.dispatchEvent(new Event('study-chat-mastery-updated'));
+          }
+        }
+      } catch {
+        /* ignore IndexedDB write errors */
+      }
+    },
+    [item?.questionId, bankQuestions, persist]
+  );
 
   /**
    * Rescues conversations that are still stuck on the placeholder title.
@@ -917,6 +1081,48 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     return topic ? [topic] : [];
   }, [bankQuestions, messages, item?.topic, threads, activeId]);
 
+  const currentBankQuestion = useMemo(() => {
+    if (!item || !bankQuestions) return null;
+    return bankQuestions.find((q) => q.id === item.questionId) ?? null;
+  }, [item, bankQuestions]);
+
+  const selectedModelInfo = useMemo(
+    () => resolveModelInfo(model, modelCatalog),
+    [model, modelCatalog]
+  );
+
+  const bankChatSpendUsd = useMemo(
+    () => threads.reduce((sum, t) => sum + (t.costUsd ?? 0), 0),
+    [threads]
+  );
+
+  const activeThreadCostUsd = useMemo(() => {
+    const activeThread = activeId ? threads.find((t) => t.id === activeId) : null;
+    const msgSum = messages.reduce((sum, m) => sum + (m.costUsd ?? 0), 0);
+    return Math.max(activeThread?.costUsd ?? 0, msgSum);
+  }, [activeId, threads, messages]);
+
+  const estimatedNextTurnUsd = useMemo(() => {
+    const historyChars = messages
+      .slice(-REPLAY_TURNS)
+      .reduce((sum, m) => sum + m.content.length, 0);
+    const attachmentChars = attachments.reduce(
+      (sum, a) => sum + (a.kind === 'file' ? (a.text?.length ?? 0) : 0),
+      0
+    );
+    const imageCount = attachments.filter((a) => a.kind === 'image').length;
+    return estimateChatTurnCost({
+      inputChars: input.length,
+      historyChars,
+      attachmentChars,
+      imageCount,
+      model: selectedModelInfo
+    });
+  }, [input.length, messages, attachments, selectedModelInfo]);
+
+
+  const isOverSpendCap = spendCapUsd !== null && bankChatSpendUsd >= spendCapUsd;
+
   /**
    * The bank-level empty state offers ONE primary action derived from the student's real
    * attempt history (weakest topics first), plus at most two quiet alternatives. The former
@@ -984,6 +1190,19 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           </button>
 
           <div className="flex items-center gap-1">
+            {activeThreadCostUsd > 0 && (
+              <span
+                className={cn(
+                  'font-mono-code text-[10px] tabular-nums px-1.5 py-0.5 border',
+                  hideHeader
+                    ? 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
+                    : 'bg-[#18181B] border-[#3F3F46] text-[#A1A1AA]'
+                )}
+                title="Total AI cost for this conversation"
+              >
+                ${activeThreadCostUsd < 0.01 ? activeThreadCostUsd.toFixed(4) : activeThreadCostUsd.toFixed(3)}
+              </span>
+            )}
             {activeId && (
               <button
                 type="button"
@@ -1125,7 +1344,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         {isStreaming ? 'Tutor is writing' : error ? error : ''}
       </span>
 
-      <ScrollArea className="flex-1 min-h-0 bg-[#F8F8FA]">
+      <ScrollArea
+        viewportRef={scrollViewportRef}
+        onViewportScroll={handleViewportScroll}
+        className="flex-1 min-h-0 bg-[#F8F8FA]"
+      >
         {/* Booklet measure: a capped, centered column keeps tutor explanations readable no matter
             how wide the chat column gets (with tools hidden it used to stretch past 120ch). */}
         <div className="py-4 px-4 sm:px-6 space-y-3.5 max-w-[760px] mx-auto w-full">
@@ -1177,6 +1400,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   </button>
                 ))}
               </div>
+              {bankQuestions && bankQuestions.length > 0 && (
+                <div className="pt-2 border-t border-[#E4E4E7]">
+                  <GuidedPrompts
+                    questions={bankQuestions}
+                    currentQuestion={currentBankQuestion}
+                    onAsk={(prompt) => void handleSend(prompt)}
+                    disabled={isStreaming}
+                    compact={Boolean(item)}
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -1208,21 +1442,37 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 )}
               >
                 <div className="flex items-start justify-between gap-2 mb-1">
-                  <div
-                    className={cn(
-                      'font-mono-code text-[10px] font-bold',
-                      entry.role === 'user'
-                        ? 'text-[#BE185D]'
+                  <div className="flex items-center gap-2">
+                    <div
+                      className={cn(
+                        'font-mono-code text-[10px] font-bold',
+                        entry.role === 'user'
+                          ? 'text-[#BE185D]'
+                          : entry.error
+                            ? 'text-[#B91C1C]'
+                            : 'text-[#52525B]'
+                      )}
+                    >
+                      {entry.role === 'user'
+                        ? STUDENT_SPEAKER
                         : entry.error
-                          ? 'text-[#B91C1C]'
-                          : 'text-[#52525B]'
-                    )}
-                  >
-                    {entry.role === 'user'
-                      ? STUDENT_SPEAKER
-                      : entry.error
-                        ? 'ERROR'
-                        : TUTOR_SPEAKER}
+                          ? 'ERROR'
+                          : TUTOR_SPEAKER}
+                    </div>
+                    {entry.role === 'assistant' &&
+                      typeof entry.costUsd === 'number' &&
+                      entry.costUsd > 0 && (
+                        <span
+                          className="font-mono-code text-[10px] text-[#71717A] tabular-nums"
+                          title={
+                            entry.modelUsed
+                              ? `Model: ${entry.modelUsed} · Cost: $${entry.costUsd.toFixed(5)}`
+                              : `Message cost: $${entry.costUsd.toFixed(5)}`
+                          }
+                        >
+                          · ${entry.costUsd < 0.01 ? entry.costUsd.toFixed(4) : entry.costUsd.toFixed(3)}
+                        </span>
+                      )}
                   </div>
 
                   {!isPending && entry.content.trim() && (
@@ -1264,6 +1514,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                           className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
                         >
                           <RotateCcw className="w-3 h-3" />
+                          <span>Retry</span>
                         </button>
                       )}
                     </div>
@@ -1314,7 +1565,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                     Thinking…
                   </div>
                 ) : (
-                  <div className="text-xs sm:text-sm text-[#18181B]">
+                  <div className="text-xs sm:text-sm text-[#18181B] space-y-2.5">
                     <ChatMarkdown
                       text={displayMessageContent(
                         entry.content,
@@ -1329,11 +1580,33 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                         if (visual.kind === 'diagram') {
                           return <QuestionDiagram spec={visual.spec} />;
                         }
+                        if (visual.kind === 'hints') {
+                          return <SocraticHintLadderCard hints={visual.hints} />;
+                        }
+                        if (visual.kind === 'eli5') {
+                          return <Eli5IntuitionCard spec={visual.spec} />;
+                        }
+                        if (visual.kind === 'code_runner') {
+                          return <CodeRunnerSandboxCard spec={visual.spec} />;
+                        }
+                        if (visual.kind === 'formulas') {
+                          return (
+                            <FormulaCheatSheetPanel
+                              formulas={visual.formulas}
+                              defaultOpen
+                            />
+                          );
+                        }
+
                         if (visual.kind === 'checkpoint') {
                           return (
                             <ChatCheckpoint
                               title={visual.title}
                               questions={visual.questions}
+                              savedResult={entry.checkpointResult}
+                              onComplete={(result) => {
+                                void handleCheckpointCompleted(entry.id, result);
+                              }}
                               onAnswered={(result) => {
                                 // Let the student continue the lesson from the check itself.
                                 if (result.correct < result.total) {
@@ -1349,10 +1622,80 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                           <ChatFlashcards
                             cards={visual.cards}
                             title="Flashcards from this answer"
+                            bankId={bankId}
+                            bankTitle={bankTitle}
                           />
                         );
                       }}
                     />
+
+                    {/* Stream interrupted mid-answer: partial text is preserved above, and the student
+                        can either continue from where it broke or retry the whole question. */}
+                    {entry.interrupted && !isStreaming && (
+                      <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] space-y-2">
+                        <div className="flex items-start gap-1.5 text-[11px] text-[#B91C1C]">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>
+                            Stream interrupted ({entry.errorMessage || 'network error'}). Partial
+                            answer saved — ಪ್ರန်ချက် ပြန်စမည် သို့မဟုတ် ဆက်လက်ဖြေဆိုခိုင်းနိုင်ပါသည်။
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleSend(
+                                'Please continue your previous answer from the exact point where it was interrupted.'
+                              )
+                            }
+                            className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            Continue answer <ArrowRight className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => regenerate(entry.id)}
+                            className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <RotateCcw className="w-3 h-3" /> ပြန်ချက် ပြန်စမည် (Retry)
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Error bubble when no text arrived before failure */}
+                    {entry.error && !isStreaming && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => regenerate(entry.id)}
+                          className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <RotateCcw className="w-3 h-3" /> ပြန်ချက် ပြန်စမည် (Retry)
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Truncated reply (finish_reason === 'length') */}
+                    {entry.truncated && !isStreaming && (
+                      <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#92400E] flex items-center gap-1.5">
+                          <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
+                          Reply reached the token limit (ဖြတ်တောက်ခံရသည် — ဆက်လက်မေးနိုင်ပါသည်).
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleSend(
+                              'Please continue your explanation and derivation from where it was cut off.'
+                            )
+                          }
+                          className="px-2.5 py-1 bg-[#B45309] hover:bg-[#92400E] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          Continue answer <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1448,6 +1791,42 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       >
         <DropHint active={isDraggingFiles} />
 
+        {showModelRecommender && (
+          <div className="mb-2">
+            <ModelRecommendationPanel
+              request={{
+                bankTitle,
+                subjectCode: subject,
+                sourceText: topics.join(', '),
+                imageCount: attachments.filter((a) => a.kind === 'image').length
+              }}
+              catalog={modelCatalog}
+              selectedModelId={model}
+              onSelect={(picked) => {
+                setModel(picked.id);
+                setShowModelRecommender(false);
+              }}
+            />
+          </div>
+        )}
+
+
+        {isOverSpendCap && (
+          <div className="flex items-center justify-between gap-2 p-2 bg-[#FEF2F2] border border-[#B91C1C] text-[11px] text-[#B91C1C]">
+            <span className="flex items-center gap-1.5 font-mono-code text-[10px] font-bold">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              Bank chat spend (${bankChatSpendUsd.toFixed(3)}) reached your ${spendCapUsd?.toFixed(2)} cap.
+            </span>
+            <button
+              type="button"
+              onClick={() => updateSpendCap(null)}
+              className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[10px] font-bold text-[#18181B] cursor-pointer"
+            >
+              Remove cap
+            </button>
+          </div>
+        )}
+
         <AttachmentChips attachments={attachments} onRemove={removeAttachment} />
 
         {attachmentNotice && (
@@ -1473,7 +1852,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
-              void handleSend();
+              if (!isOverSpendCap) void handleSend();
             }
           }}
           /**
@@ -1487,11 +1866,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             e.preventDefault();
             void addFiles(pasted);
           }}
-          placeholder="Ask about this question, or what to revise next… (paste a screenshot, or attach a file)"
+          placeholder="Ask about this question, or what to revise next… (Enter to send, Shift+Enter for new line, paste a screenshot or attach a file)"
           className="w-full px-2.5 py-2 bg-white border border-[#18181B] text-xs text-[#18181B] resize-none"
         />
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 flex-1 flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1">
             <ModelPicker
               value={model}
               onChange={(id) => setModel(id)}
@@ -1499,6 +1878,21 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               placement="up"
               bordered={true}
             />
+            <button
+              type="button"
+              onClick={() => setShowModelRecommender((v) => !v)}
+              aria-pressed={showModelRecommender}
+              title="Get subject-aware model recommendations for this bank"
+              className={cn(
+                'h-7 px-2 border border-[#18181B] font-mono-code text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors',
+                showModelRecommender
+                  ? 'bg-[#FDF2F8] text-[#BE185D]'
+                  : 'bg-white text-[#3F3F46] hover:bg-[#F4F4F6]'
+              )}
+            >
+              <Sparkles className="w-3 h-3 text-[#BE185D]" />
+              <span className="hidden sm:inline">Recommend</span>
+            </button>
             <AttachButton
               onFiles={(files) => void addFiles(files)}
               acceptsImages={visionEnabled !== false}
@@ -1506,6 +1900,54 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 isStreaming || isPreparing || attachments.length >= ATTACHMENT_LIMITS.maxCount
               }
             />
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowSpendCapMenu((v) => !v)}
+                title=" Pre-send turn cost estimate & per-bank chat spend cap"
+                className="h-7 px-2 bg-[#F4F4F6] hover:bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[10px] text-[#3F3F46] tabular-nums inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Coins className="w-3 h-3 text-[#BE185D]" />
+                <span>
+                  {estimatedNextTurnUsd === 0
+                    ? 'Free'
+                    : `~$${estimatedNextTurnUsd < 0.001 ? estimatedNextTurnUsd.toFixed(4) : estimatedNextTurnUsd.toFixed(3)} est.`}
+                </span>
+                {spendCapUsd !== null && (
+                  <span className="text-[#BE185D] font-bold">
+                    · cap ${spendCapUsd.toFixed(2)}
+                  </span>
+                )}
+              </button>
+              {showSpendCapMenu && (
+                <div className="absolute bottom-full left-0 mb-1 z-30 w-48 bg-white border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] p-2 space-y-1.5">
+                  <div className="font-mono-code text-[10px] font-bold text-[#18181B] flex items-center justify-between">
+                    <span>BANK CHAT SPEND CAP</span>
+                    <span className="text-[#71717A]">${bankChatSpendUsd.toFixed(3)} used</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {SPEND_CAP_PRESETS.map((preset) => {
+                      const active = spendCapUsd === preset.value;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => updateSpendCap(preset.value)}
+                          className={cn(
+                            'px-2 py-1 font-mono-code text-[10px] font-bold border cursor-pointer transition-colors',
+                            active
+                              ? 'bg-[#BE185D] text-white border-[#18181B]'
+                              : 'bg-[#F4F4F6] text-[#18181B] border-[#D4D4D8] hover:border-[#18181B]'
+                          )}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
             {visionEnabled === false && (
               <span
                 className="font-mono-code text-[10px] text-[#71717A] leading-tight max-w-[120px]"
@@ -1534,7 +1976,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               type="button"
               onClick={() => void handleSend()}
               // A pasted screenshot with no text is a valid question on its own.
-              disabled={(!input.trim() && attachments.length === 0) || isPreparing}
+              disabled={
+                (!input.trim() && attachments.length === 0) ||
+                isPreparing ||
+                isOverSpendCap
+              }
               className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
@@ -1559,3 +2005,4 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     </div>
   );
 };
+

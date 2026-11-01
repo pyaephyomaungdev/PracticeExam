@@ -16,7 +16,7 @@ import {
  * cannot inject markup. Math spans are handed to `MathText`, which runs its own KaTeX pass.
  */
 
-const Inline: React.FC<{ text: string }> = ({ text }) => {
+const Inline: React.FC<{ text: string }> = React.memo(({ text }) => {
   const spans = parseInlineSpans(text);
   return (
     <>
@@ -25,13 +25,13 @@ const Inline: React.FC<{ text: string }> = ({ text }) => {
           case 'bold':
             return (
               <strong key={i} className="font-bold text-[#18181B]">
-                <MathText text={span.text} />
+                <MathText text={span.text} preserveLang />
               </strong>
             );
           case 'italic':
             return (
               <em key={i}>
-                <MathText text={span.text} />
+                <MathText text={span.text} preserveLang />
               </em>
             );
           case 'code':
@@ -58,16 +58,16 @@ const Inline: React.FC<{ text: string }> = ({ text }) => {
           default:
             return (
               <React.Fragment key={i}>
-                <MathText text={span.text} />
+                <MathText text={span.text} preserveLang />
               </React.Fragment>
             );
         }
       })}
     </>
   );
-};
+});
 
-export const ChatMarkdown: React.FC<{
+const ChatMarkdownComponent: React.FC<{
   text: string;
   className?: string;
   compact?: boolean;
@@ -95,7 +95,9 @@ export const ChatMarkdown: React.FC<{
   );
 };
 
-const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = ({ text, compact }) => {
+export const ChatMarkdown = React.memo(ChatMarkdownComponent);
+
+const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = React.memo(({ text, compact }) => {
   const blocks = parseMarkdownBlocks(text);
 
   return (
@@ -176,4 +178,4 @@ const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = ({ text, co
       })}
     </div>
   );
-};
+});

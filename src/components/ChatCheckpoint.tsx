@@ -24,11 +24,17 @@ export const ChatCheckpoint: React.FC<{
   questions: CheckpointQuestion[];
   /** Optional: report the result back so the tutor can follow up. */
   onAnswered?: (result: { correct: number; total: number; missed: string[] }) => void;
-}> = ({ title, questions, onAnswered }) => {
+  /** Optional: automatically persist checkpoint completion to Dexie mastery & chat history. */
+  onComplete?: (result: { correct: number; total: number; missed: string[] }) => void;
+  /** Optional: previously persisted result for this checkpoint message. */
+  savedResult?: { correct: number; total: number; missed: string[]; completedAt?: number };
+}> = ({ title, questions, onAnswered, onComplete, savedResult }) => {
+
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selected, setSelected] = useState<Record<number, number>>({});
   const [revealed, setRevealed] = useState<Record<number, boolean>>({});
   const [eliminated, setEliminated] = useState<Record<number, number[]>>({});
+
 
   if (questions.length === 0) return null;
 
@@ -76,7 +82,19 @@ export const ChatCheckpoint: React.FC<{
     const nextRevealed = { ...revealed, [questionIndex]: true };
     setSelected(nextSelected);
     setRevealed(nextRevealed);
+
+    if (onComplete && Object.keys(nextSelected).length === questions.length) {
+      const finalCorrect = questions.reduce(
+        (sum, q, i) => sum + (nextSelected[i] === q.correctIndex ? 1 : 0),
+        0
+      );
+      const missed = questions
+        .filter((q, i) => nextSelected[i] !== q.correctIndex)
+        .map((q) => q.prompt);
+      onComplete({ correct: finalCorrect, total: questions.length, missed });
+    }
   };
+
 
   const reset = () => {
     setSelected({});
@@ -101,9 +119,13 @@ export const ChatCheckpoint: React.FC<{
             </span>
             <span className="font-mono-code text-[10px] text-[#71717A]">
               QUICK CHECK · {answeredCount} OF {questions.length} ANSWERED
+              {savedResult && answeredCount === 0
+                ? ` · LAST SCORE: ${savedResult.correct}/${savedResult.total}`
+                : ''}
             </span>
           </div>
         </div>
+
 
         {/* Question quick-jump pills when there are multiple items */}
         {questions.length > 1 && (
