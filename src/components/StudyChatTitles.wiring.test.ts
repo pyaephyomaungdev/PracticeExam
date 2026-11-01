@@ -161,4 +161,13 @@ describe('added capabilities', () => {
     expect(setup).toContain('topics');
     expect(setup).toContain('selectQuestionsForExam');
   });
+
+  it('guards against silent empty assistant responses and provides recovery', () => {
+    // 1. Sending does not persist empty assistant message ahead of stream tokens
+    expect(panel).toContain('persist(history, activeId, text)');
+    // 2. Stream end validates non-empty accumulated text
+    expect(panel).toMatch(/if \(!acc\.trim\(\)\)/);
+    // 3. Fallback UI renders error and Retry button when content is empty
+    expect(panel).toContain('The tutor returned an empty reply.');
+  });
 });

@@ -810,7 +810,7 @@ export async function streamStudyChat(params: {
             if (typeof parsed.cost === 'number') costUsd = parsed.cost;
             if (parsed.truncated) truncated = true;
             if (parsed.delta) {
-              sawAnyText = true;
+              if (parsed.delta.trim().length > 0) sawAnyText = true;
               emit({ type: 'delta', text: parsed.delta });
             }
           }

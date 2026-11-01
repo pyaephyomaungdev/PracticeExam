@@ -700,7 +700,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       setIsStreaming(true);
       setError(null);
 
-      persist([...history, assistantMessage], activeId, text);
+      // Persist the student's question immediately to IndexedDB.
+      // Do NOT persist the empty assistant placeholder: if the page is refreshed or network drops
+      // before any tokens arrive, persisting an empty assistant message poisons IndexedDB with
+      // a permanent blank bubble.
+      persist(history, activeId, text);
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -787,6 +791,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               break outer;
             }
           }
+        }
+
+        // If no text arrived at all, treat it as a failure rather than saving a blank answer.
+        if (!acc.trim()) {
+          throw new Error('The tutor returned an empty reply. Try again or pick a different model.');
         }
 
         // Persist the finished reply so it survives navigation and reload.
@@ -1506,7 +1515,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                     ? 'ml-auto max-w-[85%] bg-[#FDF2F8] border-[#18181B]'
                     : cn(
                       'mr-auto max-w-[92%]',
-                      entry.error
+                      entry.error || (!isPending && entry.role === 'assistant' && !entry.content.trim())
                         ? 'bg-[#FEF2F2] border-[#B91C1C]'
                         : 'bg-white border-[#18181B]'
                     )
@@ -1519,14 +1528,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                         'font-mono-code text-[10px] font-bold',
                         entry.role === 'user'
                           ? 'text-[#BE185D]'
-                          : entry.error
+                          : entry.error || (!isPending && !entry.content.trim())
                             ? 'text-[#B91C1C]'
                             : 'text-[#52525B]'
                       )}
                     >
                       {entry.role === 'user'
                         ? STUDENT_SPEAKER
-                        : entry.error
+                        : entry.error || (!isPending && !entry.content.trim())
                           ? 'ERROR'
                           : TUTOR_SPEAKER}
                     </div>
@@ -1546,15 +1555,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                       )}
                   </div>
 
-                  {!isPending && entry.content.trim() && (
+                  {!isPending && (
                     <div className="flex items-center gap-2">
-                      <CopyButton
-                        text={entry.content}
-                        title={
-                          entry.role === 'assistant' ? 'Copy this answer' : 'Copy your message'
-                        }
-                      />
-                      {entry.role === 'assistant' && !entry.error && (
+                      {entry.content.trim() && (
+                        <CopyButton
+                          text={entry.content}
+                          title={
+                            entry.role === 'assistant' ? 'Copy this answer' : 'Copy your message'
+                          }
+                        />
+                      )}
+                      {entry.content.trim() && entry.role === 'assistant' && !entry.error && (
                         <button
                           type="button"
                           onClick={() => void saveMessageAsFlashcard(entry.content)}
@@ -1645,6 +1656,23 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   <div className="flex items-center gap-1.5 text-[#52525B] font-mono-code text-[11px]">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     Thinking…
+                  </div>
+                ) : !entry.content.trim() ? (
+                  <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs text-[#B91C1C]">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>The tutor returned an empty reply. / အဖြေ မထွက်ပေါ်ခဲ့ပါ။</span>
+                    </div>
+                    {!isStreaming && (
+                      <button
+                        type="button"
+                        onClick={() => regenerate(entry.id)}
+                        className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Retry</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="text-xs sm:text-sm text-[#18181B] space-y-2.5">
