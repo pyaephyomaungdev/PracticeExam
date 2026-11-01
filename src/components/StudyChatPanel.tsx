@@ -22,7 +22,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { ModelPicker } from './ui/ModelPicker';
 import { ChatMarkdown } from './ChatMarkdown';
 import { CopyButton } from './CopyButton';
-import { getDecryptedOpenRouterApiKey, db } from '../db/database';
+import { getDecryptedOpenRouterApiKey, getOpenRouterKeyStatus, db } from '../db/database';
 import { downloadTextFile } from '../lib/download';
 import {
   ATTACHMENT_LIMITS,
@@ -126,6 +126,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   const [isStreaming, setIsStreaming] = useState(false);
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
+  /**
+   * Why `hasKey` is false: 'none' (no key saved) or 'unreadable' (a saved key exists but its
+   * ciphertext cannot be decrypted on this device — the non-extractable master key was lost).
+   * The gate uses this to ask for a re-entry instead of claiming no key exists.
+   */
+  const [keyStatus, setKeyStatus] = useState<'none' | 'ok' | 'unreadable'>('none');
   const [showThreads, setShowThreads] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Id of the student message being edited in place, if any. */
@@ -173,8 +179,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     (async () => {
       const settings = await db.settings.get('default');
       if (!cancelled && settings?.preferredModel) setModel(settings.preferredModel);
-      const key = await getDecryptedOpenRouterApiKey();
-      if (!cancelled) setHasKey(Boolean(key));
+      const { status } = await getOpenRouterKeyStatus();
+      if (!cancelled) {
+        setKeyStatus(status);
+        setHasKey(status === 'ok');
+      }
     })();
     return () => {
       cancelled = true;
@@ -1411,8 +1420,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             Add your OpenRouter key to start
           </div>
           <p className="text-xs text-[#18181B] leading-relaxed">
-            Study Chat runs on your own key, so it never drains the shared quota and your
-            questions stay on this device either way.
+            {keyStatus === 'unreadable'
+              ? 'Your saved key could not be decrypted on this device — re-enter it in Settings to restore AI features.'
+              : 'Study Chat runs on your own key, so it never drains the shared quota and your questions stay on this device either way.'}
           </p>
           <button
             type="button"
