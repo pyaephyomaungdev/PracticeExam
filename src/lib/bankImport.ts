@@ -86,11 +86,9 @@ export function parseBankImportJson(rawJson: string): BankImportResult {
   }
   // Case 4: Array of questions or banks
   else if (Array.isArray(parsed)) {
-    const isQuestionList =
-      parsed.length > 0 &&
-      parsed.every(
-        (item) => item && typeof item === 'object' && (item.questionText || item.prompt || item.stem)
-      );
+    const isQuestionList = parsed.length > 0 && parsed.every(
+      (item) => item && typeof item === 'object' && (item.questionText || item.prompt || item.stem)
+    );
     if (isQuestionList) {
       const generatedBankId = `bank-import-${Date.now()}`;
       rawBundles.push({
