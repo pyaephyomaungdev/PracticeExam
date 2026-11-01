@@ -269,6 +269,8 @@ async function writeThreadFields(
       title: 'New conversation',
       messages: [],
       createdAt: create!.createdAt,
+      // Overwritten just below with the write's timestamp, but the record is complete from birth.
+      updatedAt: Date.now(),
       ...(create!.questionId !== undefined ? { questionId: create!.questionId } : {}),
       ...(create!.questionLabel !== undefined ? { questionLabel: create!.questionLabel } : {})
     };
@@ -337,11 +339,10 @@ export async function deleteThread(id: string): Promise<void> {
   }
 }
 
-/** Renames a conversation without touching its messages. */
+/** Renames a conversation without touching its messages. Queued, so it cannot clobber a save. */
 export async function renameThread(id: string, title: string): Promise<void> {
-  const thread = await getThread(id);
-  if (!thread) return;
-  await saveThread({ ...thread, title: title.trim().slice(0, 80) || 'New conversation' });
+  const normalized = title.trim().slice(0, 80) || 'New conversation';
+  await saveThreadFields(id, { title: normalized });
 }
 
 /**
@@ -385,13 +386,15 @@ function snippetAround(text: string, needle: string, radius = 40): string {
   return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
 }
 
-/** Adds a call's cost to a thread's running total. Returns the new total (0 when unreadable). */export async function addThreadCost(id: string, costUsd: number): Promise<number> {
+/**
+ * Adds a call's cost to a thread's running total. Returns the new total (0 when unreadable).
+ * Queued, so a cost landing mid-save accumulates on top of the just-persisted messages instead of
+ * reverting them with a whole-record write.
+ */
+export async function addThreadCost(id: string, costUsd: number): Promise<number> {
   if (!Number.isFinite(costUsd) || costUsd <= 0) return 0;
-  const thread = await getThread(id);
-  if (!thread) return 0;
-  const total = (thread.costUsd ?? 0) + costUsd;
-  await saveThread({ ...thread, costUsd: total });
-  return total;
+  const written = await enqueueThreadWrite(id, () => writeThreadFields(id, { costDelta: costUsd }));
+  return written ? (written.costUsd ?? 0) : 0;
 }
 
 /**

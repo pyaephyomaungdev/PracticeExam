@@ -58,7 +58,7 @@ import {
   listThreads,
   renameThread,
   replayableMessages,
-  saveThread,
+  saveThreadFields,
   type ChatThread,
   type StoredChatMessage
 } from '../lib/chatStore';
@@ -430,7 +430,32 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         messages: nextMessages
       };
 
-      void saveThread(updated);
+      /**
+       * Field-level, queued write: the transcript comes from component state (which may
+       * deliberately re-save an equal-length reply or drop the empty bubble on stop), so the
+       * stale-trim guard is bypassed with replaceMessages — the per-thread queue plus the
+       * field-level merge is what stops a concurrent cost update or rename from reverting this
+       * save, not length comparisons. Creation fields mirror the whole-record construction above.
+       */
+      void saveThreadFields(updated.id, {
+        messages: updated.messages,
+        replaceMessages: true,
+        ...(existing
+          ? {}
+          : {
+            title: updated.title,
+            create: {
+              bankId: updated.bankId,
+              createdAt: updated.createdAt,
+              ...(item
+                ? {
+                  questionId: item.questionId,
+                  questionLabel: `${item.serialCode} · ${item.topic}`
+                }
+                : {})
+            }
+          })
+      });
       // Let the conversation rail (which lists threads) refresh without prop drilling.
       window.dispatchEvent(new Event('study-chat-threads-changed'));
       activeIdRef.current = updated.id;
