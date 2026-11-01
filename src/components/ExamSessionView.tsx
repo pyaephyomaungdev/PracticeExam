@@ -188,6 +188,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   );
   const [elapsedSec, setElapsedSec] = useState(wallClockElapsedSec);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [finalizeError, setFinalizeError] = useState<string | null>(null);
   const [formulas, setFormulas] = useState<FormulaSheetItem[]>([]);
   const [showFormulaSheet, setShowFormulaSheet] = useState(false);
   const [showScratchpad, setShowScratchpad] = useState(false);
@@ -652,6 +653,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   }, [remainingSec, session.mode]);
 
   const handleSelectSingleAnswer = (val: string) => {
+    setFinalizeError(null);
     setItems((prev) =>
       prev.map((it, idx) =>
         idx === currentIndex
@@ -662,6 +664,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   };
 
   const handleToggleMultiAnswer = (val: string) => {
+    setFinalizeError(null);
     setItems((prev) =>
       prev.map((it, idx) => {
         if (idx !== currentIndex) return it;
@@ -762,6 +765,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     if (isSubmitting || isSubmittingRef.current) return;
     isSubmittingRef.current = true;
     setIsSubmitting(true);
+    setFinalizeError(null);
 
     const gradedItems = items.map((it) => {
       const correct = gradeExamItem(it);
@@ -772,45 +776,56 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
     // Update per-question statistics in IndexedDB. Navigation (onSessionCompleted) is
     // deliberately fired AFTER the transaction commits — a throw there must not roll back
-    // the stats + session save.
+    // the stats + session save. On failure the paper stays open: the banner tells the
+    // student to retry, and the submit lock is released so they can.
     let completedRecord: ExamSessionRecord | null = null;
-    await db.transaction('rw', db.questions, db.examSessions, async () => {
-      const questionIds = gradedItems.map((it) => it.questionId);
-      const questions = await db.questions.bulkGet(questionIds);
-      const updated = questions
-        .map((q, i) => {
-          if (!q) return null;
-          const item = gradedItems[i];
-          return {
-            ...q,
-            stats: {
-              timesSeen: (q.stats?.timesSeen || 0) + 1,
-              timesCorrect:
-                (q.stats?.timesCorrect || 0) + (item.isCorrect ? 1 : 0),
-              timesWrong:
-                (q.stats?.timesWrong || 0) + (item.isCorrect ? 0 : 1),
-              lastAttemptedAt: Date.now(),
-              bookmarked: item.flagged
-            }
-          };
-        })
-        .filter((q): q is NonNullable<typeof q> => q !== null);
-      if (updated.length > 0) await db.questions.bulkPut(updated);
+    try {
+      await db.transaction('rw', db.questions, db.examSessions, async () => {
+        const questionIds = gradedItems.map((it) => it.questionId);
+        const questions = await db.questions.bulkGet(questionIds);
+        const updated = questions
+          .map((q, i) => {
+            if (!q) return null;
+            const item = gradedItems[i];
+            return {
+              ...q,
+              stats: {
+                timesSeen: (q.stats?.timesSeen || 0) + 1,
+                timesCorrect:
+                  (q.stats?.timesCorrect || 0) + (item.isCorrect ? 1 : 0),
+                timesWrong:
+                  (q.stats?.timesWrong || 0) + (item.isCorrect ? 0 : 1),
+                lastAttemptedAt: Date.now(),
+                bookmarked: item.flagged
+              }
+            };
+          })
+          .filter((q): q is NonNullable<typeof q> => q !== null);
+        if (updated.length > 0) await db.questions.bulkPut(updated);
 
-      completedRecord = {
-        ...session,
-        elapsedSec: autoTriggered ? session.timeLimitSec : elapsedSec,
-        completedAt: Date.now(),
-        status: 'completed',
-        autoSubmitted: autoTriggered,
-        score: totalCorrect,
-        totalQuestions: gradedItems.length,
-        items: gradedItems
-      };
+        completedRecord = {
+          ...session,
+          elapsedSec: autoTriggered ? session.timeLimitSec : elapsedSec,
+          completedAt: Date.now(),
+          status: 'completed',
+          autoSubmitted: autoTriggered,
+          score: totalCorrect,
+          totalQuestions: gradedItems.length,
+          items: gradedItems
+        };
 
-      await db.examSessions.put(completedRecord);
-    });
-    if (completedRecord) onSessionCompleted(completedRecord);
+        await db.examSessions.put(completedRecord);
+      });
+      if (completedRecord) onSessionCompleted(completedRecord);
+    } catch (err) {
+      console.error(err);
+      setFinalizeError(
+        'Your answers could not be saved — your storage may be full or blocked. Your paper is still open; try submitting again.'
+      );
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
   const isItemAnswered = (it: InstantiatedExamItem) =>
@@ -1524,6 +1539,21 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               })()}
             </div>
           </ScrollArea>
+
+          {/* Submit failure banner — the save failed, the paper is still open for a retry */}
+          {finalizeError && (
+            <div
+              role="alert"
+              className="mx-4 sm:mx-6 mb-2 px-3 py-2 bg-[#FEF2F2] border border-[#B91C1C] flex items-center gap-2.5"
+            >
+              <span className="font-mono-code text-[11px] font-bold text-[#B91C1C] shrink-0">
+                SUBMIT FAILED
+              </span>
+              <span className="font-mono-code text-[11px] font-semibold text-[#B91C1C]">
+                {finalizeError}
+              </span>
+            </div>
+          )}
 
           {/* Bottom Booklet Pagination Bar */}
           <div className="px-4 sm:px-6 py-3.5 bg-[#E4E4E7] border-t border-[#18181B] flex items-center justify-between gap-2">
