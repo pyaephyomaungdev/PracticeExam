@@ -320,10 +320,10 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
                   </span>
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#18181B] font-bold tabular-nums">
-                      Card {position + 1} / {visible.length}
+                      {position + 1} / {visible.length}
                     </span>
                     <span className="px-2 py-0.5 bg-[#DCFCE7] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#15803D] font-bold tabular-nums">
-                      ✓ {known.size} known
+                      ✓ {known.size}
                     </span>
                   </div>
                 </div>
@@ -1174,7 +1174,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                     </div>
                     <div className="flex items-center justify-between font-mono-code text-[10px] text-[#52525B] tabular-nums">
                       <span>{attemptedQuestions}/{mastery.totals.questions} seen</span>
-                      <span>{ Object.keys(artifacts).length }/6 forged</span>
+                      <span>{Object.keys(artifacts).length}/6 forged</span>
                     </div>
                   </div>
                 </div>
