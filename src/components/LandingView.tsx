@@ -142,6 +142,17 @@ export function LandingView() {
       <section className="bg-[#F4F4F6]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 sm:pt-16 pb-10 sm:pb-16">
           <div className="grid lg:grid-cols-12 gap-x-10 gap-y-7 items-end">
+            <div className="lg:col-span-12 -mb-2 flex flex-wrap items-center gap-2 font-mono-code text-[11px] font-bold">
+              <span className="px-2.5 py-1 bg-[#18181B] text-white border border-[#18181B] shadow-[2px_2px_0px_#BE185D]">
+                NO ACCOUNT
+              </span>
+              <span className="px-2.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B]">
+                RUNS IN YOUR BROWSER
+              </span>
+              <span className="px-2.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B]">
+                {TRANSLATED_LANGUAGES + 1} LANGUAGES
+              </span>
+            </div>
             <h1 className="lg:col-span-8 font-serif-exam font-bold text-[clamp(2.5rem,6.4vw,5.25rem)] leading-[1.02] tracking-[-0.02em] text-balance">
               Your notes, turned into practice exams that never repeat.
             </h1>
@@ -189,11 +200,19 @@ export function LandingView() {
             Built around how exam prep actually goes wrong.
           </h2>
           <ol className="mt-10 sm:mt-14 border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-[#F4F4F6]/50 px-5 sm:px-8 divide-y divide-[#D4D4D8]">
-            {BENEFITS.map((b) => (
+            {BENEFITS.map((b, bi) => (
               <li key={b.title} className="grid md:grid-cols-12 gap-x-10 gap-y-2.5 py-7 sm:py-9">
-                <h3 className="md:col-span-5 font-serif-exam text-2xl sm:text-3xl font-bold leading-tight text-balance">
-                  {b.title}
-                </h3>
+                <div className="md:col-span-5 flex items-start gap-3.5">
+                  <span
+                    className="mt-1 w-8 h-8 bg-[#BE185D] text-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] flex items-center justify-center font-mono-code text-xs font-bold shrink-0"
+                    aria-hidden="true"
+                  >
+                    {String(bi + 1).padStart(2, '0')}
+                  </span>
+                  <h3 className="font-serif-exam text-2xl sm:text-3xl font-bold leading-tight text-balance">
+                    {b.title}
+                  </h3>
+                </div>
                 <p className="md:col-span-7 text-base sm:text-lg text-[#3F3F46] leading-relaxed max-w-[58ch]">
                   {b.body}
                 </p>
@@ -289,27 +308,49 @@ export function LandingView() {
                           }
                         />
                       </p>
-                      <div className="p-2.5 bg-[#FDF2F8] border border-[#BE185D] space-y-1.5">
-                        <div className="font-mono-code text-[10px] font-bold text-[#BE185D] uppercase">
-                          QUICK CHECK · 1 OF 2
+                      <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white overflow-hidden">
+                        <div className="relative px-2.5 py-2 bg-[#E4E4E7] border-b border-[#18181B] flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="h-5 inline-flex items-center px-1.5 bg-[#18181B] text-[#F4F4F6] font-mono-code text-[10px] font-bold">
+                              ITEM 1 / 2
+                            </span>
+                            <span className="font-serif-exam text-xs font-bold truncate">Quick check</span>
+                          </div>
+                          <span className="absolute left-0 bottom-0 h-0.5 w-1/2 bg-[#BE185D]" aria-hidden="true" />
                         </div>
-                        <p className="font-semibold text-[#18181B]">
-                          <MathText
-                            text={
-                              'If $f(x) = 2x + 1$ and $g(x) = x^2$, what is $(f \\circ g)(3)$?'
-                            }
-                          />
-                        </p>
-                        <div className="grid grid-cols-3 gap-1.5 font-mono-code text-[11px] pt-0.5">
-                          <span className="px-2 py-1 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
-                            A. 19 ✓
-                          </span>
-                          <span className="px-2 py-1 bg-white border border-[#D4D4D8] text-[#52525B]">
-                            B. 49
-                          </span>
-                          <span className="px-2 py-1 bg-white border border-[#D4D4D8] text-[#52525B]">
-                            C. 13
-                          </span>
+                        <div className="p-2.5 space-y-2">
+                          <p className="font-serif-exam text-[13px] text-[#18181B]">
+                            <MathText
+                              text={
+                                'If $f(x) = 2x + 1$ and $g(x) = x^2$, what is $(f \\circ g)(3)$?'
+                              }
+                            />
+                          </p>
+                          <div className="space-y-1 font-mono-code text-[11px]">
+                            {[
+                              ['A', '19', true],
+                              ['B', '49', false],
+                              ['C', '13', false]
+                            ].map(([l, v, ok]) => (
+                              <div
+                                key={String(l)}
+                                className={`flex items-center gap-2 px-2 py-1 border ${ok
+                                  ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D] font-bold'
+                                  : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
+                                  }`}
+                              >
+                                <span
+                                  className={`w-6 h-4 rounded-full border-2 text-[10px] flex items-center justify-center ${ok
+                                    ? 'bg-[#15803D] border-[#15803D] text-white'
+                                    : 'bg-white border-[#3F3F46] text-[#3F3F46]'
+                                    }`}
+                                >
+                                  {l}
+                                </span>
+                                {v} {ok ? '✓' : ''}
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -513,7 +554,7 @@ export function LandingView() {
               </span>
             </div>
             <div
-              className="hidden sm:grid grid-cols-[6rem_13rem_minmax(0,1fr)] bg-[#E4E4E7] border-b border-[#18181B] font-mono-code text-xs font-bold"
+              className="hidden sm:grid grid-cols-[6rem_13rem_minmax(0,1fr)] bg-[#E4E4E7] border-b border-[#18181B] border-l-4 border-l-transparent font-mono-code text-xs font-bold uppercase tracking-wider"
               aria-hidden="true"
             >
               <span className="px-4 py-2.5">Day</span>
@@ -527,22 +568,24 @@ export function LandingView() {
                   <li
                     key={row.short}
                     aria-current={isToday ? 'date' : undefined}
-                    className={`grid grid-cols-[4.5rem_minmax(0,1fr)] sm:grid-cols-[6rem_13rem_minmax(0,1fr)] ${
-                      isToday ? 'bg-[#FDF2F8]' : ''
+                    className={`grid grid-cols-[4.5rem_minmax(0,1fr)] sm:grid-cols-[6rem_13rem_minmax(0,1fr)] border-l-4 transition-colors ${
+                      isToday
+                        ? 'bg-[#FDF2F8] border-l-[#BE185D]'
+                        : 'border-l-transparent hover:bg-[#F4F4F6]'
                     }`}
                   >
-                    <div className="px-4 py-4 sm:row-span-1 flex flex-col gap-1.5 items-start">
-                      <span className="font-mono-code text-sm font-bold">{row.short}</span>
+                    <div className="px-3 sm:px-4 py-4 sm:row-span-1 flex flex-col gap-1.5 items-start">
+                      <span className="font-mono-code text-sm font-bold uppercase tracking-wide">{row.short}</span>
                       {isToday && (
                         <span className="h-5 px-1.5 inline-flex items-center bg-[#BE185D] text-white font-mono-code text-[10px] font-bold">
                           TODAY
                         </span>
                       )}
                     </div>
-                    <p className="px-4 py-4 sm:border-l border-[#D4D4D8] font-serif-exam font-bold text-lg leading-snug">
+                    <p className="px-4 py-4 sm:border-l border-[#18181B] font-serif-exam font-bold text-lg leading-snug">
                       {row.paper}
                     </p>
-                    <p className="col-span-2 sm:col-span-1 px-4 pb-4 sm:py-4 sm:border-l border-[#D4D4D8] text-[#3F3F46] leading-relaxed max-w-[64ch]">
+                    <p className="col-span-2 sm:col-span-1 px-4 pb-4 sm:py-4 sm:border-l border-[#18181B] text-[#3F3F46] leading-relaxed">
                       {row.task}
                     </p>
                   </li>
@@ -707,7 +750,7 @@ export function LandingView() {
             <button
               type="button"
               onClick={() => navigate('/create')}
-              className="w-full sm:w-auto px-6 py-3 bg-[#18181B] hover:bg-[#3F3F46] border border-white/30 shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-all"
+              className="w-full sm:w-auto px-6 py-3 bg-[#18181B] hover:bg-[#3F3F46] shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-all"
             >
               <Plus className="w-4 h-4" />
               Create question bank

@@ -603,7 +603,8 @@ export async function runStudyChat(params: {
       temperature: 0.3,
       max_tokens: 3200,
       usage: { include: true }
-    })
+    }),
+    signal: AbortSignal.timeout(120_000)
   });
 
   if (!response.ok) {
@@ -725,6 +726,9 @@ export async function streamStudyChat(params: {
 
   const systemPrompt = buildStudyChatSystemPrompt(body.context, lastUserMessage(body.messages));
 
+  // Time out only the connection/first-byte phase; the stream itself may legitimately run long.
+  const connectController = new AbortController();
+  const connectTimer = setTimeout(() => connectController.abort(), 60_000);
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -744,8 +748,9 @@ export async function streamStudyChat(params: {
       ],
       temperature: 0.3,
       max_tokens: 3200
-    })
-  });
+    }),
+    signal: connectController.signal
+  }).finally(() => clearTimeout(connectTimer));
 
   if (!response.ok) {
     const errText = await response.text();

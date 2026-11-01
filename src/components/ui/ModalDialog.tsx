@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useDialogFocusTrap } from '../../hooks/useUIPrimitives';
 import { cn } from '../../lib/utils';
+import { ScrollArea } from './scroll-area';
 
 export type ModalMaxWidth = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -73,12 +74,13 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
         ref={panelRef}
         tabIndex={-1}
         className={cn(
-          'w-full max-h-[90vh] overflow-y-auto bg-white border-2 border-[#18181B] text-[#18181B] shadow-[4px_4px_0px_#18181B] focus:outline-none',
+          'w-full overflow-hidden bg-white border-2 border-[#18181B] text-[#18181B] shadow-[4px_4px_0px_#18181B] focus:outline-none',
           MAX_WIDTH_CLASSES[maxWidth],
           panelClassName
         )}
         onClick={(e) => e.stopPropagation()}
       >
+        <ScrollArea className="max-h-[90vh]">
         {!hideHeader && (
           <div className="px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -123,6 +125,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
             {footer}
           </div>
         )}
+        </ScrollArea>
       </div>
     </div>
   );

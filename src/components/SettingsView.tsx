@@ -246,7 +246,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   <button
                     type="button"
                     onClick={handleClearKey}
-                    className="px-2.5 py-1 bg-[#FEF2F2] border border-[#B91C1C] text-[#B91C1C] font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="px-2.5 py-1 bg-[#FEF2F2] border border-[#B91C1C] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-[#B91C1C] font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-all"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Remove
@@ -347,7 +347,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     type="button"
                     disabled={isRequestingPersistence}
                     onClick={handleRequestPersistence}
-                    className="px-2.5 py-1 bg-[#F4F4F6] hover:bg-[#E4E4E7] disabled:opacity-50 border border-[#18181B] font-mono-code text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                    className="px-2.5 py-1 bg-[#F4F4F6] hover:bg-[#E4E4E7] disabled:opacity-50 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 transition-all"
                   >
                     {isRequestingPersistence ? (
                       <>

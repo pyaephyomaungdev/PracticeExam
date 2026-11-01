@@ -12,7 +12,9 @@ export type ToolId =
   | 'distractor_trap_analyzer'
   | 'code_runner_sandbox'
   | 'unit_dimension_checker'
-  | 'anki_deck_exporter';
+  | 'anki_deck_exporter'
+  | 'memory_mnemonic'
+  | 'exam_strategy';
 
 export interface WebSearchSource {
   title: string;

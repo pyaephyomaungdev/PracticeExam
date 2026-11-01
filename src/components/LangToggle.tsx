@@ -32,11 +32,12 @@ export const LangToggle: React.FC<LangToggleProps> = ({ languages, className = '
         <button
           key={code}
           type="button"
+          lang={code === 'both' ? undefined : code}
           aria-pressed={active === code}
           onClick={() => setDisplayLang(code)}
           // Myanmar glyphs carry tall ascenders/descenders — the old py-1 clipped "မြန်မာ"
           // mid-glyph, so this row gets extra leading and the labels never wrap.
-          className={`px-2.5 py-1.5 leading-relaxed whitespace-nowrap flex items-center cursor-pointer transition-colors ${
+          className={`px-2.5 py-1.5 min-h-[32px] leading-[1.8] whitespace-nowrap flex items-center justify-center cursor-pointer transition-colors ${
             active === code ? 'bg-[#18181B] text-white' : 'bg-white text-[#18181B] hover:bg-[#FDF2F8]'
           }`}
         >

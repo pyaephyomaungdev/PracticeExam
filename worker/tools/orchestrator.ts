@@ -125,6 +125,21 @@ export async function runOrchestratedQuestionGeneration(params: {
         "commonTrap": "The #1 student exam trap for this question"
       }`);
   }
+  if (activeTools.has('memory_mnemonic')) {
+    toolInstructions.push(`- Memory Mnemonic: On questions that hinge on a rule, formula, list, or definition worth memorising, include a short \"memoryAid\":
+      \"memoryAid\": {
+        \"mnemonic\": \"A catchy acronym, rhyme, or vivid image (max 15 words)\",
+        \"keyIdea\": \"The single fact the mnemonic encodes\"
+      }`);
+  }
+  if (activeTools.has('exam_strategy')) {
+    toolInstructions.push(`- Exam Time Strategy: On EVERY question include \"examStrategy\" so students practise pacing:
+      \"examStrategy\": {
+        \"targetSeconds\": 90,
+        \"shortcut\": \"Fastest reliable route to the answer (1 sentence)\",
+        \"skipIf\": \"Optional: when to skip and come back later\"
+      }`);
+  }
   if (activeTools.has('diagram_generator')) {
     toolInstructions.push(`- Token-Efficient Visuals: Include "diagramSpec" on ~25-35% of quantitative/graphical questions that genuinely benefit from a diagram (do NOT attach to simple definitions or pure text MCQs):
       "diagramSpec": {

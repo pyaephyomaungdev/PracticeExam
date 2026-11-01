@@ -51,6 +51,7 @@ import { ConfirmModal } from './ui/ConfirmModal';
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
 import { Eli5IntuitionCard } from '../tools/eli5Intuition';
+import { MemoryAidCard, ExamStrategyCard } from '../tools/studyAids';
 import { SocraticHintLadderCard } from '../tools/socraticHintLadder';
 import { DistractorAnalysisCard } from '../tools/distractorAnalyzer';
 import { CodeRunnerSandboxCard } from '../tools/codeRunnerSandbox';
@@ -326,7 +327,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 : undefined),
             diagramSpec: it.diagramSpec ?? normQ.diagramSpec,
             playgroundSpec: it.playgroundSpec ?? normQ.playgroundSpec,
-            eli5Spec: it.eli5Spec ?? normQ.eli5Spec
+            eli5Spec: it.eli5Spec ?? normQ.eli5Spec,
+            memoryAid: it.memoryAid ?? normQ.memoryAid,
+            examStrategy: it.examStrategy ?? normQ.examStrategy
           };
         })
       );
@@ -1607,6 +1610,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
                         {currentItem.eli5Spec && (
                           <Eli5IntuitionCard spec={currentItem.eli5Spec} />
+                        )}
+
+                        {currentItem.memoryAid && <MemoryAidCard spec={currentItem.memoryAid} />}
+
+                        {currentItem.examStrategy && (
+                          <ExamStrategyCard spec={currentItem.examStrategy} />
                         )}
 
                         {currentItem.playgroundSpec && (

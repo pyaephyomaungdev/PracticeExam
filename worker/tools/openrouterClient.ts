@@ -1,6 +1,9 @@
 import type { ToolId } from './types';
 import { isParameterRejection } from './openrouterJson';
 
+/** Upper bound for a single non-streaming OpenRouter call. */
+export const OPENROUTER_TIMEOUT_MS = 120_000;
+
 export const DEFAULT_SUB_AGENT_MODEL = 'google/gemini-2.5-flash-lite';
 
 const TEXT_ONLY_MODEL_PATTERNS = [
@@ -12,7 +15,7 @@ const TEXT_ONLY_MODEL_PATTERNS = [
 
 export function isLikelyTextOnlyModel(modelId: string): boolean {
   const lower = modelId.toLowerCase();
-  if (lower.includes('vision') || lower.includes('vl')) return false;
+  if (lower.includes('vision') || /(^|[-_/])vl([-_/.]|$)/.test(lower)) return false;
   return TEXT_ONLY_MODEL_PATTERNS.some((prefix) => lower.startsWith(prefix));
 }
 
@@ -225,16 +228,29 @@ export async function callOpenRouterWithRetry(
         requestPayload.tools = tools;
       }
 
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${activeKey}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': 'https://practiceexam.pages.dev',
-          'X-Title': 'PracticeExam Platform'
-        },
-        body: JSON.stringify(requestPayload)
-      });
+      let response: Response;
+      try {
+        response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${activeKey}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': 'https://practiceexam.pages.dev',
+            'X-Title': 'PracticeExam Platform'
+          },
+          body: JSON.stringify(requestPayload),
+          signal: AbortSignal.timeout(OPENROUTER_TIMEOUT_MS)
+        });
+      } catch (err) {
+        // Network failure or timeout: retry once or twice, then surface a clear message.
+        lastStatus = 504;
+        lastErrorText = err instanceof Error ? err.message : 'network error';
+        if (attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+          continue;
+        }
+        break;
+      }
 
       if (response.ok) {
         const data = (await response.json()) as {
@@ -249,7 +265,11 @@ export async function callOpenRouterWithRetry(
 
       // If a provider rejects the combination of tools and response_format or unsupported tool format,
       // gracefully disable tools on subsequent attempts so compilation always succeeds.
-      if (useTools && (lastErrorText.includes('tool') || lastErrorText.includes('parameter'))) {
+      if (
+        useTools &&
+        [400, 404, 422].includes(response.status) &&
+        (lastErrorText.includes('tool') || lastErrorText.includes('parameter'))
+      ) {
         useTools = false;
         continue;
       }

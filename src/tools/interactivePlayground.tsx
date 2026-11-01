@@ -42,6 +42,9 @@ export const InteractivePlaygroundCanvas: React.FC<
     setValues(buildDefaultMap());
   }, [specSignature, variablesSignature]);
 
+  const fmtAxis = (n: number) =>
+    Math.abs(n) >= 100 || Number.isInteger(n) ? String(Math.round(n)) : String(Number(n.toFixed(2)));
+
   const computedResult = evaluateFormula(spec.outputFormula, values);
   const formattedResult = Number(computedResult.toFixed(2));
 
@@ -56,14 +59,24 @@ export const InteractivePlaygroundCanvas: React.FC<
   const plotH = height - padT - padB;
 
   // Determine domain adaptively
+  const validDomain = (d?: [number, number]): d is [number, number] =>
+    Array.isArray(d) && d.length === 2 && Number.isFinite(d[0]) && Number.isFinite(d[1]) && d[0] < d[1];
+  const fixedX = validDomain(spec.xDomain) ? spec.xDomain : null;
+  const fixedY = validDomain(spec.yDomain) ? spec.yDomain : null;
   const targetRoot = Math.abs(computedResult);
   const xMinBase = 0;
-  const xMax = Math.max(20, Math.ceil(targetRoot > 0 && targetRoot < 100 ? targetRoot * 1.6 : 20));
+  const xMax = fixedX
+    ? fixedX[1]
+    : Math.max(20, Math.ceil(targetRoot > 0 && targetRoot < 100 ? targetRoot * 1.6 : 20));
 
   // Check singularity at 0 (e.g. division by x or x^2)
   const yAtZero = evaluateFormula(graphExpr, { ...values, x: 0.0001, t: 0.0001 });
   const hasZeroSingularity = !Number.isFinite(yAtZero) || Math.abs(yAtZero) > 5000;
-  const xMin = hasZeroSingularity ? Math.max(0.2, (xMax - xMinBase) * 0.015) : xMinBase;
+  const xMin = fixedX
+    ? fixedX[0]
+    : hasZeroSingularity
+      ? Math.max(0.2, (xMax - xMinBase) * 0.015)
+      : xMinBase;
 
   // High-resolution sampling (120 points)
   const sampleSteps = 120;
@@ -82,7 +95,7 @@ export const InteractivePlaygroundCanvas: React.FC<
   let rawYMax = finiteY.length > 0 ? Math.max(...finiteY) : 10;
 
   // Robust percentile clipping for rational functions with asymptotes
-  if (finiteY.length >= 10) {
+  if (!fixedY && finiteY.length >= 10) {
     const sorted = [...finiteY].sort((a, b) => a - b);
     const p05 = sorted[Math.floor(sorted.length * 0.05)];
     const p90 = sorted[Math.floor(sorted.length * 0.9)];
@@ -92,8 +105,12 @@ export const InteractivePlaygroundCanvas: React.FC<
   }
 
   // Ensure 0 is visible if near the bounds
-  if (rawYMin > 0 && rawYMin < 5) rawYMin = 0;
-  if (rawYMax < 0 && rawYMax > -5) rawYMax = 0;
+  if (fixedY) {
+    rawYMin = fixedY[0];
+    rawYMax = fixedY[1];
+  }
+  if (!fixedY && rawYMin > 0 && rawYMin < 5) rawYMin = 0;
+  if (!fixedY && rawYMax < 0 && rawYMax > -5) rawYMax = 0;
   const ySpan = Math.max(rawYMax - rawYMin, 1e-4);
 
   const toSvgX = (x: number) =>
@@ -141,7 +158,7 @@ export const InteractivePlaygroundCanvas: React.FC<
       ? evaluateFormula(graphExpr, { ...values, x: hoverX, t: hoverX })
       : null;
 
-  const handleSvgMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+  const handleSvgPointer = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!svgRef.current) return;
     const rect = svgRef.current.getBoundingClientRect();
     const mousePixelX = e.clientX - rect.left;
@@ -296,8 +313,10 @@ export const InteractivePlaygroundCanvas: React.FC<
                 className="w-full h-auto bg-white border border-[#18181B] cursor-crosshair select-none"
                 role="img"
                 aria-label="Interactive simulation curve"
-                onMouseMove={handleSvgMouseMove}
-                onMouseLeave={() => setHoverX(null)}
+                onPointerMove={handleSvgPointer}
+                onPointerDown={handleSvgPointer}
+                onPointerLeave={() => setHoverX(null)}
+                style={{ touchAction: 'pan-y' }}
               >
                 {/* Background Grid */}
                 {[0.25, 0.5, 0.75].map((f) => (
@@ -419,7 +438,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                   fontSize="9"
                   fontFamily="JetBrains Mono, monospace"
                 >
-                  {Math.round(rawYMax)}
+                  {fmtAxis(rawYMax)}
                 </text>
                 <text
                   x={padL - 6}
@@ -429,7 +448,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                   fontSize="9"
                   fontFamily="JetBrains Mono, monospace"
                 >
-                  {Math.round(rawYMin)}
+                  {fmtAxis(rawYMin)}
                 </text>
                 <text
                   x={padL}
@@ -438,7 +457,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                   fontSize="9"
                   fontFamily="JetBrains Mono, monospace"
                 >
-                  {Number(xMin.toFixed(1))}
+                  {fmtAxis(xMin)}
                 </text>
                 <text
                   x={padL + plotW}
@@ -448,7 +467,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                   fontSize="9"
                   fontFamily="JetBrains Mono, monospace"
                 >
-                  x = {Math.round(xMax)}
+                  x = {fmtAxis(xMax)}
                 </text>
               </svg>
 

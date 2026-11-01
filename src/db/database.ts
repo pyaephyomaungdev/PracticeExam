@@ -54,7 +54,9 @@ export type ToolId =
   | 'distractor_trap_analyzer'
   | 'code_runner_sandbox'
   | 'unit_dimension_checker'
-  | 'anki_deck_exporter';
+  | 'anki_deck_exporter'
+  | 'memory_mnemonic'
+  | 'exam_strategy';
 
 export interface QuestionSourceReference {
   title: string;
@@ -117,6 +119,10 @@ export interface InteractivePlaygroundSpec {
   outputUnit?: string;
   visualMode: 'function_curve' | 'bar_comparison' | 'geometry_scale';
   graphExpression?: string;
+  /** Optional fixed horizontal range [min, max]; allows negative x. Defaults to an adaptive 0..N range. */
+  xDomain?: [number, number];
+  /** Optional fixed vertical range [min, max]. Defaults to an adaptive range. */
+  yDomain?: [number, number];
 }
 
 export interface Eli5IntuitionSpec {
@@ -124,6 +130,22 @@ export interface Eli5IntuitionSpec {
   analogyBody: string;
   mentalModel: string;
   commonTrap: string;
+}
+
+export interface MemoryAidSpec {
+  /** A short, memorable hook (acronym, rhyme, or image) for the key idea. */
+  mnemonic: string;
+  /** The one fact or rule the mnemonic encodes. */
+  keyIdea: string;
+}
+
+export interface ExamStrategySpec {
+  /** Suggested seconds to spend on this question in a timed exam. */
+  targetSeconds: number;
+  /** Fastest reliable route to the answer. */
+  shortcut: string;
+  /** When it is smarter to skip and return later (optional). */
+  skipIf?: string;
 }
 
 export interface SocraticHintsSpec {
@@ -213,6 +235,8 @@ export interface QuestionRecord {
   distractorAnalysis?: DistractorItem[];
   codeRunnerSpec?: CodeRunnerSpec;
   unitAnalysis?: UnitAnalysisSpec;
+  memoryAid?: MemoryAidSpec;
+  examStrategy?: ExamStrategySpec;
   /** Per-language translations keyed by language code (see src/lib/languages.ts) */
   translations?: Record<string, QuestionTranslation>;
   /** Whether this question was reported/flagged by student or instructor */
@@ -271,6 +295,8 @@ export interface InstantiatedExamItem {
   distractorAnalysis?: DistractorItem[];
   codeRunnerSpec?: CodeRunnerSpec;
   unitAnalysis?: UnitAnalysisSpec;
+  memoryAid?: MemoryAidSpec;
+  examStrategy?: ExamStrategySpec;
   renderedTranslations?: Record<string, RenderedTranslation>;
   userAnswer?: string | string[];
   /** Options eliminated / crossed out by the student during exam */

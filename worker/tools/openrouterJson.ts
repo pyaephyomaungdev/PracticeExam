@@ -121,7 +121,8 @@ export async function callOpenRouterJson(
             'HTTP-Referer': 'https://practiceexam.pages.dev',
             'X-Title': req.appTitle
           },
-          body: JSON.stringify(buildPayload(req, strictness, budget))
+          body: JSON.stringify(buildPayload(req, strictness, budget)),
+          signal: AbortSignal.timeout(120_000)
         });
       } catch (err) {
         throw new Error(

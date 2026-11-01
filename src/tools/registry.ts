@@ -156,6 +156,26 @@ export const TOOL_REGISTRY: ToolCatalogEntry[] = [
       'Instantly compiles high-yield questions, formulas, and concept intuition into downloadable Anki flashcards (.tsv) for spaced repetition mastery.',
     defaultEnabled: true,
     kind: 'export'
+  },
+  {
+    id: 'memory_mnemonic',
+    name: 'Memory Mnemonic Hooks',
+    badge: 'ACRONYMS & RHYMES',
+    category: 'pedagogy_intuition',
+    description:
+      'Adds a short acronym, rhyme, or vivid image to rule- and formula-heavy questions so key facts stick before the exam. Costs a few extra output tokens per question.',
+    defaultEnabled: false,
+    kind: 'prompt'
+  },
+  {
+    id: 'exam_strategy',
+    name: 'Exam Time Strategy Coach',
+    badge: 'PACING & SHORTCUTS',
+    category: 'pedagogy_intuition',
+    description:
+      'Suggests a target time per question, the fastest reliable route to the answer, and when to skip and return later. Costs a few extra output tokens per question.',
+    defaultEnabled: false,
+    kind: 'prompt'
   }
 ];
 

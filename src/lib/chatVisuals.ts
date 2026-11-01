@@ -85,6 +85,15 @@ function parseSliders(raw: unknown): PlaygroundSliderSpec[] {
     .filter((s) => Boolean(s.key));
 }
 
+/** A well-formed [min, max] pair, or undefined so the canvas falls back to its adaptive range. */
+function parseDomain(v: unknown): [number, number] | undefined {
+  if (!Array.isArray(v) || v.length !== 2) return undefined;
+  const [a, b] = v;
+  if (typeof a !== 'number' || typeof b !== 'number') return undefined;
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a >= b) return undefined;
+  return [a, b];
+}
+
 function parsePlayground(raw: unknown): InteractivePlaygroundSpec | null {
   const o = raw as Record<string, unknown>;
   if (!o || typeof o !== 'object') return null;
@@ -105,7 +114,9 @@ function parsePlayground(raw: unknown): InteractivePlaygroundSpec | null {
       o.visualMode === 'bar_comparison' || o.visualMode === 'geometry_scale'
         ? o.visualMode
         : 'function_curve',
-    graphExpression: text(o.graphExpression, 300) || outputFormula
+    graphExpression: text(o.graphExpression, 300) || outputFormula,
+    xDomain: parseDomain(o.xDomain),
+    yDomain: parseDomain(o.yDomain)
   };
 }
 

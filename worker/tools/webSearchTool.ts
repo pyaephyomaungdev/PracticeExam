@@ -371,13 +371,19 @@ Return STRICT JSON with this structure:
           'HTTP-Referer': 'https://practice-exam.local',
           'X-Title': 'ExamBooklet Past Exam Web Researcher'
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(90_000)
       });
     };
 
-    let resp = await callOpenRouterResearch(true);
+    let resp: Response | undefined;
     let usedWebTool = true;
-    if (!resp.ok) {
+    try {
+      resp = await callOpenRouterResearch(true);
+    } catch {
+      resp = undefined; // timeout or network error: fall through to the no-search fallback
+    }
+    if (!resp || !resp.ok) {
       // Fall back to the model alone (no search) so the pass still produces a digest
       usedWebTool = false;
       resp = await callOpenRouterResearch(false);

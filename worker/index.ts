@@ -101,7 +101,7 @@ const CURATED_MODELS = [
     id: 'google/gemini-2.5-flash',
     name: 'Gemini 2.5 Flash',
     provider: 'Google',
-    costTier: '$0.30 in / $0.40 out',
+    costTier: '$0.30 in / $2.50 out',
     inputPer1M: 0.3,
     outputPer1M: 2.5,
     supportsVision: true,

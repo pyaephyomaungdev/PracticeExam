@@ -282,7 +282,9 @@ const TOOL_IDS: ToolId[] = [
   'distractor_trap_analyzer',
   'code_runner_sandbox',
   'unit_dimension_checker',
-  'anki_deck_exporter'
+  'anki_deck_exporter',
+  'memory_mnemonic',
+  'exam_strategy'
 ];
 const LANGUAGE_CODE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
 const IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/;

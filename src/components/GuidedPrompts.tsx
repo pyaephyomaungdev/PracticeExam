@@ -146,7 +146,7 @@ export const GuidedPrompts: React.FC<{
               type="button"
               onClick={() => onAsk(p.prompt)}
               disabled={disabled}
-              className="w-full text-left px-2.5 py-2 bg-[#FDF2F8] border border-[#BE185D]/40 hover:border-[#BE185D] font-mono-code text-[11px] text-[#9D174D] cursor-pointer transition-colors disabled:opacity-50 flex items-start gap-1.5"
+              className="w-full text-left px-2.5 py-2 bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-white font-mono-code text-[11px] font-bold text-[#9D174D] cursor-pointer transition-all disabled:opacity-50 flex items-start gap-2"
             >
               <Icon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <span>{p.label}</span>

@@ -252,7 +252,7 @@ export function SampleSheet() {
                   </div>
                   <div className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5">
                     <p className="font-mono-code text-xs font-bold">Step 1. Add the resistances</p>
-                    <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm overflow-x-auto">
+                    <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm overflow-hidden">
                       <MathText
                         text={`$R_{eq} = R_1 + R_2 = ${vars.r1} + ${vars.r2} = ${req}\\,\\Omega$`}
                       />
@@ -260,7 +260,7 @@ export function SampleSheet() {
                   </div>
                   <div className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5">
                     <p className="font-mono-code text-xs font-bold">Step 2. Apply Ohm&apos;s law</p>
-                    <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm overflow-x-auto">
+                    <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm overflow-hidden">
                       <MathText
                         text={`$I = \\dfrac{V_s}{R_{eq}} = \\dfrac{${fmt(vs)}}{${req}} = ${fmt(
                           vars.amps

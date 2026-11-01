@@ -87,3 +87,13 @@ describe('TOOL_REGISTRY', () => {
     expect(new Set(ALL_TOOL_IDS).size).toBe(TOOL_REGISTRY.length);
   });
 });
+
+describe('study-aid tools', () => {
+  it('registers the memory mnemonic and exam strategy tools as opt-in prompt tools', () => {
+    for (const id of ['memory_mnemonic', 'exam_strategy'] as const) {
+      const entry = TOOL_REGISTRY.find((t) => t.id === id);
+      expect(entry?.kind).toBe('prompt');
+      expect(entry?.defaultEnabled).toBe(false);
+    }
+  });
+});

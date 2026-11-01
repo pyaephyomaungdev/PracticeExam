@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Plus, FileUp, Layers, Timer, MessageCircle, BarChart3, Lock, type LucideIcon } from 'lucide-react';
 import { PageShell } from './PageShell';
 import { SUPPORTED_LANGUAGES } from '../lib/languages';
 import { TUTOR_NAME } from '../lib/tutorIdentity';
@@ -11,6 +11,7 @@ interface Feature {
 
 interface FeatureGroup {
   id: string;
+  icon: LucideIcon;
   title: string;
   summary: string;
   items: Feature[];
@@ -19,6 +20,7 @@ interface FeatureGroup {
 const GROUPS: FeatureGroup[] = [
   {
     id: 'sources',
+    icon: FileUp,
     title: 'Bring your material',
     summary: 'Use what you already have. Mix as many sources as you want in one bank.',
     items: [
@@ -46,6 +48,7 @@ const GROUPS: FeatureGroup[] = [
   },
   {
     id: 'bank',
+    icon: Layers,
     title: 'Build the bank',
     summary: 'You choose what gets generated. The AI runs once; the bank is yours to reuse.',
     items: [
@@ -73,6 +76,7 @@ const GROUPS: FeatureGroup[] = [
   },
   {
     id: 'exam',
+    icon: Timer,
     title: 'Sit the exam',
     summary: 'A focused sheet that behaves like the real thing.',
     items: [
@@ -104,6 +108,7 @@ const GROUPS: FeatureGroup[] = [
   },
   {
     id: 'study',
+    icon: MessageCircle,
     title: `Study Mode, ${TUTOR_NAME} & Study Rooms`,
     summary: 'Ask a grounded personal tutor or share a question bank with your classmates.',
     items: [
@@ -127,6 +132,7 @@ const GROUPS: FeatureGroup[] = [
   },
   {
     id: 'review',
+    icon: BarChart3,
     title: 'Learn from the result',
     summary: 'The point of a mock exam is what you do after it.',
     items: [
@@ -150,6 +156,7 @@ const GROUPS: FeatureGroup[] = [
   },
   {
     id: 'ownership',
+    icon: Lock,
     title: 'Own your data',
     summary: 'No account, no lock-in.',
     items: [
@@ -176,13 +183,24 @@ export function FeaturesView() {
       intro="From raw notes to a question bank you can sit over and over, with the working shown every time."
     >
       <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white divide-y divide-[#18181B]">
-        {GROUPS.map((g) => (
+        {GROUPS.map((g, gi) => (
           <section
             key={g.id}
             aria-labelledby={`feat-${g.id}`}
             className="grid md:grid-cols-[16rem_minmax(0,1fr)]"
           >
-            <div className="px-5 sm:px-6 py-5 md:py-6 bg-[#F4F4F6] md:border-r border-b md:border-b-0 border-[#18181B] space-y-2">
+            <div className="px-5 sm:px-6 py-5 md:py-6 bg-[#F4F4F6] md:border-r border-b md:border-b-0 border-[#18181B] space-y-3">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="w-8 h-8 bg-[#BE185D] text-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] flex items-center justify-center shrink-0"
+                  aria-hidden="true"
+                >
+                  <g.icon className="w-4 h-4" />
+                </span>
+                <span className="font-mono-code text-[11px] font-bold text-[#52525B] tracking-wider">
+                  {String(gi + 1).padStart(2, '0')} / {String(GROUPS.length).padStart(2, '0')}
+                </span>
+              </div>
               <h2 id={`feat-${g.id}`} className="font-serif-exam text-xl font-bold">
                 {g.title}
               </h2>
@@ -190,9 +208,12 @@ export function FeaturesView() {
             </div>
             <dl className="divide-y divide-[#D4D4D8]">
               {g.items.map((item) => (
-                <div key={item.name} className="px-5 sm:px-6 py-4">
-                  <dt className="font-bold">{item.name}</dt>
-                  <dd className="mt-1 text-[#3F3F46] leading-relaxed max-w-[62ch]">{item.body}</dd>
+                <div key={item.name} className="px-5 sm:px-6 py-4 hover:bg-[#FDF2F8]/40 transition-colors">
+                  <dt className="font-bold flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 bg-[#BE185D] shrink-0" aria-hidden="true" />
+                    {item.name}
+                  </dt>
+                  <dd className="mt-1 pl-3.5 text-[#3F3F46] leading-relaxed max-w-[62ch]">{item.body}</dd>
                 </div>
               ))}
             </dl>

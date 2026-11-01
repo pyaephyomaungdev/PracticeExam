@@ -1464,6 +1464,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             distractorAnalysis: Array.isArray(raw.distractorAnalysis) ? raw.distractorAnalysis : undefined,
             codeRunnerSpec: raw.codeRunnerSpec,
             unitAnalysis: raw.unitAnalysis,
+            memoryAid: raw.memoryAid,
+            examStrategy: raw.examStrategy,
             translations: raw.translations,
             sourceType: rawSourceType,
             sourceReference: resolvedSourceRef,
