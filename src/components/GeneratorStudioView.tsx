@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import {
@@ -31,7 +31,8 @@ import {
   Loader2,
   ChevronDown,
   ChevronUp,
-  Languages
+  Languages,
+  X
 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, languageInfo } from '../lib/languages';
 import { Logo, waitMinLoadingDuration } from './Logo';
@@ -149,6 +150,10 @@ function renderCliProgressBar(current: number, total: number, barLength: number 
 const FREE_TIER_INTERVAL_SEC = 60;
 const FREE_TIER_UPSTREAM_COOLDOWN_SEC = 60;
 
+// Module-level guard: `isCompiling` state is per-mount, so re-entering /create could otherwise
+// start a second concurrent compile (double-spending and interleaving IndexedDB writes).
+let compileInFlight = false;
+
 export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   onBankCreated,
   onCancel,
@@ -260,6 +265,20 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [isCompiling, setIsCompiling] = useState(false);
   const [compileLogs, setCompileLogs] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const compileCancelledRef = useRef(false);
+
+  // Unmount cleanup: flag any in-flight compile loop so it stops issuing paid batch calls.
+  // The setup reset keeps the flag usable across StrictMode's dev remount simulation.
+  useEffect(() => {
+    compileCancelledRef.current = false;
+    return () => {
+      compileCancelledRef.current = true;
+    };
+  }, []);
+
+  const cancelCompile = useCallback(() => {
+    compileCancelledRef.current = true;
+  }, []);
 
   interface CompileProgressState {
     stage: 'idle' | 'researching' | 'balancing' | 'generating' | 'saving' | 'done';
@@ -952,6 +971,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     const finalSubjectCode = appendToBank
       ? appendToBank.code
       : subjectCode.trim().toUpperCase();
+    if (compileInFlight) {
+      setErrorMsg('A compilation is already running in another tab or view — reload that page to stop it first.');
+      return;
+    }
+    compileInFlight = true;
+    // Reset from any earlier cancelled run on this mount (navigation is skipped on cancel,
+    // so the user can legitimately start a fresh compile afterwards).
+    compileCancelledRef.current = false;
     const compileStartedAt = Date.now();
     setIsCompiling(true);
     setCompileLogs(['Initializing Question Bank Compiler Script...']);
@@ -1178,6 +1205,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       let rawGeneratedTotal = 0;
 
       for (let i = 0; i < maxAllowedBatches && compiledQuestions.length < safeQuestionCount; i++) {
+        if (compileCancelledRef.current) break;
         const remainingNeeded = safeQuestionCount - compiledQuestions.length;
         const currentBatchCount = Math.min(batchSize, remainingNeeded);
         if (currentBatchCount <= 0) break;
@@ -1201,7 +1229,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               statusMessage: `Free tier pacing (OpenRouter 1 req/min limit). Next batch (${i + 1}/${dynamicTotalBatches}) in ${remaining}s...`
             }));
             await new Promise((resolve) => setTimeout(resolve, 1000));
+            if (compileCancelledRef.current) break;
           }
+          if (compileCancelledRef.current) break;
         }
 
         const currentQCount = compiledQuestions.length;
@@ -1224,6 +1254,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         let lastBatchErr = '';
 
         for (let attempt = 1; attempt <= 3; attempt++) {
+          if (compileCancelledRef.current) break;
           const { ok, status, data, error } = await safeFetchJson<any>('/api/generate-questions', {
             method: 'POST',
             headers,
@@ -1283,13 +1314,20 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               ...prev,
               statusMessage: `Rate limit cooldown (${cooldownSec}s) — retrying Batch ${i + 1}/${dynamicTotalBatches}...`
             }));
-            await new Promise((r) => setTimeout(r, cooldownSec * 1000));
+            // Sleep in 1s slices so a cancel during cooldown takes effect quickly.
+            for (let cooldownRemaining = cooldownSec; cooldownRemaining > 0; cooldownRemaining--) {
+              await new Promise((r) => setTimeout(r, 1000));
+              if (compileCancelledRef.current) break;
+            }
+            if (compileCancelledRef.current) break;
             continue;
           }
 
           lastBatchErr = error || `Batch ${i + 1} failed to compile.`;
           break;
         }
+
+        if (compileCancelledRef.current) break;
 
         if (!batchData) {
           consecutiveBatchFailures++;
@@ -1503,12 +1541,27 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         }));
       }
 
+      if (compileCancelledRef.current) {
+        setCompileLogs((prev) => [
+          ...prev,
+          'Compile cancelled — nothing was charged for remaining batches.'
+        ]);
+      }
+
       setCompileLogs((prev) => [
         ...prev,
         `[Quality Guard] Validated ${rawGeneratedTotal} raw items (${repairedCount} auto-repaired, ${droppedCount} dropped). Final healthy pool: ${compiledQuestions.length}/${safeQuestionCount} questions.`
       ]);
 
       if (compiledQuestions.length === 0) {
+        if (compileCancelledRef.current) {
+          setCompileProgress((prev) => ({
+            ...prev,
+            stage: 'idle',
+            statusMessage: 'Compile cancelled before any questions were generated.'
+          }));
+          return;
+        }
         throw new Error('No usable questions could be compiled from the selected materials. Please try a different model or adjust your study materials.');
       }
 
@@ -1598,6 +1651,22 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
       await waitMinLoadingDuration(compileStartedAt);
 
+      // Cancelled mid-loop: the questions already paid for were persisted by the single
+      // atomic write above, but we skip the bank-creation navigation side effect.
+      if (compileCancelledRef.current) {
+        const cancelledCliPrefix = renderCliProgressBar(compiledQuestions.length, safeQuestionCount, 14);
+        setCompileLogs((prev) => [
+          ...prev,
+          `${cancelledCliPrefix} • CANCELLED: Kept the ${compiledQuestions.length} question(s) already compiled in this run (saved to local IndexedDB). Navigation skipped.`
+        ]);
+        setCompileProgress((prev) => ({
+          ...prev,
+          stage: 'idle',
+          statusMessage: `Compile cancelled — kept the ${compiledQuestions.length} of ${safeQuestionCount} question(s) already compiled.`
+        }));
+        return;
+      }
+
       const finalCliPrefix = renderCliProgressBar(compiledQuestions.length, safeQuestionCount, 14);
       setCompileLogs((prev) => [
         ...prev,
@@ -1618,6 +1687,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Batch generation failed.');
       setCompileProgress((prev) => ({ ...prev, stage: 'idle' }));
     } finally {
+      compileInFlight = false;
       setIsCompiling(false);
     }
   };
@@ -1655,13 +1725,27 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     <div className="max-w-2xl mx-auto space-y-4">
       <button
         type="button"
-        disabled={isCompiling}
-        onClick={step === 1 ? onCancel : () => setStep(1)}
-        className={`px-3 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold text-[#18181B] hover:bg-[#FDF2F8] cursor-pointer transition-all ${
-          isCompiling ? 'opacity-0 pointer-events-none' : ''
+        onClick={
+          isCompiling
+            ? cancelCompile
+            : step === 1
+              ? onCancel
+              : () => setStep(1)
+        }
+        className={`px-3 py-1.5 bg-white border shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold cursor-pointer transition-all ${
+          isCompiling
+            ? 'border-[#BE185D] text-[#BE185D] hover:bg-[#FDF2F8]'
+            : 'border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
         }`}
       >
-        ← {step === 1 ? 'Cancel' : 'Back to materials'}
+        {isCompiling ? (
+          <span className="inline-flex items-center gap-1.5">
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+            Cancel compile
+          </span>
+        ) : (
+          <span>← {step === 1 ? 'Cancel' : 'Back to materials'}</span>
+        )}
       </button>
       <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
         <div className="px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
