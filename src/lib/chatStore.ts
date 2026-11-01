@@ -201,6 +201,127 @@ export async function saveThread(thread: ChatThread): Promise<void> {
   }
 }
 
+/**
+ * Per-thread write serialization.
+ *
+ * Every thread mutation is a whole-record read-modify-write, and several unsynchronized writers
+ * race: the panel's `persist` (on every user turn and stream end), `addThreadCost` (fires right
+ * beside a persist), and `renameThread` (the AI title effect can rename mid-save). Because each
+ * write replaces the full record, a concurrent cost update or rename could revert the just-persisted
+ * tutor reply, and a save could clobber a rename or cost. Queueing the writers per thread id makes
+ * them run strictly in submission order; different threads stay independent.
+ *
+ * The map holds one settled promise per thread ever written — bounded by the thread count, so no
+ * entry cleanup is needed.
+ */
+const threadWriteQueues = new Map<string, Promise<unknown>>();
+
+function enqueueThreadWrite<T>(threadId: string, op: () => Promise<T>): Promise<T> {
+  const previous = threadWriteQueues.get(threadId) ?? Promise.resolve();
+  const next = previous.then(op, op);
+  // Swallow the rejection for the queue chain so one failed write cannot poison later writes;
+  // the caller still observes the failure through the returned promise.
+  threadWriteQueues.set(threadId, next.catch(() => undefined));
+  return next;
+}
+
+/** Field-level update for {@link saveThreadFields}. Only the given fields are touched. */
+export interface ThreadFieldsUpdate {
+  /** Full transcript to store. Subject to the stale-trim guard unless `replaceMessages`. */
+  messages?: StoredChatMessage[];
+  /** Amount to add to the thread's running cost (`costUsd += costDelta`). */
+  costDelta?: number;
+  /** New title. Applied only when explicitly passed, so a save never clobbers a rename. */
+  title?: string;
+  /** Store `messages` verbatim instead of applying the stale-trim guard. */
+  replaceMessages?: boolean;
+  /**
+   * Fields for first-time creation of the record — mirrors what the panel's `persist` sets when
+   * it creates a thread (id comes from `threadId`; title starts as the neutral placeholder).
+   */
+  create?: {
+    bankId: string;
+    createdAt: number;
+    questionId?: string;
+    questionLabel?: string;
+  };
+}
+
+/**
+ * Read-modify-write one thread's fields. Not exported and not self-queuing: callers go through
+ * {@link saveThreadFields} (queued), or run inside a queue slot themselves (`addThreadCost`).
+ *
+ * Returns the record as written, or null when there was nothing to write — the record does not
+ * exist and no creation fields were given (a rename or cost for a thread that never existed must
+ * not conjure an orphan row the rail cannot list) — or the write failed. Failures are logged, not
+ * thrown, matching `saveThread`'s behaviour: persistence must never break a chat turn.
+ */
+async function writeThreadFields(
+  threadId: string,
+  fields: ThreadFieldsUpdate
+): Promise<ChatThread | null> {
+  try {
+    const current = await getThread(threadId);
+    const create = fields.create;
+    const base: ChatThread = current ?? {
+      id: threadId,
+      bankId: create!.bankId,
+      title: 'New conversation',
+      messages: [],
+      createdAt: create!.createdAt,
+      ...(create!.questionId !== undefined ? { questionId: create!.questionId } : {}),
+      ...(create!.questionLabel !== undefined ? { questionLabel: create!.questionLabel } : {})
+    };
+
+    /**
+     * Stale-trim guard: a lagging writer holding an older, shorter transcript must not truncate
+     * the newer record. Callers that own the whole transcript (the panel's persist, which may
+     * deliberately re-save an equal-length reply or shrink it when a stopped bubble is dropped)
+     * bypass the guard with `replaceMessages`.
+     */
+    let messages = base.messages;
+    if (fields.messages && (fields.replaceMessages || fields.messages.length > messages.length)) {
+      messages = fields.messages;
+    }
+
+    const next: ChatThread = {
+      ...base,
+      messages: trimThreadMessages(messages),
+      updatedAt: Date.now()
+    };
+    // Title and cost merge on top of the base, so a transcript save queued ahead of a rename (or
+    // a cost update) keeps whichever field that writer owns.
+    if (fields.title !== undefined) next.title = fields.title;
+    if (fields.costDelta !== undefined) next.costUsd = (base.costUsd ?? 0) + fields.costDelta;
+
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).put(next);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return next;
+  } catch (err) {
+    console.warn('[chatStore] save failed:', err);
+    return null;
+  }
+}
+
+/**
+ * Queued, field-level thread write: merges `fields` into the stored record instead of replacing
+ * it, and runs in the thread's write queue (see `threadWriteQueues`). This is what stops
+ * concurrent writers from clobbering each other — a cost update landing during a transcript save
+ * now keeps both the messages and the accumulated cost.
+ */
+export async function saveThreadFields(
+  threadId: string,
+  fields: ThreadFieldsUpdate
+): Promise<void> {
+  await enqueueThreadWrite(threadId, () => writeThreadFields(threadId, fields));
+}
+
 export async function deleteThread(id: string): Promise<void> {
   try {
     const db = await openDb();
