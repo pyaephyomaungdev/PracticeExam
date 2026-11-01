@@ -108,9 +108,10 @@ describe('model allowlist', () => {
   });
 
   it('checks membership and builds the error message', () => {
-    expect(isModelAllowed('google/gemini-2.5-flash', defaults)).toBe(true);
-    expect(isModelAllowed('openai/gpt-4o', defaults)).toBe(false);
-    expect(modelNotAllowedMessage(defaults)).toBe(
+    const allowed = new Set(defaults);
+    expect(isModelAllowed('google/gemini-2.5-flash', allowed)).toBe(true);
+    expect(isModelAllowed('openai/gpt-4o', allowed)).toBe(false);
+    expect(modelNotAllowedMessage(allowed)).toBe(
       'This model needs your own OpenRouter key. Models available with the shared key: google/gemini-2.5-flash, deepseek/deepseek-chat.'
     );
   });

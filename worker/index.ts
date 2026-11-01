@@ -34,7 +34,6 @@ import {
   MAX_CHAT_BODY_BYTES,
   MAX_SMALL_BODY_BYTES,
   modelNotAllowedMessage,
-  parseAllowedModels,
   readJsonBody,
   sanitizeGenerateRequest,
   sanitizeModelId,
@@ -53,13 +52,33 @@ export interface Env {
   RATE_LIMITER?: RateLimiterBinding;
 }
 
+/**
+ * Single source of truth for the shared-key model allowlist.
+ *
+ * This is the union of the lists that previously lived (and drifted) separately in
+ * `wrangler.toml` [vars].ALLOWED_MODELS, the dev fallback in vite.config.ts, and this file.
+ * `wrangler.toml` may override it per deployment via ALLOWED_MODELS.
+ */
 export const DEFAULT_ALLOWED_MODELS = [
   'google/gemini-2.5-flash',
   'google/gemini-2.5-flash-lite',
   'deepseek/deepseek-chat',
   'meta-llama/llama-3.3-70b-instruct',
-  'openai/gpt-4o-mini'
+  'openai/gpt-4o-mini',
+  'google/gemini-2.0-flash-001',
+  'google/gemini-2.0-flash-lite-preview-02-05:free'
 ];
+
+/**
+ * Resolves the effective shared-key allowlist from the ALLOWED_MODELS env var.
+ * A missing or blank value falls back to DEFAULT_ALLOWED_MODELS; otherwise the
+ * comma-separated ids are trimmed and empties dropped.
+ */
+export function resolveAllowedModels(configured?: string): Set<string> {
+  const raw = configured?.trim();
+  if (!raw) return new Set(DEFAULT_ALLOWED_MODELS);
+  return new Set(raw.split(',').map((s) => s.trim()).filter(Boolean));
+}
 
 const DEFAULT_MODEL = 'google/gemini-2.5-flash';
 const HOUR_MS = 3600_000;
@@ -248,7 +267,7 @@ app.post('/api/research-past-exams', async (c) => {
         'Web research in multi-agent mode requires your own OpenRouter API key (add it in Settings). Switch to Single Model mode to use the shared key.'
       );
     }
-    const allowedList = parseAllowedModels(c.env?.ALLOWED_MODELS, DEFAULT_ALLOWED_MODELS);
+    const allowedList = resolveAllowedModels(c.env?.ALLOWED_MODELS);
     let chosenModel = sanitizeModelId(body.model) || DEFAULT_MODEL;
     if (!userKey && !isModelAllowed(chosenModel, allowedList)) {
       chosenModel = DEFAULT_MODEL;
@@ -276,7 +295,7 @@ app.post('/api/generate-questions', async (c) => {
 
     const chosenModel = normalizeOpenRouterModelId(body.model || DEFAULT_MODEL);
     if (!userKey) {
-      const allowedList = parseAllowedModels(c.env?.ALLOWED_MODELS, DEFAULT_ALLOWED_MODELS);
+      const allowedList = resolveAllowedModels(c.env?.ALLOWED_MODELS);
       if (!isModelAllowed(chosenModel, allowedList)) {
         return c.json({ error: modelNotAllowedMessage(allowedList) }, 400);
       }

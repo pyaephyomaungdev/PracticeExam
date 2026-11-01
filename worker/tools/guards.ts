@@ -34,12 +34,12 @@ export function parseAllowedModels(envValue: string | undefined, defaults: reado
   return fromEnv.length > 0 ? fromEnv : [...defaults];
 }
 
-export function isModelAllowed(model: string, allowed: readonly string[]): boolean {
-  return allowed.includes(model);
+export function isModelAllowed(model: string, allowed: ReadonlySet<string>): boolean {
+  return allowed.has(model);
 }
 
-export function modelNotAllowedMessage(allowed: readonly string[]): string {
-  return `This model needs your own OpenRouter key. Models available with the shared key: ${allowed.join(', ')}.`;
+export function modelNotAllowedMessage(allowed: ReadonlySet<string>): string {
+  return `This model needs your own OpenRouter key. Models available with the shared key: ${[...allowed].join(', ')}.`;
 }
 
 /* -------------------------------------------------------------------------- */
