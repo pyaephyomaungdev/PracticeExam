@@ -102,6 +102,7 @@ const makeRoom = (overrides: Partial<StudyRoomRecord> = {}): StudyRoomRecord => 
   expiresAt: Date.now() + 60_000,
   hostName: 'Aung',
   password: null,
+  hostSecretHash: null,
   members: [{ id: 'm1', name: 'Aung', joinedAt: Date.now() }],
   bank: null,
   ...overrides

@@ -15,6 +15,7 @@ import {
 import { generateChatTitle, runStudyChat, sanitizeStudyChatRequest, streamStudyChat } from './tools/studyChat';
 import { runStudyForge, sanitizeForgeRequest } from './tools/studyForge';
 import {
+  generateHostSecret,
   generateRoomCode,
   getSharedRoomStore,
   hashRoomPassword,
@@ -22,6 +23,7 @@ import {
   normalizeRoomCode,
   ROOM_LIMITS,
   toRoomSummary,
+  verifyHostSecret,
   verifyRoomPassword,
   type StudyRoomRecord
 } from './tools/studyRoom';
@@ -421,6 +423,7 @@ app.post('/api/rooms', async (c) => {
       hostName?: unknown;
       password?: unknown;
       preferredCode?: unknown;
+      hostSecret?: unknown;
       bank?: unknown;
     }>(c, MAX_GENERATE_BODY_BYTES);
 
@@ -456,7 +459,36 @@ app.post('/api/rooms', async (c) => {
 
     if (requestedCode && isValidRoomCode(requestedCode)) {
       const existing = await roomStore.get(requestedCode);
-      if (!existing || existing.hostName.toLowerCase() === hostName.toLowerCase()) {
+      if (!existing) {
+        // The code is free: claim it with a brand-new room.
+        code = requestedCode;
+        existingForReuse = null;
+      } else {
+        // A live room sits on this code, so the caller must prove hostship with the per-room host
+        // secret — a matching display name is public information and proves nothing.
+        const suppliedSecret = typeof body.hostSecret === 'string' ? body.hostSecret : '';
+        let authorized = suppliedSecret
+          ? await verifyHostSecret(suppliedSecret, existing.hostSecretHash)
+          : false;
+        if (
+          !authorized &&
+          !existing.hostSecretHash &&
+          !existing.password &&
+          existing.hostName.toLowerCase() === hostName.toLowerCase()
+        ) {
+          // Legacy room created before host secrets existed. Name-match is the only proof left;
+          // the first authorized reuse rotates the room onto a proper secret below.
+          console.warn(
+            `Room ${requestedCode} has no host secret hash; falling back to name-match for reuse.`
+          );
+          authorized = true;
+        }
+        if (!authorized) {
+          throw new HttpError(
+            403,
+            'This room code is already hosted. Ask the host for their host key, or pick another code.'
+          );
+        }
         code = requestedCode;
         existingForReuse = existing;
       }
@@ -476,12 +508,17 @@ app.post('/api/rooms', async (c) => {
       ? await hashRoomPassword(rawPassword)
       : existingForReuse?.password ?? null;
 
+    // Every create/reuse issues a fresh secret (rotation on reuse), stored only as a digest.
+    const hostSecret = generateHostSecret();
+    const hostSecretHash = await hashRoomPassword(hostSecret);
+
     const room: StudyRoomRecord = {
       code,
       createdAt: existingForReuse?.createdAt ?? now,
       expiresAt: now + ROOM_LIMITS.ttlMs,
       hostName,
       password,
+      hostSecretHash,
       members:
         existingForReuse && existingForReuse.members.length > 0
           ? existingForReuse.members
@@ -494,7 +531,8 @@ app.post('/api/rooms', async (c) => {
       }
     };
     await roomStore.put(room);
-    return c.json({ room: toRoomSummary(room) });
+    // `hostSecret` is handed to the host exactly once, here; `toRoomSummary` never includes it.
+    return c.json({ room: toRoomSummary(room), hostSecret });
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Could not open the study room', 500);
     return c.json({ error }, status);
@@ -569,11 +607,17 @@ app.delete('/api/rooms/:code', async (c) => {
     const room = await roomStore.get(code);
     if (!room) throw new HttpError(404, 'That room has already closed.');
 
-    // The host proves ownership with the same password they set (or a member id when open).
-    const suppliedName = String(c.req.header('X-Room-Host') || '').trim();
-    if (suppliedName.toLowerCase() !== room.hostName.toLowerCase()) {
-      throw new HttpError(403, 'Only the host can close this room.');
+    // The host proves ownership with the per-room host secret issued at creation — not with their
+    // display name, which every member can read from the public room summary.
+    const suppliedSecret = c.req.header('X-Room-Host') || '';
+    let ok = await verifyHostSecret(suppliedSecret, room.hostSecretHash);
+    if (!ok && !room.hostSecretHash && !room.password) {
+      // Legacy room created before host secrets existed, and open (no password): the old
+      // name-match is the only proof available until the room is re-created or expires.
+      console.warn(`Room ${code} has no host secret hash; falling back to name-match for close.`);
+      ok = suppliedSecret.trim().toLowerCase() === room.hostName.toLowerCase();
     }
+    if (!ok) throw new HttpError(403, 'Only the host can close this room.');
 
     await roomStore.delete(code);
     return c.json({ closed: true });
