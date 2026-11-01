@@ -3,7 +3,7 @@ import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
-import { app as workerApp } from './worker/index';
+import { app as workerApp, DEFAULT_ALLOWED_MODELS } from './worker/index';
 
 function honoDevMiddleware(): Plugin {
   return {
@@ -44,9 +44,7 @@ function honoDevMiddleware(): Plugin {
 
           const env = {
             OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY || '',
-            ALLOWED_MODELS:
-              process.env.ALLOWED_MODELS ||
-              'google/gemini-2.5-flash,google/gemini-2.0-flash-001,deepseek/deepseek-chat,meta-llama/llama-3.3-70b-instruct,openai/gpt-4o-mini,google/gemini-2.0-flash-lite-preview-02-05:free'
+            ALLOWED_MODELS: process.env.ALLOWED_MODELS || DEFAULT_ALLOWED_MODELS.join(',')
           };
 
           const response = await workerApp.fetch(fetchReq, env);
