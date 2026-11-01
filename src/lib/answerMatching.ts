@@ -237,7 +237,7 @@ export function resolveCorrectAnswerToOption(
   }
 
   const rawStr = String(correctAnswer ?? '').trim();
-  if (!rawStr) return options[0] || '';
+  if (!rawStr) return rawStr;
 
   // 1. Direct exact match in options
   if (options.includes(rawStr)) {
