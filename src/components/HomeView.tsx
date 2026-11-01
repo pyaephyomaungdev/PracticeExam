@@ -6,6 +6,8 @@ import { ActionMenu } from './ui/ActionMenu';
 import { ConfirmModal } from './ui/ConfirmModal';
 import { parseBankImportJson, type BankImportResult } from '../lib/bankImport';
 import { StudyRoomPanel } from './StudyRoomPanel';
+import { deleteThreadsForBank } from '../lib/chatStore';
+import { deleteArtifactsForBank } from '../lib/artifactStore';
 
 interface HomeViewProps {
   banks: QuestionBankRecord[];
@@ -119,6 +121,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       await db.questions.where('bankId').equals(id).delete();
       await db.examSessions.where('bankId').equals(id).delete();
     });
+    // Study Chat threads and generated artefacts live in their own databases, so the Dexie
+    // transaction above cannot reach them. Without this they outlive the bank and are orphaned
+    // forever — the student pays to generate a guide that no screen can ever show again.
+    await Promise.all([deleteThreadsForBank(id), deleteArtifactsForBank(id)]);
     setDeleteTarget(null);
     onRefresh();
   };

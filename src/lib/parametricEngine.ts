@@ -372,24 +372,36 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
 /**
  * Selects and orders questions from a bank according to the student's chosen strategy and type filter.
  * Filters out reported and unhealthy/ungradeable questions unless that would empty the pool entirely.
+ *
+ * `options.topics` narrows the pool to specific topics — used when the student jumps from a tutor
+ * conversation ("practise this now") into an exam on exactly what they were just discussing.
  */
 export function selectQuestionsForExam(
   allQuestions: QuestionRecord[],
   count: number,
   strategy: SelectionStrategy,
-  allowedTypes?: QuestionType[]
+  allowedTypes?: QuestionType[],
+  options?: { topics?: string[] }
 ): InstantiatedExamItem[] {
   // First, filter out reported questions
   const nonReported = allQuestions.filter((q) => !q.reported);
   const basePool = nonReported.length > 0 ? nonReported : allQuestions;
 
+  const topicFilter = (options?.topics ?? []).map((t) => t.trim()).filter(Boolean);
+  const topicPool =
+    topicFilter.length > 0
+      ? basePool.filter((q) => topicFilter.includes(q.topic))
+      : basePool;
+  // Never hand back an empty exam because a topic name drifted; fall back to the whole bank.
+  const scopedPool = topicPool.length > 0 ? topicPool : basePool;
+
   let pool =
     allowedTypes && allowedTypes.length > 0
-      ? basePool.filter((q) => allowedTypes.includes(q.type))
-      : [...basePool];
+      ? scopedPool.filter((q) => allowedTypes.includes(q.type))
+      : [...scopedPool];
 
   if (pool.length === 0) {
-    pool = [...basePool];
+    pool = [...scopedPool];
   }
 
   // Filter out ungradeable/unhealthy questions unless pool would be empty

@@ -34,6 +34,8 @@ import { exportBankToAnki } from '../tools/ankiExporter';
 import { ForgeStudioPanel } from './ForgeStudioPanel';
 import { StudyRoomPanel } from './StudyRoomPanel';
 import { parseBankImportJson } from '../lib/bankImport';
+import { deleteThreadsForBank } from '../lib/chatStore';
+import { deleteArtifactsForBank } from '../lib/artifactStore';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   normalizeQuestionRecord,
@@ -267,6 +269,11 @@ export const BankView: React.FC<BankViewProps> = ({
       await db.questions.where('bankId').equals(currentBank.id).delete();
       await db.examSessions.where('bankId').equals(currentBank.id).delete();
     });
+    // Chat threads and generated artefacts are in separate databases — see HomeView.
+    await Promise.all([
+      deleteThreadsForBank(currentBank.id),
+      deleteArtifactsForBank(currentBank.id)
+    ]);
     setShowDeleteConfirm(false);
     onDeleted();
   };

@@ -85,3 +85,77 @@ describe('message alignment', () => {
     expect(panel).toContain("mr-auto max-w-[92%]");
   });
 });
+
+/**
+ * Guards for five bugs found by reading the chat flow end to end. Each one was silent — the UI
+ * looked fine and only the stored data was wrong — so they are pinned at the source level.
+ */
+describe('regressions', () => {
+  it('stopping a reply keeps the partial answer instead of erasing it', () => {
+    // The abort path used to discard `acc` while an empty bubble had already been persisted.
+    const abortBlock = panel.slice(panel.indexOf("err.name === 'AbortError'"));
+    expect(abortBlock).toContain('acc');
+    expect(abortBlock).toContain('setMessages(stopped)');
+    expect(abortBlock).not.toMatch(/const partial = messages;\s*void partial;/);
+  });
+
+  it('regenerate re-sends the question, not the tutor answer', () => {
+    // It used to call `handleSend(entry.content)` on an assistant message.
+    expect(panel).not.toMatch(/onClick=\{\(\) => void handleSend\(entry\.content\)\}/);
+    expect(panel).toContain('const regenerate =');
+    const regen = panel.slice(panel.indexOf('const regenerate ='));
+    expect(regen.slice(0, 1200)).toMatch(/role !== 'user'/);
+  });
+
+  it('deleting one conversation does not close the open one', () => {
+    expect(rail).toContain('const wasOpen = activeId === thread.id');
+    expect(rail).toMatch(/if \(wasOpen\)/);
+  });
+
+  it('"New conversation" reuses an empty thread instead of piling them up', () => {
+    expect(rail).toContain('t.messages.length === 0');
+    expect(rail).toMatch(/const empty = threads\.find/);
+  });
+
+  it('deleting a bank also deletes its chats and artefacts', () => {
+    for (const file of ['src/components/HomeView.tsx', 'src/components/BankView.tsx']) {
+      const source = read(file);
+      expect(source, file).toContain('deleteThreadsForBank');
+      expect(source, file).toContain('deleteArtifactsForBank');
+    }
+  });
+});
+
+describe('added capabilities', () => {
+  it('conversations can be searched by title and transcript', () => {
+    expect(rail).toContain('searchThreads');
+    expect(rail).toContain('type="search"');
+    expect(rail).toContain('snippet');
+  });
+
+  it('conversations can be exported as Markdown', () => {
+    expect(rail).toContain('threadToMarkdown');
+    expect(rail).toContain('downloadTextFile');
+    expect(panel).toContain('exportConversation');
+  });
+
+  it('spend is tracked per conversation, not just per bank', () => {
+    expect(panel).toContain('addThreadCost');
+    expect(rail).toContain('costUsd');
+  });
+
+  it('a student question can be edited and resent', () => {
+    expect(panel).toContain('submitEdit');
+    expect(panel).toContain('editingMessageId');
+    // Resending must rewind the transcript, or the old answer stays alongside the new one.
+    expect(panel).toMatch(/handleSend\(next, \{ history: messages\.slice\(0, index\) \}\)/);
+  });
+
+  it('a conversation can become a practice exam on its topics', () => {
+    expect(panel).toContain('onPractiseTopic');
+    expect(workspace).toMatch(/setup\?/);
+    const setup = read('src/components/ExamSetupView.tsx');
+    expect(setup).toContain('topics');
+    expect(setup).toContain('selectQuestionsForExam');
+  });
+});

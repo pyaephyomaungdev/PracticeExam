@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MessageCircle,
   Send,
@@ -11,7 +11,11 @@ import {
   Plus,
   PanelLeft,
   Square,
-  RotateCcw
+  RotateCcw,
+  Pencil,
+  Download,
+  Target,
+  FileText
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -19,6 +23,20 @@ import { ModelPicker } from './ui/ModelPicker';
 import { ChatMarkdown } from './ChatMarkdown';
 import { CopyButton } from './CopyButton';
 import { getDecryptedOpenRouterApiKey, db } from '../db/database';
+import { downloadTextFile } from '../lib/download';
+import {
+  ATTACHMENT_LIMITS,
+  attachImagesToLastUserTurn,
+  composeMessageContent,
+  displayMessageContent,
+  filesFromClipboard,
+  imageDataUrls,
+  prepareAttachments,
+  toStoredAttachments,
+  type ChatAttachment
+} from '../lib/chatAttachments';
+import { parseUploadedFile } from '../lib/documentParser';
+import { AttachButton, AttachmentChips, DropHint } from './ChatAttachments';
 import { cn } from '../lib/utils';
 import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
 import type { InstantiatedExamItem, QuestionRecord } from '../db/database';
@@ -34,6 +52,8 @@ import {
   deleteThread,
   deriveFallbackThreadTitle,
   getThread,
+  addThreadCost,
+  threadToMarkdown,
   listThreads,
   renameThread,
   replayableMessages,
@@ -63,6 +83,11 @@ interface StudyChatPanelProps {
   hideThreadControls?: boolean;
   /** The bank's questions, used to build guided prompts (easiest question, units, variants). */
   bankQuestions?: QuestionRecord[];
+  /**
+   * Jumps to a practice exam limited to these topics. The Study workspace passes this so a
+   * conversation about "like terms" can become exercises on "like terms" in one click.
+   */
+  onPractiseTopic?: (topics: string[]) => void;
 }
 
 const REPLAY_TURNS = 12;
@@ -88,7 +113,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   onClose,
   hideHeader = false,
   hideThreadControls = false,
-  bankQuestions
+  bankQuestions,
+  onPractiseTopic
 }) => {
   const navigate = useNavigate();
 
@@ -101,6 +127,15 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [showThreads, setShowThreads] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Id of the student message being edited in place, if any. */
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingDraft, setEditingDraft] = useState('');
+  /** Files picked, dropped or pasted but not yet sent. */
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  /** True while a dropped document is being parsed, so Send cannot fire with a half-built message. */
+  const [isPreparing, setIsPreparing] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -300,6 +335,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               updatedAt: Date.now()
             });
           }
+          await addThreadCost(threadId, data.costUsd);
         }
         return true;
       } catch {
@@ -442,16 +478,29 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
    * answer forming instead of waiting on a spinner for the whole reply.
    */
   const handleSend = useCallback(
-    async (rawText?: string) => {
-      const text = (rawText ?? input).trim();
-      if (!text || isStreaming) return;
+    async (rawText?: string, options?: { history?: StoredChatMessage[] }) => {
+      const typed = (rawText ?? input).trim();
+      // A pasted screenshot with no caption is a complete question on its own.
+      const pending = options?.history ? [] : attachments;
+      if ((!typed && pending.length === 0) || isStreaming) return;
+      const text = composeMessageContent(typed, pending);
+
+      // Regenerating rewinds the transcript to just before the failed/unsatisfying answer, so the
+      // caller passes the shortened history instead of letting us append to the full one.
+      const base = options?.history ?? messages;
 
       const apiKey = await getDecryptedOpenRouterApiKey();
       if (!apiKey) {
         setHasKey(false);
         const failed: StoredChatMessage[] = [
-          ...messages,
-          { id: `u-${Date.now()}`, role: 'user', content: text, createdAt: Date.now() },
+          ...base,
+          {
+            id: `u-${Date.now()}`,
+            role: 'user',
+            content: text,
+            createdAt: Date.now(),
+            ...(pending.length > 0 ? { attachments: toStoredAttachments(pending) } : {})
+          },
           {
             id: `e-${Date.now()}`,
             role: 'assistant',
@@ -464,6 +513,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         setMessages(failed);
         persist(failed, activeId, text);
         setInput('');
+        setAttachments([]);
         return;
       }
 
@@ -471,7 +521,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         id: `u-${Date.now()}`,
         role: 'user',
         content: text,
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        // Only ids, names and thumbnails are stored — never the raw text of a parsed file, which
+        // is already inside `content` and would double the transcript size.
+        ...(pending.length > 0 ? { attachments: toStoredAttachments(pending) } : {})
       };
       const assistantMessage: StoredChatMessage = {
         id: `a-${Date.now()}`,
@@ -480,9 +533,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         createdAt: Date.now()
       };
 
-      const history = [...messages, userMessage];
+      const history = [...base, userMessage];
       setMessages([...history, assistantMessage]);
       setInput('');
+      setAttachments([]);
       setIsStreaming(true);
       setError(null);
 
@@ -490,6 +544,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
       const controller = new AbortController();
       abortRef.current = controller;
+
+      /**
+       * Declared outside the `try` so the abort path can see how much had streamed. Stopping used
+       * to throw the partial answer away — and because the empty placeholder had already been
+       * persisted, reloading showed a blank bubble.
+       */
+      let acc = '';
+      let cost = 0;
 
       try {
         const response = await fetch('/api/study-chat?stream=1', {
@@ -501,7 +563,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           signal: controller.signal,
           body: JSON.stringify({
             model,
-            messages: replayableMessages(history, REPLAY_TURNS),
+            // The newest turn carries its images as multimodal parts; older turns are text only.
+            messages: attachImagesToLastUserTurn(
+              replayableMessages(history, REPLAY_TURNS),
+              imageDataUrls(pending)
+            ),
             context: buildContext()
           })
         });
@@ -521,8 +587,6 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
-        let acc = '';
-        let cost = 0;
 
         const applyDelta = (delta: string) => {
           acc += delta;
@@ -567,6 +631,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         persist(finished, activeId, text);
 
         if (cost > 0) {
+          // Two ledgers: the bank's running total, and this conversation's own share.
           const bank = await db.questionBanks.get(bankId);
           if (bank) {
             await db.questionBanks.put({
@@ -575,12 +640,23 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               updatedAt: Date.now()
             });
           }
+          const threadId = activeIdRef.current;
+          if (threadId) await addThreadCost(threadId, cost);
         }
       } catch (err) {
-        // An abort is the student stopping the reply, not a failure.
+        /**
+         * Stopping is not failing. Keep whatever had already streamed so the half-answer the
+         * student chose to keep is still there after a reload — and mark it so it is not silently
+         * mistaken for a complete reply.
+         */
         if (err instanceof DOMException && err.name === 'AbortError') {
-          const partial = messages;
-          void partial;
+          // Nothing had arrived yet: keep the question but drop the empty bubble, so the stored
+          // transcript is not a blank answer the student cannot tell apart from a broken one.
+          const stopped: StoredChatMessage[] = acc
+            ? [...history, { ...assistantMessage, content: `${acc}\n\n_(stopped)_` }]
+            : history;
+          setMessages(stopped);
+          persist(stopped, activeId);
         } else {
           const message = err instanceof Error ? err.message : 'The tutor could not be reached.';
           setError(message);
@@ -603,13 +679,185 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         inputRef.current?.focus();
       }
     },
-    [input, isStreaming, messages, model, buildContext, persist, activeId, bankId]
+    [
+      input,
+      isStreaming,
+      messages,
+      model,
+      buildContext,
+      persist,
+      activeId,
+      bankId,
+      // Without these the callback closes over the first render's empty attachment list, so a
+      // pasted screenshot silently sends nothing.
+      attachments
+    ]
   );
+
+  /**
+   * Re-runs the question that produced a given answer.
+   *
+   * The old handler sent the *answer* back as a new user message, so regenerating turned the
+   * tutor's explanation into something the student appeared to have said. This rewinds the
+   * transcript to the user turn that prompted the answer and re-sends that.
+   */
+  const regenerate = (assistantMessageId: string) => {
+    const index = messages.findIndex((m) => m.id === assistantMessageId);
+    if (index <= 0) return;
+    // Walk back to the closest user turn; anything after it is what we are redoing.
+    let userIndex = index - 1;
+    while (userIndex >= 0 && messages[userIndex].role !== 'user') userIndex -= 1;
+    if (userIndex < 0) return;
+
+    const question = messages[userIndex].content;
+    const rewound = messages.slice(0, userIndex);
+    void handleSend(question, { history: rewound });
+  };
 
   const stopStreaming = () => {
     abortRef.current?.abort();
     setIsStreaming(false);
   };
+
+  /**
+   * Rescues conversations that are still stuck on the placeholder title.
+   *
+   * "+ New conversation" saves an empty thread immediately, and an interrupted first reply can
+   * leave a thread with content but no name. Both showed as "New conversation" forever, with no
+   * way back once the student left the screen.
+   */
+  useEffect(() => {
+    const unnamed = threads.filter(
+      (t) => (!t.title.trim() || t.title === 'New conversation') && t.messages.length > 0
+    );
+    if (unnamed.length === 0) return;
+
+    let cancelled = false;
+    (async () => {
+      for (const thread of unnamed) {
+        const firstUser = thread.messages.find((m) => m.role === 'user' && m.content.trim());
+        if (!firstUser) continue;
+        const named = await nameThread(thread.id, firstUser.content);
+        if (cancelled) return;
+        if (!named) {
+          await applyThreadTitle(
+            thread.id,
+            deriveFallbackThreadTitle({
+              firstMessage: firstUser.content,
+              topics,
+              subject,
+              questionTopic: item?.topic
+            })
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Keyed on the thread count: naming on every message change would cost an API call each.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threads.length]);
+
+  /**
+   * Resends an edited question, discarding everything after it.
+   *
+   * Editing only makes sense as a rewind: the tutor's next answer must not be built on a reply to
+   * a question that no longer exists. Keeping the tail would leave two contradicting explanations
+   * in the same transcript.
+   */
+  const submitEdit = (messageId: string) => {
+    const next = editingDraft.trim();
+    const index = messages.findIndex((m) => m.id === messageId);
+    if (!next || index < 0) {
+      setEditingMessageId(null);
+      return;
+    }
+    setEditingMessageId(null);
+    void handleSend(next, { history: messages.slice(0, index) });
+  };
+
+  /**
+   * Adds files to the pending message.
+   *
+   * Documents go through the same parser the bank compiler uses, so a worksheet reads the same way
+   * whether it became questions or was attached to a question. Images are downscaled first.
+   */
+  const addFiles = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return;
+      setAttachmentNotice(null);
+      setIsPreparing(true);
+      try {
+        const added = await prepareAttachments(files, attachments, {
+          parseFile: async (file) => {
+            const parsed = await parseUploadedFile(file);
+            // The parser returns far more than text (page ranges, YouTube ids); only the extracted
+            // text is relevant to a chat attachment.
+            return { text: parsed.extractedText };
+          },
+          onNotice: (message) => setAttachmentNotice(message)
+        });
+        if (added.length > 0) {
+          setAttachments((prev) => [...prev, ...added].slice(0, ATTACHMENT_LIMITS.maxCount));
+        }
+      } finally {
+        setIsPreparing(false);
+      }
+    },
+    [attachments]
+  );
+
+  const removeAttachment = (id: string) => {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  /**
+   * Saves the open conversation as a Markdown file.
+   *
+   * Uses the in-memory messages rather than the stored thread: the student can export a reply that
+   * just finished streaming, before it has round-tripped through IndexedDB.
+   */
+  const exportConversation = () => {
+    const thread = activeId ? threads.find((t) => t.id === activeId) : null;
+    if (!thread) return;
+    const safeName =
+      thread.title
+        .replace(/[^\p{L}\p{N}\s-]/gu, '')
+        .trim()
+        .replace(/\s+/g, '-')
+        .slice(0, 60) || 'conversation';
+    downloadTextFile(
+      `${safeName}.md`,
+      threadToMarkdown({ ...thread, messages }, bankTitle),
+      'text/markdown;charset=utf-8'
+    );
+  };
+
+  /**
+   * Topics worth practising right now.
+   *
+   * Derived from the bank rather than from the model's prose: matching against the known topic
+   * list means the practice exam can never be scoped to a topic that does not exist.
+   */
+  const practiseTopics = useMemo(() => {
+    if (!bankQuestions || bankQuestions.length === 0) return [];
+    const haystack = messages
+      .slice(-6)
+      .map((m) => m.content)
+      .join(' ')
+      .toLowerCase();
+    if (!haystack.trim()) return [];
+
+    const known = Array.from(new Set(bankQuestions.map((q) => q.topic).filter(Boolean)));
+    const mentioned = known.filter((topic) => haystack.includes(topic.toLowerCase()));
+    if (mentioned.length > 0) return mentioned.slice(0, 3);
+
+    // Nothing named explicitly: fall back to the question the thread was started from.
+    const anchored = item?.topic ?? threads.find((t) => t.id === activeId)?.questionLabel;
+    const topic = anchored ? known.find((k) => anchored.includes(k)) : undefined;
+    return topic ? [topic] : [];
+  }, [bankQuestions, messages, item?.topic, threads, activeId]);
 
   const suggestions = item
     ? answerRevealed
@@ -668,6 +916,20 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           </button>
 
           <div className="flex items-center gap-1">
+            {activeId && (
+              <button
+                type="button"
+                onClick={exportConversation}
+                title="Save this conversation as Markdown"
+                aria-label="Save this conversation as Markdown"
+                className={cn(
+                  'inline-flex items-center gap-1 font-mono-code text-[10px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
+                  hideHeader ? 'text-[#3F3F46] hover:text-[#BE185D]' : 'hover:bg-[#3F3F46]'
+                )}
+              >
+                <Download className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={startNewThread}
@@ -902,10 +1164,32 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                           entry.role === 'assistant' ? 'Copy this answer' : 'Copy your message'
                         }
                       />
+                      {/* Editing a question and resending is how you fix a typo, or ask the same
+                          thing with more detail — without starting the conversation over. */}
+                      {entry.role === 'user' && !isStreaming && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMessageId(entry.id);
+                            // Edit the student's own words, not the attachment markers.
+                            setEditingDraft(
+                              displayMessageContent(
+                                entry.content,
+                                Boolean(entry.attachments?.length)
+                              )
+                            );
+                          }}
+                          title="Edit and resend this question"
+                          aria-label="Edit and resend this question"
+                          className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
                       {entry.role === 'assistant' && !isStreaming && (
                         <button
                           type="button"
-                          onClick={() => void handleSend(entry.content)}
+                          onClick={() => regenerate(entry.id)}
                           disabled={isStreaming}
                           title="Ask the tutor to redo this answer"
                           className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
@@ -917,7 +1201,45 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   )}
                 </div>
 
-                {isPending ? (
+                {editingMessageId === entry.id ? (
+                  <div className="space-y-1.5">
+                    <textarea
+                      autoFocus
+                      rows={3}
+                      value={editingDraft}
+                      onChange={(e) => setEditingDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          submitEdit(entry.id);
+                        }
+                        if (e.key === 'Escape') setEditingMessageId(null);
+                      }}
+                      aria-label="Edit your question"
+                      className="w-full px-2 py-1.5 bg-white border border-[#18181B] text-xs text-[#18181B] resize-none"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => submitEdit(entry.id)}
+                        disabled={!editingDraft.trim()}
+                        className="px-2 py-1 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 text-white font-mono-code text-[10px] font-bold cursor-pointer"
+                      >
+                        Resend
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingMessageId(null)}
+                        className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[10px] font-bold text-[#3F3F46] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <span className="font-mono-code text-[9px] text-[#71717A]">
+                        Replies after this point are replaced.
+                      </span>
+                    </div>
+                  </div>
+                ) : isPending ? (
                   <div className="flex items-center gap-1.5 text-[#52525B] font-mono-code text-[11px]">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     Thinking…
@@ -925,7 +1247,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 ) : (
                   <div className="text-xs sm:text-[13px] text-[#18181B]">
                     <ChatMarkdown
-                      text={entry.content}
+                      text={displayMessageContent(
+                        entry.content,
+                        Boolean(entry.attachments?.length)
+                      )}
                       renderVisual={(visual) => {
                         if (visual.kind === 'playground') {
                           return (
@@ -961,6 +1286,32 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                     />
                   </div>
                 )}
+
+                {/* Attachments the student sent with this message. Images show a thumbnail so the
+                    transcript still makes sense after a reload, when the pixels are long gone. */}
+                {entry.attachments && entry.attachments.length > 0 && (
+                  <ul className="flex flex-wrap gap-1.5 mt-1.5" aria-label="Attachments">
+                    {entry.attachments.map((attachment) => (
+                      <li
+                        key={attachment.id}
+                        className="flex items-center gap-1.5 px-1 py-0.5 bg-white border border-[#D4D4D8]"
+                      >
+                        {attachment.dataUrl ? (
+                          <img
+                            src={attachment.dataUrl}
+                            alt={attachment.name}
+                            className="w-6 h-6 object-cover border border-[#D4D4D8]"
+                          />
+                        ) : (
+                          <FileText className="w-3.5 h-3.5 text-[#52525B]" />
+                        )}
+                        <span className="font-mono-code text-[9px] text-[#3F3F46] max-w-[140px] truncate">
+                          {attachment.name}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             );
           })}
@@ -983,7 +1334,48 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         </div>
       </ScrollArea>
 
-      <div className="p-2.5 border-t border-[#18181B] shrink-0 space-y-1.5">
+      <div
+        className="relative p-2.5 border-t border-[#18181B] shrink-0 space-y-1.5"
+        /**
+         * The whole composer is the drop target, not just the textarea: a file dropped a few pixels
+         * above the box should attach, not navigate the browser to the file.
+         */
+        onDragOver={(e) => {
+          if (!e.dataTransfer?.types.includes('Files')) return;
+          e.preventDefault();
+          setIsDraggingFiles(true);
+        }}
+        onDragLeave={(e) => {
+          // Only clear when the pointer actually left the composer, not on child-to-child moves.
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+          setIsDraggingFiles(false);
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer?.files?.length) return;
+          e.preventDefault();
+          setIsDraggingFiles(false);
+          void addFiles(Array.from(e.dataTransfer.files));
+        }}
+      >
+        <DropHint active={isDraggingFiles} />
+
+        <AttachmentChips attachments={attachments} onRemove={removeAttachment} />
+
+        {attachmentNotice && (
+          <div className="flex items-start gap-1.5 p-1.5 bg-[#FFFBEB] border border-[#B45309]">
+            <AlertCircle className="w-3 h-3 text-[#B45309] shrink-0 mt-0.5" />
+            <span className="text-[10px] text-[#18181B] leading-snug flex-1">{attachmentNotice}</span>
+            <button
+              type="button"
+              onClick={() => setAttachmentNotice(null)}
+              aria-label="Dismiss attachment notice"
+              className="text-[#71717A] hover:text-[#18181B] cursor-pointer shrink-0"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+
         <textarea
           ref={inputRef}
           rows={2}
@@ -995,7 +1387,18 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               void handleSend();
             }
           }}
-          placeholder="Ask about this question, or what to revise next…"
+          /**
+           * Paste is where screenshots actually arrive — students take a snip and hit Ctrl+V far
+           * more often than they save a file and attach it. Text pastes are left alone so prose
+           * still lands in the textarea.
+           */
+          onPaste={(e) => {
+            const pasted = filesFromClipboard(e.nativeEvent);
+            if (pasted.length === 0) return;
+            e.preventDefault();
+            void addFiles(pasted);
+          }}
+          placeholder="Ask about this question, or what to revise next… (paste a screenshot, or attach a file)"
           className="w-full px-2.5 py-2 bg-white border border-[#18181B] text-xs text-[#18181B] resize-none"
         />
         <div className="flex items-center justify-between gap-2">
@@ -1007,6 +1410,16 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               placement="up"
               bordered={true}
             />
+            <AttachButton
+              onFiles={(files) => void addFiles(files)}
+              disabled={isStreaming || isPreparing || attachments.length >= ATTACHMENT_LIMITS.maxCount}
+            />
+            {isPreparing && (
+              <span className="font-mono-code text-[9px] text-[#71717A] inline-flex items-center gap-1">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Reading…
+              </span>
+            )}
           </div>
           {isStreaming ? (
             <button
@@ -1020,7 +1433,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             <button
               type="button"
               onClick={() => void handleSend()}
-              disabled={!input.trim()}
+              // A pasted screenshot with no text is a valid question on its own.
+              disabled={(!input.trim() && attachments.length === 0) || isPreparing}
               className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed text-white font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
@@ -1028,6 +1442,18 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             </button>
           )}
         </div>
+        {/* Turn the conversation into practice. Offered only once something has been discussed,
+            because an empty chat has no topic worth testing. */}
+        {onPractiseTopic && practiseTopics.length > 0 && messages.length > 1 && !isStreaming && (
+          <button
+            type="button"
+            onClick={() => onPractiseTopic(practiseTopics)}
+            className="w-full px-2.5 py-1.5 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Target className="w-3 h-3" />
+            Practise {practiseTopics.length === 1 ? practiseTopics[0] : `${practiseTopics.length} topics`} now
+          </button>
+        )}
       </div>
     </div>
   );

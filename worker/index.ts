@@ -31,6 +31,7 @@ import {
   isModelAllowed,
   isOriginAllowed,
   MAX_GENERATE_BODY_BYTES,
+  MAX_CHAT_BODY_BYTES,
   MAX_SMALL_BODY_BYTES,
   modelNotAllowedMessage,
   parseAllowedModels,
@@ -348,7 +349,7 @@ app.post('/api/study-chat', async (c) => {
       );
     }
 
-    const body = sanitizeStudyChatRequest(await readJsonBody<unknown>(c, MAX_SMALL_BODY_BYTES));
+    const body = sanitizeStudyChatRequest(await readJsonBody<unknown>(c, MAX_CHAT_BODY_BYTES));
     const chosenModel = normalizeOpenRouterModelId(body.model || DEFAULT_MODEL);
 
     // Streaming is opt-in so older clients keep working unchanged.

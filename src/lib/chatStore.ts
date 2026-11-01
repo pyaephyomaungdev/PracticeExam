@@ -16,6 +16,23 @@ export interface StoredChatMessage {
   /** True when the message records a failure, so it is shown but never replayed to the model. */
   error?: boolean;
   createdAt: number;
+  /**
+   * Attachment chips worth showing under the bubble after a reload.
+   *
+   * Images are re-sent to the model only on the turn they were attached, so `dataUrl` is kept for
+   * display only. `replayableMessages` deliberately drops it — replaying a screenshot on every
+   * later turn would re-bill the student for the same pixels.
+   */
+  attachments?: StoredChatAttachment[];
+}
+
+export interface StoredChatAttachment {
+  id: string;
+  kind: 'image' | 'file';
+  name: string;
+  /** Thumbnail for images. Absent for files, whose text is already inside `content`. */
+  dataUrl?: string;
+  size: number;
 }
 
 export interface ChatThread {
@@ -28,6 +45,13 @@ export interface ChatThread {
   /** The question the thread was started from, so the conversation stays anchored. */
   questionId?: string;
   questionLabel?: string;
+  /**
+   * Running spend for this conversation, in USD.
+   *
+   * The bank already keeps a total, but that cannot answer "which conversation is eating my
+   * credit" — the question students ask when a free model starts charging.
+   */
+  costUsd?: number;
 }
 
 const DB_NAME = 'PracticeExamStudyChat';
@@ -199,6 +223,80 @@ export async function renameThread(id: string, title: string): Promise<void> {
   await saveThread({ ...thread, title: title.trim().slice(0, 80) || 'New conversation' });
 }
 
+/**
+ * Filters conversations by a free-text query.
+ *
+ * Searches the title and the message bodies, because the topic a student remembers ("like terms")
+ * is usually inside the transcript, not in the generated title. Title hits rank first, and the
+ * matched message is returned so the rail can show *why* a result matched.
+ */
+export function searchThreads(
+  threads: ChatThread[],
+  query: string
+): Array<{ thread: ChatThread; snippet: string | null }> {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return threads.map((thread) => ({ thread, snippet: null }));
+
+  const results: Array<{ thread: ChatThread; snippet: string | null; titleHit: boolean }> = [];
+
+  for (const thread of threads) {
+    if (thread.title.toLowerCase().includes(needle)) {
+      results.push({ thread, snippet: null, titleHit: true });
+      continue;
+    }
+    const hit = thread.messages.find((m) => m.content.toLowerCase().includes(needle));
+    if (!hit) continue;
+    results.push({ thread, snippet: snippetAround(hit.content, needle), titleHit: false });
+  }
+
+  return results
+    .sort((a, b) => Number(b.titleHit) - Number(a.titleHit))
+    .map(({ thread, snippet }) => ({ thread, snippet }));
+}
+
+/** A short window of text around the match, so the row can show the reason it matched. */
+function snippetAround(text: string, needle: string, radius = 40): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const at = flat.toLowerCase().indexOf(needle);
+  if (at < 0) return flat.slice(0, radius * 2);
+  const start = Math.max(0, at - radius);
+  const end = Math.min(flat.length, at + needle.length + radius);
+  return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
+}
+
+/** Adds a call's cost to a thread's running total. Returns the new total (0 when unreadable). */export async function addThreadCost(id: string, costUsd: number): Promise<number> {
+  if (!Number.isFinite(costUsd) || costUsd <= 0) return 0;
+  const thread = await getThread(id);
+  if (!thread) return 0;
+  const total = (thread.costUsd ?? 0) + costUsd;
+  await saveThread({ ...thread, costUsd: total });
+  return total;
+}
+
+/**
+ * Renders a conversation as Markdown for saving or sharing.
+ *
+ * Deliberately plain: headings, who-said-what, and the message text untouched. Tutor answers may
+ * contain `pe:` visual fences, which are left in place — they are meaningful to whoever reads the
+ * file back, and stripping them would delete a playground or diagram without replacement.
+ */
+export function threadToMarkdown(thread: ChatThread, bankTitle?: string): string {
+  const when = new Date(thread.createdAt).toISOString().slice(0, 10);
+  const lines: string[] = [`# ${thread.title}`, ''];
+
+  const meta = [bankTitle, when].filter(Boolean).join(' · ');
+  if (meta) lines.push(`_${meta}_`, '');
+
+  if (thread.questionLabel) lines.push(`**Question:** ${thread.questionLabel}`, '');
+
+  for (const message of thread.messages) {
+    const who = message.role === 'user' ? 'You' : 'Tutor';
+    lines.push(`## ${who}`, '', message.content.trim() || '_(empty)_', '');
+  }
+
+  return lines.join('\n').trimEnd() + '\n';
+}
+
 /** Removes every thread for a bank (called when the bank is deleted). */
 export async function deleteThreadsForBank(bankId: string): Promise<void> {
   try {
@@ -227,6 +325,9 @@ export function replayableMessages(
   messages: StoredChatMessage[],
   limit = 12
 ): Array<{ role: 'user' | 'assistant'; content: string }> {
+  // Attachments are intentionally not replayed: file text is already part of `content`, and an
+  // image's data URL would be re-sent (and re-billed) on every later turn. The multimodal payload
+  // is assembled separately, only for the turn the images belong to.
   return messages
     .filter((m) => !m.error && m.content.trim())
     .slice(-limit)

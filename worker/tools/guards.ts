@@ -192,6 +192,14 @@ export function isOriginAllowed(
 
 export const MAX_GENERATE_BODY_BYTES = 20 * 1024 * 1024;
 export const MAX_SMALL_BODY_BYTES = 256 * 1024;
+/**
+ * Study Chat bodies carry pasted images, so the small-body cap does not fit.
+ *
+ * Sized to the image budget in `studyChat.LIMITS` (8 MB decoded) plus base64 overhead (~33%) and
+ * the text of any attached files, with headroom: base64 of 8 MB is ~11 MB, and a worksheet's
+ * extracted text is small, so 16 MB leaves room without allowing a photo album.
+ */
+export const MAX_CHAT_BODY_BYTES = 16 * 1024 * 1024;
 
 export async function readJsonBody<T>(
   c: { req: { header(name: string): string | undefined; text(): Promise<string> } },

@@ -5,6 +5,8 @@ import {
   deriveThreadTitle,
   MAX_THREAD_MESSAGES,
   replayableMessages,
+  searchThreads,
+  threadToMarkdown,
   trimThreadMessages,
   type StoredChatMessage
 } from './chatStore';
@@ -35,6 +37,103 @@ describe('deriveThreadTitle', () => {
 
   it('collapses newlines into one line', () => {
     expect(deriveThreadTitle('line one\nline two')).toBe('line one line two');
+  });
+});
+
+describe('searchThreads', () => {
+  const make = (id: string, title: string, contents: string[]) =>
+    createThread('bank-1', {
+      id,
+      title,
+      messages: contents.map((content, i) => ({
+        id: `${id}-${i}`,
+        role: 'user' as const,
+        content,
+        createdAt: i
+      }))
+    });
+
+  const threads = [
+    make('a', 'Function operations', ['subtract two functions']),
+    make('b', 'Like terms', ['what about 3x + 2x?']),
+    make('c', 'Calculator', ['graph mode solves it'])
+  ];
+
+  it('returns everything when the query is empty', () => {
+    expect(searchThreads(threads, '')).toHaveLength(3);
+    expect(searchThreads(threads, '   ')).toHaveLength(3);
+  });
+
+  it('matches conversation titles', () => {
+    const out = searchThreads(threads, 'calculator');
+    expect(out).toHaveLength(1);
+    expect(out[0].thread.id).toBe('c');
+    expect(out[0].snippet).toBeNull();
+  });
+
+  it('matches message bodies the title does not mention', () => {
+    const out = searchThreads(threads, 'graph mode');
+    expect(out.map((r) => r.thread.id)).toEqual(['c']);
+    expect(out[0].snippet).toContain('graph mode');
+  });
+
+  it('ranks title hits above body hits', () => {
+    // "functions" appears in thread a's title and in no body; ensure ordering is title-first.
+    const out = searchThreads(threads, 'function');
+    expect(out[0].thread.id).toBe('a');
+  });
+
+  it('is case insensitive', () => {
+    expect(searchThreads(threads, 'CALCULATOR')[0].thread.id).toBe('c');
+  });
+
+  it('returns nothing when there is no match', () => {
+    expect(searchThreads(threads, 'thermodynamics')).toEqual([]);
+  });
+
+  it('shows a snippet window rather than the whole message', () => {
+    const long = `${'x '.repeat(200)} needle ${'y '.repeat(200)}`;
+    const out = searchThreads([make('d', 'Long', [long])], 'needle');
+    expect(out[0].snippet!.length).toBeLessThan(120);
+    expect(out[0].snippet).toContain('needle');
+  });
+});
+
+describe('threadToMarkdown', () => {
+  it('writes a heading and alternates speaker labels', () => {
+    const thread = createThread('bank-1', {
+      title: 'Like terms',
+      messages: [
+        msg({ id: '1', role: 'user', content: 'what are like terms?' }),
+        msg({ id: '2', role: 'assistant', content: 'Terms with the same variable.' })
+      ]
+    });
+    const md = threadToMarkdown(thread, 'MATH 1201');
+    expect(md).toContain('# Like terms');
+    expect(md).toContain('MATH 1201');
+    expect(md).toContain('## You');
+    expect(md).toContain('## Tutor');
+    expect(md.indexOf('## You')).toBeLessThan(md.indexOf('## Tutor'));
+  });
+
+  it('keeps tutor markdown intact, including visual fences', () => {
+    const thread = createThread('bank-1', {
+      title: 'T',
+      messages: [msg({ id: '1', role: 'assistant', content: '```pe:diagram\n{"a":1}\n```' })]
+    });
+    expect(threadToMarkdown(thread)).toContain('pe:diagram');
+  });
+
+  it('marks empty messages instead of leaving a blank gap', () => {
+    const thread = createThread('b', { title: 'T', messages: [msg({ id: '1', content: '  ' })] });
+    expect(threadToMarkdown(thread)).toContain('_(empty)_');
+  });
+
+  it('ends with exactly one trailing newline', () => {
+    const thread = createThread('b', { title: 'T', messages: [msg({ id: '1', content: 'hi' })] });
+    const md = threadToMarkdown(thread);
+    expect(md.endsWith('\n')).toBe(true);
+    expect(md.endsWith('\n\n')).toBe(false);
   });
 });
 

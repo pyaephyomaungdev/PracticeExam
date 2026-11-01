@@ -680,6 +680,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
   questions,
   onBack
 }) => {
+  const navigate = useNavigate();
   const [tool, setTool] = useState<StudyTool>('flashcards');
   /**
    * Generated artefacts live here, not inside each pane: switching tools unmounted the pane and
@@ -865,6 +866,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
               {tool === 'tutor' ? (
                 <StudyChatThreadsRail
                   bankId={bank.id}
+                  bankTitle={bank.title}
                   onBack={() => setTool('flashcards')}
                 />
               ) : (              <ScrollArea className="flex-1 min-h-0">
@@ -1076,6 +1078,13 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   hideHeader
                   hideThreadControls
                   bankQuestions={questions}
+                  onPractiseTopic={(topics) => {
+                    // Hand the topics to the setup screen through the URL so the flow survives a
+                    // reload, and so the student can adjust the exam before starting it.
+                    const params = new URLSearchParams();
+                    params.set('topics', topics.join('|'));
+                    navigate(`/banks/${bank.id}/setup?${params.toString()}`);
+                  }}
                 />
               )}
             </div>

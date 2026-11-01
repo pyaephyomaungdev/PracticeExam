@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import {
   db,
   type ExamSessionRecord,
@@ -23,6 +24,20 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
   const [count, setCount] = useState(10);
   const [strategy, setStrategy] = useState<SelectionStrategy>('random');
 
+  /**
+   * Topic scope handed over from the tutor ("practise this now").
+   *
+   * Empty means the whole bank. Shown as a removable chip so the student is never trapped in an
+   * exam that silently excludes questions they expected to see.
+   */
+  const [searchParams] = useSearchParams();
+  const [topics, setTopics] = useState<string[]>(() =>
+    (searchParams.get('topics') ?? '')
+      .split('|')
+      .map((t) => t.trim())
+      .filter(Boolean)
+  );
+
   useEffect(() => {
     db.questions.where('bankId').equals(bank.id).toArray().then((l) => {
       setQuestions(l);
@@ -30,8 +45,15 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
     });
   }, [bank.id]);
 
+  /** Questions actually eligible, after the topic scope is applied. */
+  const scoped = useMemo(
+    () =>
+      topics.length > 0 ? questions.filter((q) => topics.includes(q.topic)) : questions,
+    [questions, topics]
+  );
+
   const start = async () => {
-    const items = selectQuestionsForExam(questions, count, strategy);
+    const items = selectQuestionsForExam(scoped, count, strategy, undefined, { topics });
     const session: ExamSessionRecord = {
       id: `exam-${Date.now()}`,
       bankId: bank.id,
@@ -63,9 +85,39 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
         <p className="text-sm text-[#52525B] break-words mt-1">{bank.title}</p>
       </div>
 
+      {/* Topic scope from the tutor. Removable, because a student who lands here may decide they
+          want the whole bank after all. */}
+      {topics.length > 0 && (
+        <div className="p-3 bg-[#FDF2F8] border border-[#BE185D]/40 space-y-2">
+          <div className="font-mono-code text-[10px] font-bold text-[#9D174D] uppercase">
+            Practising from your tutor conversation
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {topics.map((topic) => (
+              <span
+                key={topic}
+                className="inline-flex items-center gap-1 font-mono-code text-[10px] px-2 py-0.5 bg-white border border-[#BE185D] text-[#18181B] font-bold"
+              >
+                {topic}
+                <button
+                  type="button"
+                  onClick={() => setTopics((prev) => prev.filter((t) => t !== topic))}
+                  aria-label={`Remove ${topic} from this exam`}
+                  className="text-[#71717A] hover:text-[#B91C1C] cursor-pointer"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+          <p className="font-mono-code text-[10px] text-[#52525B]">
+            {scoped.length} of {questions.length} questions match. Remove a topic to widen the exam.
+          </p>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {(['timed', 'practice'] as const).map((m) => (
-          <button
+        {(['timed', 'practice'] as const).map((m) => (          <button
             key={m}
             type="button"
             onClick={() => setMode(m)}
