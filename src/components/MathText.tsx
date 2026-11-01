@@ -10,7 +10,7 @@ interface MathTextProps {
   block?: boolean;
 }
 
-export const MathText: React.FC<MathTextProps> = ({ text: rawText, className = '', block = false }) => {
+const MathTextInner: React.FC<MathTextProps> = ({ text: rawText, className = '', block = false }) => {
   const lang = useDisplayLang();
   // `wrapBareLatex` runs on the raw string first: models often omit the `$...$` delimiters, which
   // left `\frac{...}` / `\cup` / `\neq` showing as literal text. Wrapping before the language split
@@ -84,3 +84,5 @@ export const MathText: React.FC<MathTextProps> = ({ text: rawText, className = '
     </span>
   );
 };
+
+export const MathText = React.memo(MathTextInner);
