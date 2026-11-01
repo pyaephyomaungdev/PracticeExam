@@ -430,6 +430,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         };
 
         const langName = languageInfo(targetCode)?.name || 'Burmese';
+        // Record the exact option array sent per item: the response options come back in that
+        // order, and the session displays a different (shuffled) order that the labels must be
+        // re-mapped onto.
+        const originalOptionsById = new Map<string, string[]>();
         const { ok, data } = await safeFetchJson<{ translationsById?: Record<string, any>; costUsd?: number; modelUsed?: string }>(
           '/api/translate-questions',
           {
@@ -438,15 +442,27 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             body: JSON.stringify({
               targetLanguageCode: targetCode,
               targetLanguageName: langName,
-              items: batchToTranslate.map((it) => ({
-                id: it.questionId,
-                questionText: it.renderedQuestionText,
-                options: it.shuffledOptions,
-                steps: normalizeSolutionSteps(it.renderedSteps).map((s) => ({
-                  title: s.title,
-                  explanation: s.explanation
-                })),
-                answerRemark: it.answerRemark
+              // The persisted translation contract (QuestionTranslation.options) is "same
+              // length/order as QuestionRecord.options" and every read side maps persisted
+              // options positionally against the original list, so we must translate the
+              // unshuffled bank options — never the per-attempt shuffle.
+              items: await Promise.all(batchToTranslate.map(async (it) => {
+                const q = await db.questions.get(it.questionId);
+                const sentOptions =
+                  q?.options && q.options.length === it.shuffledOptions.length
+                    ? q.options
+                    : it.shuffledOptions;
+                originalOptionsById.set(it.questionId, sentOptions);
+                return {
+                  id: it.questionId,
+                  questionText: it.renderedQuestionText,
+                  options: sentOptions,
+                  steps: normalizeSolutionSteps(it.renderedSteps).map((s) => ({
+                    title: s.title,
+                    explanation: s.explanation
+                  })),
+                  answerRemark: it.answerRemark
+                };
               }))
             })
           }
