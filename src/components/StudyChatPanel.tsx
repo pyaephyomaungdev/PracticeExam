@@ -44,6 +44,7 @@ import {
 } from '../lib/chatAttachments';
 import { parseUploadedFile } from '../lib/documentParser';
 import { STUDENT_SPEAKER, TUTOR_SPEAKER } from '../lib/tutorIdentity';
+import { GraduationCap } from 'lucide-react';
 import { parseChatVisuals } from '../lib/chatVisuals';
 import { AttachButton, AttachmentChips, DropHint } from './ChatAttachments';
 import { cn } from '../lib/utils';
@@ -2070,6 +2071,22 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             </button>
           )}
         </div>
+        {/* Teach Back (Feynman mode): the student explains, the tutor grades the explanation.
+            Offered once there is something taught to explain back. */}
+        {messages.some((m) => m.role === 'assistant' && m.content && !m.error) && !isStreaming && (
+          <button
+            type="button"
+            onClick={() =>
+              void handleSend(
+                'Teach Back check: I will explain what I just learned in my own words next message. Grade my explanation — point out what I got wrong, what I oversimplified, and what I am still missing — before adding anything new.'
+              )
+            }
+            className="w-full px-2.5 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <GraduationCap className="w-3 h-3" />
+            Teach it back to you (Feynman check)
+          </button>
+        )}
         {/* Turn the conversation into practice. Offered only once something has been discussed,
             because an empty chat has no topic worth testing. */}
         {onPractiseTopic && practiseTopics.length > 0 && messages.length > 1 && !isStreaming && (
