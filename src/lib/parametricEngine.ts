@@ -137,6 +137,23 @@ export function normalizeSolutionSteps(
 }
 
 /**
+ * Detects persisted translations whose options array is misaligned with the question's original
+ * options. The persisted contract (QuestionTranslation.options) is "same length/order as
+ * QuestionRecord.options"; a legacy bug once persisted the per-attempt SHUFFLED order wholesale,
+ * so a positional read would attach translated labels to the wrong options. An equal-length
+ * translation array that shares no option text at all with the original list is the signature of
+ * that corruption, so we treat it as unsafe to map.
+ */
+export function translationOptionsLookMisaligned(
+  questionOptions: string[] | undefined,
+  translationOptions: string[] | undefined
+): boolean {
+  if (!questionOptions || !translationOptions) return false;
+  if (questionOptions.length <= 1 || questionOptions.length !== translationOptions.length) return false;
+  return !translationOptions.some((translated) => questionOptions.includes(translated));
+}
+
+/**
  * Builds display-ready translations for an instantiated item. Parametric items substitute the same
  * mutated variables into every language so numbers always stay consistent.
  */
@@ -160,7 +177,11 @@ export function buildRenderedTranslations(
       : undefined;
 
     let optionLabels: Record<string, string> | undefined;
-    if (Array.isArray(tr.options) && q.options?.length) {
+    if (
+      Array.isArray(tr.options) &&
+      q.options?.length &&
+      !translationOptionsLookMisaligned(q.options, tr.options)
+    ) {
       optionLabels = {};
       q.options.forEach((opt, i) => {
         if (tr.options?.[i]) optionLabels![opt] = tr.options[i];
