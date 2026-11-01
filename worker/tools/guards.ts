@@ -26,12 +26,12 @@ export class HttpError extends Error {
 /* Model allowlist                                                            */
 /* -------------------------------------------------------------------------- */
 
-export function parseAllowedModels(envValue: string | undefined, defaults: readonly string[]): string[] {
+export function parseAllowedModels(envValue: string | undefined, defaults: readonly string[]): Set<string> {
   const fromEnv = (envValue || '')
     .split(',')
     .map((m) => m.trim())
     .filter(Boolean);
-  return fromEnv.length > 0 ? fromEnv : [...defaults];
+  return new Set(fromEnv.length > 0 ? fromEnv : [...defaults]);
 }
 
 export function isModelAllowed(model: string, allowed: ReadonlySet<string>): boolean {

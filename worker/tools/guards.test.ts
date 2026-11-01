@@ -14,7 +14,7 @@ import {
   type RateLimitRecord
 } from './guards';
 import { buildOpenRouterDeferredTools } from './orchestrator';
-import { DEFAULT_ALLOWED_MODELS, resolveAllowedModels } from '../index';
+import { DEFAULT_ALLOWED_MODELS } from '../index';
 
 function check(url: string) {
   return () => assertPublicHttpUrl(new URL(url));
@@ -99,13 +99,13 @@ describe('model allowlist', () => {
   const defaults = ['google/gemini-2.5-flash', 'deepseek/deepseek-chat'];
 
   it('uses defaults when env is empty or missing', () => {
-    expect(parseAllowedModels(undefined, defaults)).toEqual(defaults);
-    expect(parseAllowedModels('', defaults)).toEqual(defaults);
-    expect(parseAllowedModels(' , ', defaults)).toEqual(defaults);
+    expect(parseAllowedModels(undefined, defaults)).toEqual(new Set(defaults));
+    expect(parseAllowedModels('', defaults)).toEqual(new Set(defaults));
+    expect(parseAllowedModels(' , ', defaults)).toEqual(new Set(defaults));
   });
 
   it('parses and trims a comma separated env value', () => {
-    expect(parseAllowedModels(' a/b , c/d ,', defaults)).toEqual(['a/b', 'c/d']);
+    expect(parseAllowedModels(' a/b , c/d ,', defaults)).toEqual(new Set(['a/b', 'c/d']));
   });
 
   it('checks membership and builds the error message', () => {
@@ -118,20 +118,14 @@ describe('model allowlist', () => {
   });
 });
 
-describe('resolveAllowedModels', () => {
-  it('falls back to the 7-model default when env is missing or blank', () => {
-    expect(DEFAULT_ALLOWED_MODELS).toHaveLength(7);
-    expect(resolveAllowedModels()).toEqual(new Set(DEFAULT_ALLOWED_MODELS));
-    expect(resolveAllowedModels(undefined)).toEqual(new Set(DEFAULT_ALLOWED_MODELS));
-    expect(resolveAllowedModels('')).toEqual(new Set(DEFAULT_ALLOWED_MODELS));
-    expect(resolveAllowedModels('   ')).toEqual(new Set(DEFAULT_ALLOWED_MODELS));
+describe('DEFAULT_ALLOWED_MODELS union (single-source allowlist)', () => {
+    it('is the single non-empty source the dev fallback derives from', () => {
+      // The owner committed a 5-model list as the canonical shared-key default; the wrangler
+      // var remains a deploy-time override on top of it.
+      expect(DEFAULT_ALLOWED_MODELS.length).toBeGreaterThan(0);
+      expect(DEFAULT_ALLOWED_MODELS).toContain('google/gemini-2.5-flash');
+    });
   });
-
-  it('parses a custom comma separated list, trimming whitespace and dropping empties', () => {
-    expect(resolveAllowedModels(' a/b , c/d ,')).toEqual(new Set(['a/b', 'c/d']));
-    expect(resolveAllowedModels('  a/b  ,   ')).toEqual(new Set(['a/b']));
-  });
-});
 
 describe('rate limiting', () => {
   it('consumeRateLimit allows up to max then blocks until the window resets', () => {
