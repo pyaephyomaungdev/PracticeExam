@@ -133,6 +133,375 @@ interface StreamEvent {
   truncated?: boolean;
 }
 
+/**
+ * One transcript row, memoized. During streaming every flush re-renders the list; the memo +
+ * stable props keep UNCHANGED rows from reconciling at all — the streaming state updates keep
+ * the same entry object identity for messages whose content did not change. The editing draft
+ * is only passed to the row being edited, so other rows never see a changing prop.
+ */
+const MessageEntry: React.FC<{
+  entry: StoredChatMessage;
+  isPending: boolean;
+  isStreaming: boolean;
+  isEditing: boolean;
+  editingDraft: string;
+  onCommitEdit: (messageId: string) => void;
+  onEditStart: (entry: StoredChatMessage) => void;
+  onEditDraft: (draft: string) => void;
+  onEditCancel: () => void;
+  onSaveFlashcard: (content: string) => void;
+  onRegenerate: (assistantMessageId: string) => void;
+  bankId: string;
+  bankTitle: string;
+  onCheckpointCompleted: (messageId: string, result: { correct: number; total: number; missed: string[] }) => void | Promise<void>;
+  onAsk: (rawText?: string, options?: { history?: StoredChatMessage[] }) => Promise<void>;
+}> = React.memo(({
+  entry,
+  isPending,
+  isStreaming,
+  isEditing,
+  editingDraft,
+  bankId,
+  bankTitle,
+  onCommitEdit,
+  onEditStart,
+  onEditDraft,
+  onEditCancel,
+  onSaveFlashcard,
+  onRegenerate,
+  onCheckpointCompleted,
+  onAsk
+}) => {
+        return (
+          <div
+            /**
+             * Back-and-forth layout: the student's own words sit right, the tutor answers on
+             * the left, so a long tutoring session reads as a dialogue instead of one wall of
+             * text. Widths differ because tutor replies carry maths, diagrams and cards.
+             */
+            className={cn(
+              'p-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B]',
+              entry.role === 'user'
+                ? 'ml-auto max-w-[85%] bg-[#FDF2F8] border-[#18181B]'
+                : cn(
+                  'mr-auto max-w-[92%]',
+                  entry.error || (!isPending && entry.role === 'assistant' && !entry.content.trim())
+                    ? 'bg-[#FEF2F2] border-[#B91C1C]'
+                    : 'bg-white border-[#18181B]'
+                )
+            )}
+          >
+            <div className="flex items-start justify-between gap-2 mb-1">
+              <div className="flex items-center gap-2">
+                <div
+                  className={cn(
+                    'font-mono-code text-[10px] font-bold',
+                    entry.role === 'user'
+                      ? 'text-[#BE185D]'
+                      : entry.error || (!isPending && !entry.content.trim())
+                        ? 'text-[#B91C1C]'
+                        : 'text-[#52525B]'
+                  )}
+                >
+                  {entry.role === 'user'
+                    ? STUDENT_SPEAKER
+                    : entry.error || (!isPending && !entry.content.trim())
+                      ? 'ERROR'
+                      : TUTOR_SPEAKER}
+                </div>
+                {entry.role === 'assistant' &&
+                  typeof entry.costUsd === 'number' &&
+                  entry.costUsd > 0 && (
+                    <span
+                      className="font-mono-code text-[10px] text-[#71717A] tabular-nums"
+                      title={
+                        entry.modelUsed
+                          ? `Model: ${entry.modelUsed} · Cost: $${entry.costUsd.toFixed(5)}`
+                          : `Message cost: $${entry.costUsd.toFixed(5)}`
+                      }
+                    >
+                      · ${entry.costUsd < 0.01 ? entry.costUsd.toFixed(4) : entry.costUsd.toFixed(3)}
+                    </span>
+                  )}
+              </div>
+
+              {!isPending && (
+                <div className="flex items-center gap-2">
+                  {entry.content.trim() && (
+                    <CopyButton
+                      text={entry.content}
+                      title={
+                        entry.role === 'assistant' ? 'Copy this answer' : 'Copy your message'
+                      }
+                    />
+                  )}
+                  {entry.content.trim() && entry.role === 'assistant' && !entry.error && (
+                    <button
+                      type="button"
+                      onClick={() => onSaveFlashcard(entry.content)}
+                      title="Save this explanation as a flashcard"
+                      aria-label="Save this explanation as a flashcard"
+                      className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#15803D] cursor-pointer transition-colors"
+                    >
+                      <Bookmark className="w-3 h-3" />
+                    </button>
+                  )}
+                  {/* Editing a question and resending is how you fix a typo, or ask the same
+                      thing with more detail — without starting the conversation over. */}
+                  {entry.role === 'user' && !isStreaming && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onEditStart(entry);
+                      }}
+                      title="Edit and resend this question"
+                      aria-label="Edit and resend this question"
+                      className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                  )}
+                  {entry.role === 'assistant' && !isStreaming && (
+                    <button
+                      type="button"
+                      onClick={() => onRegenerate(entry.id)}
+                      disabled={isStreaming}
+                      title="Ask the tutor to redo this answer"
+                      className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Retry</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {isEditing ? (
+              <div className="space-y-1.5">
+                <textarea
+                  autoFocus
+                  rows={3}
+                  value={editingDraft}
+                  onChange={(e) => onEditDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      onCommitEdit(entry.id);
+                    }
+                    if (e.key === 'Escape') onEditCancel();
+                  }}
+                  aria-label="Edit your question"
+                  className="w-full px-2 py-1.5 bg-white border border-[#18181B] text-xs text-[#18181B] resize-none"
+                />
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onCommitEdit(entry.id)}
+                    disabled={!editingDraft.trim()}
+                    className="px-2 py-1 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 text-white font-mono-code text-[10px] font-bold cursor-pointer"
+                  >
+                    Resend
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onEditCancel}
+                    className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[10px] font-bold text-[#3F3F46] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <span className="font-mono-code text-[10px] text-[#71717A]">
+                    Replies after this point are replaced.
+                  </span>
+                </div>
+              </div>
+            ) : isPending ? (
+              <div className="flex items-center gap-1.5 text-[#52525B] font-mono-code text-[11px]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Thinking…
+              </div>
+            ) : !entry.content.trim() ? (
+              <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs text-[#B91C1C]">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>The tutor returned an empty reply. / အဖြေ မထွက်ပေါ်ခဲ့ပါ။</span>
+                </div>
+                {!isStreaming && (
+                  <button
+                    type="button"
+                    onClick={() => onRegenerate(entry.id)}
+                    className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Retry</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="text-xs sm:text-sm text-[#18181B] space-y-2.5">
+                <ChatMarkdown
+                  text={displayMessageContent(
+                    entry.content,
+                    Boolean(entry.attachments?.length)
+                  )}
+                  renderVisual={(visual) => {
+                    if (visual.kind === 'playground') {
+                      return (
+                        <InteractivePlaygroundCanvas spec={visual.spec} />
+                      );
+                    }
+                    if (visual.kind === 'diagram') {
+                      return <QuestionDiagram spec={visual.spec} />;
+                    }
+                    if (visual.kind === 'hints') {
+                      return <SocraticHintLadderCard hints={visual.hints} />;
+                    }
+                    if (visual.kind === 'eli5') {
+                      return <Eli5IntuitionCard spec={visual.spec} />;
+                    }
+                    if (visual.kind === 'code_runner') {
+                      return <CodeRunnerSandboxCard spec={visual.spec} />;
+                    }
+                    if (visual.kind === 'formulas') {
+                      return (
+                        <FormulaCheatSheetPanel
+                          formulas={visual.formulas}
+                          defaultOpen
+                        />
+                      );
+                    }
+
+                    if (visual.kind === 'checkpoint') {
+                      return (
+                        <ChatCheckpoint
+                          title={visual.title}
+                          questions={visual.questions}
+                          savedResult={entry.checkpointResult}
+                          onComplete={(result) => {
+                            void onCheckpointCompleted(entry.id, result);
+                          }}
+                          onAnswered={(result) => {
+                            // Let the student continue the lesson from the check itself.
+                            if (result.correct < result.total) {
+                              void onAsk(
+                                `I got ${result.correct} of ${result.total} on your check. Please explain the ones I missed: ${result.missed.join('; ')}`
+                              );
+                            }
+                          }}
+                        />
+                      );
+                    }
+                    return (
+                      <ChatFlashcards
+                        cards={visual.cards}
+                        title="Flashcards from this answer"
+                        bankId={bankId}
+                        bankTitle={bankTitle}
+                      />
+                    );
+                  }}
+                />
+
+                {/* Stream interrupted mid-answer: partial text is preserved above, and the student
+                    can either continue from where it broke or retry the whole question. */}
+                {entry.interrupted && !isStreaming && (
+                  <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] space-y-2">
+                    <div className="flex items-start gap-1.5 text-[11px] text-[#B91C1C]">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        Stream interrupted ({entry.errorMessage || 'network error'}). Partial
+                        answer saved — ಪ್ರန်ချက် ပြန်စမည် သို့မဟုတ် ဆက်လက်ဖြေဆိုခိုင်းနိုင်ပါသည်။
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void onAsk(
+                            'Please continue your previous answer from the exact point where it was interrupted.'
+                          )
+                        }
+                        className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        Continue answer <ArrowRight className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRegenerate(entry.id)}
+                        className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <RotateCcw className="w-3 h-3" /> ပြန်ချက် ပြန်စမည် (Retry)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Error bubble when no text arrived before failure */}
+                {entry.error && !isStreaming && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onRegenerate(entry.id)}
+                      className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <RotateCcw className="w-3 h-3" /> ပြန်ချက် ပြန်စမည် (Retry)
+                    </button>
+                  </div>
+                )}
+
+                {/* Truncated reply (finish_reason === 'length') */}
+                {entry.truncated && !isStreaming && (
+                  <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-[#92400E] flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
+                      Reply reached the token limit (ဖြတ်တောက်ခံရသည် — ဆက်လက်မေးနိုင်ပါသည်).
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void onAsk(
+                          'Please continue your explanation and derivation from where it was cut off.'
+                        )
+                      }
+                      className="px-2.5 py-1 bg-[#B45309] hover:bg-[#92400E] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      Continue answer <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Attachments the student sent with this message. Images show a thumbnail so the
+                transcript still makes sense after a reload, when the pixels are long gone. */}
+            {entry.attachments && entry.attachments.length > 0 && (
+              <ul className="flex flex-wrap gap-1.5 mt-1.5" aria-label="Attachments">
+                {entry.attachments.map((attachment) => (
+                  <li
+                    key={attachment.id}
+                    className="flex items-center gap-1.5 px-1 py-0.5 bg-white border border-[#D4D4D8]"
+                  >
+                    {attachment.dataUrl ? (
+                      <img
+                        src={attachment.dataUrl}
+                        alt={attachment.name}
+                        className="w-6 h-6 object-cover border border-[#D4D4D8]"
+                      />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 text-[#52525B]" />
+                    )}
+                    <span className="font-mono-code text-[10px] text-[#3F3F46] max-w-[140px] truncate">
+                      {attachment.name}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+  );
+});
+
+
 export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   item,
   bankId,
@@ -947,7 +1316,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
    * Persists a completed checkpoint result into both the chat message and the bank's Dexie
    * question mastery stats so `summarizeMastery` and the tutor's weak-topic awareness stay real.
    */
-  const handleCheckpointCompleted = useCallback(
+    /** Edit start/cancel are tiny state flips — kept stable so MessageEntry rows don't re-render. */
+  const startEdit = useCallback((entry: StoredChatMessage) => {
+    setEditingMessageId(entry.id);
+    // Edit the student's own words, not the attachment markers.
+    setEditingDraft(
+      displayMessageContent(entry.content, Boolean(entry.attachments?.length))
+    );
+  }, []);
+  const cancelEdit = useCallback(() => setEditingMessageId(null), []);
+
+const handleCheckpointCompleted = useCallback(
     async (
       messageId: string,
       result: { correct: number; total: number; missed: string[] }
@@ -1505,347 +1884,30 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             </div>
           )}
 
-          {messages.map((entry) => {
+          {messages.map((entry, idx) => {
+            const isLast = idx === messages.length - 1;
             const isPending =
-              isStreaming &&
-              entry.role === 'assistant' &&
-              messages[messages.length - 1]?.id === entry.id &&
-              !entry.content;
-
+              isStreaming && isLast && entry.role === 'assistant' && !entry.content;
+            const isEditing = editingMessageId === entry.id;
             return (
-              <div
+              <MessageEntry
                 key={entry.id}
-                /**
-                 * Back-and-forth layout: the student's own words sit right, the tutor answers on
-                 * the left, so a long tutoring session reads as a dialogue instead of one wall of
-                 * text. Widths differ because tutor replies carry maths, diagrams and cards.
-                 */
-                className={cn(
-                  'p-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B]',
-                  entry.role === 'user'
-                    ? 'ml-auto max-w-[85%] bg-[#FDF2F8] border-[#18181B]'
-                    : cn(
-                      'mr-auto max-w-[92%]',
-                      entry.error || (!isPending && entry.role === 'assistant' && !entry.content.trim())
-                        ? 'bg-[#FEF2F2] border-[#B91C1C]'
-                        : 'bg-white border-[#18181B]'
-                    )
-                )}
-              >
-                <div className="flex items-start justify-between gap-2 mb-1">
-                  <div className="flex items-center gap-2">
-                    <div
-                      className={cn(
-                        'font-mono-code text-[10px] font-bold',
-                        entry.role === 'user'
-                          ? 'text-[#BE185D]'
-                          : entry.error || (!isPending && !entry.content.trim())
-                            ? 'text-[#B91C1C]'
-                            : 'text-[#52525B]'
-                      )}
-                    >
-                      {entry.role === 'user'
-                        ? STUDENT_SPEAKER
-                        : entry.error || (!isPending && !entry.content.trim())
-                          ? 'ERROR'
-                          : TUTOR_SPEAKER}
-                    </div>
-                    {entry.role === 'assistant' &&
-                      typeof entry.costUsd === 'number' &&
-                      entry.costUsd > 0 && (
-                        <span
-                          className="font-mono-code text-[10px] text-[#71717A] tabular-nums"
-                          title={
-                            entry.modelUsed
-                              ? `Model: ${entry.modelUsed} · Cost: $${entry.costUsd.toFixed(5)}`
-                              : `Message cost: $${entry.costUsd.toFixed(5)}`
-                          }
-                        >
-                          · ${entry.costUsd < 0.01 ? entry.costUsd.toFixed(4) : entry.costUsd.toFixed(3)}
-                        </span>
-                      )}
-                  </div>
-
-                  {!isPending && (
-                    <div className="flex items-center gap-2">
-                      {entry.content.trim() && (
-                        <CopyButton
-                          text={entry.content}
-                          title={
-                            entry.role === 'assistant' ? 'Copy this answer' : 'Copy your message'
-                          }
-                        />
-                      )}
-                      {entry.content.trim() && entry.role === 'assistant' && !entry.error && (
-                        <button
-                          type="button"
-                          onClick={() => void saveMessageAsFlashcard(entry.content)}
-                          title="Save this explanation as a flashcard"
-                          aria-label="Save this explanation as a flashcard"
-                          className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#15803D] cursor-pointer transition-colors"
-                        >
-                          <Bookmark className="w-3 h-3" />
-                        </button>
-                      )}
-                      {/* Editing a question and resending is how you fix a typo, or ask the same
-                          thing with more detail — without starting the conversation over. */}
-                      {entry.role === 'user' && !isStreaming && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingMessageId(entry.id);
-                            // Edit the student's own words, not the attachment markers.
-                            setEditingDraft(
-                              displayMessageContent(
-                                entry.content,
-                                Boolean(entry.attachments?.length)
-                              )
-                            );
-                          }}
-                          title="Edit and resend this question"
-                          aria-label="Edit and resend this question"
-                          className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
-                        >
-                          <Pencil className="w-3 h-3" />
-                        </button>
-                      )}
-                      {entry.role === 'assistant' && !isStreaming && (
-                        <button
-                          type="button"
-                          onClick={() => regenerate(entry.id)}
-                          disabled={isStreaming}
-                          title="Ask the tutor to redo this answer"
-                          className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>Retry</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {editingMessageId === entry.id ? (
-                  <div className="space-y-1.5">
-                    <textarea
-                      autoFocus
-                      rows={3}
-                      value={editingDraft}
-                      onChange={(e) => setEditingDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          submitEdit(entry.id);
-                        }
-                        if (e.key === 'Escape') setEditingMessageId(null);
-                      }}
-                      aria-label="Edit your question"
-                      className="w-full px-2 py-1.5 bg-white border border-[#18181B] text-xs text-[#18181B] resize-none"
-                    />
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => submitEdit(entry.id)}
-                        disabled={!editingDraft.trim()}
-                        className="px-2 py-1 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 text-white font-mono-code text-[10px] font-bold cursor-pointer"
-                      >
-                        Resend
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingMessageId(null)}
-                        className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[10px] font-bold text-[#3F3F46] cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <span className="font-mono-code text-[10px] text-[#71717A]">
-                        Replies after this point are replaced.
-                      </span>
-                    </div>
-                  </div>
-                ) : isPending ? (
-                  <div className="flex items-center gap-1.5 text-[#52525B] font-mono-code text-[11px]">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Thinking…
-                  </div>
-                ) : !entry.content.trim() ? (
-                  <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs text-[#B91C1C]">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>The tutor returned an empty reply. / အဖြေ မထွက်ပေါ်ခဲ့ပါ။</span>
-                    </div>
-                    {!isStreaming && (
-                      <button
-                        type="button"
-                        onClick={() => regenerate(entry.id)}
-                        className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>Retry</span>
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="text-xs sm:text-sm text-[#18181B] space-y-2.5">
-                    <ChatMarkdown
-                      text={displayMessageContent(
-                        entry.content,
-                        Boolean(entry.attachments?.length)
-                      )}
-                      renderVisual={(visual) => {
-                        if (visual.kind === 'playground') {
-                          return (
-                            <InteractivePlaygroundCanvas spec={visual.spec} />
-                          );
-                        }
-                        if (visual.kind === 'diagram') {
-                          return <QuestionDiagram spec={visual.spec} />;
-                        }
-                        if (visual.kind === 'hints') {
-                          return <SocraticHintLadderCard hints={visual.hints} />;
-                        }
-                        if (visual.kind === 'eli5') {
-                          return <Eli5IntuitionCard spec={visual.spec} />;
-                        }
-                        if (visual.kind === 'code_runner') {
-                          return <CodeRunnerSandboxCard spec={visual.spec} />;
-                        }
-                        if (visual.kind === 'formulas') {
-                          return (
-                            <FormulaCheatSheetPanel
-                              formulas={visual.formulas}
-                              defaultOpen
-                            />
-                          );
-                        }
-
-                        if (visual.kind === 'checkpoint') {
-                          return (
-                            <ChatCheckpoint
-                              title={visual.title}
-                              questions={visual.questions}
-                              savedResult={entry.checkpointResult}
-                              onComplete={(result) => {
-                                void handleCheckpointCompleted(entry.id, result);
-                              }}
-                              onAnswered={(result) => {
-                                // Let the student continue the lesson from the check itself.
-                                if (result.correct < result.total) {
-                                  void handleSend(
-                                    `I got ${result.correct} of ${result.total} on your check. Please explain the ones I missed: ${result.missed.join('; ')}`
-                                  );
-                                }
-                              }}
-                            />
-                          );
-                        }
-                        return (
-                          <ChatFlashcards
-                            cards={visual.cards}
-                            title="Flashcards from this answer"
-                            bankId={bankId}
-                            bankTitle={bankTitle}
-                          />
-                        );
-                      }}
-                    />
-
-                    {/* Stream interrupted mid-answer: partial text is preserved above, and the student
-                        can either continue from where it broke or retry the whole question. */}
-                    {entry.interrupted && !isStreaming && (
-                      <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] space-y-2">
-                        <div className="flex items-start gap-1.5 text-[11px] text-[#B91C1C]">
-                          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                          <span>
-                            Stream interrupted ({entry.errorMessage || 'network error'}). Partial
-                            answer saved — ಪ್ರန်ချက် ပြန်စမည် သို့မဟုတ် ဆက်လက်ဖြေဆိုခိုင်းနိုင်ပါသည်။
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleSend(
-                                'Please continue your previous answer from the exact point where it was interrupted.'
-                              )
-                            }
-                            className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
-                          >
-                            Continue answer <ArrowRight className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => regenerate(entry.id)}
-                            className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <RotateCcw className="w-3 h-3" /> ပြန်ချက် ပြန်စမည် (Retry)
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Error bubble when no text arrived before failure */}
-                    {entry.error && !isStreaming && (
-                      <div className="pt-1">
-                        <button
-                          type="button"
-                          onClick={() => regenerate(entry.id)}
-                          className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <RotateCcw className="w-3 h-3" /> ပြန်ချက် ပြန်စမည် (Retry)
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Truncated reply (finish_reason === 'length') */}
-                    {entry.truncated && !isStreaming && (
-                      <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] text-[#92400E] flex items-center gap-1.5">
-                          <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
-                          Reply reached the token limit (ဖြတ်တောက်ခံရသည် — ဆက်လက်မေးနိုင်ပါသည်).
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleSend(
-                              'Please continue your explanation and derivation from where it was cut off.'
-                            )
-                          }
-                          className="px-2.5 py-1 bg-[#B45309] hover:bg-[#92400E] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
-                        >
-                          Continue answer <ArrowRight className="w-3 h-3" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Attachments the student sent with this message. Images show a thumbnail so the
-                    transcript still makes sense after a reload, when the pixels are long gone. */}
-                {entry.attachments && entry.attachments.length > 0 && (
-                  <ul className="flex flex-wrap gap-1.5 mt-1.5" aria-label="Attachments">
-                    {entry.attachments.map((attachment) => (
-                      <li
-                        key={attachment.id}
-                        className="flex items-center gap-1.5 px-1 py-0.5 bg-white border border-[#D4D4D8]"
-                      >
-                        {attachment.dataUrl ? (
-                          <img
-                            src={attachment.dataUrl}
-                            alt={attachment.name}
-                            className="w-6 h-6 object-cover border border-[#D4D4D8]"
-                          />
-                        ) : (
-                          <FileText className="w-3.5 h-3.5 text-[#52525B]" />
-                        )}
-                        <span className="font-mono-code text-[10px] text-[#3F3F46] max-w-[140px] truncate">
-                          {attachment.name}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+                entry={entry}
+                isPending={isPending}
+                isStreaming={isStreaming}
+                isEditing={isEditing}
+                editingDraft={isEditing ? editingDraft : ''}
+                onCommitEdit={submitEdit}
+                onEditStart={startEdit}
+                onEditDraft={setEditingDraft}
+                onEditCancel={cancelEdit}
+                bankId={bankId}
+                bankTitle={bankTitle}
+                onSaveFlashcard={saveMessageAsFlashcard}
+                onRegenerate={regenerate}
+                onCheckpointCompleted={handleCheckpointCompleted}
+                onAsk={handleSend}
+              />
             );
           })}
 
