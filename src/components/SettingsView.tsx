@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   db,
+  getOpenRouterKeyStatus,
   getOrCreateSettings,
   type AppSettings,
   type OutputLanguage
@@ -34,6 +35,12 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   );
   const [newApiKeyInput, setNewApiKeyInput] = useState('');
   const [saved, setSaved] = useState(false);
+  /**
+   * Whether the stored key is actually decryptable on this device. The non-extractable master
+   * CryptoKey can be lost while the settings record survives, leaving a saved key that no AI
+   * feature can use — surface that instead of the misleading "Stored Key: sk-or-v1-…" preview.
+   */
+  const [keyStatus, setKeyStatus] = useState<'none' | 'ok' | 'unreadable'>('none');
   const [isPersisted, setIsPersisted] = useState<boolean | null>(null);
   const [isRequestingPersistence, setIsRequestingPersistence] = useState(false);
   const [persistenceFeedback, setPersistenceFeedback] = useState<{
@@ -49,6 +56,12 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   useEffect(() => {
     getOrCreateSettings().then(setSettings);
+    // Key decryptability, re-derived whenever the settings object is replaced (initial load,
+    // save, clear) so the unreadable-key warning never outlives a re-entered key.
+    let cancelled = false;
+    getOpenRouterKeyStatus().then((res) => {
+      if (!cancelled) setKeyStatus(res.status);
+    });
     if (typeof navigator !== 'undefined' && navigator.storage) {
       if (navigator.storage.persisted) {
         navigator.storage.persisted().then(setIsPersisted).catch(() => { });
@@ -64,7 +77,12 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         }).catch(() => { });
       }
     }
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+    // Re-run on settings identity change even though the body reads the DB directly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings]);
 
   const handleRequestPersistence = async () => {
     if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
@@ -212,27 +230,38 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             </div>
 
             {settings.encryptedOpenRouterKey && (
-              <div className="p-3.5 bg-white border border-[#18181B] flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ShieldCheck className="w-4 h-4 text-[#15803D] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="font-mono-code text-xs font-bold text-[#18181B] truncate">
-                      Stored Key: {settings.encryptedOpenRouterKey.maskedPreview}
-                    </div>
-                    <div className="font-mono-code text-[10px] text-[#52525B]">
-                      Encrypted in IndexedDB
+              <>
+                <div className="p-3.5 bg-white border border-[#18181B] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ShieldCheck className="w-4 h-4 text-[#15803D] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-mono-code text-xs font-bold text-[#18181B] truncate">
+                        Stored Key: {settings.encryptedOpenRouterKey.maskedPreview}
+                      </div>
+                      <div className="font-mono-code text-[10px] text-[#52525B]">
+                        Encrypted in IndexedDB
+                      </div>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleClearKey}
+                    className="px-2.5 py-1 bg-[#FEF2F2] border border-[#B91C1C] text-[#B91C1C] font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Remove
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleClearKey}
-                  className="px-2.5 py-1 bg-[#FEF2F2] border border-[#B91C1C] text-[#B91C1C] font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Remove
-                </button>
-              </div>
+                {keyStatus === 'unreadable' && (
+                  <div className="p-3 bg-[#FFFBEB] border border-[#B45309] text-[#B45309] text-xs font-bold leading-relaxed flex items-start gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>
+                      This saved key could not be decrypted on this device — re-enter it below to
+                      restore AI features.
+                    </span>
+                  </div>
+                )}
+              </>
             )}
 
             <input
