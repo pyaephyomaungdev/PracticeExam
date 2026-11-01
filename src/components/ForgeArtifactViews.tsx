@@ -10,6 +10,7 @@ import type {
 } from '../../worker/tools/studyForge';
 import { MathText } from './MathText';
 import { ChatMarkdown } from './ChatMarkdown';
+import { ScrollArea } from '@/components/ui/scroll-area';
 
 /**
  * Renders a Study Forge artefact.
@@ -23,9 +24,9 @@ import { ChatMarkdown } from './ChatMarkdown';
 /* -------------------------------------------------------------------------- */
 
 export const SlideDeckView: React.FC<{ artifact: SlideDeckArtifact }> = ({ artifact }) => (
-  <div className="space-y-2">
+  <div className="space-y-3">
     {artifact.slides.map((slide, idx) => (
-      <div key={idx} className="border border-[#18181B] bg-white">
+      <div key={idx} className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
         <div className="px-3 py-2 bg-[#E4E4E7] border-b border-[#18181B] flex items-center justify-between gap-2">
           <span className="font-mono-code text-[10px] font-bold text-[#52525B]">
             SLIDE {idx + 1}
@@ -37,7 +38,7 @@ export const SlideDeckView: React.FC<{ artifact: SlideDeckArtifact }> = ({ artif
         <div className="px-3 py-2.5 space-y-1.5">
           <ul className="space-y-1 pl-4 list-disc marker:text-[#BE185D]">
             {slide.bullets.map((b, i) => (
-              <li key={i} className="text-[13px] text-[#18181B] leading-relaxed">
+              <li key={i} className="text-xs text-[#18181B] leading-relaxed">
                 <ChatMarkdown text={b} compact />
               </li>
             ))}
@@ -70,20 +71,20 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
 
   if (layout.nodes.length === 0) {
     return (
-      <div className="border border-[#18181B] bg-white p-6 text-sm text-[#52525B]">
+      <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white p-6 text-sm text-[#52525B]">
         This mind map has no nodes.
       </div>
     );
   }
 
   return (
-    <div className="border border-[#18181B] bg-white">
+    <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
       <div className="px-3 py-2 border-b border-[#D4D4D8] bg-[#F4F4F6] font-mono-code text-[10px] text-[#52525B] flex flex-wrap items-center gap-x-3 gap-y-1">
         <span>{layout.nodes.length} nodes</span>
         <span aria-hidden="true">·</span>
         <span>scroll to explore</span>
       </div>
-      <div className="overflow-auto max-h-[min(70vh,640px)] bg-[#FCFCFD] p-2">
+      <ScrollArea className="max-h-[min(70vh,640px)] bg-[#FCFCFD]" viewportClassName="max-h-[min(70vh,640px)] p-2">
         <svg
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           /*
@@ -150,7 +151,7 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
             );
           })}
         </svg>
-      </div>
+      </ScrollArea>
     </div>
   );
 };
@@ -172,10 +173,10 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
  * code, links, nesting and math consistently across the whole app.
  */
 export const ReportView: React.FC<{ artifact: ReportArtifact }> = ({ artifact }) => (
-  <div className="border border-[#18181B] bg-white p-4 sm:p-5">
+  <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white p-4 sm:p-5">
     <ChatMarkdown
       text={artifact.markdown}
-      className="text-[13px] text-[#18181B] [&_h1]:border-b [&_h1]:border-[#D4D4D8] [&_h1]:pb-1"
+      className="text-sm text-[#18181B] [&_h1]:border-b [&_h1]:border-[#D4D4D8] [&_h1]:pb-1"
     />
   </div>
 );
@@ -185,16 +186,16 @@ export const ReportView: React.FC<{ artifact: ReportArtifact }> = ({ artifact })
 /* -------------------------------------------------------------------------- */
 
 export const FlashcardsView: React.FC<{ artifact: FlashcardArtifact }> = ({ artifact }) => (
-  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
     {artifact.cards.map((card, i) => (
-      <div key={i} className="border border-[#18181B] bg-white flex flex-col">
+      <div key={i} className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white flex flex-col">
         <div className="px-3 py-2 border-b border-[#D4D4D8] bg-[#F4F4F6] space-y-1">
           {card.topic && (
-            <span className="font-mono-code text-[9px] font-bold text-[#BE185D] uppercase">
+            <span className="font-mono-code text-[10px] font-bold text-[#BE185D] uppercase">
               {card.topic}
             </span>
           )}
-          <div className="text-[13px] font-semibold text-[#18181B] leading-snug">
+          <div className="text-xs font-semibold text-[#18181B] leading-snug">
             <ChatMarkdown text={card.front} compact />
           </div>
         </div>
@@ -215,9 +216,9 @@ export const FlashcardsView: React.FC<{ artifact: FlashcardArtifact }> = ({ arti
 export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ artifact }) => (
   <div className="space-y-3">
     {artifact.stats.length > 0 && (
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         {artifact.stats.map((stat, i) => (
-          <div key={i} className="border border-[#BE185D] bg-[#FDF2F8] p-3 space-y-1">
+          <div key={i} className="border-2 border-[#BE185D] shadow-[3px_3px_0px_#BE185D] bg-[#FDF2F8] p-3 space-y-1">
             <div className="font-mono-code text-[10px] font-bold text-[#9D174D] uppercase leading-tight">
               {stat.label}
             </div>
@@ -235,9 +236,9 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
     )}
 
     {artifact.sections.length > 0 && (
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {artifact.sections.map((sec, i) => (
-          <div key={i} className="border border-[#18181B] bg-white p-3 space-y-1">
+          <div key={i} className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white p-3 space-y-1">
             <div className="font-serif-exam text-sm font-bold text-[#18181B]">
               <ChatMarkdown text={sec.heading} compact />
             </div>

@@ -28,46 +28,37 @@ import { PrivacyView } from './components/PrivacyView';
 import { TermsView } from './components/TermsView';
 import { LandingView } from './components/LandingView';
 import { MarketingLayout } from './components/MarketingLayout';
-import { Logo } from './components/Logo';
+import {
+  Button,
+  Logo,
+  LogoLoader,
+  MIN_LOGO_LOAD_MS,
+  useMinLoadingDuration,
+  useNativeDialogLightDismiss
+} from './components/ui';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 // Route-level splitting: the compiler studio and both exam screens are the heaviest views and are
 // only reachable after a deliberate click, so they load on demand instead of blocking first paint.
-const GeneratorStudioView = lazy(() =>
-  import('./components/GeneratorStudioView').then((m) => ({ default: m.GeneratorStudioView }))
-);
-const ExamSessionView = lazy(() =>
-  import('./components/ExamSessionView').then((m) => ({ default: m.ExamSessionView }))
-);
-const ExamReviewView = lazy(() =>
-  import('./components/ExamReviewView').then((m) => ({ default: m.ExamReviewView }))
-);
+const loadGeneratorStudioView = () =>
+  import('./components/GeneratorStudioView').then((m) => ({ default: m.GeneratorStudioView }));
+const loadExamSessionView = () =>
+  import('./components/ExamSessionView').then((m) => ({ default: m.ExamSessionView }));
+const loadExamReviewView = () =>
+  import('./components/ExamReviewView').then((m) => ({ default: m.ExamReviewView }));
+
+const GeneratorStudioView = lazy(loadGeneratorStudioView);
+const ExamSessionView = lazy(loadExamSessionView);
+const ExamReviewView = lazy(loadExamReviewView);
 
 /**
  * Centred, full-viewport loading state for lazily-loaded routes.
  *
- * It fills the space rather than sitting in the top-left, so the student sees an intentional
- * "the page is coming" state instead of a stray label. Deliberately quiet: no spinner theatre,
- * just a centred line on the booklet-paper ground with the accent rule.
+ * Uses the animated falling-blocks LogoLoader on the booklet-paper ground.
  */
 function RouteFallback() {
-  return (
-    <div
-      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-[#F4F4F6]"
-      role="status"
-      aria-live="polite"
-    >
-      <span className="font-mono-code text-xs font-bold uppercase tracking-[0.2em] text-[#18181B]">
-        Loading
-      </span>
-      <span
-        className="block w-24 h-0.5 bg-[#BE185D] animate-pulse"
-        aria-hidden="true"
-      />
-      <span className="sr-only">Loading page…</span>
-    </div>
-  );
+  return <LogoLoader label="Loading" fullscreen />;
 }
 
 /** Where the bank list lives. The marketing site owns `/`; everything the user operates lives outside it. */
@@ -86,15 +77,20 @@ function MarketingPage({ children }: { children: React.ReactNode }) {
 
 function HomeRoute() {
   const navigate = useNavigate();
-  const [banks, setBanks] = useState<QuestionBankRecord[]>([]);
+  const [banks, setBanks] = useState<QuestionBankRecord[] | undefined>(undefined);
+  const showLoading = useMinLoadingDuration(banks === undefined, MIN_LOGO_LOAD_MS, 'home');
 
   const loadBanks = async () => {
     setBanks(await db.questionBanks.orderBy('updatedAt').reverse().toArray());
   };
 
   useEffect(() => {
-    loadBanks();
+    void loadBanks();
   }, []);
+
+  if (showLoading || banks === undefined) {
+    return <LogoLoader label="Loading question banks" />;
+  }
 
   return (
     <HomeView
@@ -113,8 +109,31 @@ function HomeRoute() {
 
 function CreateBankRoute() {
   const navigate = useNavigate();
+  const [StudioComponent, setStudioComponent] = useState<
+    React.ComponentType<React.ComponentProps<typeof GeneratorStudioView>> | null
+  >(null);
+  const showLoading = useMinLoadingDuration(
+    StudioComponent === null,
+    MIN_LOGO_LOAD_MS,
+    'create'
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    loadGeneratorStudioView().then((m) => {
+      if (!cancelled) setStudioComponent(() => m.default);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (showLoading || !StudioComponent) {
+    return <LogoLoader label="Loading question bank studio" />;
+  }
+
   return (
-    <GeneratorStudioView
+    <StudioComponent
       onCancel={() => navigate(APP_HOME)}
       onBankCreated={(id) => navigate(`/banks/${id}`)}
     />
@@ -127,8 +146,14 @@ function BankDetailRoute() {
   const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(
     undefined
   );
+  const showLoading = useMinLoadingDuration(
+    bank === undefined,
+    MIN_LOGO_LOAD_MS,
+    bankId
+  );
 
   useEffect(() => {
+    setBank(undefined);
     if (!bankId) {
       setBank(null);
       return;
@@ -136,7 +161,9 @@ function BankDetailRoute() {
     db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
   }, [bankId]);
 
-  if (bank === undefined) return null;
+  if (showLoading || bank === undefined) {
+    return <LogoLoader label="Loading question bank" />;
+  }
   if (bank === null) return <Navigate to={APP_HOME} replace />;
 
   return (
@@ -157,11 +184,20 @@ function StudyModeRoute() {
   const { bankId } = useParams<{ bankId: string }>();
   const navigate = useNavigate();
   const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(undefined);
-  const [questions, setQuestions] = useState<QuestionRecord[]>([]);
+  const [questions, setQuestions] = useState<QuestionRecord[] | undefined>(undefined);
+  const isDataLoading = bank === undefined || questions === undefined;
+  const showLoading = useMinLoadingDuration(
+    isDataLoading,
+    MIN_LOGO_LOAD_MS,
+    bankId
+  );
 
   useEffect(() => {
+    setBank(undefined);
+    setQuestions(undefined);
     if (!bankId) {
       setBank(null);
+      setQuestions([]);
       return;
     }
     db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
@@ -172,7 +208,9 @@ function StudyModeRoute() {
       .then(setQuestions);
   }, [bankId]);
 
-  if (bank === undefined) return null;
+  if (showLoading || bank === undefined || questions === undefined) {
+    return <LogoLoader label="Opening study workspace" fullscreen />;
+  }
   if (bank === null) return <Navigate to={APP_HOME} replace />;
 
   return (
@@ -190,20 +228,43 @@ function ExpandBankRoute() {
   const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(
     undefined
   );
+  const [StudioComponent, setStudioComponent] = useState<
+    React.ComponentType<React.ComponentProps<typeof GeneratorStudioView>> | null
+  >(null);
+  const isDataLoading = bank === undefined || StudioComponent === null;
+  const showLoading = useMinLoadingDuration(
+    isDataLoading,
+    MIN_LOGO_LOAD_MS,
+    bankId
+  );
 
   useEffect(() => {
+    let cancelled = false;
+    setBank(undefined);
+    loadGeneratorStudioView().then((m) => {
+      if (!cancelled) setStudioComponent(() => m.default);
+    });
     if (!bankId) {
       setBank(null);
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
-    db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
+    db.questionBanks.get(bankId).then((record) => {
+      if (!cancelled) setBank(record ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [bankId]);
 
-  if (bank === undefined) return null;
+  if (showLoading || bank === undefined || !StudioComponent) {
+    return <LogoLoader label="Loading question bank" />;
+  }
   if (bank === null) return <Navigate to={APP_HOME} replace />;
 
   return (
-    <GeneratorStudioView
+    <StudioComponent
       appendToBank={bank}
       onCancel={() => navigate(`/banks/${bank.id}`)}
       onBankCreated={(id) => navigate(`/banks/${id}`)}
@@ -217,8 +278,14 @@ function ExamSetupRoute() {
   const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(
     undefined
   );
+  const showLoading = useMinLoadingDuration(
+    bank === undefined,
+    MIN_LOGO_LOAD_MS,
+    bankId
+  );
 
   useEffect(() => {
+    setBank(undefined);
     if (!bankId) {
       setBank(null);
       return;
@@ -226,7 +293,9 @@ function ExamSetupRoute() {
     db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
   }, [bankId]);
 
-  if (bank === undefined) return null;
+  if (showLoading || bank === undefined) {
+    return <LogoLoader label="Preparing exam setup" />;
+  }
   if (bank === null) return <Navigate to={APP_HOME} replace />;
 
   return (
@@ -244,20 +313,61 @@ function ExamSessionRoute() {
   const [session, setSession] = useState<ExamSessionRecord | null | undefined>(
     undefined
   );
+  const [SessionComponent, setSessionComponent] = useState<
+    React.ComponentType<React.ComponentProps<typeof ExamSessionView>> | null
+  >(null);
+  const isDataLoading = session === undefined || SessionComponent === null;
+  const showLoading = useMinLoadingDuration(
+    isDataLoading,
+    MIN_LOGO_LOAD_MS,
+    sessionId
+  );
+  const timerNormalizedRef = useRef<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    setSession(undefined);
+    loadExamSessionView().then((m) => {
+      if (!cancelled) setSessionComponent(() => m.default);
+    });
     if (!sessionId) {
       setSession(null);
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
-    db.examSessions.get(sessionId).then((record) => setSession(record ?? null));
+    db.examSessions.get(sessionId).then((record) => {
+      if (!cancelled) setSession(record ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [sessionId]);
 
-  if (session === undefined) return null;
+  // Ensure a freshly created timed exam starts its wall-clock timer after the loading screen finishes
+  useEffect(() => {
+    if (
+      !showLoading &&
+      session &&
+      session.elapsedSec === 0 &&
+      timerNormalizedRef.current !== session.id &&
+      Date.now() - session.startedAt < MIN_LOGO_LOAD_MS + 5000
+    ) {
+      timerNormalizedRef.current = session.id;
+      const now = Date.now();
+      const updated = { ...session, startedAt: now };
+      setSession(updated);
+      void db.examSessions.update(session.id, { startedAt: now });
+    }
+  }, [showLoading, session]);
+
+  if (showLoading || session === undefined || !SessionComponent) {
+    return <LogoLoader label="Loading exam session" fullscreen />;
+  }
   if (session === null) return <Navigate to={APP_HOME} replace />;
 
   return (
-    <ExamSessionView
+    <SessionComponent
       session={session}
       onSessionCompleted={(completed) =>
         navigate(`/exams/${completed.id}/review`)
@@ -273,16 +383,39 @@ function ExamReviewRoute() {
   const [session, setSession] = useState<ExamSessionRecord | null | undefined>(
     undefined
   );
+  const [ReviewComponent, setReviewComponent] = useState<
+    React.ComponentType<React.ComponentProps<typeof ExamReviewView>> | null
+  >(null);
+  const isDataLoading = session === undefined || ReviewComponent === null;
+  const showLoading = useMinLoadingDuration(
+    isDataLoading,
+    MIN_LOGO_LOAD_MS,
+    sessionId
+  );
 
   useEffect(() => {
+    let cancelled = false;
+    setSession(undefined);
+    loadExamReviewView().then((m) => {
+      if (!cancelled) setReviewComponent(() => m.default);
+    });
     if (!sessionId) {
       setSession(null);
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
-    db.examSessions.get(sessionId).then((record) => setSession(record ?? null));
+    db.examSessions.get(sessionId).then((record) => {
+      if (!cancelled) setSession(record ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [sessionId]);
 
-  if (session === undefined) return null;
+  if (showLoading || session === undefined || !ReviewComponent) {
+    return <LogoLoader label="Loading exam results" />;
+  }
   if (session === null) return <Navigate to={APP_HOME} replace />;
 
   const handleRetake = async (strategy: SelectionStrategy) => {
@@ -308,7 +441,7 @@ function ExamReviewRoute() {
   };
 
   return (
-    <ExamReviewView
+    <ReviewComponent
       session={session}
       onRetakeRandomized={handleRetake}
       onBackToDashboard={() => navigate(`/banks/${session.bankId}`)}
@@ -351,7 +484,26 @@ export function App() {
   const navigate = useNavigate();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const examScrollContainerRef = useRef<HTMLDivElement>(null);
+  const lastLogoClickAtRef = useRef<number>(0);
+  const landingDialogRef = useRef<HTMLDialogElement>(null);
   const [scrolledPastBack, setScrolledPastBack] = useState(false);
+
+  useNativeDialogLightDismiss(landingDialogRef);
+
+  const handleAppLogoClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    const now = Date.now();
+    const elapsed = now - lastLogoClickAtRef.current;
+    if (lastLogoClickAtRef.current > 0 && elapsed <= 2000) {
+      e.preventDefault();
+      lastLogoClickAtRef.current = 0;
+      const dialog = landingDialogRef.current;
+      if (dialog && !dialog.open) {
+        dialog.showModal();
+      }
+      return;
+    }
+    lastLogoClickAtRef.current = now;
+  };
 
   useEffect(() => {
     if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
@@ -595,6 +747,8 @@ export function App() {
             >
               <Link
                 to={APP_HOME}
+                onClick={handleAppLogoClick}
+                title="Click twice within 2 seconds to return to the Landing Page"
                 className="font-serif-exam text-lg font-bold cursor-pointer inline-flex items-center gap-2.5 sm:gap-3 text-white"
               >
                 <Logo />
@@ -683,6 +837,60 @@ export function App() {
           </Routes>
         </main>
       </ScrollArea>
+
+      {/* Native modal <dialog> for returning to the Landing Page on double-click (within 2s) */}
+      <dialog
+        ref={landingDialogRef}
+        id="return-to-landing-dialog"
+        closedby="any"
+        aria-labelledby="return-to-landing-title"
+        className="m-auto w-[calc(100%-2rem)] max-w-md p-0 bg-white border-2 border-[#18181B] text-[#18181B] shadow-[4px_4px_0px_#18181B]"
+      >
+        <div className="px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Logo size={22} />
+            <h2
+              id="return-to-landing-title"
+              className="font-serif-exam text-base sm:text-lg font-bold"
+            >
+              Return to the Landing Page?
+            </h2>
+          </div>
+        </div>
+
+        <div className="p-5 space-y-2.5 text-sm text-[#18181B] leading-relaxed">
+          <p>
+            Would you like to leave the app workspace and go back to the public{' '}
+            <strong>Landing Page</strong>?
+          </p>
+          <p className="text-xs text-[#52525B]">
+            Your question banks, exam sessions, and progress remain safely saved in this browser.
+          </p>
+        </div>
+
+        <form
+          method="dialog"
+          className="px-5 py-3.5 bg-[#E4E4E7] border-t border-[#D4D4D8] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5"
+        >
+          <Button
+            type="submit"
+            value="cancel"
+            variant="secondary"
+            autoFocus
+            className="hover:bg-[#F4F4F6]"
+          >
+            Stay in app
+          </Button>
+          <Button
+            type="submit"
+            value="confirm"
+            variant="primary"
+            onClick={() => navigate('/')}
+          >
+            Go to Landing Page
+          </Button>
+        </form>
+      </dialog>
     </div>
   );
 }

@@ -148,6 +148,7 @@ export interface RoomSummary {
   code: string;
   hostName: string;
   memberCount: number;
+  members: RoomMember[];
   hasPassword: boolean;
   bankTitle: string | null;
   questionCount: number;
@@ -160,6 +161,11 @@ export function toRoomSummary(room: StudyRoomRecord): RoomSummary {
     code: room.code,
     hostName: room.hostName,
     memberCount: room.members.length,
+    members: room.members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      joinedAt: m.joinedAt
+    })),
     hasPassword: Boolean(room.password),
     bankTitle: room.bank?.title ?? null,
     questionCount: room.bank?.questionCount ?? 0,
@@ -182,15 +188,32 @@ export interface RoomStore {
   delete(code: string): Promise<void>;
 }
 
+interface EdgeCacheLike {
+  match(request: string): Promise<Response | undefined>;
+  put(request: string, response: Response): Promise<void>;
+  delete(request: string): Promise<boolean>;
+}
+
 /** Best-effort in-memory store. Per-isolate only — used for dev and as a degraded fallback. */
 export class MemoryRoomStore implements RoomStore {
-  private rooms = new Map<string, StudyRoomRecord>();
+  private rooms: Map<string, StudyRoomRecord>;
+
+  constructor(backingMap?: Map<string, StudyRoomRecord>) {
+    this.rooms = backingMap ?? new Map<string, StudyRoomRecord>();
+  }
 
   async get(code: string): Promise<StudyRoomRecord | null> {
-    const room = this.rooms.get(code);
+    let room = this.rooms.get(code) ?? null;
+    if (!room) {
+      room = await this.readFromEdgeCache(code);
+      if (room) {
+        this.rooms.set(code, room);
+      }
+    }
     if (!room) return null;
     if (isRoomExpired(room)) {
       this.rooms.delete(code);
+      await this.deleteFromEdgeCache(code);
       return null;
     }
     return room;
@@ -205,9 +228,77 @@ export class MemoryRoomStore implements RoomStore {
       }
     }
     this.rooms.set(room.code, room);
+    await this.writeToEdgeCache(room);
   }
 
   async delete(code: string): Promise<void> {
     this.rooms.delete(code);
+    await this.deleteFromEdgeCache(code);
   }
+
+  private getEdgeCache(): EdgeCacheLike | null {
+    try {
+      const c = (globalThis as unknown as { caches?: { default?: EdgeCacheLike } }).caches;
+      return c?.default ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private cacheKeyUrl(code: string): string {
+    return `https://study-room.internal/rooms/${encodeURIComponent(code)}`;
+  }
+
+  private async readFromEdgeCache(code: string): Promise<StudyRoomRecord | null> {
+    const cache = this.getEdgeCache();
+    if (!cache) return null;
+    try {
+      const res = await cache.match(this.cacheKeyUrl(code));
+      if (!res) return null;
+      return (await res.json()) as StudyRoomRecord;
+    } catch {
+      return null;
+    }
+  }
+
+  private async writeToEdgeCache(room: StudyRoomRecord): Promise<void> {
+    const cache = this.getEdgeCache();
+    if (!cache) return;
+    try {
+      const ttlSec = Math.max(60, Math.floor((room.expiresAt - Date.now()) / 1000));
+      const response = new Response(JSON.stringify(room), {
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': `public, max-age=${ttlSec}`
+        }
+      });
+      await cache.put(this.cacheKeyUrl(room.code), response);
+    } catch {
+      /* ignore edge cache errors */
+    }
+  }
+
+  private async deleteFromEdgeCache(code: string): Promise<void> {
+    const cache = this.getEdgeCache();
+    if (!cache) return;
+    try {
+      await cache.delete(this.cacheKeyUrl(code));
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+const GLOBAL_ROOM_MAP_KEY = '__PRACTICE_EXAM_SHARED_ROOMS__';
+
+/**
+ * Returns a process/isolate-wide RoomStore singleton that survives Vite HMR reloads
+ * in local development and opportunistically syncs with Cloudflare's Edge Cache API.
+ */
+export function getSharedRoomStore(): MemoryRoomStore {
+  const g = globalThis as unknown as Record<string, Map<string, StudyRoomRecord> | undefined>;
+  if (!g[GLOBAL_ROOM_MAP_KEY]) {
+    g[GLOBAL_ROOM_MAP_KEY] = new Map<string, StudyRoomRecord>();
+  }
+  return new MemoryRoomStore(g[GLOBAL_ROOM_MAP_KEY]);
 }

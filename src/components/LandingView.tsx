@@ -1,10 +1,12 @@
 import { useEffect, useMemo } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, Plus } from 'lucide-react';
+import { ArrowRight, Calendar, HelpCircle, MessageCircle, Plus, ShieldCheck, Users } from 'lucide-react';
 import { SampleSheet } from './SampleSheet';
 import { LanguageDemo } from './LanguageDemo';
+import { MathText } from './MathText';
 import { scrollToSection } from './MarketingLayout';
 import { SUPPORTED_LANGUAGES } from '../lib/languages';
+import { STUDENT_SPEAKER, TUTOR_NAME, TUTOR_SPEAKER } from '../lib/tutorIdentity';
 
 const BENEFITS = [
   {
@@ -33,8 +35,8 @@ const PLAN = [
   {
     day: 0,
     short: 'Sun',
-    paper: 'Rest',
-    task: 'Export your bank as a file and send it to a friend who is studying the same course. Then sleep.'
+    paper: 'Study Room & Rest',
+    task: 'Open a 6-character Study Room (or export a .json file) so classmates get their own copy of your bank to practise on. Then sleep.'
   },
   {
     day: 1,
@@ -51,8 +53,8 @@ const PLAN = [
   {
     day: 3,
     short: 'Wed',
-    paper: 'Review',
-    task: 'Read the worked solutions for everything you missed. The topic breakdown shows where the marks went.'
+    paper: 'Review & Tutor Q',
+    task: `Read the worked solutions for everything you missed, and ask ${TUTOR_NAME} to break down the exact step where your working went wrong.`
   },
   {
     day: 4,
@@ -80,6 +82,14 @@ const FAQ = [
     a: 'It does not ask for an account or a payment. Practising, grading and retaking cost nothing to run. Generating a bank does call an AI model: without a key of your own you use a shared, rate-limited key (25 batches an hour), and with your own OpenRouter key OpenRouter bills you. The app shows an estimate before you compile.'
   },
   {
+    q: `Who is ${TUTOR_NAME}, and what is Study Mode?`,
+    a: `Study Mode gives you an untimed workspace for any bank: Flashcards, a Study Guide, Important Notes, Slide Decks, Mind Maps, Reports, Infographics, and ${TUTOR_NAME}. ${TUTOR_NAME} is a personal AI tutor grounded in your question bank and your real attempt accuracy per topic. You can paste screenshots of your handwritten working, attach PDF or Word files, ask in Burmese or English, and get interactive sliders, function plots, and multiple-choice comprehension checkpoints right inside the chat.`
+  },
+  {
+    q: 'Can I share a bank with classmates in a Study Room?',
+    a: 'Yes. Open "Share with a study room" from any bank to get a 6-character room code (and a one-click invite link) with optional password protection. Classmates who join receive their own independent copy of the question bank in their browser—everyone rolls their own numbers and keeps their own answers and score, and your API key is never shared. You can also export any bank as a .json file.'
+  },
+  {
     q: 'How do I know the questions and answers are right?',
     a: 'AI can make mistakes, including in the marked answer. That is why every question comes with the full working, so you can check it against your notes. Treat it as a study aid, and trust your course materials when they disagree.'
   },
@@ -94,17 +104,13 @@ const FAQ = [
   {
     q: 'Where is my data kept?',
     a: 'In your browser. There is no account and no server-side library. Clearing site data removes your banks, so export the ones you want to keep. Material is sent away only when you generate questions. The privacy policy has the details.'
-  },
-  {
-    q: 'Can I share a bank with classmates?',
-    a: 'Yes. Export a bank as a JSON file and they import it, with no account needed on either side.'
   }
 ];
 
 const TRANSLATED_LANGUAGES = SUPPORTED_LANGUAGES.length;
 
 const primaryButton =
-  'w-full sm:w-auto px-6 py-3 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors';
+  'w-full sm:w-auto px-6 py-3 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-all';
 
 export function LandingView() {
   const navigate = useNavigate();
@@ -155,7 +161,7 @@ export function LandingView() {
                 </button>
                 <Link
                   to="/app"
-                  className="w-full sm:w-auto lg:w-full px-5 py-3 bg-white hover:bg-[#FDF2F8] border border-[#18181B] text-[#18181B] font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
+                  className="w-full sm:w-auto lg:w-full px-5 py-3 bg-white hover:bg-[#FDF2F8] border border-[#18181B] shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-[#18181B] font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all"
                 >
                   Open the app
                 </Link>
@@ -182,7 +188,7 @@ export function LandingView() {
           >
             Built around how exam prep actually goes wrong.
           </h2>
-          <ol className="mt-10 sm:mt-14 border-t border-[#18181B] divide-y divide-[#D4D4D8]">
+          <ol className="mt-10 sm:mt-14 border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-[#F4F4F6]/50 px-5 sm:px-8 divide-y divide-[#D4D4D8]">
             {BENEFITS.map((b) => (
               <li key={b.title} className="grid md:grid-cols-12 gap-x-10 gap-y-2.5 py-7 sm:py-9">
                 <h3 className="md:col-span-5 font-serif-exam text-2xl sm:text-3xl font-bold leading-tight text-balance">
@@ -196,10 +202,280 @@ export function LandingView() {
           </ol>
           <Link
             to="/features"
-            className="mt-8 inline-flex items-center gap-1.5 font-bold text-[#BE185D] hover:text-[#9D174D] underline underline-offset-4"
+            className="mt-8 px-5 py-2.5 bg-white hover:bg-[#FDF2F8] border border-[#18181B] shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] inline-flex items-center gap-2 font-bold text-[#18181B] transition-all"
           >
-            See every feature <ArrowRight className="w-4 h-4" />
+            See every feature <ArrowRight className="w-4 h-4 text-[#BE185D]" />
           </Link>
+        </div>
+      </section>
+
+      {/* Tutor Q & Study Rooms */}
+      <section
+        id="tutor-and-rooms"
+        aria-labelledby="tutor-rooms-title"
+        className="bg-[#F4F4F6] border-b border-[#18181B]"
+      >
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-24 space-y-10 sm:space-y-14">
+          <div className="grid lg:grid-cols-12 gap-x-10 gap-y-4 items-end">
+            <h2
+              id="tutor-rooms-title"
+              className="lg:col-span-7 font-serif-exam font-bold text-[clamp(2rem,4.4vw,3.5rem)] leading-[1.05] tracking-[-0.015em] text-balance"
+            >
+              Ask {TUTOR_NAME} when you get stuck. Share a Study Room with your class.
+            </h2>
+            <p className="lg:col-span-5 text-base sm:text-lg text-[#3F3F46] leading-relaxed">
+              Study Mode gives you a personal AI tutor grounded in your exact question bank, and
+              Study Rooms let one person compile a bank and share it with everyone on the same
+              course in seconds.
+            </p>
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-6 sm:gap-8">
+            {/* Card 1: Tutor Q (<article> root per modern-web-guidance card rules) */}
+            <article className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white flex flex-col justify-between">
+              <header className="px-5 sm:px-6 py-4 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+                    aria-hidden="true"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="font-mono-code text-xs font-bold uppercase tracking-wider">
+                    STUDY MODE · {TUTOR_SPEAKER}
+                  </span>
+                </div>
+                <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#BE185D] text-white font-bold">
+                  PERSONAL AI TUTOR
+                </span>
+              </header>
+
+              <div className="p-5 sm:p-6 space-y-5 flex-1">
+                <div className="space-y-2">
+                  <h3 className="font-serif-exam text-2xl sm:text-3xl font-bold leading-tight">
+                    {TUTOR_NAME} knows your question bank and your weak topics.
+                  </h3>
+                  <p className="text-[#3F3F46] text-sm sm:text-base leading-relaxed">
+                    Sitting inside Study Mode—alongside Flashcards, Study Guides, Important Notes,
+                    Slide Decks, Mind Maps, Reports, and Infographics—{TUTOR_NAME} reads the
+                    current question and your real topic-by-topic accuracy before answering.
+                  </p>
+                </div>
+
+                {/* Realistic Tutor Q Transcript Preview */}
+                <div className="border border-[#18181B] bg-[#F4F4F6] p-3.5 sm:p-4 space-y-3 text-xs">
+                  <div className="space-y-1">
+                    <span className="font-mono-code text-[10px] font-bold text-[#52525B] block">
+                      {STUDENT_SPEAKER}
+                    </span>
+                    <div className="p-2.5 bg-white border border-[#D4D4D8] text-[#18181B]">
+                      <MathText text={'Why did I get $(f \\circ g)(x)$ wrong on this question?'} />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-code text-[10px] font-bold text-[#BE185D]">
+                        {TUTOR_SPEAKER}
+                      </span>
+                      <span className="font-mono-code text-[10px] text-[#52525B]">
+                        Mastery: Function Composition (33%)
+                      </span>
+                    </div>
+                    <div className="p-3 bg-white border border-[#18181B] space-y-2.5 text-[#18181B] leading-relaxed">
+                      <p>
+                        <MathText
+                          text={
+                            'You substituted $f(x)$ into $g(x)$ instead of plugging $g(x)$ inside $f(\\cdot)$. Always work from the inside bracket outward: $(f \\circ g)(x) = f(g(x))$.'
+                          }
+                        />
+                      </p>
+                      <div className="p-2.5 bg-[#FDF2F8] border border-[#BE185D] space-y-1.5">
+                        <div className="font-mono-code text-[10px] font-bold text-[#BE185D] uppercase">
+                          QUICK CHECK · 1 OF 2
+                        </div>
+                        <p className="font-semibold text-[#18181B]">
+                          <MathText
+                            text={
+                              'If $f(x) = 2x + 1$ and $g(x) = x^2$, what is $(f \\circ g)(3)$?'
+                            }
+                          />
+                        </p>
+                        <div className="grid grid-cols-3 gap-1.5 font-mono-code text-[11px] pt-0.5">
+                          <span className="px-2 py-1 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                            A. 19 ✓
+                          </span>
+                          <span className="px-2 py-1 bg-white border border-[#D4D4D8] text-[#52525B]">
+                            B. 49
+                          </span>
+                          <span className="px-2 py-1 bg-white border border-[#D4D4D8] text-[#52525B]">
+                            C. 13
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <ul className="space-y-2 text-sm text-[#3F3F46]">
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">01</span>
+                    <span>
+                      <strong>Live interactive widgets in chat:</strong> interactive parameter
+                      sliders, function plots, flip-card flashcards, and multiple-choice
+                      comprehension checkpoints.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">02</span>
+                    <span>
+                      <strong>Paste screenshots &amp; attach files:</strong> drop a photo of your
+                      handwritten rough work or attach a PDF, Word, or Markdown worksheet.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">03</span>
+                    <span>
+                      <strong>Replies in the language you ask in:</strong> ask in Burmese (မြန်မာစာ),
+                      English, or any supported language and {TUTOR_NAME} answers in the same script
+                      with typeset LaTeX math.
+                    </span>
+                  </li>
+                </ul>
+              </div>
+
+              <footer className="px-5 sm:px-6 py-4 bg-[#F4F4F6] border-t border-[#D4D4D8] flex flex-wrap items-center justify-between gap-3">
+                <span className="font-mono-code text-[11px] text-[#52525B]">
+                  Uses your own OpenRouter key · Multi-thread history saved in browser
+                </span>
+                <Link
+                  to="/app"
+                  className="font-mono-code text-xs font-bold text-[#BE185D] hover:text-[#9D174D] inline-flex items-center gap-1 underline underline-offset-4"
+                >
+                  Open Study Mode <span className="sr-only">with {TUTOR_NAME}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </footer>
+            </article>
+
+            {/* Card 2: Study Room (<article> root per modern-web-guidance card rules) */}
+            <article className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white flex flex-col justify-between">
+              <header className="px-5 sm:px-6 py-4 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="w-6 h-6 bg-[#15803D] text-white flex items-center justify-center shrink-0"
+                    aria-hidden="true"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="font-mono-code text-xs font-bold uppercase tracking-wider">
+                    STUDY ROOM · SAME NETWORK &amp; LINK
+                  </span>
+                </div>
+                <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#15803D] text-white font-bold">
+                  6-CHAR ROOM CODE
+                </span>
+              </header>
+
+              <div className="p-5 sm:px-6 sm:py-6 space-y-5 flex-1">
+                <div className="space-y-2">
+                  <h3 className="font-serif-exam text-2xl sm:text-3xl font-bold leading-tight">
+                    One person compiles the bank. The whole study group practises together.
+                  </h3>
+                  <p className="text-[#3F3F46] text-sm sm:text-base leading-relaxed">
+                    Open a Study Room from any question bank to get a 6-character code and a
+                    one-click invite link. Classmates join in their own browser without an account
+                    and receive a full copy of the bank immediately.
+                  </p>
+                </div>
+
+                {/* Realistic Study Room Ticket Preview */}
+                <div className="border border-[#18181B] bg-[#F4F4F6] p-3.5 sm:p-4 space-y-3 text-xs">
+                  <div className="p-3 bg-[#FDF2F8] border-2 border-[#BE185D] flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <span className="font-mono-code text-[10px] font-bold text-[#9D174D] block">
+                        STUDY ROOM OPEN · LIVE
+                      </span>
+                      <span className="font-mono-code text-2xl sm:text-3xl font-bold tracking-[0.28em] text-[#BE185D]">
+                        K7M4P9
+                      </span>
+                    </div>
+                    <div className="text-right font-mono-code text-[11px] space-y-0.5">
+                      <div className="font-bold text-[#18181B]">CS-301 · 30 questions</div>
+                      <div className="text-[#52525B]">Closes automatically in 6h</div>
+                    </div>
+                  </div>
+
+                  <div className="border border-[#D4D4D8] bg-white divide-y divide-[#E4E4E7] font-mono-code text-[11px]">
+                    <div className="px-3 py-1.5 bg-[#F4F4F6] flex items-center justify-between font-bold text-[#18181B]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
+                        PARTICIPANTS (3/40)
+                      </span>
+                      <span className="text-[10px] text-[#15803D]">Live sync</span>
+                    </div>
+                    <div className="px-3 py-1.5 flex items-center justify-between">
+                      <span className="font-bold text-[#18181B]">Aung</span>
+                      <span className="text-[10px] px-1.5 py-0.5 bg-[#18181B] text-white font-bold">
+                        HOST
+                      </span>
+                    </div>
+                    <div className="px-3 py-1.5 flex items-center justify-between">
+                      <span className="font-bold text-[#18181B]">Su Myat</span>
+                      <span className="text-[10px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                        JOINED
+                      </span>
+                    </div>
+                    <div className="px-3 py-1.5 flex items-center justify-between">
+                      <span className="font-bold text-[#18181B]">Kyaw Zin</span>
+                      <span className="text-[10px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                        JOINED
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <ul className="space-y-2 text-sm text-[#3F3F46]">
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">01</span>
+                    <span>
+                      <strong>Unambiguous 6-character code &amp; invite link:</strong> drawn from a
+                      32-character alphabet with no look-alike <code className="font-mono-code text-xs">0/O</code> or{' '}
+                      <code className="font-mono-code text-xs">1/I/L</code> glyphs, plus a direct{' '}
+                      <code className="font-mono-code text-xs">/app?room=CODE</code> link.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">02</span>
+                    <span>
+                      <strong>Independent copies &amp; zero key leakage:</strong> each student sits
+                      their own timed exams, rolls fresh parametric numbers, and keeps their own
+                      score—the host&apos;s API key is never transmitted.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">03</span>
+                    <span>
+                      <strong>Optional password &amp; host controls:</strong> protect a room with a
+                      PBKDF2-SHA256 hashed password, watch classmates join live, and close the room
+                      at any time.
+                    </span>
+                  </li>
+                </ul>
+              </div>
+
+              <footer className="px-5 sm:px-6 py-4 bg-[#F4F4F6] border-t border-[#D4D4D8] flex flex-wrap items-center justify-between gap-3">
+                <span className="font-mono-code text-[11px] text-[#52525B]">
+                  Up to 40 students per room · Or export as .json anytime
+                </span>
+                <Link
+                  to="/app"
+                  className="font-mono-code text-xs font-bold text-[#BE185D] hover:text-[#9D174D] inline-flex items-center gap-1 underline underline-offset-4"
+                >
+                  Host or join a room <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </footer>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -219,7 +495,23 @@ export function LandingView() {
             </p>
           </div>
 
-          <div className="mt-10 sm:mt-12 border border-[#18181B] bg-white">
+          <div className="mt-10 sm:mt-12 border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
+            <div className="px-4 sm:px-5 py-3 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+                  aria-hidden="true"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                </span>
+                <span className="font-mono-code text-xs font-bold uppercase tracking-wider">
+                  7-DAY REVISION TIMETABLE
+                </span>
+              </div>
+              <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#BE185D] text-white font-bold">
+                FINALS WEEK
+              </span>
+            </div>
             <div
               className="hidden sm:grid grid-cols-[6rem_13rem_minmax(0,1fr)] bg-[#E4E4E7] border-b border-[#18181B] font-mono-code text-xs font-bold"
               aria-hidden="true"
@@ -329,8 +621,8 @@ export function LandingView() {
               </Link>
             </p>
           </div>
-          <div className="lg:col-span-5 grid sm:grid-cols-2 lg:grid-cols-1 gap-x-8 gap-y-8 text-sm self-end">
-            <div className="space-y-2.5">
+          <div className="lg:col-span-5 grid sm:grid-cols-2 lg:grid-cols-1 gap-x-8 gap-y-5 text-sm self-end">
+            <div className="p-4 bg-[#27272A] border border-white/25 shadow-[4px_4px_0px_#BE185D] space-y-2">
               <h3 className="font-bold text-white text-base">Stays on your device</h3>
               <ul className="space-y-1.5 text-[#E4E4E7] leading-snug">
                 <li>Question banks and exam history</li>
@@ -338,7 +630,7 @@ export function LandingView() {
                 <li>Your API key, encrypted</li>
               </ul>
             </div>
-            <div className="space-y-2.5">
+            <div className="p-4 bg-[#27272A] border border-white/25 shadow-[4px_4px_0px_#BE185D] space-y-2">
               <h3 className="font-bold text-white text-base">Sent only when you generate</h3>
               <ul className="space-y-1.5 text-[#E4E4E7] leading-snug">
                 <li>The files and text you add</li>
@@ -359,24 +651,42 @@ export function LandingView() {
           >
             Questions students ask first.
           </h2>
-          <div className="lg:col-span-8 border-t border-[#18181B] divide-y divide-[#D4D4D8]">
-            {FAQ.map((item) => (
-              <details key={item.q} className="group">
-                <summary className="flex items-start justify-between gap-6 py-5 cursor-pointer list-none [&::-webkit-details-marker]:hidden hover:text-[#BE185D] transition-colors">
-                  <span className="font-serif-exam text-lg sm:text-xl font-bold leading-snug">
-                    {item.q}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className="shrink-0 mt-0.5 w-6 h-6 border border-[#18181B] flex items-center justify-center font-mono-code text-sm font-bold text-[#18181B] group-open:bg-[#18181B] group-open:text-white"
-                  >
-                    <span className="group-open:hidden">+</span>
-                    <span className="hidden group-open:inline">−</span>
-                  </span>
-                </summary>
-                <p className="pb-6 pr-12 text-[#3F3F46] leading-relaxed max-w-[62ch]">{item.a}</p>
-              </details>
-            ))}
+          <div className="lg:col-span-8 border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
+            <div className="px-5 py-3 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+                  aria-hidden="true"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                </span>
+                <span className="font-mono-code text-xs font-bold uppercase tracking-wider">
+                  FREQUENTLY ASKED QUESTIONS
+                </span>
+              </div>
+              <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#3F3F46] text-[#E4E4E7] font-bold">
+                {FAQ.length} ANSWERS
+              </span>
+            </div>
+            <div className="px-5 sm:px-6 divide-y divide-[#D4D4D8]">
+              {FAQ.map((item) => (
+                <details key={item.q} className="group">
+                  <summary className="flex items-start justify-between gap-6 py-5 cursor-pointer list-none [&::-webkit-details-marker]:hidden hover:text-[#BE185D] transition-colors">
+                    <span className="font-serif-exam text-lg sm:text-xl font-bold leading-snug">
+                      {item.q}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="shrink-0 mt-0.5 w-6 h-6 border border-[#18181B] shadow-[2px_2px_0px_#18181B] flex items-center justify-center font-mono-code text-sm font-bold text-[#18181B] group-open:bg-[#18181B] group-open:text-white"
+                    >
+                      <span className="group-open:hidden">+</span>
+                      <span className="hidden group-open:inline">−</span>
+                    </span>
+                  </summary>
+                  <p className="pb-6 pr-12 text-[#3F3F46] leading-relaxed max-w-[62ch]">{item.a}</p>
+                </details>
+              ))}
+            </div>
           </div>
         </div>
       </section>
@@ -397,7 +707,7 @@ export function LandingView() {
             <button
               type="button"
               onClick={() => navigate('/create')}
-              className="w-full sm:w-auto px-6 py-3 bg-[#18181B] hover:bg-[#3F3F46] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              className="w-full sm:w-auto px-6 py-3 bg-[#18181B] hover:bg-[#3F3F46] border border-white/30 shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-all"
             >
               <Plus className="w-4 h-4" />
               Create question bank

@@ -69,6 +69,9 @@ function honoDevMiddleware(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), honoDevMiddleware()],
+  server: {
+    host: true
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src')

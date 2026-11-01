@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { PageShell } from './PageShell';
 import { SUPPORTED_LANGUAGES } from '../lib/languages';
+import { TUTOR_NAME } from '../lib/tutorIdentity';
 
 interface Feature {
   name: string;
@@ -102,6 +103,29 @@ const GROUPS: FeatureGroup[] = [
     ]
   },
   {
+    id: 'study',
+    title: `Study Mode, ${TUTOR_NAME} & Study Rooms`,
+    summary: 'Ask a grounded personal tutor or share a question bank with your classmates.',
+    items: [
+      {
+        name: `Ask ${TUTOR_NAME}`,
+        body: `A personal AI tutor grounded in your current question bank and your real attempt accuracy per topic. Paste screenshots of your rough work, attach PDF or Word files, and ask in Burmese, English, or any supported language.`
+      },
+      {
+        name: 'Interactive teaching widgets in chat',
+        body: `${TUTOR_NAME} embeds live parameter sliders, function plots, flip-card flashcards, and multiple-choice comprehension checkpoints right inside its replies so you can test whether you followed the explanation.`
+      },
+      {
+        name: 'Study Forge artefacts',
+        body: 'Turn any question bank into Flashcards (with Anki .tsv export), a structured Study Guide, Important Notes, Slide Decks with speaker notes, Mind Maps, written Reports, or one-page Infographics.'
+      },
+      {
+        name: 'Share with a Study Room',
+        body: 'Open a temporary 6-character Study Room (with a one-click invite link and optional PBKDF2-SHA256 password) so up to 40 classmates can join and receive their own independent copy of the question bank—without ever sharing your API key.'
+      }
+    ]
+  },
+  {
     id: 'review',
     title: 'Learn from the result',
     summary: 'The point of a mock exam is what you do after it.',
@@ -151,7 +175,7 @@ export function FeaturesView() {
       title="Features"
       intro="From raw notes to a question bank you can sit over and over, with the working shown every time."
     >
-      <div className="border border-[#18181B] bg-white divide-y divide-[#18181B]">
+      <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white divide-y divide-[#18181B]">
         {GROUPS.map((g) => (
           <section
             key={g.id}
@@ -176,11 +200,11 @@ export function FeaturesView() {
         ))}
       </div>
 
-      <div className="border border-[#18181B] bg-white px-5 sm:px-8 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white px-5 sm:px-8 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <p className="font-serif-exam text-xl font-bold">Ready to build your first bank?</p>
         <Link
           to="/create"
-          className="w-full sm:w-auto px-6 py-3 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold inline-flex items-center justify-center gap-2 transition-colors"
+          className="w-full sm:w-auto px-6 py-3 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold inline-flex items-center justify-center gap-2 transition-all"
         >
           <Plus className="w-4 h-4" />
           Create question bank

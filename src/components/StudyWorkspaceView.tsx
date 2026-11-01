@@ -9,7 +9,6 @@ import {
   Shuffle,
   RotateCcw,
   Download,
-  Loader2,
   AlertCircle,
   Settings as SettingsIcon,
   MessageCircle,
@@ -33,13 +32,13 @@ import type { ForgeArtifact, ForgeKind } from '../../worker/tools/studyForge';
 import { buildLocalFlashcards, flashcardsToAnkiTsv, groupByTopic } from '../lib/flashcards';
 import { loadArtifact, saveArtifact } from '../lib/artifactStore';
 import { formatMasteryForPrompt, summarizeMastery } from '../lib/mastery';
-import { safeFetchJson } from '../lib/utils';
+import { cn, safeFetchJson } from '../lib/utils';
 import { downloadTextFile } from '../lib/download';
 import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
 import { getDisplayLang } from '../lib/lang';
 import { ForgeArtifactView } from './ForgeArtifactViews';
 import { MathText } from './MathText';
-import { ModelPicker } from './ui/ModelPicker';
+import { Button, CustomSelect, LogoLoader, ModelPicker, useAsyncLoading } from './ui';
 import { StudyChatPanel } from './StudyChatPanel';
 import { StudyChatThreadsRail } from './StudyChatThreadsRail';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -50,27 +49,20 @@ interface StudyWorkspaceProps {
   onBack: () => void;
 }
 
-type StudyTool =
-  | 'flashcards'
-  | 'guide'
-  | 'notes'
-  | 'slide_deck'
-  | 'mind_map'
-  | 'report'
-  | 'infographic'
-  | 'tutor';
+type StudyTool = 'flashcards' | 'make' | 'tutor';
 
 interface ToolDefinition {
   id: StudyTool;
   label: string;
   blurb: string;
   icon: React.ComponentType<{ className?: string }>;
-  group: 'recall' | 'guides' | 'artefacts' | 'ask';
+  group: 'recall' | 'make' | 'ask';
 }
 
 /**
- * Each Forge artefact is its own destination rather than a choice inside one panel: students
- * think "make me a mind map", not "open the forge, then pick mind map".
+ * Three jobs, one page: recall (flashcards), make (any generated artifact), ask (tutor).
+ * The six former "make" destinations were one button with different kinds — the kind now
+ * lives in a picker inside the pane, not in six competing rail entries.
  */
 const TOOLS: ToolDefinition[] = [
   {
@@ -81,50 +73,15 @@ const TOOLS: ToolDefinition[] = [
     group: 'recall'
   },
   {
-    id: 'guide',
-    label: 'Study Guide',
-    blurb: 'A structured revision guide for this bank.',
-    icon: BookOpen,
-    group: 'guides'
-  },
-  {
-    id: 'notes',
-    label: 'Important Notes',
-    blurb: 'The formulas and traps that cost marks.',
-    icon: AlertTriangle,
-    group: 'guides'
-  },
-  {
-    id: 'slide_deck',
-    label: 'Slide Deck',
-    blurb: 'A presentable deck with speaker notes.',
-    icon: Presentation,
-    group: 'artefacts'
-  },
-  {
-    id: 'mind_map',
-    label: 'Mind Map',
-    blurb: 'The topic graph, from the centre outward.',
-    icon: Network,
-    group: 'artefacts'
-  },
-  {
-    id: 'report',
-    label: 'Report',
-    blurb: 'A written study report with a checklist.',
-    icon: FileText,
-    group: 'artefacts'
-  },
-  {
-    id: 'infographic',
-    label: 'Infographic',
-    blurb: 'Key numbers on a one-pager.',
-    icon: BarChart3,
-    group: 'artefacts'
+    id: 'make',
+    label: 'Make',
+    blurb: 'Generate a guide, notes, slides, mind map, report or infographic.',
+    icon: Wand2,
+    group: 'make'
   },
   {
     id: 'tutor',
-    label: 'Ask Tutor Q',
+    label: 'Tutor',
     blurb: 'Ask about this bank in your own words.',
     icon: MessageCircle,
     group: 'ask'
@@ -133,8 +90,7 @@ const TOOLS: ToolDefinition[] = [
 
 const GROUP_LABEL: Record<ToolDefinition['group'], string> = {
   recall: 'Recall',
-  guides: 'Revision',
-  artefacts: 'Make',
+  make: 'Make',
   ask: 'Ask'
 };
 
@@ -183,11 +139,19 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
     [visible.length]
   );
 
-  // Keyboard: space flips, arrows move. Ignored while typing anywhere else.
+  // Keyboard: space flips, arrows move. Ignored while typing or operating toolbar controls.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (
+        el &&
+        (el.tagName === 'INPUT' ||
+          el.tagName === 'TEXTAREA' ||
+          el.isContentEditable ||
+          el.closest('button, [role="listbox"], [aria-haspopup="listbox"]'))
+      ) {
+        return;
+      }
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
         setFlipped((f) => !f);
@@ -202,6 +166,24 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [position, goTo]);
+
+  const topicOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All topics', badge: `${cards.length}` },
+      ...topics.map((t) => {
+        const count =
+          'cards' in t && Array.isArray((t as any).cards)
+            ? (t as any).cards.length
+            : (t as any).cards;
+        return {
+          value: t.topic,
+          label: t.topic,
+          badge: `${count}`
+        };
+      })
+    ],
+    [cards.length, topics]
+  );
 
   const shuffle = () => {
     const next = [...cards.keys()];
@@ -229,46 +211,60 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
 
   if (cards.length === 0) {
     return (
-      <div className="p-6 text-sm text-[#52525B]">
-        This bank has no questions that can be turned into flashcards yet.
+      <div className="p-6 bg-[#F8F8FA] h-full flex items-center justify-center">
+        <div className="max-w-md w-full bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] p-6 text-center space-y-2">
+          <div className="w-10 h-10 mx-auto bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] flex items-center justify-center text-[#BE185D]">
+            <Layers className="w-5 h-5" />
+          </div>
+          <div className="font-serif-exam font-bold text-base text-[#18181B]">
+            No flashcards available yet
+          </div>
+          <p className="text-xs text-[#52525B] leading-relaxed">
+            This bank has no questions that can be turned into flashcards yet.
+          </p>
+        </div>
       </div>
     );
   }
 
+  const progressPct = visible.length > 0 ? Math.round(((position + 1) / visible.length) * 100) : 0;
+
   return (
-    <div className="flex flex-col h-full min-h-0">
-      {/* Toolbar — on phones the topic chips become one scrollable row and the action buttons
-          drop to icons, so the card and its controls stay above the fold. */}
-      <div className="px-3 sm:px-6 py-2 sm:py-3 border-b border-[#D4D4D8] shrink-0 bg-white">
-        <div className="flex items-center justify-between gap-2">
-          <div className="-mx-1 px-1 flex-1 min-w-0 overflow-x-auto">
-            <div className="flex items-center gap-1.5 font-mono-code text-[11px] w-max">
-              {[{ topic: 'all', cards }, ...topics].slice(0, 6).map((t) => {
-                const key = t.topic;
-                const active = topicFilter === key;
-                const count =
-                  'cards' in t && Array.isArray((t as any).cards)
-                    ? (t as any).cards.length
-                    : (t as any).cards;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => {
-                      setTopicFilter(key);
-                      setPosition(0);
-                      setFlipped(false);
-                    }}
-                    className={`shrink-0 px-2.5 py-1.5 border font-bold cursor-pointer max-w-[170px] truncate ${active
-                        ? 'bg-[#18181B] text-white border-[#18181B]'
-                        : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
-                      }`}
-                  >
-                    {key === 'all' ? 'All' : key} ({count})
-                  </button>
-                );
-              })}
-            </div>
+    <div className="flex flex-col h-full min-h-0 bg-[#F8F8FA]">
+      {/* Toolbar — uses CustomSelect for topic filtering so topic names are never cut off */}
+      <div className="px-3 sm:px-6 py-2.5 border-b-2 border-[#18181B] shrink-0 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2">
+            <span className="hidden sm:inline-flex items-center h-8 px-2.5 bg-[#18181B] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-[10px] font-bold uppercase tracking-wider shrink-0">
+              Topic
+            </span>
+            <CustomSelect
+              size="sm"
+              align="left"
+              value={topicFilter}
+              options={topicOptions}
+              onChange={(val) => {
+                setTopicFilter(val);
+                setPosition(0);
+                setFlipped(false);
+              }}
+              className="shrink-0"
+              panelClassName="w-[320px] sm:w-[350px]"
+            />
+            {topicFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTopicFilter('all');
+                  setPosition(0);
+                  setFlipped(false);
+                }}
+                title="Show all topics"
+                className="h-8 px-2.5 bg-[#FDF2F8] hover:bg-[#FCE7F3] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-[#BE185D] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all"
+              >
+                <X className="w-3.5 h-3.5" /> All
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -277,9 +273,9 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
               onClick={shuffle}
               aria-label="Shuffle cards"
               title="Shuffle cards"
-              className="h-8 px-2 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
+              className="h-8 px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
             >
-              <Shuffle className="w-3 h-3" />
+              <Shuffle className="w-3.5 h-3.5 text-[#BE185D]" />
               <span className="hidden sm:inline">Shuffle</span>
             </button>
             <button
@@ -287,9 +283,9 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
               onClick={reset}
               aria-label="Reset progress"
               title="Reset progress"
-              className="h-8 px-2 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
+              className="h-8 px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3.5 h-3.5 text-[#52525B]" />
               <span className="hidden sm:inline">Reset</span>
             </button>
             <button
@@ -302,107 +298,154 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
               }
               aria-label="Export flashcards to Anki"
               title="Export flashcards to Anki"
-              className="h-8 px-2 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
+              className="h-8 px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
             >
-              <Download className="w-3 h-3" />
+              <Download className="w-3.5 h-3.5 text-[#15803D]" />
               <span className="hidden sm:inline">Anki</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Card stage */}
-      <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-3 sm:p-8 gap-3 sm:gap-4 overflow-y-auto">
-        {current && (
-          <>
-            <div className="w-full max-w-xl flex items-center justify-between font-mono-code text-[10px] text-[#71717A] shrink-0">
-              <span className="px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold uppercase truncate max-w-[60%]">
-                {current.topic}
-              </span>
-              <span className="tabular-nums">
-                {position + 1} / {visible.length} · {known.size} known
-              </span>
-            </div>
-
-            {/* The flip card itself: two faces on a shared 3D axis. */}
-            <div className="w-full max-w-xl [perspective:1600px] shrink-0">
-              <button
-                type="button"
-                onClick={() => setFlipped((f) => !f)}
-                aria-label={flipped ? 'Show the prompt again' : 'Flip to reveal the answer'}
-                className="relative block w-full h-[min(52vh,340px)] min-h-[220px] cursor-pointer text-left [transform-style:preserve-3d] transition-transform duration-500 ease-out motion-reduce:transition-none"
-                style={{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}
-              >
-                {/* Front — prompt */}
-                <div
-                  className="absolute inset-0 bg-white border-2 border-[#18181B] p-5 sm:p-7 flex flex-col [backface-visibility:hidden]"
-                  aria-hidden={flipped}
-                >
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="font-mono-code text-[10px] font-bold text-[#52525B]">
-                      {current.kind === 'answer' ? 'RECALL THE ANSWER' : 'RECALL THE REASONING'}
+      {/* Card stage — wrapped in shadcn ScrollArea */}
+      <ScrollArea className="flex-1 min-h-0" viewportClassName="h-full">
+        <div className="min-h-full flex flex-col items-center justify-center p-4 sm:p-8 gap-3.5 sm:gap-4">
+          {current && (
+            <>
+              {/* Card metadata & progress bar */}
+              <div className="w-full max-w-xl space-y-2 shrink-0">
+                <div className="flex items-center justify-between gap-2 font-mono-code text-[11px]">
+                  <span className="px-2.5 py-1 bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#BE185D] font-bold uppercase truncate max-w-[60%]">
+                    {current.topic}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#18181B] font-bold tabular-nums">
+                      Card {position + 1} / {visible.length}
                     </span>
-                    <Rotate3d className="w-3.5 h-3.5 text-[#BE185D]" />
-                  </div>
-                  <div className="flex-1 overflow-y-auto font-serif-exam text-[15px] sm:text-base leading-relaxed text-[#18181B]">
-                    <MathText text={current.front} />
-                  </div>
-                  <div className="pt-3 border-t border-[#E4E4E7] font-mono-code text-[10px] text-[#71717A]">
-                    Click, or press Space, to flip
+                    <span className="px-2 py-0.5 bg-[#DCFCE7] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#15803D] font-bold tabular-nums">
+                      ✓ {known.size} known
+                    </span>
                   </div>
                 </div>
+                <div className="w-full h-2 bg-white border border-[#18181B] overflow-hidden">
+                  <div
+                    className="h-full bg-[#BE185D] transition-all duration-300"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              </div>
 
-                {/* Back — answer */}
+              {/* The flip card itself: two faces on a shared 3D axis. */}
+              <div className="w-full max-w-xl [perspective:1600px] shrink-0">
                 <div
-                  className="absolute inset-0 bg-[#F0FDF4] border-2 border-[#15803D] p-5 sm:p-7 flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)]"
-                  aria-hidden={!flipped}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setFlipped((f) => !f)}
+                  onKeyDown={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      e.preventDefault();
+                      setFlipped((f) => !f);
+                    }
+                  }}
+                  aria-label={flipped ? 'Show the prompt again' : 'Flip to reveal the answer'}
+                  className="relative block w-full h-[min(52vh,350px)] min-h-[240px] cursor-pointer text-left [transform-style:preserve-3d] transition-transform duration-500 ease-out motion-reduce:transition-none outline-none"
+                  style={{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}
                 >
-                  <div className="flex items-center gap-1.5 mb-3 font-mono-code text-[10px] font-bold text-[#15803D]">
-                    <Check className="w-3.5 h-3.5" /> ANSWER
+                  {/* Front — prompt */}
+                  <div
+                    className="absolute inset-0 bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] flex flex-col [backface-visibility:hidden] overflow-hidden"
+                    aria-hidden={flipped}
+                  >
+                    <div className="px-5 py-2.5 bg-[#F4F4F6] border-b-2 border-[#18181B] flex items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-2">
+                        <span className="w-5 h-5 bg-[#BE185D] border border-[#18181B] text-white flex items-center justify-center">
+                          <Layers className="w-3 h-3" />
+                        </span>
+                        <span className="font-mono-code text-[10px] font-bold text-[#18181B] tracking-wider uppercase">
+                          {current.kind === 'answer' ? 'RECALL THE ANSWER' : 'RECALL THE REASONING'}
+                        </span>
+                      </div>
+                      <span className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[10px] font-bold text-[#BE185D] inline-flex items-center gap-1">
+                        <Rotate3d className="w-3 h-3" /> FLIP
+                      </span>
+                    </div>
+
+                    <ScrollArea className="flex-1 min-h-0 px-5 sm:px-7 py-4">
+                      <div className="font-serif-exam text-[15px] sm:text-base leading-relaxed text-[#18181B]">
+                        <MathText text={current.front} />
+                      </div>
+                    </ScrollArea>
+
+                    <div className="px-5 py-2.5 bg-[#FAFAFA] border-t border-[#D4D4D8] flex items-center justify-between font-mono-code text-[10px] text-[#52525B] shrink-0">
+                      <span>Tap card or press <kbd className="px-1.5 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]">Space</kbd> to flip</span>
+                      <span className="hidden sm:inline">Use <kbd className="px-1 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]">←</kbd> <kbd className="px-1 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]">→</kbd> keys</span>
+                    </div>
                   </div>
-                  <div className="flex-1 overflow-y-auto text-[14px] sm:text-[15px] leading-relaxed text-[#18181B]">
-                    <MathText text={current.back} />
-                  </div>
-                  <div className="pt-3 border-t border-[#15803D]/30 font-mono-code text-[10px] text-[#15803D]">
-                    Did you get it? Use the buttons below.
+
+                  {/* Back — answer */}
+                  <div
+                    className="absolute inset-0 bg-[#F0FDF4] border-2 border-[#18181B] shadow-[4px_4px_0px_#15803D] flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)] overflow-hidden"
+                    aria-hidden={!flipped}
+                  >
+                    <div className="px-5 py-2.5 bg-[#DCFCE7] border-b-2 border-[#18181B] flex items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-2 font-mono-code text-[10px] font-bold text-[#15803D] uppercase tracking-wider">
+                        <span className="w-5 h-5 bg-[#15803D] border border-[#18181B] text-white flex items-center justify-center">
+                          <Check className="w-3 h-3" />
+                        </span>
+                        VERIFIED ANSWER
+                      </div>
+                      <span className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[10px] font-bold text-[#15803D] inline-flex items-center gap-1">
+                        <Rotate3d className="w-3 h-3" /> PROMPT
+                      </span>
+                    </div>
+
+                    <ScrollArea className="flex-1 min-h-0 px-5 sm:px-7 py-4">
+                      <div className="text-[14px] sm:text-[15px] leading-relaxed text-[#18181B]">
+                        <MathText text={current.back} />
+                      </div>
+                    </ScrollArea>
+
+                    <div className="px-5 py-2.5 bg-[#DCFCE7]/60 border-t border-[#15803D]/30 font-mono-code text-[10px] text-[#15803D] font-semibold shrink-0">
+                      Did you recall this accurately? Mark it below to track your session progress.
+                    </div>
                   </div>
                 </div>
-              </button>
-            </div>
+              </div>
 
-            {/* Controls — 44px tall on touch so they are easy to hit with a thumb. */}
-            <div className="w-full max-w-xl flex items-center justify-between gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => goTo(position - 1)}
-                aria-label="Previous card"
-                className="h-11 lg:h-9 px-3 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                <ChevronLeft className="w-4 h-4" />
-                <span className="hidden sm:inline">Back</span>
-              </button>
+              {/* Controls — 44px tall on touch so they are easy to hit with a thumb. */}
+              <div className="w-full max-w-xl flex items-center justify-between gap-2.5 shrink-0 pt-1">
+                <button
+                  type="button"
+                  onClick={() => goTo(position - 1)}
+                  aria-label="Previous card"
+                  className="h-11 lg:h-10 px-4 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer shrink-0 transition-all"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span className="hidden sm:inline">Back</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={markKnown}
-                className="flex-1 h-11 lg:h-9 px-3 bg-[#15803D] hover:bg-[#166534] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Check className="w-4 h-4" /> I knew this
-              </button>
+                <button
+                  type="button"
+                  onClick={markKnown}
+                  className="flex-1 h-11 lg:h-10 px-4 bg-[#15803D] hover:bg-[#166534] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                >
+                  <Check className="w-4 h-4" /> I knew this
+                </button>
 
-              <button
-                type="button"
-                onClick={() => goTo(position + 1)}
-                aria-label="Next card"
-                className="h-11 lg:h-9 px-3 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                <span className="hidden sm:inline">Next</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </>
-        )}
-      </div>
+                <button
+                  type="button"
+                  onClick={() => goTo(position + 1)}
+                  aria-label="Next card"
+                  className="h-11 lg:h-10 px-4 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-all"
+                >
+                  <span className="hidden sm:inline">Next</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </ScrollArea>
     </div>
   );
 };
@@ -410,6 +453,84 @@ const FlashcardsPane: React.FC<{ questions: QuestionRecord[]; bankTitle: string 
 /* -------------------------------------------------------------------------- */
 /* AI-generated material                                                      */
 /* -------------------------------------------------------------------------- */
+
+const MAKE_KINDS: Array<{ kind: ForgeKind; label: string; button: string; hint: string }> = [
+  { kind: 'study_guide', label: 'Study Guide', button: 'Generate study guide', hint: 'Add questions to this bank to generate a study guide.' },
+  { kind: 'important_notes', label: 'Important Notes', button: 'Generate notes', hint: 'Add questions to this bank to generate important notes.' },
+  { kind: 'slide_deck', label: 'Slide Deck', button: 'Generate slides', hint: 'Add questions to this bank to generate a slide deck.' },
+  { kind: 'mind_map', label: 'Mind Map', button: 'Generate mind map', hint: 'Add questions to this bank to generate a mind map.' },
+  { kind: 'report', label: 'Report', button: 'Generate report', hint: 'Add questions to this bank to generate a report.' },
+  { kind: 'infographic', label: 'Infographic', button: 'Generate infographic', hint: 'Add questions to this bank to generate an infographic.' }
+];
+
+const MAKE_KIND_ICONS: Record<ForgeKind, React.ComponentType<{ className?: string }>> = {
+  study_guide: BookOpen,
+  important_notes: StickyNote,
+  slide_deck: Presentation,
+  mind_map: Network,
+  report: FileText,
+  infographic: BarChart3,
+  flashcards: Layers
+};
+
+/**
+ * One "Make" destination with a kind picker, instead of six cloned rail entries: the six
+ * artefacts were the same button with a different kind, so the choice belongs in the pane.
+ * Cached artefacts are still kept per kind, so switching kinds never discards paid work.
+ */
+const MakePane: React.FC<{
+  bankId: string;
+  bankTitle: string;
+  subject?: string;
+  questions: QuestionRecord[];
+  artifacts: Record<string, ForgeArtifact>;
+  onArtifact: (kind: ForgeKind, artifact: ForgeArtifact, meta: { modelUsed?: string; repairNotice?: string | null }) => void;
+}> = ({ bankId, bankTitle, subject, questions, artifacts, onArtifact }) => {
+  const [kind, setKind] = useState<ForgeKind>('study_guide');
+  const current = MAKE_KINDS.find((k) => k.kind === kind) ?? MAKE_KINDS[0];
+
+  return (
+    <div className="flex flex-col h-full min-h-0 bg-[#F8F8FA]">
+      <div className="shrink-0 px-3 sm:px-6 py-2.5 border-b-2 border-[#18181B] bg-white">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="What to make">
+          {MAKE_KINDS.map(({ kind: k, label }) => {
+            const active = kind === k;
+            const KindIcon = MAKE_KIND_ICONS[k] ?? Wand2;
+            return (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setKind(k)}
+                className={`shrink-0 h-9 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all ${active
+                  ? 'bg-[#18181B] text-white'
+                  : 'bg-white text-[#18181B] hover:bg-[#FDF2F8] hover:text-[#BE185D]'
+                  }`}
+              >
+                <KindIcon className={`w-3.5 h-3.5 ${active ? 'text-[#F472B6]' : 'text-[#BE185D]'}`} />
+                {label}
+                {artifacts[k] && <Check className={`w-3 h-3 ${active ? 'text-[#4ADE80]' : 'text-[#15803D]'}`} aria-label="Saved" />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <GeneratedPane
+        key={kind}
+        kind={kind}
+        bankId={bankId}
+        bankTitle={bankTitle}
+        subject={subject}
+        questions={questions}
+        emptyHint={current.hint}
+        buttonLabel={current.button}
+        artifact={artifacts[kind] ?? null}
+        onArtifact={(artifact, meta) => onArtifact(kind, artifact, meta)}
+      />
+    </div>
+  );
+};
 
 const GeneratedPane: React.FC<{
   kind: ForgeKind;
@@ -435,7 +556,7 @@ const GeneratedPane: React.FC<{
 }) => {
     const navigate = useNavigate();
     const [repairNotice, setRepairNotice] = useState<string | null>(null);
-    const [loading, setLoading] = useState(false);
+    const { isLoading: loading, runWithLoading } = useAsyncLoading();
     const [error, setError] = useState<string | null>(null);
     const [hasKey, setHasKey] = useState<boolean | null>(null);
     const [model, setModel] = useState(DEFAULT_MODEL_ID);
@@ -460,115 +581,138 @@ const GeneratedPane: React.FC<{
 
     const generate = async () => {
       setError(null);
-      setLoading(true);
-      try {
-        const apiKey = await getDecryptedOpenRouterApiKey();
-        if (!apiKey) {
-          setHasKey(false);
-          setError('This needs your own OpenRouter API key. Add one in Settings.');
-          return;
-        }
-        const { ok, data, error: err } = await safeFetchJson<{
-          artifact?: ForgeArtifact;
-          costUsd?: number;
-          modelUsed?: string;
-          repaired?: boolean;
-          repairStrategy?: string;
-          degraded?: boolean;
-        }>('/api/study-forge', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
-          body: JSON.stringify({
-            kind,
-            model,
-            bankTitle,
-            subject,
-            outputLanguage: getDisplayLang() === 'both' ? 'both' : getDisplayLang(),
-            questions: usable.slice(0, 40).map((q) => ({
-              topic: q.topic,
-              difficulty: q.difficulty,
-              questionText: q.questionText,
-              correctAnswer: q.correctAnswer,
-              formula: q.steps?.find((s) => s.formula)?.formula,
-              steps: q.steps?.map((s) => ({ title: s.title, explanation: s.explanation })),
-              eli5: q.eli5Spec?.analogyBody,
-              commonTrap: q.eli5Spec?.commonTrap
-            }))
-          })
-        });
-        if (!ok || !data?.artifact) throw new Error(err || 'The model returned nothing usable.');
-        // A salvaged reply is usually truncated, so the artefact may be missing its tail.
-        setRepairNotice(
-          data.repaired && data.repairStrategy === 'truncated'
-            ? 'The model stopped early, so this may be incomplete. Regenerate for the full version.'
-            : null
-        );
-        onArtifact(data.artifact, {
-          modelUsed: data.modelUsed,
-          repairNotice:
+      await runWithLoading(async (waitMinDelay) => {
+        try {
+          const apiKey = await getDecryptedOpenRouterApiKey();
+          if (!apiKey) {
+            await waitMinDelay();
+            setHasKey(false);
+            setError('This needs your own OpenRouter API key. Add one in Settings.');
+            return;
+          }
+          const { ok, data, error: err } = await safeFetchJson<{
+            artifact?: ForgeArtifact;
+            costUsd?: number;
+            modelUsed?: string;
+            repaired?: boolean;
+            repairStrategy?: string;
+            degraded?: boolean;
+          }>('/api/study-forge', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
+            body: JSON.stringify({
+              kind,
+              model,
+              bankTitle,
+              subject,
+              outputLanguage: getDisplayLang() === 'both' ? 'both' : getDisplayLang(),
+              questions: usable.slice(0, 40).map((q) => ({
+                topic: q.topic,
+                difficulty: q.difficulty,
+                questionText: q.questionText,
+                correctAnswer: q.correctAnswer,
+                formula: q.steps?.find((s) => s.formula)?.formula,
+                steps: q.steps?.map((s) => ({ title: s.title, explanation: s.explanation })),
+                eli5: q.eli5Spec?.analogyBody,
+                commonTrap: q.eli5Spec?.commonTrap
+              }))
+            })
+          });
+          if (!ok || !data?.artifact) throw new Error(err || 'The model returned nothing usable.');
+
+          if (data.costUsd && data.costUsd > 0) {
+            const bank = await db.questionBanks.get(bankId);
+            if (bank) {
+              await db.questionBanks.put({
+                ...bank,
+                actualCostUsd: (bank.actualCostUsd || 0) + data.costUsd,
+                updatedAt: Date.now()
+              });
+            }
+          }
+
+          await waitMinDelay();
+          // A salvaged reply is usually truncated, so the artefact may be missing its tail.
+          const notice =
             data.repaired && data.repairStrategy === 'truncated'
               ? 'The model stopped early, so this may be incomplete. Regenerate for the full version.'
-              : null
-        });
-
-        if (data.costUsd && data.costUsd > 0) {
-          const bank = await db.questionBanks.get(bankId);
-          if (bank) {
-            await db.questionBanks.put({
-              ...bank,
-              actualCostUsd: (bank.actualCostUsd || 0) + data.costUsd,
-              updatedAt: Date.now()
-            });
-          }
+              : null;
+          setRepairNotice(notice);
+          onArtifact(data.artifact, {
+            modelUsed: data.modelUsed,
+            repairNotice: notice
+          });
+        } catch (err) {
+          await waitMinDelay();
+          setError(err instanceof Error ? err.message : 'Generation failed.');
         }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Generation failed.');
-      } finally {
-        setLoading(false);
-      }
+      });
     };
 
     if (usable.length === 0) {
-      return <div className="p-6 text-sm text-[#52525B]">{emptyHint}</div>;
+      return (
+        <div className="p-6 bg-[#F8F8FA] h-full flex items-center justify-center">
+          <div className="max-w-md w-full bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] p-6 text-center space-y-2">
+            <div className="w-10 h-10 mx-auto bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] flex items-center justify-center text-[#BE185D]">
+              <Wand2 className="w-5 h-5" />
+            </div>
+            <p className="text-xs text-[#52525B] leading-relaxed">{emptyHint}</p>
+          </div>
+        </div>
+      );
     }
 
+    const KindIcon = MAKE_KIND_ICONS[kind] ?? Wand2;
+    const kindLabel = MAKE_KINDS.find((k) => k.kind === kind)?.label ?? 'Study Material';
+
     return (
-      <div className="flex flex-col h-full min-h-0">
+      <div className="flex flex-col h-full min-h-0 bg-[#F8F8FA]">
         <div className="px-4 sm:px-6 py-3 border-b border-[#D4D4D8] flex flex-wrap items-center gap-2 shrink-0 bg-white justify-between">
           <div className="flex-1 min-w-[200px] max-w-[280px]">
             <ModelPicker value={model} onChange={(id) => setModel(id)} variant="compact" bordered />
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              loading={loading}
+              loadingText="Generating…"
+              leftIcon={<Wand2 className="w-3.5 h-3.5" />}
+              disabled={hasKey === false}
+              title={hasKey === false ? 'Add your OpenRouter key first — the link below explains how.' : undefined}
               onClick={() => void generate()}
-              disabled={loading}
-              className="px-3 py-2 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-50 text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2"
             >
-              {loading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Wand2 className="w-3.5 h-3.5" />
-              )}
               {artifact ? 'Regenerate' : buttonLabel}
-            </button>
-            <button
-              type="button"
-              onClick={() => artifact && downloadTextFile(`${bankTitle.replace(/[^\w-]+/g, '-')}-${kind}.md`, artifactToMarkdown(artifact), 'text/markdown;charset=utf-8')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="xs"
+              leftIcon={<Download className="w-3 h-3" />}
               disabled={!artifact}
-              className="px-2 py-2 bg-white border border-[#D4D4D8] hover:border-[#18181B] disabled:opacity-40 font-mono-code text-[11px] font-bold text-[#3F3F46] flex items-center gap-1 cursor-pointer"
+              onClick={() =>
+                artifact &&
+                downloadTextFile(
+                  `${bankTitle.replace(/[^\w-]+/g, '-')}-${kind}.md`,
+                  artifactToMarkdown(artifact),
+                  'text/markdown;charset=utf-8'
+                )
+              }
+              className="px-2.5 py-2"
             >
-              <Download className="w-3 h-3" /> Markdown
-            </button>
+              Markdown
+            </Button>
           </div>
         </div>
 
         <ScrollArea className="flex-1 min-h-0">
-          <div className="p-4 sm:p-6 space-y-3">
+          <div className="p-4 sm:p-6 space-y-4">
             {hasKey === false && (
-              <div className="p-3 bg-[#FFFBEB] border border-[#B45309] flex items-start gap-2">
-                <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
-                <div className="text-[11px] text-[#18181B] leading-relaxed">
+              <div className="p-3.5 bg-[#FFFBEB] border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] flex items-start gap-2.5">
+                <span className="w-6 h-6 bg-[#B45309] border border-[#18181B] text-white flex items-center justify-center shrink-0">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                </span>
+                <div className="text-xs text-[#18181B] leading-relaxed">
                   Generated material uses your own OpenRouter key.{' '}
                   <button
                     type="button"
@@ -582,36 +726,62 @@ const GeneratedPane: React.FC<{
             )}
 
             {error && (
-              <div className="p-3 bg-[#FEF2F2] border border-[#B91C1C] text-[11px] text-[#18181B] leading-relaxed flex items-start gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 text-[#B91C1C] shrink-0 mt-0.5" />
+              <div className="p-3.5 bg-[#FEF2F2] border-2 border-[#18181B] shadow-[3px_3px_0px_#B91C1C] text-xs text-[#18181B] leading-relaxed flex items-start gap-2.5">
+                <span className="w-6 h-6 bg-[#B91C1C] border border-[#18181B] text-white flex items-center justify-center shrink-0">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                </span>
                 <span>{error}</span>
               </div>
             )}
 
             {!artifact && !loading && !error && (
-              <p className="text-xs text-[#52525B] leading-relaxed max-w-[60ch]">
-                Generates from the {usable.length} questions in this bank. Nothing is generated
-                until you press the button, so no tokens are spent by opening this page.
-              </p>
+              <div className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] p-6 max-w-xl">
+                <div className="flex items-start gap-3">
+                  <span className="w-9 h-9 bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#BE185D] flex items-center justify-center shrink-0">
+                    <KindIcon className="w-4 h-4" />
+                  </span>
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="font-serif-exam font-bold text-base text-[#18181B]">
+                      {kindLabel}
+                    </div>
+                    <p className="text-xs text-[#52525B] leading-relaxed">
+                      Generates a grounded {kindLabel.toLowerCase()} directly from the{' '}
+                      <strong className="text-[#18181B]">{usable.length} questions</strong> in this
+                      bank. You only spend tokens when you press Generate, and the result is saved
+                      locally in this browser.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {loading && (
+              <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
+                <LogoLoader
+                  size={40}
+                  label={`Forging ${MAKE_KINDS.find((k) => k.kind === kind)?.label ?? 'material'}`}
+                  sublabel="Synthesizing grounded study material from your question bank…"
+                />
+              </div>
             )}
 
             {repairNotice && (
-              <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] text-[11px] text-[#18181B] leading-relaxed flex items-start justify-between gap-2">
-                <span className="flex items-start gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
+              <div className="p-3 bg-[#FFFBEB] border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] text-xs text-[#18181B] leading-relaxed flex items-start justify-between gap-2">
+                <span className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
                   <span>{repairNotice}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setRepairNotice(null)}
-                  className="font-mono-code text-[10px] underline shrink-0 cursor-pointer"
+                  className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-white border border-[#18181B] shadow-[1px_1px_0px_#18181B] shrink-0 cursor-pointer"
                 >
                   Dismiss
                 </button>
               </div>
             )}
 
-            {artifact && <ForgeArtifactView artifact={artifact} />}
+            {!loading && artifact && <ForgeArtifactView artifact={artifact} />}
           </div>
         </ScrollArea>
       </div>
@@ -683,6 +853,14 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
 }) => {
   const navigate = useNavigate();
   const [tool, setTool] = useState<StudyTool>('flashcards');
+  /** The tutor's "close" returns to whatever tool the student came from, not a hard-coded one. */
+  const lastToolRef = useRef<StudyTool>('flashcards');
+  const openTool = useCallback((next: StudyTool) => {
+    setTool((current) => {
+      if (current !== 'tutor' && next === 'tutor') lastToolRef.current = current;
+      return next;
+    });
+  }, []);
   /**
    * Generated artefacts live here, not inside each pane: switching tools unmounted the pane and
    * threw the result away, so the student paid for a generation that then vanished.
@@ -794,7 +972,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
   const mastery = useMemo(() => summarizeMastery(questions), [questions]);
   const masterySummary = useMemo(() => formatMasteryForPrompt(mastery), [mastery]);
   const recentWrongTopics = useMemo(() => mastery.weakestTopics, [mastery]);
-  const grouped = (['recall', 'guides', 'artefacts', 'ask'] as const).map((g) => ({
+  const grouped = (['recall', 'make', 'ask'] as const).map((g) => ({
     group: g,
     tools: TOOLS.filter((t) => t.group === g)
   }));
@@ -829,36 +1007,58 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [mobileThreadsOpen]);
 
+  const ActiveHeaderIcon = activeTool.icon;
+  const accuracyPct =
+    mastery.totals.accuracy !== null ? Math.round(mastery.totals.accuracy * 100) : null;
+  const attemptedQuestions = Math.max(0, mastery.totals.questions - mastery.totals.unseen);
+
   return (
     <div
       className="p-2 sm:p-3 lg:p-5 h-screen flex flex-col"
       style={{ ['--study-rail' as string]: `${railWidth}px` }}
     >
-      <div className="flex-1 min-h-0 flex flex-col bg-white border border-[#18181B] overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] overflow-hidden">
         {/* Title bar — the exam booklet's ink header, so both modes read as the same product. */}
-        <div className="shrink-0 bg-[#E4E4E7] border-b border-[#18181B]">
+        <div className="shrink-0 bg-[#E4E4E7] border-b-2 border-[#18181B]">
           <div className="px-4 sm:px-6 py-3 flex flex-col gap-2.5">
             {/* Row 1 — where am I, plus per-tool actions */}
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-                <span className="h-8 inline-flex items-center font-mono-code text-xs font-bold px-3 bg-[#18181B] text-[#F4F4F6] tabular-nums">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                <span className="w-8 h-8 bg-[#BE185D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white inline-flex items-center justify-center shrink-0">
+                  <ActiveHeaderIcon className="w-4 h-4" />
+                </span>
+                <span className="h-8 inline-flex items-center font-mono-code text-xs font-bold px-3 bg-[#18181B] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-[#F4F4F6] tabular-nums">
                   STUDY
                 </span>
-                <div className="flex min-w-0 flex-col leading-tight">
+                <div className="flex min-w-0 flex-col leading-tight pl-0.5">
                   <span className="font-serif-exam font-bold text-base text-[#18181B] truncate">
-                    {activeTool.label}
+                    {headerTitle}
                   </span>
-                  <span className="font-mono-code text-[11px] text-[#71717A] truncate">
-                    {bank.code} · {questions.length} questions
+                  <span className="font-mono-code text-[11px] text-[#3F3F46] truncate">
+                    {bank.code} · {questions.length} questions · {topics.length} topics
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
+                {tool === 'tutor' && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileThreadsOpen(true)}
+                    aria-expanded={mobileThreadsOpen}
+                    aria-controls="mobile-threads-drawer"
+                    className={cn(
+                      'h-8 px-2.5 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] bg-white hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all',
+                      railHidden ? '' : 'lg:hidden'
+                    )}
+                  >
+                    <MessagesSquare className="w-3.5 h-3.5 text-[#BE185D]" /> Chats
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onBack}
-                  className="h-8 px-3 border font-mono-code text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors bg-white border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]"
+                  className="h-8 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all bg-white text-[#18181B] hover:bg-[#FDF2F8]"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> Bank
                 </button>
@@ -867,12 +1067,12 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   onClick={() => setRailHidden((h) => !h)}
                   title={railHidden ? 'Show study tools' : 'Hide study tools'}
                   aria-pressed={railHidden}
-                  className="hidden lg:inline-flex h-8 px-3 border font-mono-code text-xs font-semibold items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors bg-white border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]"
+                  className="hidden lg:inline-flex h-8 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all bg-white text-[#18181B] hover:bg-[#FDF2F8]"
                 >
                   {railHidden ? (
-                    <PanelLeftOpen className="w-3.5 h-3.5" />
+                    <PanelLeftOpen className="w-3.5 h-3.5 text-[#BE185D]" />
                   ) : (
-                    <PanelLeftClose className="w-3.5 h-3.5" />
+                    <PanelLeftClose className="w-3.5 h-3.5 text-[#52525B]" />
                   )}
                   {railHidden ? 'Show tools' : 'Hide tools'}
                 </button>
@@ -883,27 +1083,24 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
         </div>
 
         <div className="flex-1 min-h-0 flex">
-          {/* Left rail: tools — replaced by the conversation list while the tutor is open, so the
-              student can read the answer and switch conversations in the same column. */}
+          {/* Left rail: tools first — always visible, so the tutor never steals the navigation —
+              and the conversation list becomes a second section of the same rail while the tutor
+              is open. "Hide tools" collapses both; the title bar's Chats button keeps
+              conversations reachable in every state. */}
           {!railHidden && (
             <nav
               aria-label="Study tools"
               className="hidden lg:flex flex-col w-[var(--study-rail)] shrink-0 bg-[#F4F4F6] border-r border-[#18181B] min-h-0"
             >
-              {tool === 'tutor' ? (
-                <StudyChatThreadsRail
-                  bankId={bank.id}
-                  bankTitle={bank.title}
-                  onBack={() => setTool('flashcards')}
-                />
-              ) : (<ScrollArea className="flex-1 min-h-0">
-                <div className="p-2 space-y-3">
+              <ScrollArea className={tool === 'tutor' ? 'shrink-0 h-[42%]' : 'flex-1 min-h-0'}>
+                <div className="p-3 space-y-4">
                   {grouped.map(({ group, tools }) => (
-                    <div key={group}>
-                      <div className="px-2 pb-1 font-mono-code text-[9px] font-bold text-[#71717A] uppercase tracking-wider">
-                        {GROUP_LABEL[group]}
+                    <div key={group} className="space-y-1.5">
+                      <div className="px-1 flex items-center gap-2 font-mono-code text-[10px] font-bold text-[#3F3F46] uppercase tracking-wider">
+                        <span>{GROUP_LABEL[group]}</span>
+                        <span className="flex-1 h-px bg-[#D4D4D8]" aria-hidden="true" />
                       </div>
-                      <div className="space-y-1">
+                      <div className="space-y-2">
                         {tools.map((t) => {
                           const Icon = t.icon;
                           const active = tool === t.id;
@@ -911,28 +1108,32 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                             <button
                               key={t.id}
                               type="button"
-                              onClick={() => setTool(t.id)}
+                              onClick={() => openTool(t.id)}
                               aria-current={active ? 'true' : undefined}
-                              className={`w-full text-left border-l-2 pl-2.5 pr-2 py-2 flex items-start gap-2 cursor-pointer transition-colors ${active
-                                ? 'bg-[#FDF2F8] border-l-[#BE185D] text-[#BE185D]'
-                                : 'bg-transparent border-l-transparent hover:bg-white hover:border-l-[#D4D4D8]'
+                              className={`group w-full text-left border border-l-4 p-2.5 flex items-start gap-2.5 cursor-pointer transition-all ${active
+                                ? 'bg-[#FDF2F8] border-[#18181B] border-l-[#BE185D] shadow-[3px_3px_0px_#18181B]'
+                                : 'bg-white border-[#18181B] border-l-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] hover:border-l-[#BE185D]'
                                 }`}
                             >
-                              <Icon
-                                className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${active ? 'text-[#BE185D]' : 'text-[#52525B]'
+                              <span
+                                className={`w-7 h-7 shrink-0 border border-[#18181B] flex items-center justify-center transition-colors ${active
+                                  ? 'bg-[#BE185D] text-white'
+                                  : 'bg-[#F4F4F6] text-[#18181B] group-hover:bg-[#BE185D] group-hover:text-white'
                                   }`}
-                              />
+                              >
+                                <Icon className="w-3.5 h-3.5" />
+                              </span>
                               <span className="min-w-0 flex-1">
                                 <span
-                                  className={`flex items-center justify-between gap-1 font-mono-code text-[11px] font-bold ${active ? 'text-[#BE185D]' : 'text-[#18181B]'
+                                  className={`flex items-center justify-between gap-1 font-mono-code text-xs font-bold ${active ? 'text-[#BE185D]' : 'text-[#18181B]'
                                     }`}
                                 >
                                   <span className="truncate">{t.label}</span>
                                   {active && (
-                                    <span className="w-1.5 h-1.5 bg-[#BE185D] shrink-0" aria-hidden="true" />
+                                    <span className="w-2 h-2 bg-[#BE185D] border border-[#18181B] shrink-0" aria-hidden="true" />
                                   )}
                                 </span>
-                                <span className="block text-[10px] text-[#52525B] leading-snug mt-0.5">
+                                <span className="block text-[11px] text-[#3F3F46] leading-snug mt-0.5">
                                   {t.blurb}
                                 </span>
                               </span>
@@ -944,6 +1145,39 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   ))}
                 </div>
               </ScrollArea>
+
+              {tool === 'tutor' ? (
+                <div className="flex-1 min-h-0 border-t-2 border-[#18181B]">
+                  <StudyChatThreadsRail
+                    bankId={bank.id}
+                    bankTitle={bank.title}
+                    embedded
+                    onOpenThread={() => setMobileThreadsOpen(false)}
+                  />
+                </div>
+              ) : (
+                <div className="p-3 border-t border-[#D4D4D8] shrink-0">
+                  <div className="bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] p-2.5 space-y-2">
+                    <div className="flex items-center justify-between font-mono-code text-[10px] font-bold">
+                      <span className="text-[#18181B] uppercase tracking-wider">Bank Progress</span>
+                      <span className="px-1.5 py-0.5 bg-[#FDF2F8] border border-[#18181B] text-[#BE185D] tabular-nums">
+                        {accuracyPct !== null ? `${accuracyPct}% acc` : 'Not practised'}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 bg-[#E4E4E7] border border-[#18181B] overflow-hidden">
+                      <div
+                        className="h-full bg-[#15803D] transition-all"
+                        style={{
+                          width: `${mastery.totals.questions > 0 ? Math.round((attemptedQuestions / mastery.totals.questions) * 100) : 0}%`
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between font-mono-code text-[10px] text-[#52525B] tabular-nums">
+                      <span>{attemptedQuestions}/{mastery.totals.questions} seen</span>
+                      <span>{ Object.keys(artifacts).length }/6 forged</span>
+                    </div>
+                  </div>
+                </div>
               )}
             </nav>
           )}
@@ -965,143 +1199,43 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
 
           {/* Right: the active view */}
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-            {/* Mobile tool switcher */}
-            <div className="lg:hidden shrink-0 px-2 py-2 border-b border-[#D4D4D8] bg-[#F4F4F6] overflow-x-auto">
-              <div className="flex gap-1.5">
-                {TOOLS.map((t) => {
-                  const Icon = t.icon;
-                  const active = tool === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setTool(t.id)}
-                      className={`shrink-0 h-11 px-2.5 border font-mono-code text-[10px] font-bold flex items-center gap-1 cursor-pointer ${active
-                        ? 'bg-[#18181B] text-white border-[#18181B]'
-                        : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
-                        }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" /> {t.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Section header — mirrors the exam's question subheader strip. While the tutor is
-                open it shows the conversation title, so the student knows which thread is active.
-                A conversation still waiting for its generated name keeps the tool's own label
-                rather than flashing the "New conversation" placeholder here. */}
-            <div className="shrink-0 px-4 sm:px-6 py-2.5 border-b border-[#D4D4D8] bg-white flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h1 className="font-serif-exam text-base sm:text-lg font-bold text-[#18181B] truncate">
-                  {headerTitle}
-                </h1>
-                <p className="text-[11px] text-[#52525B] mt-0.5">
-                  {tool === 'tutor' && headerTitle !== activeTool.label
-                    ? activeTool.label
-                    : activeTool.blurb}
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {/* Mobile-only: the conversation list lives in a drawer, because the left rail is
-                    desktop-only. Without this trigger a phone could read a transcript but never
-                    switch to another one. */}
-                {tool === 'tutor' && (
-                  <button
-                    type="button"
-                    onClick={() => setMobileThreadsOpen(true)}
-                    aria-expanded={mobileThreadsOpen}
-                    aria-controls="mobile-threads-drawer"
-                    className="lg:hidden h-8 px-2.5 border border-[#18181B] bg-white hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <MessagesSquare className="w-3.5 h-3.5" />
-                    Chats
-                  </button>
-                )}
-              </div>
+            {/* Mobile tool switcher — uses shadcn ScrollArea */}
+            <div className="lg:hidden shrink-0 px-2 py-2 border-b-2 border-[#18181B] bg-[#F4F4F6]">
+              <ScrollArea className="w-full whitespace-nowrap">
+                <div className="flex gap-1.5 py-0.5 px-0.5">
+                  {TOOLS.map((t) => {
+                    const Icon = t.icon;
+                    const active = tool === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setTool(t.id)}
+                        className={`shrink-0 h-10 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all ${active
+                          ? 'bg-[#18181B] text-white'
+                          : 'bg-white text-[#18181B] hover:bg-[#FDF2F8]'
+                          }`}
+                      >
+                        <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#F472B6]' : 'text-[#BE185D]'}`} /> {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </ScrollArea>
             </div>
 
             <div className="flex-1 min-h-0">
               {tool === 'flashcards' && (
                 <FlashcardsPane questions={questions} bankTitle={bank.title} />
               )}
-              {tool === 'guide' && (
-                <GeneratedPane
-                  kind="study_guide"
+              {tool === 'make' && (
+                <MakePane
                   bankId={bank.id}
                   bankTitle={bank.title}
                   subject={bank.subject}
                   questions={questions}
-                  emptyHint="Add questions to this bank to generate a study guide."
-                  buttonLabel="Generate study guide"
-                  artifact={artifacts["study_guide"] ?? null}
-                  onArtifact={(_a, meta) => handleArtifact("study_guide", _a, meta)}
-                />
-              )}
-              {tool === 'notes' && (
-                <GeneratedPane
-                  kind="important_notes"
-                  bankId={bank.id}
-                  bankTitle={bank.title}
-                  subject={bank.subject}
-                  questions={questions}
-                  emptyHint="Add questions to this bank to generate important notes."
-                  buttonLabel="Generate notes"
-                  artifact={artifacts["important_notes"] ?? null}
-                  onArtifact={(_a, meta) => handleArtifact("important_notes", _a, meta)}
-                />
-              )}
-              {tool === 'slide_deck' && (
-                <GeneratedPane
-                  kind="slide_deck"
-                  bankId={bank.id}
-                  bankTitle={bank.title}
-                  subject={bank.subject}
-                  questions={questions}
-                  emptyHint="Add questions to this bank to generate a slide deck."
-                  buttonLabel="Generate slide deck"
-                  artifact={artifacts["slide_deck"] ?? null}
-                  onArtifact={(_a, meta) => handleArtifact("slide_deck", _a, meta)}
-                />
-              )}
-              {tool === 'mind_map' && (
-                <GeneratedPane
-                  kind="mind_map"
-                  bankId={bank.id}
-                  bankTitle={bank.title}
-                  subject={bank.subject}
-                  questions={questions}
-                  emptyHint="Add questions to this bank to generate a mind map."
-                  buttonLabel="Generate mind map"
-                  artifact={artifacts["mind_map"] ?? null}
-                  onArtifact={(_a, meta) => handleArtifact("mind_map", _a, meta)}
-                />
-              )}
-              {tool === 'report' && (
-                <GeneratedPane
-                  kind="report"
-                  bankId={bank.id}
-                  bankTitle={bank.title}
-                  subject={bank.subject}
-                  questions={questions}
-                  emptyHint="Add questions to this bank to generate a report."
-                  buttonLabel="Generate report"
-                  artifact={artifacts["report"] ?? null}
-                  onArtifact={(_a, meta) => handleArtifact("report", _a, meta)}
-                />
-              )}
-              {tool === 'infographic' && (
-                <GeneratedPane
-                  kind="infographic"
-                  bankId={bank.id}
-                  bankTitle={bank.title}
-                  subject={bank.subject}
-                  questions={questions}
-                  emptyHint="Add questions to this bank to generate an infographic."
-                  buttonLabel="Generate infographic"
-                  artifact={artifacts["infographic"] ?? null}
-                  onArtifact={(_a, meta) => handleArtifact("infographic", _a, meta)}
+                  artifacts={artifacts}
+                  onArtifact={handleArtifact}
                 />
               )}
               {tool === 'tutor' && (
@@ -1115,7 +1249,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   masterySummary={masterySummary}
                   displayLanguage={getDisplayLang()}
                   answerRevealed={false}
-                  onClose={() => setTool('flashcards')}
+                  onClose={() => openTool(lastToolRef.current)}
                   hideHeader
                   hideThreadControls
                   bankQuestions={questions}
@@ -1132,21 +1266,6 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Footer strip — the exam's ink bar, so both modes close the same way */}
-        <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-[#E4E4E7] border-t border-[#18181B] flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono-code text-[11px] text-[#3F3F46]">
-            {activeTool.label}
-            <span className="mx-1.5 text-[#A1A1AA]">·</span>
-            <span className="text-[#52525B]">{questions.length} questions in this bank</span>
-          </span>
-          <button
-            type="button"
-            onClick={onBack}
-            className="h-8 px-3 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-semibold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to bank
-          </button>
-        </div>
       </div>
 
       {/*
@@ -1161,17 +1280,20 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label="Conversations"
-            className="w-[85vw] max-w-[320px] h-full bg-[#F4F4F6] border-r border-[#18181B] flex flex-col min-h-0"
+            className="w-[85vw] max-w-[320px] h-full bg-[#F4F4F6] border-r-2 border-[#18181B] shadow-[4px_0px_0px_#18181B] flex flex-col min-h-0"
           >
-            <div className="shrink-0 h-11 px-2 flex items-center justify-between border-b border-[#18181B] bg-white">
-              <span className="font-mono-code text-[11px] font-bold text-[#18181B]">
+            <div className="shrink-0 h-11 px-3 flex items-center justify-between border-b-2 border-[#18181B] bg-[#18181B] text-white">
+              <span className="font-mono-code text-[11px] font-bold flex items-center gap-2">
+                <span className="w-5 h-5 bg-[#BE185D] border border-white/30 flex items-center justify-center">
+                  <MessagesSquare className="w-3 h-3" />
+                </span>
                 Conversations
               </span>
               <button
                 type="button"
                 onClick={() => setMobileThreadsOpen(false)}
                 aria-label="Close conversations"
-                className="h-9 w-9 grid place-items-center text-[#18181B] hover:bg-[#FDF2F8] cursor-pointer"
+                className="h-7 w-7 border border-white/30 grid place-items-center text-white hover:bg-[#3F3F46] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1182,7 +1304,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                 bankTitle={bank.title}
                 onBack={() => {
                   setMobileThreadsOpen(false);
-                  setTool('flashcards');
+                  openTool(lastToolRef.current);
                 }}
                 // Closing on selection is the point of the drawer: pick a chat, read it.
                 onOpenThread={() => setMobileThreadsOpen(false)}

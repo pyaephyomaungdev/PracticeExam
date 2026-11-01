@@ -49,9 +49,26 @@
     color: #FFFFFF;
   }
 
+  /* Tailwind v4's placeholder default (50%-alpha currentColor) lands at ~3.4:1 on white —
+     below AA. --ink-muted (#52525B) measures 7.7:1 and stays inside the committed palette. */
+  ::placeholder {
+    color: var(--ink-muted);
+    opacity: 1;
+  }
+
   *:focus-visible {
     outline: 2px solid #BE185D;
     outline-offset: 2px;
+  }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background-color: rgba(24, 24, 27, 0.6);
+    overflow: hidden;
+    overscroll-behavior: contain;
   }
 }
 
@@ -84,15 +101,178 @@
   animation: roll-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Animated Falling Blocks Logo (Entrance, Hover & Continuous Loading Loop)   */
+/* -------------------------------------------------------------------------- */
+
+@keyframes logo-block-enter-bottom {
+  0% {
+    opacity: 0;
+    transform: translateY(-22px) scaleX(0.85);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(1.4px) scaleX(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleX(1);
+  }
+}
+
+@keyframes logo-block-enter-middle {
+  0%,
+  18% {
+    opacity: 0;
+    transform: translateY(-18px) scaleX(0.85);
+  }
+  78% {
+    opacity: 1;
+    transform: translateY(1.2px) scaleX(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleX(1);
+  }
+}
+
+@keyframes logo-block-enter-top {
+  0%,
+  36% {
+    opacity: 0;
+    transform: translateY(-14px) scaleX(0.85);
+  }
+  86% {
+    opacity: 1;
+    transform: translateY(1px) scaleX(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleX(1);
+  }
+}
+
+/* Continuous falling & stacking block cycle for loading states */
+@keyframes logo-block-loop-bottom {
+  0% {
+    opacity: 0;
+    transform: translateY(-22px) scaleX(0.86);
+  }
+  16% {
+    opacity: 1;
+    transform: translateY(1.5px) scaleX(1.04);
+  }
+  24%,
+  74% {
+    opacity: 1;
+    transform: translateY(0) scaleX(1);
+  }
+  88%,
+  100% {
+    opacity: 0;
+    transform: translateY(12px) scaleX(0.92);
+  }
+}
+
+@keyframes logo-block-loop-middle {
+  0%,
+  14% {
+    opacity: 0;
+    transform: translateY(-18px) scaleX(0.86);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(1.3px) scaleX(1.04);
+  }
+  38%,
+  78% {
+    opacity: 1;
+    transform: translateY(0) scaleX(1);
+  }
+  92%,
+  100% {
+    opacity: 0;
+    transform: translateY(14px) scaleX(0.92);
+  }
+}
+
+@keyframes logo-block-loop-top {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translateY(-14px) scaleX(0.86);
+  }
+  44% {
+    opacity: 1;
+    transform: translateY(1.1px) scaleX(1.03);
+  }
+  52%,
+  82% {
+    opacity: 1;
+    transform: translateY(0) scaleX(1);
+  }
+  96%,
+  100% {
+    opacity: 0;
+    transform: translateY(16px) scaleX(0.92);
+  }
+}
+
+.logo-block {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.logo-mark--entrance .logo-block--bottom {
+  animation: logo-block-enter-bottom 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.logo-mark--entrance .logo-block--middle {
+  animation: logo-block-enter-middle 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.logo-mark--entrance .logo-block--top {
+  animation: logo-block-enter-top 800ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.logo-mark--animated .logo-block--bottom,
+.logo-mark--entrance:hover .logo-block--bottom {
+  animation: logo-block-loop-bottom 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.logo-mark--animated .logo-block--middle,
+.logo-mark--entrance:hover .logo-block--middle {
+  animation: logo-block-loop-middle 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.logo-mark--animated .logo-block--top,
+.logo-mark--entrance:hover .logo-block--top {
+  animation: logo-block-loop-top 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .roll-in {
     animation: none;
+  }
+
+  /* Slow down the animation significantly rather than stopping it entirely,
+     so the user still knows that the process is active. */
+  .logo-mark--entrance .logo-block--bottom,
+  .logo-mark--entrance .logo-block--middle,
+  .logo-mark--entrance .logo-block--top {
+    animation: none;
+  }
+
+  .logo-mark--animated .logo-block--bottom,
+  .logo-mark--animated .logo-block--middle,
+  .logo-mark--animated .logo-block--top {
+    animation-duration: 7.5s;
   }
 }
 
 /* Official Optical Derivation Sheet Surface */
 .formula-grid-surface {
-  background-color: #F8FAFC;
+  background-color: var(--surface-booklet); /* warm paper, not off-palette cool slate */
 }
 
 /* Prevent vertical scrollbars inside KaTeX inline/display fractions */
@@ -100,6 +280,15 @@
 .katex-display,
 .katex-html {
   overflow-y: hidden !important;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 /* Legacy fallback for WebKit/Blink browsers */

@@ -16,9 +16,9 @@ import { generateChatTitle, runStudyChat, sanitizeStudyChatRequest, streamStudyC
 import { runStudyForge, sanitizeForgeRequest } from './tools/studyForge';
 import {
   generateRoomCode,
+  getSharedRoomStore,
   hashRoomPassword,
   isValidRoomCode,
-  MemoryRoomStore,
   normalizeRoomCode,
   ROOM_LIMITS,
   toRoomSummary,
@@ -74,8 +74,8 @@ app.use('/api/*', async (c, next) => {
   if (origin) {
     c.header('Access-Control-Allow-Origin', origin);
     c.header('Vary', 'Origin');
-    c.header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-    c.header('Access-Control-Allow-Headers', 'Content-Type, X-OpenRouter-Key');
+    c.header('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
+    c.header('Access-Control-Allow-Headers', 'Content-Type, X-OpenRouter-Key, X-Room-Host');
   }
   if (c.req.method === 'OPTIONS') {
     return c.body(null, 204);
@@ -406,7 +406,7 @@ app.post('/api/study-forge', async (c) => {
 
 // --- Study Room (shared question bank over the same network) -----------------
 // Rooms are ephemeral: they expire after ROOM_LIMITS.ttlMs and hold only a bank snapshot.
-const roomStore = new MemoryRoomStore();
+const roomStore = getSharedRoomStore();
 
 function roomError(code: number, message: string) {
   return { error: message, status: code as ContentfulStatusCode };
@@ -420,6 +420,7 @@ app.post('/api/rooms', async (c) => {
     const body = await readJsonBody<{
       hostName?: unknown;
       password?: unknown;
+      preferredCode?: unknown;
       bank?: unknown;
     }>(c, MAX_GENERATE_BODY_BYTES);
 
@@ -448,23 +449,43 @@ app.post('/api/rooms', async (c) => {
       throw new HttpError(400, 'The bank snapshot was not valid JSON.');
     }
 
-    // Collision-safe code allocation across the (small) possible set of live rooms.
-    let code = generateRoomCode();
-    for (let attempt = 0; attempt < 8; attempt++) {
-      if (!(await roomStore.get(code))) break;
+    const requestedCode =
+      typeof body.preferredCode === 'string' ? normalizeRoomCode(body.preferredCode) : '';
+    let code = '';
+    let existingForReuse: StudyRoomRecord | null = null;
+
+    if (requestedCode && isValidRoomCode(requestedCode)) {
+      const existing = await roomStore.get(requestedCode);
+      if (!existing || existing.hostName.toLowerCase() === hostName.toLowerCase()) {
+        code = requestedCode;
+        existingForReuse = existing;
+      }
+    }
+
+    if (!code) {
+      // Collision-safe code allocation across the (small) possible set of live rooms.
       code = generateRoomCode();
+      for (let attempt = 0; attempt < 8; attempt++) {
+        if (!(await roomStore.get(code))) break;
+        code = generateRoomCode();
+      }
     }
 
     const now = Date.now();
-    const password = rawPassword ? await hashRoomPassword(rawPassword) : null;
+    const password = rawPassword
+      ? await hashRoomPassword(rawPassword)
+      : existingForReuse?.password ?? null;
 
     const room: StudyRoomRecord = {
       code,
-      createdAt: now,
+      createdAt: existingForReuse?.createdAt ?? now,
       expiresAt: now + ROOM_LIMITS.ttlMs,
       hostName,
       password,
-      members: [{ id: crypto.randomUUID(), name: hostName, joinedAt: now }],
+      members:
+        existingForReuse && existingForReuse.members.length > 0
+          ? existingForReuse.members
+          : [{ id: crypto.randomUUID(), name: hostName, joinedAt: now }],
       bank: {
         payload: bank.payload,
         title: String(bank.title || 'Shared bank').slice(0, 200),

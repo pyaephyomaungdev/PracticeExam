@@ -34,6 +34,7 @@ import {
   Languages
 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, languageInfo } from '../lib/languages';
+import { Logo, waitMinLoadingDuration } from './Logo';
 import {
   db,
   getDecryptedOpenRouterApiKey,
@@ -92,37 +93,31 @@ interface GeneratorStudioViewProps {
 const QUESTION_TYPE_OPTIONS: Array<{
   id: QuestionType;
   label: string;
-  badge: string;
   desc: string;
 }> = [
     {
       id: 'parametric',
       label: 'Parametric Variable Templates',
-      badge: 'DYNAMIC MUTATION',
       desc: 'Generates formula-driven templates ({{var}}) that mutate numbers and recompute steps on every retry without AI.'
     },
     {
       id: 'mcq_single',
       label: 'Multiple Choice (Single Select)',
-      badge: 'OMR A/B/C/D',
       desc: 'Standard 4-option exam items with shuffled distractors and step-by-step rationale.'
     },
     {
       id: 'mcq_multi',
       label: 'Multiple Choice (Multi-Select)',
-      badge: 'SELECT ALL THAT APPLY',
       desc: 'Rigorous analytical questions requiring 2–3 exact valid statements.'
     },
     {
       id: 'numerical',
       label: 'Numerical / Calculation Input',
-      badge: 'TOLERANCE GRADED',
       desc: 'Direct numeric entry graded within ±3–5% precision tolerance with full formula derivation.'
     },
     {
       id: 'true_false',
       label: 'True / False Verification',
-      badge: 'CONCEPT CHECK',
       desc: 'Rapid conceptual verification against core theorems and definitions.'
     }
   ];
@@ -202,9 +197,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [visionModel, setVisionModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
   const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
 
-  // Online Past Exam Web Search state
+  // Online Past Exam Web Search state.
+  // Defaults OFF for new banks: a first compile should never silently take the most expensive
+  // path — turning it on is one click, with the pitch line below selling what it adds.
   const [enableWebSearch, setEnableWebSearch] = useState<boolean>(
-    appendToBank ? Boolean(appendToBank.webSearchEnabled) : true
+    appendToBank ? Boolean(appendToBank.webSearchEnabled) : false
   );
   const [customSearchQuery, setCustomSearchQuery] = useState<string>('');
   const [pastExamBlendRatio, setPastExamBlendRatio] = useState<number>(50);
@@ -215,6 +212,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [previewResearchCostUsd, setPreviewResearchCostUsd] = useState<number>(0);
   const [hasUserKey, setHasUserKey] = useState<boolean>(true);
   const [isSearchingWeb, setIsSearchingWeb] = useState<boolean>(false);
+
+  // Inline OpenRouter key entry — lets the student fix the missing sub-agent key without
+  // abandoning the wizard (wizard state lives in component state, so leaving loses progress).
+  const [inlineKeyInput, setInlineKeyInput] = useState('');
+  const [inlineKeyState, setInlineKeyState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   // YouTube Lecture Transcripts state (auto-extracted from HTML/files or added directly)
   const [youtubeTranscripts, setYoutubeTranscripts] = useState<
@@ -288,6 +290,24 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   useEffect(() => {
     getDecryptedOpenRouterApiKey().then((k) => setHasUserKey(Boolean(k && k.trim())));
   }, []);
+
+  const handleSaveInlineKey = async () => {
+    const trimmed = inlineKeyInput.trim();
+    if (!trimmed || inlineKeyState === 'saving') return;
+    setInlineKeyState('saving');
+    try {
+      const { encryptOpenRouterKey } = await import('../lib/secretVault');
+      const encrypted = await encryptOpenRouterKey(trimmed);
+      const settings = await getOrCreateSettings();
+      await db.settings.put({ ...settings, encryptedOpenRouterKey: encrypted });
+      setHasUserKey(true);
+      setInlineKeyInput('');
+      setInlineKeyState('saved');
+      setTimeout(() => setInlineKeyState('idle'), 2500);
+    } catch {
+      setInlineKeyState('error');
+    }
+  };
 
   useEffect(() => {
     if (showCliLogs && cliBottomRef.current) {
@@ -932,6 +952,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     const finalSubjectCode = appendToBank
       ? appendToBank.code
       : subjectCode.trim().toUpperCase();
+    const compileStartedAt = Date.now();
     setIsCompiling(true);
     setCompileLogs(['Initializing Question Bank Compiler Script...']);
     const batchSize = 10;
@@ -1102,10 +1123,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       const existingSyllabusFallback =
         appendToBank && existingBankQuestions.length > 0
           ? `Course: ${finalTitle} (${finalSubjectCode})\nCovered Topics: ${Array.from(
-              new Set(existingBankQuestions.map((q) => q.topic))
-            ).join(', ')}\nExisting Formulas: ${(appendToBank.formulaSheet || [])
-              .map((f) => `${f.name}: ${f.latex}`)
-              .join('; ')}\nGenerate new, distinct problems that do NOT duplicate these existing stems:\n${existingBankQuestions
+            new Set(existingBankQuestions.map((q) => q.topic))
+          ).join(', ')}\nExisting Formulas: ${(appendToBank.formulaSheet || [])
+            .map((f) => `${f.name}: ${f.latex}`)
+            .join('; ')}\nGenerate new, distinct problems that do NOT duplicate these existing stems:\n${existingBankQuestions
               .slice(-15)
               .map((q, idx) => `${idx + 1}. ${q.questionText.slice(0, 100)}`)
               .join('\n')}`
@@ -1115,14 +1136,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         stratified.batchChunks.length > 0
           ? stratified.batchChunks
           : [
-              [
-                activePastExamDigest,
-                existingSyllabusFallback,
-                `${finalTitle} ${customSearchQuery}`.trim()
-              ]
-                .filter(Boolean)
-                .join('\n\n')
-            ];
+            [
+              activePastExamDigest,
+              existingSyllabusFallback,
+              `${finalTitle} ${customSearchQuery}`.trim()
+            ]
+              .filter(Boolean)
+              .join('\n\n')
+          ];
 
       const activeToolsForRun: ToolId[] =
         toolOrchestrationMode === 'auto'
@@ -1217,11 +1238,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 outputLanguage === 'en'
                   ? []
                   : selectedLanguages
-                      .map((c) => {
-                        const info = languageInfo(c);
-                        return info ? { code: info.code, name: info.name } : null;
-                      })
-                      .filter(Boolean),
+                    .map((c) => {
+                      const info = languageInfo(c);
+                      return info ? { code: info.code, name: info.name } : null;
+                    })
+                    .filter(Boolean),
               subjectTitle: finalTitle,
               model: normalizedModel,
               agentRoutingMode,
@@ -1575,6 +1596,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         await db.questions.bulkPut(compiledQuestions);
       });
 
+      await waitMinLoadingDuration(compileStartedAt);
+
       const finalCliPrefix = renderCliProgressBar(compiledQuestions.length, safeQuestionCount, 14);
       setCompileLogs((prev) => [
         ...prev,
@@ -1591,6 +1614,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         onBankCreated(bankId);
       }, 700);
     } catch (err) {
+      await waitMinLoadingDuration(compileStartedAt);
       setErrorMsg(err instanceof Error ? err.message : 'Batch generation failed.');
       setCompileProgress((prev) => ({ ...prev, stage: 'idle' }));
     } finally {
@@ -1633,12 +1657,33 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         type="button"
         disabled={isCompiling}
         onClick={step === 1 ? onCancel : () => setStep(1)}
-        className={`text-sm text-[#3F3F46] hover:text-[#18181B] cursor-pointer transition-opacity ${isCompiling ? 'opacity-0 pointer-events-none' : ''
-          }`}
+        className={`px-3 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold text-[#18181B] hover:bg-[#FDF2F8] cursor-pointer transition-all ${
+          isCompiling ? 'opacity-0 pointer-events-none' : ''
+        }`}
       >
         ← {step === 1 ? 'Cancel' : 'Back to materials'}
       </button>
-      <div className="border border-[#18181B] bg-white">
+      <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
+        <div className="px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+            </span>
+            <span className="font-serif-exam text-base sm:text-lg font-bold truncate">
+              {step === 1
+                ? appendToBank
+                  ? `Expand bank — ${appendToBank.title}`
+                  : 'Add your study materials'
+                : 'Choose question types & compile'}
+            </span>
+          </div>
+          <span className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-[#BE185D] text-white shrink-0">
+            STEP {step} OF 2
+          </span>
+        </div>
         {/* Left Column: Source Material Ingestion (7 cols) */}
         <div className={`${step === 1 ? 'flex' : 'hidden'} flex-col justify-between`}>
           <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
@@ -1653,6 +1698,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   {appendToBank
                     ? `Step 1 of 2. Upload additional unit files, textbook chapters, or YouTube playlists to append to your existing ${appendToBank.questionCount} questions.`
                     : 'Step 1 of 2. Upload multiple textbooks, unit docs, HTML pages, or YouTube playlists.'}
+                </p>
+                <p className="text-xs text-[#52525B] mt-1">
+                  Every source below is optional — use any one of them, or several together.
                 </p>
               </div>
               {!appendToBank && (
@@ -1669,16 +1717,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             {appendToBank && (
               <div className="p-3.5 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
-                  <span className="font-mono-code font-bold text-[#B45309] block">
-                    INCREMENTAL FINAL EXAM EXPANSION MODE
-                  </span>
                   <span className="text-[#18181B]">
                     New questions will be added directly to <strong>{appendToBank.code}</strong> (currently {appendToBank.questionCount} questions).
                   </span>
                 </div>
-                <span className="font-mono-code text-[10px] px-2 py-0.5 bg-white border border-[#B45309] text-[#B45309] font-bold">
-                  APPEND MODE
-                </span>
               </div>
             )}
 
@@ -1704,11 +1746,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       }
                     }}
                     placeholder="e.g. CS-301"
-                    className={`w-full px-3.5 py-2.5 bg-white border font-mono-code text-sm font-bold text-[#18181B] transition-colors ${
-                      step1Validated && !subjectCode.trim()
-                        ? 'border-[#B91C1C] bg-[#FEF2F2]'
-                        : 'border-[#18181B]'
-                    }`}
+                    className={`w-full px-3.5 py-2.5 bg-white border font-mono-code text-sm font-bold text-[#18181B] transition-colors ${step1Validated && !subjectCode.trim()
+                      ? 'border-[#B91C1C] bg-[#FEF2F2]'
+                      : 'border-[#18181B]'
+                      }`}
                   />
                   {step1Validated && !subjectCode.trim() && (
                     <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">
@@ -1735,11 +1776,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       }
                     }}
                     placeholder="e.g. Organic Chemistry & Reaction Kinetics Final Exam Bank"
-                    className={`w-full px-3.5 py-2.5 bg-white border text-sm font-semibold text-[#18181B] transition-colors ${
-                      step1Validated && !bankTitle.trim()
-                        ? 'border-[#B91C1C] bg-[#FEF2F2]'
-                        : 'border-[#18181B]'
-                    }`}
+                    className={`w-full px-3.5 py-2.5 bg-white border text-sm font-semibold text-[#18181B] transition-colors ${step1Validated && !bankTitle.trim()
+                      ? 'border-[#B91C1C] bg-[#FEF2F2]'
+                      : 'border-[#18181B]'
+                      }`}
                   />
                   {step1Validated && !bankTitle.trim() && (
                     <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">
@@ -1757,8 +1797,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
                 className={`p-6 sm:p-8 border-2 border-dashed transition-all text-center ${isDragging
-                    ? 'border-[#BE185D] bg-[#FDF2F8]'
-                    : 'border-[#18181B] bg-[#F4F4F6] hover:bg-[#FDF2F8]/40'
+                  ? 'border-[#BE185D] bg-[#FDF2F8]'
+                  : 'border-[#18181B] bg-[#F4F4F6] hover:bg-[#FDF2F8]/40'
                   }`}
               >
                 <div className="flex justify-center items-center gap-2 mb-2">
@@ -1790,7 +1830,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
                   <label
                     htmlFor="material-folder-upload"
-                    className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors select-none"
+                    className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors select-none"
                   >
                     <FolderUp className="w-4 h-4" />
                     <span>Upload Entire Folder (with Subfolders)</span>
@@ -1798,7 +1838,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
                   <label
                     htmlFor="material-file-upload"
-                    className="px-4 py-2 bg-white hover:bg-[#F4F4F6] border border-[#18181B] text-[#18181B] font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors select-none"
+                    className="px-4 py-2 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#18181B] font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors select-none"
                   >
                     <FileUp className="w-4 h-4" />
                     <span>Upload Files</span>
@@ -1979,15 +2019,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             </div>
 
             {/* YouTube Lecture Auto-Transcriber & Transcript Viewer */}
-            <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-3.5">
+            <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Video className="w-4 h-4 text-[#BE185D]" />
                   <span className="font-bold text-sm text-[#18181B]">
                     YouTube Lecture Transcriber
-                  </span>
-                  <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#3F3F46] font-bold">
-                    AUTO-DETECTS FROM HTML/FILES
                   </span>
                 </div>
                 {extractYouTubeVideoIds(pastedText).length > 0 && (
@@ -2018,7 +2055,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   type="button"
                   disabled={isTranscribingYt || !youtubeUrlInput.trim()}
                   onClick={handleAddYouTubeUrl}
-                  className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                  className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                 >
                   <Video className="w-3.5 h-3.5 text-[#F472B6]" />
                   {isTranscribingYt ? 'Transcribing Batch…' : 'Transcribe Video(s) / Playlist'}
@@ -2152,15 +2189,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             </div>
 
             {/* Direct Webpage & Online Syllabus Reader Tool */}
-            <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-3">
+            <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Link2 className="w-4 h-4 text-[#BE185D]" />
                   <span className="font-bold text-sm text-[#18181B]">
                     Direct Webpage & Syllabus URL Reader
-                  </span>
-                  <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#3F3F46] font-bold">
-                    URL_WEBPAGE_READER TOOL
                   </span>
                 </div>
               </div>
@@ -2179,7 +2213,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   type="button"
                   disabled={isReadingWebpage || !webpageUrlInput.trim()}
                   onClick={handleReadWebpageUrl}
-                  className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                  className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                 >
                   <Link2 className="w-3.5 h-3.5 text-[#F472B6]" />
                   {isReadingWebpage ? 'Reading URL…' : 'Extract Webpage'}
@@ -2209,107 +2243,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 className="w-full p-3.5 sm:p-4 bg-white border border-[#18181B] text-sm leading-relaxed text-[#18181B]"
               />
             </div>
-
-            {/* Online Past Exam Web Search Integration Panel */}
-            <div className="border border-[#18181B] bg-[#F4F4F6] p-4 sm:p-5 space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => setEnableWebSearch((v) => !v)}
-                  className="flex items-start gap-3 text-left cursor-pointer"
-                >
-                  <div className="mt-0.5 text-[#BE185D]">
-                    {enableWebSearch ? (
-                      <CheckSquare className="w-4 h-4" />
-                    ) : (
-                      <Square className="w-4 h-4 text-[#52525B]" />
-                    )}
-                  </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-sm text-[#18181B]">
-                        Search & blend online past exam questions
-                      </span>
-                      <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
-                        WEB SEARCH + PAST PAPERS
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#3F3F46] mt-1 leading-relaxed">
-                      Finds real university past papers, worked problem archetypes, and common exam distractors online for your syllabus topics and converts them into parametric & exam-level items.
-                    </p>
-                  </div>
-                </button>
-              </div>
-
-              {enableWebSearch && (
-                <div className="pt-3 border-t border-[#D4D4D8] space-y-3">
-                  <div>
-                    <label
-                      htmlFor="past-exam-search-query"
-                      className="block text-xs font-bold text-[#18181B] mb-1.5"
-                    >
-                      Optional target exam or university search keywords
-                    </label>
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        id="past-exam-search-query"
-                        type="text"
-                        value={customSearchQuery}
-                        onChange={(e) => setCustomSearchQuery(e.target.value)}
-                        placeholder="e.g. MIT OCW Thermodynamics past exam, FE Mechanical, AP Calculus"
-                        className="flex-1 px-3 py-2 bg-white border border-[#18181B] text-xs font-semibold text-[#18181B]"
-                      />
-                      <button
-                        type="button"
-                        disabled={isSearchingWeb}
-                        onClick={handlePreviewWebSearch}
-                        className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-50 text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-                      >
-                        <Search className="w-3.5 h-3.5 text-[#F472B6]" />
-                        {isSearchingWeb ? 'Searching Web…' : 'Check Online Sources'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {discoveredWebSources.length > 0 && (
-                    <div className="bg-white border border-[#D4D4D8] divide-y divide-[#D4D4D8]">
-                      <div className="px-3 py-1.5 bg-[#E4E4E7] flex items-center justify-between">
-                        <span className="font-mono-code text-[10px] font-bold text-[#18181B]">
-                          DISCOVERED ONLINE PAST EXAM & ACADEMIC REFERENCES ({discoveredWebSources.length})
-                        </span>
-                        <span className="font-mono-code text-[10px] text-[#15803D] font-bold">
-                          READY TO BLEND
-                        </span>
-                      </div>
-                      {discoveredWebSources.map((src, idx) => (
-                        <div key={idx} className="px-3 py-2 text-xs space-y-0.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-[#18181B] truncate">
-                              {src.title}
-                            </span>
-                            {src.url && (
-                              <a
-                                href={src.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="font-mono-code text-[10px] text-[#BE185D] hover:underline inline-flex items-center gap-1 shrink-0"
-                              >
-                                Source <ExternalLink className="w-2.5 h-2.5" />
-                              </a>
-                            )}
-                          </div>
-                          {src.snippet && (
-                            <p className="text-[11px] text-[#52525B] line-clamp-1">
-                              {src.snippet}
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
           </div>
 
           <div className="px-4 sm:px-6 py-4 bg-[#E4E4E7] border-t border-[#D4D4D8] flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -2323,7 +2256,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               <button
                 type="button"
                 onClick={handleProceedToStep2}
-                className="w-full sm:w-auto px-6 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold text-sm cursor-pointer transition-colors"
+                className="w-full sm:w-auto px-6 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold text-sm cursor-pointer transition-all"
               >
                 Next &rarr;
               </button>
@@ -2394,10 +2327,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
                 {/* Step 1: Materials & Syllabus Balancing */}
                 <div className={`p-4 border transition-all ${step1Status === 'active'
-                    ? 'bg-[#FDF2F8] border-[#BE185D]'
-                    : step1Status === 'done'
-                      ? 'bg-white border-[#18181B]'
-                      : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
+                  ? 'bg-[#FDF2F8] border-[#BE185D]'
+                  : step1Status === 'done'
+                    ? 'bg-white border-[#18181B]'
+                    : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
                   }`}>
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5 shrink-0">
@@ -2415,10 +2348,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           1. Syllabus & Material Balancing
                         </h4>
                         <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${step1Status === 'done'
-                            ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
-                            : step1Status === 'active'
-                              ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
-                              : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                          : step1Status === 'active'
+                            ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
+                            : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
                           }`}>
                           {step1Status === 'done' ? '✓ Balanced' : step1Status === 'active' ? 'Balancing...' : 'Pending'}
                         </span>
@@ -2432,10 +2365,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
                 {/* Step 2: Past Exam Papers Research */}
                 <div className={`p-4 border transition-all ${step2Status === 'active'
-                    ? 'bg-[#FDF2F8] border-[#BE185D]'
-                    : step2Status === 'done'
-                      ? 'bg-white border-[#18181B]'
-                      : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
+                  ? 'bg-[#FDF2F8] border-[#BE185D]'
+                  : step2Status === 'done'
+                    ? 'bg-white border-[#18181B]'
+                    : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
                   }`}>
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5 shrink-0">
@@ -2453,12 +2386,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           2. Past Exam Paper Research
                         </h4>
                         <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${!enableWebSearch
-                            ? 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
-                            : step2Status === 'done'
-                              ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
-                              : step2Status === 'active'
-                                ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
-                                : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                          ? 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
+                          : step2Status === 'done'
+                            ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                            : step2Status === 'active'
+                              ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
+                              : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
                           }`}>
                           {!enableWebSearch ? 'Direct Notes' : step2Status === 'done' ? '✓ Grounded' : step2Status === 'active' ? 'Searching...' : 'Pending'}
                         </span>
@@ -2472,10 +2405,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
                 {/* Step 3: AI Question Synthesis & Verification */}
                 <div className={`p-4 border transition-all ${step3Status === 'active'
-                    ? 'bg-[#FDF2F8] border-[#BE185D]'
-                    : step3Status === 'done'
-                      ? 'bg-white border-[#18181B]'
-                      : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
+                  ? 'bg-[#FDF2F8] border-[#BE185D]'
+                  : step3Status === 'done'
+                    ? 'bg-white border-[#18181B]'
+                    : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
                   }`}>
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5 shrink-0">
@@ -2493,10 +2426,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           3. AI Question & Solution Synthesis
                         </h4>
                         <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${step3Status === 'done'
-                            ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
-                            : step3Status === 'active'
-                              ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D] flex items-center gap-1'
-                              : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                          : step3Status === 'active'
+                            ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D] flex items-center gap-1'
+                            : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
                           }`}>
                           {step3Status === 'done'
                             ? '✓ Generated'
@@ -2514,10 +2447,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
                 {/* Step 4: Offline Bank Indexing */}
                 <div className={`p-4 border transition-all ${step4Status === 'active'
-                    ? 'bg-[#FDF2F8] border-[#BE185D]'
-                    : step4Status === 'done'
-                      ? 'bg-white border-[#18181B]'
-                      : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
+                  ? 'bg-[#FDF2F8] border-[#BE185D]'
+                  : step4Status === 'done'
+                    ? 'bg-white border-[#18181B]'
+                    : 'bg-[#F4F4F6] border-[#D4D4D8] opacity-80'
                   }`}>
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5 shrink-0">
@@ -2535,10 +2468,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           4. Offline Library Indexing
                         </h4>
                         <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${step4Status === 'done'
-                            ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
-                            : step4Status === 'active'
-                              ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
-                              : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                          : step4Status === 'active'
+                            ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
+                            : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
                           }`}>
                           {step4Status === 'done' ? '✓ Saved' : step4Status === 'active' ? 'Saving...' : 'Pending'}
                         </span>
@@ -2648,6 +2581,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 <p className="text-sm text-[#3F3F46]">Step 2 of 2.</p>
               </div>
 
+
+              {/* ── Group: WHAT TO GENERATE ── sources, mix, and volume. */}
+              <div className="pt-2">
+                <span className="font-mono-code text-[28px] font-bold tracking-[0.18em] text-[#52525B] uppercase">
+                  1
+                </span>
+              </div>
               {/* Explicit Question Type Checkboxes */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -2684,14 +2624,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex flex-wrap items-center justify-between gap-1">
-                            <span className="font-bold text-sm text-[#18181B]">
-                              {opt.label}
-                            </span>
-                            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46]">
-                              {opt.badge}
-                            </span>
-                          </div>
+                          <span className="font-bold text-sm text-[#18181B]">
+                            {opt.label}
+                          </span>
                           <p className="text-xs text-[#3F3F46] mt-0.5 leading-snug">
                             {opt.desc}
                           </p>
@@ -2702,120 +2637,269 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
               </div>
 
-              {/* Modular AI Toolbelt & Pedagogical Suite Selector (src/tools/registry.ts) */}
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+              {/* Modular AI Toolbelt & Pedagogical Suite Selector (src/tools/registry.ts).
+                  Collapsed by default: Auto-Orchestrate already enables the recommended set, so
+                  the nine per-tool switches only need to surface when a student curates cost. */}
+              <details className="border border-[#18181B] bg-white">
+                <summary className="px-3.5 py-2.5 cursor-pointer flex flex-wrap items-center justify-between gap-2 select-none">
+                  <span className="flex items-center gap-2">
                     <Wrench className="w-4 h-4 text-[#BE185D]" />
                     <span className="font-mono-code text-xs font-bold text-[#18181B]">
-                      MODULAR AI TOOLBELT ({enabledTools.filter((id) => TOOL_REGISTRY.find((t) => t.id === id)?.kind === 'prompt').length} OF {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length} ACTIVE)
+                      MODULAR AI TOOLBELT
                     </span>
-                  </div>
-                  <div className="flex items-center gap-2 font-mono-code text-xs">
-                    <button
-                      type="button"
-                      onClick={handleSetAutoTools}
-                      className={`px-2 py-0.5 border font-bold cursor-pointer ${toolOrchestrationMode === 'auto'
+                  </span>
+                  <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46]">
+                    {enabledTools.filter((id) => TOOL_REGISTRY.find((t) => t.id === id)?.kind === 'prompt').length} OF {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length} ACTIVE · RECOMMENDED DEFAULTS
+                  </span>
+                </summary>
+
+                <div className="px-3.5 pb-3.5 pt-3 space-y-3 border-t border-[#D4D4D8]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono-code text-[11px] font-bold text-[#52525B]">
+                      ORCHESTRATION MODE
+                    </span>
+                    <div className="flex items-center gap-2 font-mono-code text-xs">
+                      <button
+                        type="button"
+                        onClick={handleSetAutoTools}
+                        className={`px-2 py-0.5 border font-bold cursor-pointer ${toolOrchestrationMode === 'auto'
                           ? 'bg-[#18181B] border-[#18181B] text-white'
                           : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
-                        }`}
-                    >
-                      Auto-Orchestrate
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setToolOrchestrationMode('manual');
-                        setEnabledTools(ALL_TOOL_IDS);
-                      }}
-                      className="text-[#BE185D] hover:underline cursor-pointer"
-                    >
-                      Enable all {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length}
-                    </button>
-                  </div>
-                </div>
-
-                <p className="font-mono-code text-[11px] text-[#3F3F46] leading-relaxed">
-                  Tools marked{' '}
-                  <span className="px-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
-                    +TOKENS
-                  </span>{' '}
-                  ask the model for extra structured output on every batch — that means a longer
-                  compile and a higher bill. Turn off the ones this subject does not need.
-                </p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {TOOL_REGISTRY.filter((tool) => tool.kind === 'prompt').map((tool) => {
-                    const isChecked = enabledTools.includes(tool.id);
-                    return (
-                      <button
-                        key={tool.id}
-                        type="button"
-                        role="switch"
-                        aria-checked={isChecked}
-                        onClick={() => toggleToolId(tool.id)}
-                        className={`p-3 border text-left flex items-start gap-2.5 transition-colors cursor-pointer ${isChecked
-                            ? 'bg-white border-[#18181B]'
-                            : 'bg-[#E4E4E7]/60 border-[#D4D4D8] opacity-75'
                           }`}
                       >
-                        <div className="mt-0.5 text-[#BE185D] shrink-0">
-                          {isChecked ? (
-                            <CheckSquare className="w-4 h-4" />
-                          ) : (
-                            <Square className="w-4 h-4 text-[#52525B]" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center justify-between gap-1">
-                            <span className="font-bold text-xs text-[#18181B]">
-                              {tool.name}
-                            </span>
-                            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
-                              {tool.badge}
+                        Auto-Orchestrate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolOrchestrationMode('manual');
+                          setEnabledTools(ALL_TOOL_IDS);
+                        }}
+                        className="text-[#BE185D] hover:underline cursor-pointer"
+                      >
+                        Enable all {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length}
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="font-mono-code text-[11px] text-[#3F3F46] leading-relaxed">
+                    Tools marked{' '}
+                    <span className="px-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                      +TOKENS
+                    </span>{' '}
+                    ask the model for extra structured output on every batch — that means a longer
+                    compile and a higher bill. Turn off the ones this subject does not need.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {TOOL_REGISTRY.filter((tool) => tool.kind === 'prompt').map((tool) => {
+                      const isChecked = enabledTools.includes(tool.id);
+                      return (
+                        <button
+                          key={tool.id}
+                          type="button"
+                          role="switch"
+                          aria-checked={isChecked}
+                          onClick={() => toggleToolId(tool.id)}
+                          className={`p-3 border text-left flex items-start gap-2.5 transition-colors cursor-pointer ${isChecked
+                            ? 'bg-white border-[#18181B]'
+                            : 'bg-[#E4E4E7]/60 border-[#D4D4D8] opacity-75'
+                            }`}
+                        >
+                          <div className="mt-0.5 text-[#BE185D] shrink-0">
+                            {isChecked ? (
+                              <CheckSquare className="w-4 h-4" />
+                            ) : (
+                              <Square className="w-4 h-4 text-[#52525B]" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <span className="font-bold text-xs text-[#18181B]">
+                                {tool.name}
+                              </span>
+                              <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                                {tool.badge}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#3F3F46] mt-1 leading-snug">
+                              {tool.description}
+                            </p>
+                            <span className="inline-block mt-1 font-mono-code text-[10px] font-bold px-1 py-0.5 border bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]">
+                              +TOKENS PER BATCH
                             </span>
                           </div>
-                          <p className="text-[11px] text-[#3F3F46] mt-1 leading-snug">
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Tools that are not part of the generation prompt. Showing them as switches here
+                    implied they could be enabled/disabled per compile, which was never true. */}
+                  <details className="border border-[#D4D4D8] bg-[#F4F4F6]">
+                    <summary className="px-3 py-2 font-mono-code text-[11px] font-bold text-[#3F3F46] cursor-pointer">
+                      Always available ({TOOL_REGISTRY.filter((t) => t.kind !== 'prompt').length}) — no token cost, no setup
+                    </summary>
+                    <div className="px-3 pb-3 space-y-2">
+                      {TOOL_REGISTRY.filter((tool) => tool.kind !== 'prompt').map((tool) => (
+                        <div
+                          key={tool.id}
+                          className="p-2.5 bg-white border border-[#D4D4D8] space-y-0.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span className="font-bold text-[11px] text-[#18181B]">
+                              {tool.name}
+                            </span>
+                            <span className="font-mono-code text-[10px] px-1 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                              FREE
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#3F3F46] leading-snug">
                             {tool.description}
                           </p>
-                          <span className="inline-block mt-1 font-mono-code text-[9px] font-bold px-1 py-0.5 border bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]">
-                            +TOKENS PER BATCH
-                          </span>
                         </div>
-                      </button>
-                    );
-                  })}
+                      ))}
+                    </div>
+                  </details>
+                </div>
+              </details>
+
+              {/* Online Past Exam Web Search & Blend Ratio Control */}
+              <div className="p-4 bg-white border border-[#18181B] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEnableWebSearch((v) => !v)}
+                    className="flex items-center gap-2.5 text-left cursor-pointer"
+                  >
+                    <div className="text-[#BE185D]">
+                      {enableWebSearch ? (
+                        <CheckSquare className="w-4 h-4" />
+                      ) : (
+                        <Square className="w-4 h-4 text-[#52525B]" />
+                      )}
+                    </div>
+                    <span className="font-bold text-sm text-[#18181B]">
+                      Online Past Exam Web Search Integration
+                    </span>
+                  </button>
+                  <span
+                    className={`font-mono-code text-[10px] font-bold px-2 py-0.5 border ${enableWebSearch
+                      ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
+                      : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
+                      }`}
+                  >
+                    {enableWebSearch
+                      ? `ACTIVE (${pastExamBlendRatio}% PAST PAPER BLEND)`
+                      : 'OFF (SYLLABUS NOTES ONLY)'}
+                  </span>
                 </div>
 
-                {/* Tools that are not part of the generation prompt. Showing them as switches here
-                    implied they could be enabled/disabled per compile, which was never true. */}
-                <details className="border border-[#D4D4D8] bg-[#F4F4F6]">
-                  <summary className="px-3 py-2 font-mono-code text-[11px] font-bold text-[#3F3F46] cursor-pointer">
-                    Always available ({TOOL_REGISTRY.filter((t) => t.kind !== 'prompt').length}) — no token cost, no setup
-                  </summary>
-                  <div className="px-3 pb-3 space-y-2">
-                    {TOOL_REGISTRY.filter((tool) => tool.kind !== 'prompt').map((tool) => (
-                      <div
-                        key={tool.id}
-                        className="p-2.5 bg-white border border-[#D4D4D8] space-y-0.5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-1">
-                          <span className="font-bold text-[11px] text-[#18181B]">
-                            {tool.name}
+                {enableWebSearch && (
+                  <div className="pt-2 border-t border-[#D4D4D8] space-y-2.5">
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { ratio: 30, label: '30% Past Papers', sub: '70% Your Notes' },
+                        { ratio: 50, label: '50% Hybrid Mix', sub: 'Balanced Exam' },
+                        { ratio: 70, label: '70% Past Papers', sub: 'Past Exam Heavy' }
+                      ].map((opt) => (
+                        <button
+                          key={opt.ratio}
+                          type="button"
+                          onClick={() => setPastExamBlendRatio(opt.ratio)}
+                          className={`p-2 border text-left cursor-pointer ${pastExamBlendRatio === opt.ratio
+                            ? 'bg-[#FDF2F8] border-[#BE185D] text-[#18181B]'
+                            : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
+                            }`}
+                        >
+                          <span className="font-mono-code text-xs font-bold block">
+                            {opt.label}
                           </span>
-                          <span className="font-mono-code text-[9px] px-1 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
-                            FREE
+                          <span className="text-[11px] text-[#52525B] block">
+                            {opt.sub}
                           </span>
-                        </div>
-                        <p className="text-[11px] text-[#3F3F46] leading-snug">
-                          {tool.description}
-                        </p>
-                      </div>
-                    ))}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-xs text-[#52525B]">
+                      Runs 1 pre-compilation web research pass across university problem archives, then blends past-paper patterns into all {costEstimate.batchCount} compilation batches.
+                    </p>
                   </div>
-                </details>
+                )}
               </div>
 
+              {/* Question Bank Size (Default 100, supports 20, 30, 50, etc.) */}
+              <div className="space-y-3">
+                <label
+                  htmlFor="custom-question-count-input"
+                  className="block text-sm font-bold text-[#18181B]"
+                >
+                  {appendToBank
+                    ? `Additional questions to append (minimum ${minAllowedQuestions})`
+                    : `Total questions to generate (default 100, minimum ${minAllowedQuestions})`}
+                </label>
+
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {(appendToBank ? [10, 20, 30, 50, 100] : [20, 30, 50, 100, 200]).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setTargetQuestionCount(preset);
+                        setCustomCountInput(String(preset));
+                      }}
+                      className={`py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${safeQuestionCount === preset
+                        ? 'bg-[#18181B] border-[#18181B] text-white'
+                        : 'bg-white border-[#D4D4D8] text-[#18181B] hover:border-[#18181B]'
+                        }`}
+                    >
+                      {appendToBank ? `+${preset} Qs` : `${preset} Qs`}
+                    </button>
+                  ))}
+                  <div className="col-span-3 sm:col-span-1">
+                    <input
+                      id="custom-question-count-input"
+                      type="number"
+                      min={minAllowedQuestions}
+                      max={1000}
+                      step={1}
+                      value={customCountInput}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setCustomCountInput(raw);
+                        const parsed = parseInt(raw, 10);
+                        if (!Number.isNaN(parsed)) {
+                          setTargetQuestionCount(
+                            Math.max(minAllowedQuestions, Math.min(1000, parsed))
+                          );
+                        }
+                      }}
+                      onBlur={() => {
+                        const clamped = Math.max(
+                          minAllowedQuestions,
+                          Math.min(1000, parseInt(customCountInput, 10) || 100)
+                        );
+                        setTargetQuestionCount(clamped);
+                        setCustomCountInput(String(clamped));
+                      }}
+                      placeholder={`Custom (${minAllowedQuestions}+)`}
+                      className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
+                      title={`Enter custom question count (minimum ${minAllowedQuestions})`}
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-[#52525B]">
+                  Uses <strong>Stratified Full-Syllabus Sampling</strong> so every uploaded textbook chapter, document, and YouTube lecture is evenly represented across all compilation batches.
+                </p>
+              </div>
+
+
+              {/* ── Group: LANGUAGE & RIGOR ── */}
+              <div className="pt-2 border-t border-[#D4D4D8]">
+                <span className="font-mono-code text-[28px] font-bold tracking-[0.18em] text-[#52525B] uppercase">
+                  2
+                </span>
+              </div>
               {/* Output Language & Difficulty Custom Dropdowns */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -2885,9 +2969,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       <Languages className="w-3.5 h-3.5 text-[#BE185D]" />
                       Translation Languages (Structured Fields)
                     </span>
-                    <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#52525B]">
-                      Toggleable in Exam Mode
-                    </span>
                   </div>
                   <p className="text-xs text-[#52525B] leading-relaxed">
                     AI compiles primary questions in English and produces isolated translation fields for chosen languages so you can toggle between them cleanly without mixed sentences:
@@ -2908,11 +2989,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 : [...prev, lang.code]
                             );
                           }}
-                          className={`px-2.5 py-1 text-xs font-mono-code flex items-center gap-1.5 border transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'bg-[#18181B] text-white border-[#18181B] font-bold'
-                              : 'bg-white text-[#18181B] border-[#D4D4D8] hover:border-[#18181B]'
-                          }`}
+                          className={`px-2.5 py-1 text-xs font-mono-code flex items-center gap-1.5 border transition-colors cursor-pointer ${isSelected
+                            ? 'bg-[#18181B] text-white border-[#18181B] font-bold'
+                            : 'bg-white text-[#18181B] border-[#D4D4D8] hover:border-[#18181B]'
+                            }`}
                         >
                           <span>{lang.flag}</span>
                           <span>{lang.native}</span>
@@ -2925,313 +3005,230 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
               )}
 
-              {/* Online Past Exam Web Search & Blend Ratio Control */}
-              <div className="p-4 bg-white border border-[#18181B] space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEnableWebSearch((v) => !v)}
-                    className="flex items-center gap-2.5 text-left cursor-pointer"
-                  >
-                    <div className="text-[#BE185D]">
-                      {enableWebSearch ? (
-                        <CheckSquare className="w-4 h-4" />
-                      ) : (
-                        <Square className="w-4 h-4 text-[#52525B]" />
-                      )}
-                    </div>
-                    <span className="font-bold text-sm text-[#18181B]">
-                      Online Past Exam Web Search Integration
-                    </span>
-                  </button>
-                  <span
-                    className={`font-mono-code text-[10px] font-bold px-2 py-0.5 border ${enableWebSearch
-                        ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
-                        : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
-                      }`}
-                  >
-                    {enableWebSearch
-                      ? `ACTIVE (${pastExamBlendRatio}% PAST PAPER BLEND)`
-                      : 'OFF (SYLLABUS NOTES ONLY)'}
-                  </span>
-                </div>
 
-                {enableWebSearch && (
-                  <div className="pt-2 border-t border-[#D4D4D8] space-y-2.5">
-                    <div className="grid grid-cols-3 gap-2">
-                      {[
-                        { ratio: 30, label: '30% Past Papers', sub: '70% Your Notes' },
-                        { ratio: 50, label: '50% Hybrid Mix', sub: 'Balanced Exam' },
-                        { ratio: 70, label: '70% Past Papers', sub: 'Past Exam Heavy' }
-                      ].map((opt) => (
-                        <button
-                          key={opt.ratio}
-                          type="button"
-                          onClick={() => setPastExamBlendRatio(opt.ratio)}
-                          className={`p-2 border text-left cursor-pointer ${pastExamBlendRatio === opt.ratio
-                              ? 'bg-[#FDF2F8] border-[#BE185D] text-[#18181B]'
-                              : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
-                            }`}
-                        >
-                          <span className="font-mono-code text-xs font-bold block">
-                            {opt.label}
-                          </span>
-                          <span className="text-[11px] text-[#52525B] block">
-                            {opt.sub}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-xs text-[#52525B]">
-                      Runs 1 pre-compilation web research pass across university problem archives, then blends past-paper patterns into all {costEstimate.batchCount} compilation batches.
-                    </p>
-                  </div>
-                )}
+              {/* ── Group: COST & START ── */}
+              <div className="pt-2 border-t border-[#D4D4D8]">
+                <span className="font-mono-code text-[28px] font-bold tracking-[0.18em] text-[#52525B] uppercase">
+                  3
+                </span>
               </div>
-
-              {/* Question Bank Size (Default 100, supports 20, 30, 50, etc.) */}
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label
-                    htmlFor="custom-question-count-input"
-                    className="text-sm font-bold text-[#18181B]"
-                  >
-                    {appendToBank
-                      ? `Additional questions to append (minimum ${minAllowedQuestions})`
-                      : `Total questions to generate (default 100, minimum ${minAllowedQuestions})`}
-                  </label>
-                  <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D]">
-                    {safeQuestionCount} questions
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  {(appendToBank ? [10, 20, 30, 50, 100] : [20, 30, 50, 100, 200]).map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => {
-                        setTargetQuestionCount(preset);
-                        setCustomCountInput(String(preset));
-                      }}
-                      className={`py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${safeQuestionCount === preset
-                          ? 'bg-[#18181B] border-[#18181B] text-white'
-                          : 'bg-white border-[#D4D4D8] text-[#18181B] hover:border-[#18181B]'
-                        }`}
-                    >
-                      {appendToBank ? `+${preset} Qs` : `${preset} Qs`}
-                    </button>
-                  ))}
-                  <div className="col-span-3 sm:col-span-1">
-                    <input
-                      id="custom-question-count-input"
-                      type="number"
-                      min={minAllowedQuestions}
-                      max={1000}
-                      step={1}
-                      value={customCountInput}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        setCustomCountInput(raw);
-                        const parsed = parseInt(raw, 10);
-                        if (!Number.isNaN(parsed)) {
-                          setTargetQuestionCount(
-                            Math.max(minAllowedQuestions, Math.min(1000, parsed))
-                          );
-                        }
-                      }}
-                      onBlur={() => {
-                        const clamped = Math.max(
-                          minAllowedQuestions,
-                          Math.min(1000, parseInt(customCountInput, 10) || 100)
-                        );
-                        setTargetQuestionCount(clamped);
-                        setCustomCountInput(String(clamped));
-                      }}
-                      placeholder={`Custom (${minAllowedQuestions}+)`}
-                      className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
-                      title={`Enter custom question count (minimum ${minAllowedQuestions})`}
-                    />
-                  </div>
-                </div>
-                <p className="text-xs text-[#52525B]">
-                  Uses <strong>Stratified Full-Syllabus Sampling</strong> so every uploaded textbook chapter, document, and YouTube lecture is evenly represented across all compilation batches.
-                </p>
-              </div>
-
               {/* AI Model Selector & Real-Time Token + Cost Estimator */}
               <div className="p-4 sm:p-5 bg-white border border-[#18181B] space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4D4D8]">
                   <div className="flex items-center gap-2">
                     <Coins className="w-4 h-4 text-[#BE185D]" />
                     <span className="font-mono-code text-xs font-bold text-[#18181B]">
-                      AI ORCHESTRATOR &amp; COST ESTIMATE
+                      AI MODEL &amp; COST ESTIMATE
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {agentRoutingMode === 'multi_agent' && costEstimate.savingsPercent > 0 && (
-                      <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-[#DCFCE7] border border-[#15803D] text-[#15803D]">
-                        SAVES ~{costEstimate.savingsPercent}% (${costEstimate.savedUsd.toFixed(4)})
-                      </span>
-                    )}
-                    <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D]">
-                      Est. Total: ${costEstimate.totalCostUsd.toFixed(4)} USD
+                  {/* The authoritative total lives in the ledger below — the header only carries the savings signal. */}
+                  {agentRoutingMode === 'multi_agent' && costEstimate.savingsPercent > 0 && (
+                    <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-[#DCFCE7] border border-[#15803D] text-[#15803D]">
+                      SAVES ~{costEstimate.savingsPercent}% (${costEstimate.savedUsd.toFixed(4)})
                     </span>
-                  </div>
-                </div>
-
-                {/* Recommendation engine: ranks the live catalog for *this* bank's subject, so a
-                    maths bank does not end up on a tiny fast model that invents wrong answers. */}
-                <ModelRecommendationPanel
-                  request={{
-                    subjectCode,
-                    bankTitle,
-                    sourceText: pastedText.slice(0, 4000),
-                    imageCount: totalImages,
-                    sourceChars: totalSourceChars
-                  }}
-                  catalog={modelCatalog}
-                  selectedModelId={selectedModel}
-                  onSelect={(info) => {
-                    setSelectedModel(info.id);
-                  }}
-                />
-
-                <div>
-                  <label className="block text-xs font-bold text-[#3F3F46] mb-1.5">
-                    Main Control &amp; Math Derivation Model (User-Selected Primary Reasoning Agent)
-                  </label>
-                  <ModelPicker
-                    value={selectedModel}
-                    onChange={(id, cat) => {
-                      setSelectedModel(id);
-                      setModelCatalog(cat);
-                    }}
-                  />
-                </div>
-
-                {/* Coding-Agent Style Multi-Model Sub-Agent Router */}
-                <div className="p-3.5 bg-[#F4F4F6] border border-[#18181B] space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-[#BE185D]" />
-                      <span className="font-mono-code text-xs font-bold text-[#18181B]">
-                        AGENTIC SUB-MODEL ROUTING (STUDENT COST-SAVER)
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 font-mono-code text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setAgentRoutingMode('multi_agent')}
-                        className={`px-2.5 py-0.5 border font-bold cursor-pointer ${
-                          agentRoutingMode === 'multi_agent'
-                            ? 'bg-[#18181B] border-[#18181B] text-white'
-                            : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
-                        }`}
-                      >
-                        Multi-Agent (Recommended)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAgentRoutingMode('single_model')}
-                        className={`px-2.5 py-0.5 border font-bold cursor-pointer ${
-                          agentRoutingMode === 'single_model'
-                            ? 'bg-[#18181B] border-[#18181B] text-white'
-                            : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
-                        }`}
-                      >
-                        Single Model
-                      </button>
-                    </div>
-                  </div>
-
-                  {agentRoutingMode === 'multi_agent' ? (
-                    <div className="space-y-2.5 text-xs text-[#3F3F46]">
-                      {!hasUserKey && (
-                        <div className="p-2.5 bg-[#FEF3C7] border border-[#D97706] text-[#92400E] text-xs flex items-start gap-2">
-                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706]" />
-                          <div className="space-y-0.5">
-                            <span className="font-bold">Sub-agents need your own OpenRouter key</span>
-                            <p className="text-[11px] text-[#B45309] leading-relaxed">
-                              Sub-agents (Research, Vision, Translation) require your own OpenRouter API key. Please enter your key in Settings (⚙️), or switch to <strong>Single Model</strong> mode to use the shared proxy.
-                            </p>
-                          </div>
-                        </div>
-                      )}
-                      <p className="leading-snug">
-                        Works like a Coding Agent: your chosen <strong>Main Control Model</strong> focuses purely on exam problem design &amp; verified math derivations, while lightweight <strong>Sub-Agents</strong> handle translations, web search digests, and image OCR to cut token costs and prevent truncation:
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-code text-[10px]">
-                        <div className="space-y-1">
-                          <span className="font-bold text-[#BE185D] block">TRANSLATION MODEL</span>
-                          <CustomSelect
-                            id="translation-model-select"
-                            value={translationModel}
-                            onChange={(val) => setTranslationModel(val)}
-                            options={SUB_AGENT_TEXT_OPTIONS}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <span className="font-bold text-[#B45309] block">RESEARCH MODEL</span>
-                          <CustomSelect
-                            id="research-model-select"
-                            value={researchModel}
-                            onChange={(val) => setResearchModel(val)}
-                            options={SUB_AGENT_TEXT_OPTIONS}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <span className="font-bold text-[#15803D] block">VISION / OCR MODEL</span>
-                          <CustomSelect
-                            id="vision-model-select"
-                            value={visionModel}
-                            onChange={(val) => setVisionModel(val)}
-                            options={SUB_AGENT_VISION_OPTIONS}
-                          />
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-code text-[11px]">
-                        <div className="p-2 bg-white border border-[#D4D4D8]">
-                          <span className="text-[10px] text-[#BE185D] font-bold block">
-                            1. MAIN CONTROL AGENT
-                          </span>
-                          <span className="font-bold text-[#18181B] truncate block">
-                            {normalizeOpenRouterModelId(selectedModel)}
-                          </span>
-                          <span className="text-[10px] text-[#52525B] block">
-                            Exam Stems &amp; 3-Step Math
-                          </span>
-                        </div>
-                        <div className="p-2 bg-white border border-[#D4D4D8]">
-                          <span className="text-[10px] text-[#15803D] font-bold block">
-                            2. TRANSLATION SUB-AGENT
-                          </span>
-                          <span className="font-bold text-[#18181B] truncate block">
-                            {translationModel}
-                          </span>
-                          <span className="text-[10px] text-[#52525B] block">
-                            Burmese / Multilingual i18n
-                          </span>
-                        </div>
-                        <div className="p-2 bg-white border border-[#D4D4D8]">
-                          <span className="text-[10px] text-[#B45309] font-bold block">
-                            3. RESEARCH &amp; OCR AGENT
-                          </span>
-                          <span className="font-bold text-[#18181B] truncate block">
-                            {researchModel} / {visionModel}
-                          </span>
-                          <span className="text-[10px] text-[#52525B] block">
-                            Past Papers &amp; Vision OCR
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[#52525B] leading-snug">
-                      Single-Model Mode: All tasks (research, math derivations, tool specs, and translations) run on <strong>{normalizeOpenRouterModelId(selectedModel)}</strong>.
-                    </p>
                   )}
                 </div>
+
+                {/* Model routing is genuinely technical, so it sits behind one disclosure — the
+                    engineering register stays, it just stops competing with the student's own
+                    decisions. The summary carries the states worth seeing without expanding. */}
+                <details className="border border-[#D4D4D8] bg-[#F4F4F6]">
+                  <summary className="px-3 py-2.5 cursor-pointer font-mono-code text-xs font-bold select-none flex flex-wrap items-center justify-between gap-2 text-[#18181B]">
+                    <span>
+                      ADVANCED — MODEL ROUTING{' '}
+                      {!hasUserKey && agentRoutingMode === 'multi_agent'
+                        ? '(SUB-AGENT KEY NOT SET — ADD INSIDE)'
+                        : '(RECOMMENDED DEFAULTS ACTIVE)'}
+                    </span>
+                    <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-white border border-[#D4D4D8] text-[#52525B]">
+                      {agentRoutingMode === 'multi_agent' ? 'MULTI-AGENT' : 'SINGLE MODEL'} · {normalizeOpenRouterModelId(selectedModel)}
+                    </span>
+                  </summary>
+                  <div className="px-3 pb-3 pt-3 space-y-4 border-t border-[#D4D4D8]">
+
+                    {/* Recommendation engine: ranks the live catalog for *this* bank's subject, so a
+                      maths bank does not end up on a tiny fast model that invents wrong answers. */}
+                    <ModelRecommendationPanel
+                      request={{
+                        subjectCode,
+                        bankTitle,
+                        sourceText: pastedText.slice(0, 4000),
+                        imageCount: totalImages,
+                        sourceChars: totalSourceChars
+                      }}
+                      catalog={modelCatalog}
+                      selectedModelId={selectedModel}
+                      onSelect={(info) => {
+                        setSelectedModel(info.id);
+                      }}
+                    />
+
+                    <div>
+                      <label className="block text-xs font-bold text-[#3F3F46] mb-1.5">
+                        Main Control &amp; Math Derivation Model (User-Selected Primary Reasoning Agent)
+                      </label>
+                      <ModelPicker
+                        value={selectedModel}
+                        onChange={(id, cat) => {
+                          setSelectedModel(id);
+                          setModelCatalog(cat);
+                        }}
+                      />
+                    </div>
+
+                    {/* Coding-Agent Style Multi-Model Sub-Agent Router */}
+                    <div className="p-3.5 bg-[#F4F4F6] border border-[#18181B] space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-[#BE185D]" />
+                          <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                            AGENTIC SUB-MODEL ROUTING
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 font-mono-code text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setAgentRoutingMode('multi_agent')}
+                            className={`px-2.5 py-0.5 border font-bold cursor-pointer ${agentRoutingMode === 'multi_agent'
+                              ? 'bg-[#18181B] border-[#18181B] text-white'
+                              : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
+                              }`}
+                          >
+                            Multi-Agent (Recommended)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAgentRoutingMode('single_model')}
+                            className={`px-2.5 py-0.5 border font-bold cursor-pointer ${agentRoutingMode === 'single_model'
+                              ? 'bg-[#18181B] border-[#18181B] text-white'
+                              : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
+                              }`}
+                          >
+                            Single Model
+                          </button>
+                        </div>
+                      </div>
+
+                      {agentRoutingMode === 'multi_agent' ? (
+                        <div className="space-y-2.5 text-xs text-[#3F3F46]">
+                          {!hasUserKey && (
+                            <div className="p-2.5 bg-[#FEF3C7] border border-[#D97706] text-[#92400E] text-xs flex items-start gap-2">
+                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706]" />
+                              <div className="space-y-1.5 min-w-0 flex-1">
+                                <span className="font-bold">Sub-agents need your own OpenRouter key</span>
+                                <p className="text-[11px] text-[#B45309] leading-relaxed">
+                                  Sub-agents (Research, Vision, Translation) run on your own OpenRouter API key. Paste it here to stay in Multi-Agent mode, or switch to <strong>Single Model</strong> to use the shared proxy.
+                                </p>
+                                <div className="flex flex-col sm:flex-row gap-1.5">
+                                  <input
+                                    type="password"
+                                    value={inlineKeyInput}
+                                    onChange={(e) => {
+                                      setInlineKeyInput(e.target.value);
+                                      setInlineKeyState('idle');
+                                    }}
+                                    placeholder="sk-or-v1-…"
+                                    aria-label="OpenRouter API key"
+                                    autoComplete="off"
+                                    className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-[#D97706] font-mono-code text-[11px] text-[#18181B] placeholder:text-[#71717A]"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={handleSaveInlineKey}
+                                    disabled={!inlineKeyInput.trim() || inlineKeyState === 'saving'}
+                                    className="px-2.5 py-1.5 bg-[#B45309] hover:bg-[#92400E] disabled:opacity-50 disabled:cursor-not-allowed text-white font-mono-code text-[11px] font-bold cursor-pointer shrink-0"
+                                  >
+                                    {inlineKeyState === 'saving'
+                                      ? 'Saving…'
+                                      : inlineKeyState === 'saved'
+                                        ? 'Saved ✓'
+                                        : 'Save key'}
+                                  </button>
+                                </div>
+                                {inlineKeyState === 'error' && (
+                                  <p className="text-[11px] text-[#B91C1C] font-semibold">
+                                    Could not encrypt and store the key — try again, or add it in Settings.
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                          <p className="leading-snug">
+                            Works like a Coding Agent: your chosen <strong>Main Control Model</strong> focuses purely on exam problem design &amp; verified math derivations, while lightweight <strong>Sub-Agents</strong> handle translations, web search digests, and image OCR to cut token costs and prevent truncation:
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-code text-[10px]">
+                            <div className="space-y-1">
+                              <span className="font-bold text-[#BE185D] block">TRANSLATION MODEL</span>
+                              <CustomSelect
+                                id="translation-model-select"
+                                value={translationModel}
+                                onChange={(val) => setTranslationModel(val)}
+                                options={SUB_AGENT_TEXT_OPTIONS}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <span className="font-bold text-[#B45309] block">RESEARCH MODEL</span>
+                              <CustomSelect
+                                id="research-model-select"
+                                value={researchModel}
+                                onChange={(val) => setResearchModel(val)}
+                                options={SUB_AGENT_TEXT_OPTIONS}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <span className="font-bold text-[#15803D] block">VISION / OCR MODEL</span>
+                              <CustomSelect
+                                id="vision-model-select"
+                                value={visionModel}
+                                onChange={(val) => setVisionModel(val)}
+                                options={SUB_AGENT_VISION_OPTIONS}
+                              />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-code text-[11px]">
+                            <div className="p-2 bg-white border border-[#D4D4D8]">
+                              <span className="text-[10px] text-[#BE185D] font-bold block">
+                                1. MAIN CONTROL AGENT
+                              </span>
+                              <span className="font-bold text-[#18181B] truncate block">
+                                {normalizeOpenRouterModelId(selectedModel)}
+                              </span>
+                              <span className="text-[10px] text-[#52525B] block">
+                                Exam Stems &amp; 3-Step Math
+                              </span>
+                            </div>
+                            <div className="p-2 bg-white border border-[#D4D4D8]">
+                              <span className="text-[10px] text-[#15803D] font-bold block">
+                                2. TRANSLATION SUB-AGENT
+                              </span>
+                              <span className="font-bold text-[#18181B] truncate block">
+                                {translationModel}
+                              </span>
+                              <span className="text-[10px] text-[#52525B] block">
+                                Burmese / Multilingual i18n
+                              </span>
+                            </div>
+                            <div className="p-2 bg-white border border-[#D4D4D8]">
+                              <span className="text-[10px] text-[#B45309] font-bold block">
+                                3. RESEARCH &amp; OCR AGENT
+                              </span>
+                              <span className="font-bold text-[#18181B] truncate block">
+                                {researchModel} / {visionModel}
+                              </span>
+                              <span className="text-[10px] text-[#52525B] block">
+                                Past Papers &amp; Vision OCR
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-[#52525B] leading-snug">
+                          Single-Model Mode: All tasks (research, math derivations, tool specs, and translations) run on <strong>{normalizeOpenRouterModelId(selectedModel)}</strong>.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </details>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono-code text-xs">
                   <div className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8]">
@@ -3334,11 +3331,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               type="button"
               disabled={isCompiling}
               onClick={handleCompileBank}
-              className="w-full py-3 px-5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-85 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              className="w-full py-3 px-5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-85 disabled:cursor-not-allowed border border-[#18181B] shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold text-sm flex items-center justify-center gap-2.5 cursor-pointer transition-all"
             >
               {isCompiling ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <Logo size={20} animated className="border border-white/40" />
                   <span>
                     Compiling Question Bank ({progressPercent}%)… Please wait
                   </span>

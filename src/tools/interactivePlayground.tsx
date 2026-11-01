@@ -156,11 +156,16 @@ export const InteractivePlaygroundCanvas: React.FC<
   };
 
   return (
-    <div className="border-2 border-[#18181B] bg-white">
+    <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
       {/* Header Bar */}
       <div className="px-4 py-2.5 bg-[#18181B] text-[#F4F4F6] flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Sliders className="w-4 h-4 text-[#F472B6]" />
+        <div className="flex items-center gap-2.5">
+          <span
+            className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <Sliders className="w-3.5 h-3.5" />
+          </span>
           <span className="font-mono-code text-xs font-bold tracking-wider">
             <MathText text={spec.title || 'INTERACTIVE CONCEPT PLAYGROUND'} />
           </span>
@@ -171,7 +176,7 @@ export const InteractivePlaygroundCanvas: React.FC<
             setValues(buildDefaultMap());
             setHoverX(null);
           }}
-          className="px-2.5 py-1 bg-[#3F3F46] hover:bg-[#52525B] text-white font-mono-code text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+          className="px-2.5 py-1 bg-[#3F3F46] hover:bg-[#52525B] border border-white/25 shadow-[2px_2px_0px_#000000] text-white font-mono-code text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
         >
           <RotateCcw className="w-3 h-3" />
           Reset Sliders

@@ -783,7 +783,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
     : null;
 
   return (
-    <figure className="p-3.5 bg-[#F4F4F6] border border-[#18181B] space-y-2.5">
+    <figure className="p-3.5 bg-[#F4F4F6] border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <figcaption className="text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 flex-wrap">
           <span className="font-mono-code uppercase tracking-wider text-[11px] text-[#52525B]">FIGURE:</span>

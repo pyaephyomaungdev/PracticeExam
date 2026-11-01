@@ -55,10 +55,15 @@ export const ChatCheckpoint: React.FC<{
   };
 
   return (
-    <div className="border border-[#18181B] bg-white">
+    <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
       <div className="px-2.5 py-1.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-mono-code text-[10px] font-bold">
-          <HelpCircle className="w-3 h-3 text-[#F472B6]" />
+          <span
+            className="w-4 h-4 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <HelpCircle className="w-2.5 h-2.5" />
+          </span>
           {title}
         </span>
         <span className="font-mono-code text-[10px] tabular-nums text-[#A1A1AA]">
@@ -96,16 +101,16 @@ export const ChatCheckpoint: React.FC<{
                       onClick={() => choose(qi, oi)}
                       disabled={isRevealed}
                       aria-pressed={chosen}
-                      className={`w-full text-left px-2 py-1.5 border font-mono-code text-[11px] transition-colors flex items-start gap-1.5 ${
+                      className={`w-full text-left px-2.5 py-1.5 border font-mono-code text-[11px] transition-all flex items-start gap-1.5 ${
                         showCorrect
-                          ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D] font-bold'
+                          ? 'bg-[#F0FDF4] border-[#15803D] shadow-[2px_2px_0px_#15803D] text-[#15803D] font-bold'
                           : showWrong
-                            ? 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
+                            ? 'bg-[#FEF2F2] border-[#B91C1C] shadow-[2px_2px_0px_#B91C1C] text-[#B91C1C]'
                             : chosen
-                              ? 'bg-[#FDF2F8] border-[#BE185D] text-[#9D174D]'
+                              ? 'bg-[#FDF2F8] border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#9D174D]'
                               : isRevealed
                                 ? 'bg-[#F4F4F6] border-[#D4D4D8] text-[#71717A]'
-                                : 'bg-white border-[#D4D4D8] text-[#18181B] hover:border-[#18181B] cursor-pointer'
+                                : 'bg-white border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#18181B] hover:bg-[#FDF2F8] cursor-pointer'
                       }`}
                     >
                       <span className="shrink-0 w-4">
@@ -129,7 +134,7 @@ export const ChatCheckpoint: React.FC<{
                       : 'bg-[#FEF2F2] border-[#B91C1C]'
                   }`}
                 >
-                  <div className="font-mono-code text-[9px] font-bold mb-0.5 text-[#52525B]">
+                  <div className="font-mono-code text-[10px] font-bold mb-0.5 text-[#52525B]">
                     {isCorrect ? 'CORRECT' : 'NOT QUITE'}
                   </div>
                   {q.explanation ? (
@@ -155,7 +160,7 @@ export const ChatCheckpoint: React.FC<{
               <button
                 type="button"
                 onClick={reset}
-                className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[10px] font-bold text-[#3F3F46] cursor-pointer transition-colors"
+                className="px-2.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-[10px] font-bold text-[#18181B] cursor-pointer transition-colors"
               >
                 Try again
               </button>
@@ -171,7 +176,7 @@ export const ChatCheckpoint: React.FC<{
                         .map((q) => q.prompt)
                     })
                   }
-                  className="px-2 py-1 bg-[#BE185D] hover:bg-[#9D174D] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   Ask about the ones I missed <ArrowRight className="w-3 h-3" />
                 </button>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -10,7 +10,9 @@ import {
   Layers
 } from 'lucide-react';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
+import { useDismissableLayer } from '../../hooks/useUIPrimitives';
 import { cn } from '../../lib/utils';
+import { DropdownPanel } from './DropdownPanel';
 import {
   MODEL_CATALOG,
   fetchOpenRouterModelCatalog,
@@ -125,7 +127,7 @@ const ModelCapabilities: React.FC<{ model: ModelPricingInfo; dense?: boolean }> 
       {model.supportsVision && (
         <CapabilityBadge
           icon={Eye}
-          label="vision"
+          label="Vision"
           title="Vision: can read images you paste or attach"
           tone="vision"
         />
@@ -189,25 +191,11 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
     setCustomId(normalized);
   }, [value]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handlePointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open]);
+  const closePicker = useCallback(() => {
+    setOpen(false);
+  }, []);
+
+  useDismissableLayer(open, containerRef, closePicker);
 
   const selectedModel = resolveModelInfo(value, catalog);
 
@@ -243,17 +231,17 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           aria-label={`Tutor model: ${selectedModel.name}. Change model.`}
           onClick={() => setOpen((v) => !v)}
           className={cn(
-            'max-w-full px-1.5 py-0.5 bg-transparent border flex items-center gap-1 cursor-pointer transition-colors text-left text-[#52525B] truncate',
+            'h-7 w-auto max-w-[220px] px-2.5 bg-white hover:bg-[#FDF2F8] border shadow-[2px_2px_0px_#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all text-left text-[#18181B] truncate',
             // Border colour is chosen, not layered: emitting `border-transparent` alongside a
             // real colour loses at CSS order, because Tailwind decides utility order internally.
-            bordered ? BORDER_CLASS[borderColor] : 'border-transparent hover:border-[#BE185D]'
+            bordered ? BORDER_CLASS[borderColor] : 'border-[#18181B]'
           )}
         >
-          <span className="font-mono-code text-[10px] text-[#52525B] truncate">
+          <span className="font-mono-code text-[10px] font-bold text-[#18181B] truncate">
             {selectedModel.name}
           </span>
           <ChevronDown
-            className={`w-3 h-3 text-[#52525B] shrink-0 transition-transform ${open ? 'rotate-180' : ''
+            className={`w-3 h-3 text-[#18181B] shrink-0 transition-transform ${open ? 'rotate-180' : ''
               }`}
           />
         </button>
@@ -264,16 +252,13 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
           className={cn(
-            'w-full px-3.5 py-2.5 bg-white border hover:bg-[#FDF2F8] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors text-[#18181B]',
+            'w-full px-3.5 py-2.5 bg-white border shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] text-left flex items-center justify-between gap-2 cursor-pointer transition-all text-[#18181B]',
             bordered ? BORDER_CLASS[borderColor] : 'border-[#18181B] hover:border-[#18181B]'
           )}
         >
           <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
             <span className="text-sm font-bold text-[#18181B] truncate">
               {selectedModel.name}
-            </span>
-            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B] truncate max-w-[200px]">
-              {selectedModel.id}
             </span>
             <ModelCapabilities model={selectedModel} />
           </div>
@@ -284,11 +269,15 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
         </button>
       )}
 
-      {open && (
-        <div
-          className={`absolute z-50 ${compact ? 'left-0 w-[min(280px,calc(100vw-2rem))]' : 'left-0 right-0'
-            } ${placement === 'up' ? 'bottom-full mb-1' : 'mt-1'} bg-white border-2 border-[#18181B] shadow-[0_8px_24px_rgba(24,24,27,0.18)]`}
-        >
+      <DropdownPanel
+        open={open}
+        align="left"
+        className={cn(
+          'z-50',
+          compact ? 'w-[min(360px,calc(100vw-2rem))]' : 'right-0',
+          placement === 'up' ? 'bottom-full mb-1.5 mt-0' : 'mt-1.5'
+        )}
+      >
           {/* Search & Filter Tabs */}
           <div className="p-2.5 bg-[#F4F4F6] border-b border-[#D4D4D8] space-y-2">
             <div className="relative">
@@ -452,8 +441,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
               <ScrollBar orientation="vertical" />
             </ScrollArea>
           )}
-        </div>
-      )}
+      </DropdownPanel>
     </div>
   );
 };

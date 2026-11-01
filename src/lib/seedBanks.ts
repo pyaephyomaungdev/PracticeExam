@@ -163,7 +163,7 @@ export async function loadExampleBank(): Promise<string> {
             'Evaluating the difference of squares and multiplying by $\\frac{1}{2}m$ yields the exact work $W_{\\text{net}} = {{ans}}\\text{ J}$. (တွက်ချက်မှုအရ စုစုပေါင်းအလုပ်မှာ ${{ans}}\\text{ J}$ ဖြစ်ပါသည်။)'
         }
       ],
-      stats: { timesSeen: 2, timesCorrect: 1, timesWrong: 1, bookmarked: true },
+      stats: { timesSeen: 2, timesCorrect: 1, timesWrong: 1, bookmarked: false },
       createdAt: now - 80000
     },
     {
@@ -260,7 +260,7 @@ export async function loadExampleBank(): Promise<string> {
             'The expected probe count for a successful search is ${{ans}}$. (ပျမ်းမျှ စစ်ဆေးရမည့် အကြိမ်ရေမှာ ${{ans}}$ probes ဖြစ်ပါသည်။)'
         }
       ],
-      stats: { timesSeen: 0, timesCorrect: 0, timesWrong: 0, bookmarked: true },
+      stats: { timesSeen: 0, timesCorrect: 0, timesWrong: 0, bookmarked: false },
       createdAt: now - 60000
     },
     {
@@ -366,7 +366,7 @@ def dijkstra(graph, start):
             'Either varying $B(t)$ or rotating $\\theta(t)$ produces a non-zero time derivative $d\\Phi_B/dt$, whereas a stationary or uniformly translated loop inside a constant field keeps $\\Phi_B$ constant ($\\mathcal{E} = 0$). ($B$ သို့မဟုတ် ထောင့် $\\theta$ အချိန်နှင့်အမျှ ပြောင်းလဲမှသာ လျှပ်စစ်တွန်းအား $\\mathcal{E}$ ထွက်ပေါ်ပါမည်။)'
         }
       ],
-      stats: { timesSeen: 1, timesCorrect: 0, timesWrong: 1, bookmarked: true },
+      stats: { timesSeen: 1, timesCorrect: 0, timesWrong: 1, bookmarked: false },
       createdAt: now - 40000
     },
     {

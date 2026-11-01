@@ -202,10 +202,13 @@ describe('isOriginAllowed', () => {
     expect(isOriginAllowed(undefined, reqUrl)).toBe(true);
   });
 
-  it('allows same-host and localhost origins', () => {
+  it('allows same-host, localhost, and private LAN Wi-Fi origins', () => {
     expect(isOriginAllowed('https://practiceexam.pages.dev', reqUrl)).toBe(true);
     expect(isOriginAllowed('http://localhost:5173', reqUrl)).toBe(true);
     expect(isOriginAllowed('http://127.0.0.1:3000', reqUrl)).toBe(true);
+    expect(isOriginAllowed('http://192.168.1.42:5173', reqUrl)).toBe(true);
+    expect(isOriginAllowed('http://10.0.0.15:5173', reqUrl)).toBe(true);
+    expect(isOriginAllowed('http://macbook.local:5173', reqUrl)).toBe(true);
   });
 
   it('rejects other origins unless listed in ALLOWED_ORIGINS', () => {

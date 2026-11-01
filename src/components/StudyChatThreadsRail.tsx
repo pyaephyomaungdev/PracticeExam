@@ -11,6 +11,7 @@ import {
   Download
 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { ConfirmModal } from './ui/ConfirmModal';
 import { downloadTextFile } from '../lib/download';
 import {
   deleteThread,
@@ -25,12 +26,17 @@ import {
 
 interface StudyChatThreadsRailProps {
   bankId: string;
-  /** Leaves the tutor and returns to the tool list. */
-  onBack: () => void;
+  /** Leaves the tutor and returns to the tool list. Unused in embedded mode. */
+  onBack?: () => void;
   /** Called when the student picks a conversation (or starts a new one). */
   onOpenThread?: (threadId: string | null) => void;
   /** Used as the subtitle of an exported conversation. */
   bankTitle?: string;
+  /**
+   * Embedded inside the tool rail (tools stay visible above): the back button disappears,
+   * because the tool list is right there — the two never swap places again.
+   */
+  embedded?: boolean;
 }
 
 /**
@@ -44,7 +50,8 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
   bankId,
   onBack,
   onOpenThread,
-  bankTitle
+  bankTitle,
+  embedded = false
 }) => {
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -56,6 +63,8 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
    * the list had no idea which conversation was showing and every row looked identical.
    */
   const [activeId, setActiveId] = useState<string | null>(null);
+  /** Deleting a conversation is instant and irreversible — it deserves one confirmation. */
+  const [deleteTarget, setDeleteTarget] = useState<ChatThread | null>(null);
 
   /**
    * Rows to show, in search order.
@@ -143,6 +152,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
     // Only the open conversation needs to be closed. Unconditionally sending `null` used to wipe
     // the transcript the student was reading whenever they deleted a different entry.
     const wasOpen = activeId === thread.id;
+    setDeleteTarget(null);
     await deleteThread(thread.id);
     refresh();
     if (wasOpen) {
@@ -172,7 +182,8 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
     );
   };
 
-  const commitRename = async (thread: ChatThread) => {    const next = draftTitle.trim();
+  const commitRename = async (thread: ChatThread) => {
+    const next = draftTitle.trim();
     setEditingId(null);
     if (!next || next === thread.title) return;
     await renameThread(thread.id, next);
@@ -181,52 +192,57 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div className="shrink-0 px-2 py-2 border-b border-[#D4D4D8] space-y-1.5">
-        <button
-          type="button"
-          onClick={onBack}
-          className="w-full text-left px-2 py-1.5 font-mono-code text-[11px] font-bold text-[#18181B] hover:bg-white border border-transparent hover:border-[#D4D4D8] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to tools
-        </button>
+      <div className="shrink-0 px-2.5 py-2 border-b border-[#D4D4D8] space-y-1.5 bg-[#F4F4F6]">
+        {!embedded && onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="w-full text-left px-2.5 py-1.5 font-mono-code text-[11px] font-bold text-[#18181B] bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to tools
+          </button>
+        )}
 
         <button
           type="button"
           onClick={() => void startNew()}
-          className="w-full px-2 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          className="w-full px-2.5 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
         >
           <Plus className="w-3.5 h-3.5" /> New conversation
         </button>
       </div>
 
-      <div className="shrink-0 px-2 py-1.5 font-mono-code text-[9px] font-bold text-[#71717A] uppercase tracking-wider">
-        Conversations ({threads.length})
+      <div className="shrink-0 px-3 py-1.5 font-mono-code text-[10px] font-bold text-[#3F3F46] uppercase tracking-wider flex items-center gap-2">
+        <span>Conversations ({threads.length})</span>
+        <span className="flex-1 h-px bg-[#D4D4D8]" aria-hidden="true" />
       </div>
 
       {/* Search matters once a bank has more than a screenful of conversations: the generated
           titles are short, so the topic the student remembers is usually only in the transcript. */}
       {threads.length > 2 && (
-        <div className="shrink-0 px-2 pb-1.5 relative">
-          <Search className="w-3 h-3 text-[#A1A1AA] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="shrink-0 px-2.5 pb-2 relative">
+          <Search className="w-3 h-3 text-[#71717A] absolute left-4.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search conversations"
             aria-label="Search conversations"
-            className="w-full pl-6 pr-1.5 py-1 bg-white border border-[#D4D4D8] font-mono-code text-[10px] text-[#18181B] placeholder:text-[#A1A1AA]"
+            className="w-full pl-6 pr-2 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] text-[#18181B] placeholder:text-[#A1A1AA] outline-none focus:border-[#BE185D]"
           />
         </div>
       )}
 
       <ScrollArea className="flex-1 min-h-0">
         {threads.length === 0 ? (
-          <p className="px-2.5 py-2 text-[11px] text-[#71717A] leading-relaxed">
-            No conversations yet. Ask the tutor something and it will be saved here, named by the
-            tutor after your first question.
-          </p>
+          <div className="p-2.5">
+            <p className="p-3 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[11px] text-[#52525B] leading-relaxed">
+              No conversations yet. Ask the tutor something and it will be saved here, named by the
+              tutor after your first question.
+            </p>
+          </div>
         ) : visible.length === 0 ? (
-          <p className="px-2.5 py-2 text-[11px] text-[#71717A] leading-relaxed">
+          <p className="px-3 py-2 text-[11px] text-[#52525B] leading-relaxed">
             Nothing matches “{query}”.{' '}
             <button
               type="button"
@@ -237,28 +253,21 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
             </button>
           </p>
         ) : (
-          <ul className="divide-y divide-[#E4E4E7]">
+          <ul className="p-2 space-y-1.5">
             {visible.map(({ thread: t, snippet }) => {
               const isEditing = editingId === t.id;
               const isActive = activeId === t.id;
               return (
                 <li
                   key={t.id}
-                  /**
-                   * The open conversation is distinguished by a filled icon, a bold title and a
-                   * white card with a full magenta ring — not a one-sided accent bar, which reads
-                   * as decoration rather than selection.
-                   */
-                  className={`group px-1.5 py-1 transition-colors ${
-                    isActive ? '' : 'hover:bg-white/70'
-                  }`}
+                  className="group"
                   aria-current={isActive ? 'true' : undefined}
                 >
                   <div
-                    className={`flex items-start gap-1.5 px-2 py-2 transition-colors ${
+                    className={`flex items-start gap-2 px-2.5 py-2 transition-all ${
                       isActive
-                        ? 'bg-white ring-1 ring-[#BE185D] border border-transparent'
-                        : 'border border-transparent'
+                        ? 'bg-[#FDF2F8] ring-1 ring-[#BE185D] border border-[#18181B] border-l-4 border-l-[#BE185D] shadow-[2px_2px_0px_#18181B]'
+                        : 'bg-white border border-[#D4D4D8] hover:border-[#18181B] hover:shadow-[2px_2px_0px_#18181B]'
                     }`}
                   >
                     <MessageCircle
@@ -316,7 +325,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             >
                               {t.title}
                             </span>
-                            <span className="block font-mono-code text-[9px] text-[#71717A] mt-0.5">
+                            <span className="block font-mono-code text-[10px] text-[#52525B] mt-0.5">
                               {t.messages.length} message{t.messages.length === 1 ? '' : 's'}
                               {t.costUsd && t.costUsd > 0
                                 ? ` · $${t.costUsd.toFixed(t.costUsd < 0.01 ? 4 : 2)}`
@@ -326,7 +335,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             {/* Why this row matched: the remembered topic is usually buried in
                                 the transcript, not in the generated title. */}
                             {snippet && (
-                              <span className="block text-[9px] text-[#52525B] mt-0.5 break-words leading-snug">
+                              <span className="block text-[10px] text-[#52525B] mt-0.5 break-words leading-snug">
                                 {snippet}
                               </span>
                             )}
@@ -335,8 +344,10 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                       )}
                     </div>
 
+                    {/* On touch there is no hover — keep the row actions quietly visible
+                        instead of gated behind a gesture phones don't have. */}
                     {!isEditing && (
-                      <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-0.5 shrink-0 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                         <button
                           type="button"
                           onClick={() => exportThread(t)}
@@ -360,7 +371,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => void remove(t)}
+                          onClick={() => setDeleteTarget(t)}
                           title="Delete conversation"
                           aria-label={`Delete ${t.title}`}
                           className="p-1 text-[#71717A] hover:text-[#B91C1C] cursor-pointer"
@@ -376,6 +387,19 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
           </ul>
         )}
       </ScrollArea>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete this conversation?"
+        description={`"${deleteTarget?.title ?? ''}" and its full transcript will be permanently deleted. This cannot be undone.`}
+        confirmLabel="Delete conversation"
+        cancelLabel="Keep it"
+        variant="danger"
+        onConfirm={() => {
+          if (deleteTarget) void remove(deleteTarget);
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

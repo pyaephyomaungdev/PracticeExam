@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Globe } from 'lucide-react';
 
 const STEP = {
   title: 'Why greedy fails on 0/1 Knapsack',
@@ -16,10 +17,18 @@ export function LanguageDemo() {
   const [active, setActive] = useState<'en' | 'my'>('my');
 
   return (
-    <div className="bg-white border border-[#18181B]">
-      <div className="flex items-stretch justify-between border-b border-[#18181B] bg-[#E4E4E7]">
-        <p className="px-4 py-2.5 text-xs font-bold self-center">Worked step</p>
-        <div role="group" aria-label="Explanation language" className="inline-flex border-l border-[#18181B]">
+    <div className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B]">
+      <div className="flex items-stretch justify-between border-b border-[#18181B] bg-[#18181B] text-[#F4F4F6]">
+        <div className="px-4 py-2.5 flex items-center gap-2.5">
+          <span
+            className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <Globe className="w-3.5 h-3.5" />
+          </span>
+          <p className="font-mono-code text-xs font-bold uppercase tracking-wider">Worked step</p>
+        </div>
+        <div role="group" aria-label="Explanation language" className="inline-flex border-l border-[#3F3F46]">
           {TABS.map((t) => (
             <button
               key={t.code}
@@ -29,9 +38,9 @@ export function LanguageDemo() {
               lang={t.lang}
               className={`px-4 py-2.5 font-mono-code text-xs font-bold cursor-pointer transition-colors ${
                 active === t.code
-                  ? 'bg-[#18181B] text-white'
-                  : 'bg-white text-[#18181B] hover:bg-[#FDF2F8]'
-              } ${t.code === 'my' ? 'border-l border-[#18181B]' : ''}`}
+                  ? 'bg-[#BE185D] text-white'
+                  : 'bg-[#18181B] text-[#E4E4E7] hover:bg-[#3F3F46]'
+              } ${t.code === 'my' ? 'border-l border-[#3F3F46]' : ''}`}
             >
               {t.label}
             </button>

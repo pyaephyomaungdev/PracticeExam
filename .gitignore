@@ -1,6 +1,12 @@
 # Dependencies
 node_modules/
 
+# Impeccable/
+.impeccable/
+
+# Plans
+plans/
+
 # Production build outputs
 dist/
 dist-ssr/

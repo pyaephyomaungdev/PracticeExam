@@ -1,13 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, FolderOpen, Plus, Trash2 } from 'lucide-react';
 import { Logo } from './Logo';
-import { db, type QuestionBankRecord, type QuestionRecord } from '../db/database';
-import { ActionMenu } from './ui/ActionMenu';
-import { ConfirmModal } from './ui/ConfirmModal';
+import { db, type QuestionBankRecord } from '../db/database';
+import {
+  ActionMenu,
+  Button,
+  ConfirmModal,
+  ModalDialog,
+  useContextMenu
+} from './ui';
 import { parseBankImportJson, type BankImportResult } from '../lib/bankImport';
 import { StudyRoomPanel } from './StudyRoomPanel';
+import { ResumeExamCard } from './ResumeExamCard';
 import { deleteThreadsForBank } from '../lib/chatStore';
 import { deleteArtifactsForBank } from '../lib/artifactStore';
+import { isValidRoomCode, normalizeRoomCode } from '../../worker/tools/studyRoom';
 
 interface HomeViewProps {
   banks: QuestionBankRecord[];
@@ -27,12 +34,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<QuestionBankRecord | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [joinOpen, setJoinOpen] = useState(false);
+  const [initialRoomCode, setInitialRoomCode] = useState<string | undefined>(undefined);
   const [pendingImport, setPendingImport] = useState<BankImportResult | null>(null);
-  const [contextMenuState, setContextMenuState] = useState<{
-    bankId: string;
-    x: number;
-    y: number;
-  } | null>(null);
+  const { openContextMenu, closeContextMenu, getContextPosFor } = useContextMenu<string>();
+
+  // Auto-open Join Study Room dialog when visiting an invite link like /app?room=ABC234
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const rawRoom = params.get('room');
+    if (!rawRoom) return;
+    const normalized = normalizeRoomCode(rawRoom);
+    if (isValidRoomCode(normalized)) {
+      setInitialRoomCode(normalized);
+      setJoinOpen(true);
+    }
+  }, []);
+
+  const clearRoomQueryParam = () => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('room')) {
+      url.searchParams.delete('room');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+  };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -89,8 +115,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       return;
     }
     try {
+      let firstNewBankId: string | null = null;
       for (const bundle of bundles) {
         const newBankId = `bank-room-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        if (!firstNewBankId) firstNewBankId = newBankId;
         await db.questionBanks.put({
           ...bundle.bank,
           id: newBankId,
@@ -106,8 +134,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           }))
         );
       }
+      clearRoomQueryParam();
       setJoinOpen(false);
       onRefresh();
+      if (firstNewBankId) {
+        onOpenBank(firstNewBankId);
+      }
     } catch (err: any) {
       setErrorMessage(`Failed to save the shared bank: ${err?.message || 'Database error'}`);
     }
@@ -135,7 +167,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
         Import a bank file
         <input type="file" accept=".json" onChange={handleImport} className="hidden" />
       </label>
-      <button type="button" onClick={onLoadExample} className="text-[#BE185D] underline underline-offset-2 cursor-pointer">
+      <button
+        type="button"
+        onClick={onLoadExample}
+        className="text-[#BE185D] underline underline-offset-2 cursor-pointer"
+      >
         Load an example bank
       </button>
       <button
@@ -148,32 +184,32 @@ export const HomeView: React.FC<HomeViewProps> = ({
     </div>
   );
 
+  const closeJoinModal = () => {
+    clearRoomQueryParam();
+    setJoinOpen(false);
+  };
+
   const modals = (
     <>
-      {joinOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="join-room-title"
-          className="fixed inset-0 z-50 bg-[#18181B]/60 flex items-center justify-center p-4"
-          onClick={() => setJoinOpen(false)}
-        >
-          <div
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white border-2 border-[#18181B]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <StudyRoomPanel
-              titleId="join-room-title"
-              shareableBank={null}
-              onHost={() => undefined}
-              onJoin={(_room, payload) => void handleJoinedRoomPayload(payload)}
-              onClose={() => setJoinOpen(false)}
-            />
-          </div>
-        </div>
-      )}
+      <ModalDialog
+        open={joinOpen}
+        onClose={closeJoinModal}
+        titleId="join-room-title"
+        hideHeader
+        maxWidth="md"
+      >
+        <StudyRoomPanel
+          titleId="join-room-title"
+          shareableBank={null}
+          initialJoinCode={initialRoomCode}
+          onHost={() => undefined}
+          onJoin={(_room, payload) => void handleJoinedRoomPayload(payload)}
+          onClose={closeJoinModal}
+        />
+      </ModalDialog>
       <ConfirmModal
         open={Boolean(pendingImport)}
+        icon={<Download className="w-3.5 h-3.5" />}
         title={
           pendingImport?.bundles.length === 1
             ? `Import "${pendingImport.bundles[0].bank.title}"?`
@@ -243,6 +279,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         title="Import failed"
         description={errorMessage || ''}
         confirmLabel="OK"
+        variant="danger"
         hideCancel
         onConfirm={() => setErrorMessage(null)}
         onCancel={() => setErrorMessage(null)}
@@ -253,19 +290,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
   if (banks.length === 0) {
     return (
       <div className="max-w-xl mx-auto py-12 sm:py-20 text-center space-y-6 sm:space-y-8">
-        <div className="flex justify-center"><Logo size={56} /></div>
+        <ResumeExamCard />
+        <div className="flex justify-center">
+          <Logo size={56} animated />
+        </div>
         <h1 className="font-serif-exam text-2xl sm:text-3xl font-bold">No question banks yet</h1>
         <p className="text-[#3F3F46] text-sm sm:text-base">
           Upload your notes, quizzes or textbooks and turn them into practice exams.
         </p>
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          size="lg"
+          leftIcon={<Plus className="w-4 h-4" />}
           onClick={onCreate}
-          className="w-full sm:w-auto px-6 py-3 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full sm:w-auto px-6 py-3 font-sans"
         >
-          <Plus className="w-4 h-4" />
           Create question bank
-        </button>
+        </Button>
         <div className="flex justify-center">{secondary}</div>
         {modals}
       </div>
@@ -276,23 +317,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-serif-exam text-xl sm:text-2xl font-bold">Your question banks</h1>
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          size="md"
+          leftIcon={<Plus className="w-4 h-4" />}
           onClick={onCreate}
-          className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer"
+          className="text-sm font-sans"
         >
-          <Plus className="w-4 h-4" />
           New bank
-        </button>
+        </Button>
       </div>
-      <ul className="border border-[#18181B] bg-white divide-y divide-[#D4D4D8]">
+      <ResumeExamCard />
+      <ul className="border-2 border-[#18181B] bg-white shadow-[4px_4px_0px_#18181B] divide-y divide-[#D4D4D8]">
         {banks.map((b) => (
           <li
             key={b.id}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              setContextMenuState({ bankId: b.id, x: e.clientX, y: e.clientY });
-            }}
+            onContextMenu={(e) => openContextMenu(e, b.id)}
             className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 hover:bg-[#FDF2F8] transition-colors"
           >
             <button
@@ -306,12 +346,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </span>
             </button>
             <ActionMenu
-              contextPos={
-                contextMenuState?.bankId === b.id
-                  ? { x: contextMenuState.x, y: contextMenuState.y }
-                  : null
-              }
-              onCloseContext={() => setContextMenuState(null)}
+              contextPos={getContextPosFor(b.id)}
+              onCloseContext={closeContextMenu}
               items={[
                 {
                   id: 'open',
@@ -321,7 +357,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 },
                 {
                   id: 'export',
-                  label: 'Export JSON File',
+                  label: 'Export Bank (.json)',
                   icon: <Download className="w-3.5 h-3.5" />,
                   onClick: () => handleExportBank(b)
                 },

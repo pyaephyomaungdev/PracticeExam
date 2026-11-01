@@ -42,7 +42,6 @@ import { AttachButton, AttachmentChips, DropHint } from './ChatAttachments';
 import { cn } from '../lib/utils';
 import { DEFAULT_MODEL_ID, modelSupportsVision, resolveModelInfoAsync } from '../lib/aiPricing';
 import type { InstantiatedExamItem, QuestionRecord } from '../db/database';
-import { GuidedPrompts } from './GuidedPrompts';
 import { ChatFlashcards } from './ChatFlashcards';
 import { ChatCheckpoint } from './ChatCheckpoint';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
@@ -405,7 +404,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   );
 
   const persist = useCallback(
-    (nextMessages: StoredChatMessage[], threadId: string | null, seedTitle?: string) => {      const id = threadId ?? activeIdRef.current;
+    (nextMessages: StoredChatMessage[], threadId: string | null, seedTitle?: string) => {
+      const id = threadId ?? activeIdRef.current;
       const existing = id ? threadsRef.current.find((t) => t.id === id) : null;
       const thread: ChatThread =
         existing ??
@@ -550,29 +550,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
       const apiKey = await getDecryptedOpenRouterApiKey();
       if (!apiKey) {
+        // No key: refuse quietly. The composer is replaced by a key gate, so this only fires
+        // if the key vanished mid-session — never persist an error-only conversation.
         setHasKey(false);
-        const failed: StoredChatMessage[] = [
-          ...base,
-          {
-            id: `u-${Date.now()}`,
-            role: 'user',
-            content: text,
-            createdAt: Date.now(),
-            ...(pending.length > 0 ? { attachments: toStoredAttachments(pending) } : {})
-          },
-          {
-            id: `e-${Date.now()}`,
-            role: 'assistant',
-            error: true,
-            createdAt: Date.now(),
-            content:
-              'Study Chat needs your own OpenRouter API key. Add one in Settings, then ask again. Your question bank stays on this device either way.'
-          }
-        ];
-        setMessages(failed);
-        persist(failed, activeId, text);
-        setInput('');
-        setAttachments([]);
+        setError(null);
         return;
       }
 
@@ -936,7 +917,22 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     return topic ? [topic] : [];
   }, [bankQuestions, messages, item?.topic, threads, activeId]);
 
-  const suggestions = item
+  /**
+   * The bank-level empty state offers ONE primary action derived from the student's real
+   * attempt history (weakest topics first), plus at most two quiet alternatives. The former
+   * seven-equal-buttons wall was blank-page paralysis.
+   */
+  const primarySuggestion = item
+    ? null
+    : recentWrongTopics.length > 0
+      ? `I keep getting ${recentWrongTopics[0]} wrong — walk me through it from the basics.`
+      : 'What should I revise first in this bank?';
+
+  /**
+   * Question-level chat keeps its four contextual suggestions (they describe THIS question).
+   * Only the bank-level empty state needed the de-cluttering.
+   */
+  const secondarySuggestions = item
     ? answerRevealed
       ? [
         'Why is this the answer?',
@@ -950,12 +946,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         'What formula am I expected to know here?',
         `What else in ${item.topic} should I revise?`
       ]
-    : [
-      'What should I revise first in this bank?',
-      'Which topics am I weakest at?',
-      'Make me a two-day revision plan.',
-      'What is the most common mistake in this course?'
-    ];
+    : ['Make me a two-day revision plan.', 'What is the most common mistake in this course?'];
 
   return (
     <div
@@ -1060,7 +1051,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
       {/* Conversation list */}
       {showThreads && (
-        <div className="shrink-0 border-b border-[#D4D4D8] bg-[#F4F4F6] max-h-[40%] overflow-y-auto">
+        <ScrollArea className="shrink-0 border-b border-[#18181B] bg-[#F4F4F6] max-h-[40%]">
           <div className="px-2 py-1.5 flex items-center justify-between">
             <span className="font-mono-code text-[10px] font-bold text-[#52525B]">
               CONVERSATIONS ({threads.length})
@@ -1110,7 +1101,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   >
                     {t.title}
                   </span>
-                  <span className="block font-mono-code text-[9px] text-[#71717A] truncate">
+                  <span className="block font-mono-code text-[10px] text-[#71717A] truncate">
                     {t.messages.length} messages
                     {t.questionLabel ? ` · ${t.questionLabel}` : ''}
                   </span>
@@ -1126,69 +1117,66 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               </button>
             </div>
           ))}
-        </div>
+        </ScrollArea>
       )}
 
-      {hasKey === false && (
-        <div className="p-3 bg-[#FFFBEB] border-b border-[#B45309] flex items-start gap-2 shrink-0">
-          <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
-          <div className="text-[11px] text-[#18181B] leading-relaxed">
-            Study Chat uses your own OpenRouter key so it never drains the shared quota.{' '}
-            <button
-              type="button"
-              onClick={() => navigate('/settings')}
-              className="underline font-bold text-[#B45309] cursor-pointer inline-flex items-center gap-1"
-            >
-              <SettingsIcon className="w-3 h-3" /> Add a key
-            </button>
-          </div>
-        </div>
-      )}
+      {/* aria-live: streaming and errors announce politely; the transcript itself stays quiet. */}
+      <span className="sr-only" role="status" aria-live="polite">
+        {isStreaming ? 'Tutor is writing' : error ? error : ''}
+      </span>
 
-      <ScrollArea className="flex-1 min-h-0">
-        <div className="py-3 px-6 space-y-3">
+      <ScrollArea className="flex-1 min-h-0 bg-[#F8F8FA]">
+        {/* Booklet measure: a capped, centered column keeps tutor explanations readable no matter
+            how wide the chat column gets (with tools hidden it used to stretch past 120ch). */}
+        <div className="py-4 px-4 sm:px-6 space-y-3.5 max-w-[760px] mx-auto w-full">
           {messages.length === 0 && (
-            <div className="space-y-2.5">
-              <p className="text-xs text-[#3F3F46] leading-relaxed">
-                {item ? (
-                  <>
-                    Ask anything about <strong className="text-[#18181B]">this question</strong>.{' '}
-                    {answerRevealed
-                      ? 'The tutor can see the question, its options and the verified solution.'
-                      : 'The tutor can see the question and its options — but not the answer, so it will guide you instead of telling you.'}
-                  </>
-                ) : (
-                  <>
-                    Ask anything about{' '}
-                    <strong className="text-[#18181B]">this question bank</strong> — what to
-                    revise first, which topics are weakest, or how the exam is structured.
-                  </>
-                )}
-              </p>
-              <div className="space-y-1.5">
-                {suggestions.map((s) => (
+            <div className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] p-4 sm:p-5 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <span className="w-7 h-7 bg-[#BE185D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-3.5 h-3.5" />
+                </span>
+                <p className="text-xs text-[#3F3F46] leading-relaxed">
+                  {item ? (
+                    <>
+                      Ask anything about <strong className="text-[#18181B]">this question</strong>.{' '}
+                      {answerRevealed
+                        ? 'The tutor can see the question, its options and the verified solution.'
+                        : 'The tutor can see the question and its options — but not the answer, so it will guide you instead of telling you.'}
+                    </>
+                  ) : (
+                    <>
+                      Ask anything about{' '}
+                      <strong className="text-[#18181B]">this question bank</strong> — what to
+                      revise first, which topics are weakest, or how the exam is structured.
+                    </>
+                  )}
+                </p>
+              </div>
+              {/* One primary action from the student's real attempt history — the blank page
+                  used to offer seven equal buttons and paralysis. */}
+              {primarySuggestion && (
+                <button
+                  type="button"
+                  onClick={() => void handleSend(primarySuggestion)}
+                  disabled={isStreaming}
+                  className="w-full text-left px-3 py-2.5 bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FCE7F3] font-mono-code text-xs font-bold text-[#9D174D] cursor-pointer transition-all disabled:opacity-50"
+                >
+                  {primarySuggestion}
+                </button>
+              )}
+              <div className="space-y-1.5 pt-1">
+                {secondarySuggestions.map((s: string) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => void handleSend(s)}
                     disabled={isStreaming}
-                    className="w-full text-left px-2.5 py-2 bg-[#FDF2F8] border border-[#BE185D]/40 hover:border-[#BE185D] font-mono-code text-[11px] text-[#9D174D] cursor-pointer transition-colors disabled:opacity-50"
+                    className="block w-full text-left px-2.5 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] hover:border-[#18181B] hover:bg-white text-xs text-[#3F3F46] hover:text-[#BE185D] font-medium cursor-pointer transition-colors disabled:opacity-50"
                   >
                     {s}
                   </button>
                 ))}
               </div>
-
-              {/* Guided prompts built from the student's own bank: easiest question to start
-                  with, likely exam variants, and which unit to study first. */}
-              {bankQuestions && bankQuestions.length > 0 && (
-                <GuidedPrompts
-                  questions={bankQuestions}
-                  currentQuestion={null}
-                  onAsk={(prompt) => void handleSend(prompt)}
-                  disabled={isStreaming}
-                />
-              )}
             </div>
           )}
 
@@ -1208,21 +1196,21 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                  * text. Widths differ because tutor replies carry maths, diagrams and cards.
                  */
                 className={cn(
-                  'p-2.5 border',
+                  'p-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B]',
                   entry.role === 'user'
-                    ? 'ml-auto max-w-[85%] bg-[#FDF2F8] border-[#BE185D]/40'
+                    ? 'ml-auto max-w-[85%] bg-[#FDF2F8] border-[#18181B]'
                     : cn(
                       'mr-auto max-w-[92%]',
                       entry.error
                         ? 'bg-[#FEF2F2] border-[#B91C1C]'
-                        : 'bg-[#F4F4F6] border-[#D4D4D8]'
+                        : 'bg-white border-[#18181B]'
                     )
                 )}
               >
                 <div className="flex items-start justify-between gap-2 mb-1">
                   <div
                     className={cn(
-                      'font-mono-code text-[9px] font-bold',
+                      'font-mono-code text-[10px] font-bold',
                       entry.role === 'user'
                         ? 'text-[#BE185D]'
                         : entry.error
@@ -1315,7 +1303,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                       >
                         Cancel
                       </button>
-                      <span className="font-mono-code text-[9px] text-[#71717A]">
+                      <span className="font-mono-code text-[10px] text-[#71717A]">
                         Replies after this point are replaced.
                       </span>
                     </div>
@@ -1326,7 +1314,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                     Thinking…
                   </div>
                 ) : (
-                  <div className="text-xs sm:text-[13px] text-[#18181B]">
+                  <div className="text-xs sm:text-sm text-[#18181B]">
                     <ChatMarkdown
                       text={displayMessageContent(
                         entry.content,
@@ -1386,7 +1374,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                         ) : (
                           <FileText className="w-3.5 h-3.5 text-[#52525B]" />
                         )}
-                        <span className="font-mono-code text-[9px] text-[#3F3F46] max-w-[140px] truncate">
+                        <span className="font-mono-code text-[10px] text-[#3F3F46] max-w-[140px] truncate">
                           {attachment.name}
                         </span>
                       </li>
@@ -1415,6 +1403,26 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         </div>
       </ScrollArea>
 
+      {hasKey === false ? (
+        /* The key gate replaces the composer: one honest screen for the most common
+           first-run state, instead of a send that errors and a saved error thread. */
+        <div className="p-4 border-t border-[#18181B] shrink-0 bg-[#FFFBEB] space-y-2">
+          <div className="font-mono-code text-xs font-bold text-[#B45309]">
+            Add your OpenRouter key to start
+          </div>
+          <p className="text-xs text-[#18181B] leading-relaxed">
+            Study Chat runs on your own key, so it never drains the shared quota and your
+            questions stay on this device either way.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/settings')}
+            className="px-3 py-2 bg-[#B45309] hover:bg-[#92400E] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <SettingsIcon className="w-3.5 h-3.5" /> Add a key in Settings
+          </button>
+        </div>
+      ) : (
       <div
         className="relative p-2.5 border-t border-[#18181B] shrink-0 space-y-1.5"
         /**
@@ -1500,14 +1508,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             />
             {visionEnabled === false && (
               <span
-                className="font-mono-code text-[9px] text-[#71717A] leading-tight max-w-[120px]"
+                className="font-mono-code text-[10px] text-[#71717A] leading-tight max-w-[120px]"
                 title="The selected model is text-only. Documents still attach; screenshots need a VISION model."
               >
-                Text only — no images
+                Text only
               </span>
             )}
             {isPreparing && (
-              <span className="font-mono-code text-[9px] text-[#71717A] inline-flex items-center gap-1">
+              <span className="font-mono-code text-[10px] text-[#71717A] inline-flex items-center gap-1">
                 <Loader2 className="w-3 h-3 animate-spin" />
                 Reading…
               </span>
@@ -1517,7 +1525,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             <button
               type="button"
               onClick={stopStreaming}
-              className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] text-white font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
             >
               <Square className="w-3 h-3 fill-current" /> Stop
             </button>
@@ -1527,7 +1535,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               onClick={() => void handleSend()}
               // A pasted screenshot with no text is a valid question on its own.
               disabled={(!input.trim() && attachments.length === 0) || isPreparing}
-              className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed text-white font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
               Send
@@ -1540,13 +1548,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           <button
             type="button"
             onClick={() => onPractiseTopic(practiseTopics)}
-            className="w-full px-2.5 py-1.5 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            className="w-full px-2.5 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <Target className="w-3 h-3" />
             Practise {practiseTopics.length === 1 ? practiseTopics[0] : `${practiseTopics.length} topics`} now
           </button>
         )}
       </div>
+      )}
     </div>
   );
 };

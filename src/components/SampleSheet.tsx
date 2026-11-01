@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
+import { CheckCircle2, FileText, RefreshCw, XCircle } from 'lucide-react';
 import { MathText } from './MathText';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
@@ -132,18 +132,26 @@ export function SampleSheet() {
   return (
     <section
       aria-label="Interactive sample question"
-      className="bg-white border border-[#18181B] text-left grid lg:grid-cols-[minmax(0,1fr)_19rem]"
+      className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] text-left grid lg:grid-cols-[minmax(0,1fr)_19rem]"
     >
       {/* Question sheet */}
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 sm:px-5 py-2.5 bg-[#E4E4E7] border-b border-[#18181B]">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 sm:px-5 py-3 bg-[#18181B] text-[#F4F4F6] border-b border-[#18181B]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="h-6 inline-flex items-center px-2 bg-[#18181B] text-white font-mono-code text-[11px] font-bold">
+            <span
+              className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <FileText className="w-3.5 h-3.5" />
+            </span>
+            <span className="h-5 inline-flex items-center px-2 bg-[#BE185D] text-white font-mono-code text-[10px] font-bold">
               SAMPLE
             </span>
             <span className="font-serif-exam font-bold truncate">Series circuits</span>
           </div>
-          <span className="text-xs text-[#52525B]">Demo question. Nothing is saved.</span>
+          <span className="font-mono-code text-[11px] text-[#E4E4E7]">
+            Demo question · Nothing is saved
+          </span>
         </div>
 
         <div className="px-4 sm:px-5 py-2.5 bg-[#FFFBEB] border-b border-[#B45309] flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -158,7 +166,7 @@ export function SampleSheet() {
           <button
             type="button"
             onClick={handleRoll}
-            className="h-8 px-3 bg-white hover:bg-[#FFFBEB] border border-[#B45309] font-mono-code text-xs font-semibold text-[#B45309] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="h-8 px-3 bg-white hover:bg-[#FFFBEB] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold text-[#B45309] inline-flex items-center gap-1.5 cursor-pointer transition-all"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Roll new numbers

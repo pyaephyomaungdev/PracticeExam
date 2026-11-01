@@ -178,7 +178,16 @@ export function isOriginAllowed(
     // ignore: fall through to other checks
   }
   if (requestHost && originUrl.host === requestHost) return true;
-  if (originUrl.hostname === 'localhost' || originUrl.hostname === '127.0.0.1') return true;
+  if (
+    originUrl.hostname === 'localhost' ||
+    originUrl.hostname === '127.0.0.1' ||
+    originUrl.hostname.endsWith('.local') ||
+    /^(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})$/.test(
+      originUrl.hostname
+    )
+  ) {
+    return true;
+  }
   const extra = (allowedOriginsEnv || '')
     .split(',')
     .map((o) => o.trim().replace(/\/+$/, ''))

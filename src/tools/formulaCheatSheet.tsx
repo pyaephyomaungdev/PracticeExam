@@ -15,13 +15,13 @@ export const STANDARD_REFERENCE_CONSTANTS: Array<{
   name: string;
   value: string;
 }> = [
-  { symbol: '$g$', name: 'Standard gravity', value: '$9.81\\text{ m/s}^2$' },
-  { symbol: '$R$', name: 'Universal gas constant', value: '$8.314\\text{ J/(mol}\\cdot\\text{K)}$' },
-  { symbol: '$c$', name: 'Speed of light in vacuum', value: '$3.00 \\times 10^8\\text{ m/s}$' },
-  { symbol: '$k_B$', name: 'Boltzmann constant', value: '$1.38 \\times 10^{-23}\\text{ J/K}$' },
-  { symbol: '$\\varepsilon_0$', name: 'Vacuum permittivity', value: '$8.854 \\times 10^{-12}\\text{ F/m}$' },
-  { symbol: '$\\mu_0$', name: 'Vacuum permeability', value: '$4\\pi \\times 10^{-7}\\text{ H/m}$' }
-];
+    { symbol: '$g$', name: 'Standard gravity', value: '$9.81\\text{ m/s}^2$' },
+    { symbol: '$R$', name: 'Universal gas constant', value: '$8.314\\text{ J/(mol}\\cdot\\text{K)}$' },
+    { symbol: '$c$', name: 'Speed of light in vacuum', value: '$3.00 \\times 10^8\\text{ m/s}$' },
+    { symbol: '$k_B$', name: 'Boltzmann constant', value: '$1.38 \\times 10^{-23}\\text{ J/K}$' },
+    { symbol: '$\\varepsilon_0$', name: 'Vacuum permittivity', value: '$8.854 \\times 10^{-12}\\text{ F/m}$' },
+    { symbol: '$\\mu_0$', name: 'Vacuum permeability', value: '$4\\pi \\times 10^{-7}\\text{ H/m}$' }
+  ];
 
 /**
  * Returns the Question Bank's explicit formulaSheet if available, or synthesizes
@@ -58,12 +58,12 @@ export function synthesizeFormulaSheet(
         const varMeaning =
           'mutatedVariables' in q && q.mutatedVariables
             ? Object.keys(q.mutatedVariables).join(', ') +
-              (q.unit ? ` (Output unit: ${q.unit})` : '')
+            (q.unit ? ` (Output unit: ${q.unit})` : '')
             : 'parametricSpec' in q && q.parametricSpec
-            ? Object.entries(q.parametricSpec.variables)
+              ? Object.entries(q.parametricSpec.variables)
                 .map(([k, v]) => `${k}${v.unit ? ` (${v.unit})` : ''}`)
                 .join(', ')
-            : 'Standard SI & domain variables';
+              : 'Standard SI & domain variables';
 
         seenNames.add(topic.toLowerCase());
         existing.push({
@@ -95,19 +95,24 @@ export const FormulaCheatSheetPanel: React.FC<FormulaCheatSheetPanelProps> = ({
   if (!formulas || formulas.length === 0) return null;
 
   return (
-    <section className="border border-[#18181B] bg-white">
+    <section className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full px-4 py-3 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between cursor-pointer"
+        className="w-full px-4 sm:px-5 py-3 bg-[#18181B] text-[#F4F4F6] flex text-left items-center justify-between gap-3 cursor-pointer"
       >
-        <div className="flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-[#F472B6]" />
-          <span className="font-mono-code text-xs font-bold">
-            OFFICIAL EXAM FORMULA & REFERENCE SHEET ({formulas.length} KEY EQUATIONS)
+        <div className="flex items-center gap-2.5">
+          <span
+            className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+          </span>
+          <span className="font-serif-exam text-sm sm:text-base font-bold">
+            Official Exam Formula &amp; Reference Sheet ({formulas.length})
           </span>
         </div>
-        <div className="flex items-center gap-1 font-mono-code text-xs text-[#F472B6]">
+        <div className="flex items-center gap-1 font-mono-code text-xs text-[#F472B6] shrink-0">
           <span>{open ? 'Hide' : 'Show'}</span>
           {open ? (
             <ChevronUp className="w-4 h-4" />
@@ -207,11 +212,10 @@ export const ExamFormulaReferenceDrawer: React.FC<
           <button
             type="button"
             onClick={() => setShowConstants((v) => !v)}
-            className={`px-2.5 py-1.5 border font-mono-code text-xs font-bold cursor-pointer ${
-              showConstants
-                ? 'bg-[#18181B] border-[#18181B] text-white'
-                : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
-            }`}
+            className={`px-2.5 py-1.5 border font-mono-code text-xs font-bold cursor-pointer ${showConstants
+              ? 'bg-[#18181B] border-[#18181B] text-white'
+              : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
+              }`}
           >
             Constants
           </button>
@@ -262,11 +266,10 @@ export const ExamFormulaReferenceDrawer: React.FC<
             return (
               <div
                 key={idx}
-                className={`p-3.5 bg-white border flex flex-col justify-between space-y-2 ${
-                  isRelevant
-                    ? 'border-2 border-[#BE185D] bg-[#FDF2F8]/30'
-                    : 'border-[#D4D4D8]'
-                }`}
+                className={`p-3.5 bg-white border flex flex-col justify-between space-y-2 ${isRelevant
+                  ? 'border-2 border-[#BE185D] bg-[#FDF2F8]/30'
+                  : 'border-[#D4D4D8]'
+                  }`}
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">

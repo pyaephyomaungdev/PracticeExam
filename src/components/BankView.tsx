@@ -24,15 +24,15 @@ import {
   type QuestionBankRecord,
   type QuestionRecord
 } from '../db/database';
-import { ActionMenu } from './ui/ActionMenu';
-import { ConfirmModal } from './ui/ConfirmModal';
+import { ActionMenu, Button, ConfirmModal, ModalDialog } from './ui';
 import {
   FormulaCheatSheetPanel,
   synthesizeFormulaSheet
 } from '../tools/formulaCheatSheet';
 import { exportBankToAnki } from '../tools/ankiExporter';
 import { ForgeStudioPanel } from './ForgeStudioPanel';
-import { StudyRoomPanel } from './StudyRoomPanel';
+import { ResumeExamCard } from './ResumeExamCard';
+import { StudyRoomPanel, getActiveHostedRoomForBank } from './StudyRoomPanel';
 import { parseBankImportJson } from '../lib/bankImport';
 import { deleteThreadsForBank } from '../lib/chatStore';
 import { deleteArtifactsForBank } from '../lib/artifactStore';
@@ -255,6 +255,7 @@ export const BankView: React.FC<BankViewProps> = ({
       );
     }
 
+    setShowRoom(false);
     setRoomNotice({
       tone: 'ok',
       text: `Saved "${bundles[0].bank.title
@@ -288,12 +289,6 @@ export const BankView: React.FC<BankViewProps> = ({
           label="Bank Actions"
           items={[
             {
-              id: 'take',
-              label: 'Take an Exam',
-              icon: <Play className="w-3.5 h-3.5" />,
-              onClick: onTakeExam
-            },
-            {
               id: 'edit',
               label: 'Edit Bank Details',
               icon: <Edit3 className="w-3.5 h-3.5" />,
@@ -301,7 +296,7 @@ export const BankView: React.FC<BankViewProps> = ({
             },
             {
               id: 'expand',
-              label: 'Add More Units / Videos',
+              label: 'Add More Units / Materials',
               icon: <PlusCircle className="w-3.5 h-3.5" />,
               onClick: onExpandBank
             },
@@ -346,14 +341,11 @@ export const BankView: React.FC<BankViewProps> = ({
             <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#18181B] text-white">
               {currentBank.code}
             </span>
-            {currentBank.webSearchEnabled && (
-              <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D]">
-                WEB PAST PAPERS INTEGRATED
-              </span>
-            )}
           </div>
         </div>
-        <h1 className="font-serif-exam text-xl sm:text-2xl font-bold break-words">{currentBank.title}</h1>
+        <h1 className="font-serif-exam text-xl sm:text-2xl font-bold break-words">
+          {currentBank.title}
+        </h1>
         <p className="text-sm text-[#52525B]">
           {questions.length} questions • {currentBank.parametricCount} parametric templates
           {currentBank.subject ? ` • ${currentBank.subject}` : ''}
@@ -371,58 +363,53 @@ export const BankView: React.FC<BankViewProps> = ({
         )}
       </div>
 
+      {/* Exactly two calls to action: the magenta primary and one quiet secondary. Every other
+          action lives in the Bank Actions menu — duplicating them here taught distrust of the menu. */}
       <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">
         <button
           type="button"
-          onClick={onStudy}
-          className="w-full sm:w-auto px-6 py-3 bg-[#18181B] hover:bg-[#3F3F46] text-white font-bold cursor-pointer inline-flex items-center justify-center gap-2"
-        >
-          <GraduationCap className="w-4 h-4" />
-          Study mode
-        </button>
-        <button
-          type="button"
           onClick={onTakeExam}
-          className="w-full sm:w-auto px-6 py-3 bg-[#BE185D] hover:bg-[#9D174D] text-white font-bold cursor-pointer"
+          className="w-full sm:w-auto px-6 py-3 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold cursor-pointer transition-all"
         >
           Take an exam
         </button>
         <button
           type="button"
-          onClick={onExpandBank}
-          className="w-full sm:w-auto px-5 py-3 bg-white hover:bg-[#FDF2F8] border border-[#18181B] text-[#18181B] font-mono-code text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+          onClick={onStudy}
+          className="w-full sm:w-auto px-6 py-3 bg-white hover:bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-[#18181B] font-bold cursor-pointer inline-flex items-center justify-center gap-2 transition-all"
         >
-          <PlusCircle className="w-4 h-4 text-[#BE185D]" />
-          Add More Units / Course Materials
+          <GraduationCap className="w-4 h-4" />
+          Study mode
         </button>
       </div>
 
-      <FormulaCheatSheetPanel
-        formulas={synthesizeFormulaSheet(currentBank, questions)}
-      />
-
-      {showForge && (
-        <ForgeStudioPanel
-          bankId={currentBank.id}
-          bankTitle={currentBank.title}
-          subject={currentBank.subject}
-          questions={questions}
-          onClose={() => setShowForge(false)}
-        />
-      )}
-
-      {showRoom && (
-        <StudyRoomPanel
-          shareableBank={{
-            title: currentBank.title,
-            questionCount: questions.length,
-            payload: JSON.stringify({ schemaVersion: 1, bank: currentBank, questions })
-          }}
-          onHost={() => setRoomNotice({ tone: 'ok', text: 'Room open — share the code.' })}
-          onJoin={(_room, payload) => void handleJoinedRoom(payload)}
-          onClose={() => setShowRoom(false)}
-        />
-      )}
+      {(() => {
+        const activeHostedRoom = getActiveHostedRoomForBank(currentBank.title);
+        if (!activeHostedRoom) return null;
+        return (
+          <div className="p-3 bg-[#FDF2F8] border-2 border-[#BE185D] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Users className="w-4 h-4 text-[#BE185D] shrink-0" />
+              <div className="text-xs text-[#18181B]">
+                <span className="font-mono-code font-bold text-[#BE185D] mr-2">
+                  ROOM {activeHostedRoom.code}
+                </span>
+                <span>
+                  Sharing live ({activeHostedRoom.memberCount}{' '}
+                  {activeHostedRoom.memberCount === 1 ? 'participant' : 'participants'})
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRoom(true)}
+              className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] text-white font-mono-code text-[11px] font-bold cursor-pointer shrink-0"
+            >
+              Manage room
+            </button>
+          </div>
+        );
+      })()}
 
       {roomNotice && (
         <div
@@ -441,6 +428,51 @@ export const BankView: React.FC<BankViewProps> = ({
           </button>
         </div>
       )}
+
+      <FormulaCheatSheetPanel
+        formulas={synthesizeFormulaSheet(currentBank, questions)}
+      />
+
+      {showForge && (
+        <ForgeStudioPanel
+          bankId={currentBank.id}
+          bankTitle={currentBank.title}
+          subject={currentBank.subject}
+          questions={questions}
+          onClose={() => setShowForge(false)}
+        />
+      )}
+
+      <ModalDialog
+        open={showRoom}
+        onClose={() => setShowRoom(false)}
+        titleId="bank-study-room-title"
+        hideHeader
+        maxWidth="md"
+      >
+        <StudyRoomPanel
+          titleId="bank-study-room-title"
+          shareableBank={{
+            title: currentBank.title,
+            questionCount: questions.length,
+            payload: JSON.stringify({ schemaVersion: 1, bank: currentBank, questions })
+          }}
+          onHost={(room) =>
+            setRoomNotice({
+              tone: 'ok',
+              text: `Study room ${room.code} is open — share the 6-character code or invite link with your classmates.`
+            })
+          }
+          onRoomClosed={() =>
+            setRoomNotice({
+              tone: 'ok',
+              text: 'Study room closed.'
+            })
+          }
+          onJoin={(_room, payload) => void handleJoinedRoom(payload)}
+          onClose={() => setShowRoom(false)}
+        />
+      </ModalDialog>
 
       {currentBank.webSources && currentBank.webSources.length > 0 && (
         <section className="space-y-2">
@@ -472,23 +504,28 @@ export const BankView: React.FC<BankViewProps> = ({
         </section>
       )}
 
+      <ResumeExamCard bankId={currentBank.id} />
+
       <section className="space-y-2">
         <h2 className="font-bold">Past attempts</h2>
         {sessions.length === 0 ? (
-          <p className="text-sm text-[#52525B]">You haven't taken an exam from this bank yet.</p>
+          <p className="text-sm text-[#52525B]">You haven&apos;t taken an exam from this bank yet.</p>
         ) : (
-          <ul className="border border-[#18181B] bg-white divide-y divide-[#D4D4D8]">
+          <ul className="border-2 border-[#18181B] bg-white shadow-[4px_4px_0px_#18181B] divide-y divide-[#D4D4D8]">
             {sessions.slice(0, 8).map((s) => (
               <li key={s.id}>
                 <button
                   type="button"
                   onClick={() => onReview(s)}
-                  className="w-full text-left px-4 sm:px-5 py-3 hover:bg-[#FDF2F8] flex justify-between gap-3 text-sm cursor-pointer"
+                  className="w-full text-left px-4 sm:px-5 py-3 hover:bg-[#FDF2F8] flex justify-between gap-3 text-sm cursor-pointer transition-colors"
                 >
                   <span className="font-bold tabular-nums">
-                    {s.score}/{s.totalQuestions} ({Math.round((s.score / Math.max(s.totalQuestions, 1)) * 100)}%)
+                    {s.score}/{s.totalQuestions} (
+                    {Math.round((s.score / Math.max(s.totalQuestions, 1)) * 100)}%)
                   </span>
-                  <span className="text-[#52525B]">{new Date(s.startedAt).toLocaleDateString()}</span>
+                  <span className="text-[#52525B]">
+                    {new Date(s.startedAt).toLocaleDateString()}
+                  </span>
                 </button>
               </li>
             ))}
@@ -563,7 +600,7 @@ export const BankView: React.FC<BankViewProps> = ({
         )}
 
         {showQuestions && (
-          <ScrollArea className="border border-[#18181B] bg-white max-h-96">
+          <ScrollArea className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white max-h-96">
             <ul className="divide-y divide-[#D4D4D8]">
               {questions.map((q) => {
                 const qValidation = healthStats.map.get(q.id);
@@ -581,17 +618,17 @@ export const BankView: React.FC<BankViewProps> = ({
                           [{q.serialCode}]
                         </span>
                         <span className="font-bold text-xs truncate max-w-xs">{q.topic}</span>
-                        <span className="font-mono-code text-[10px] px-1.5 py-0.2 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B]">
+                        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B]">
                           {q.type.replace('_', ' ')}
                         </span>
                         {q.reported && (
-                          <span className="font-mono-code text-[10px] px-1.5 py-0.2 bg-[#FEF2F2] border border-[#B91C1C] text-[#B91C1C] font-bold">
+                          <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FEF2F2] border border-[#B91C1C] text-[#B91C1C] font-bold">
                             REPORTED (EXCLUDED)
                           </span>
                         )}
                         {hasIssues && (
                           <span
-                            className="font-mono-code text-[10px] px-1.5 py-0.2 bg-[#FFFBEB] border border-[#B45309] text-[#B45309] font-bold cursor-help"
+                            className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FFFBEB] border border-[#B45309] text-[#B45309] font-bold cursor-help"
                             title={qValidation.issues.join('; ')}
                           >
                             WARNING: {qValidation.issues[0]}
@@ -640,132 +677,113 @@ export const BankView: React.FC<BankViewProps> = ({
         )}
       </section>
 
-      <div className="pt-4 border-t border-[#D4D4D8] flex flex-wrap gap-5 text-sm">
-        <button type="button" onClick={exportBank} className="text-[#3F3F46] underline underline-offset-2 cursor-pointer">
-          Export bank file
-        </button>
-        <button type="button" onClick={() => setShowDeleteConfirm(true)} className="text-[#B91C1C] underline underline-offset-2 cursor-pointer">
-          Delete bank
-        </button>
-      </div>
-
       {/* Edit Bank Details Modal */}
-      {showEditModal && (
-        <div className="fixed inset-0 z-50 bg-[#18181B]/60 flex items-center justify-center p-4">
-          <div className="bg-white border-2 border-[#18181B] w-full max-w-lg p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[#D4D4D8]">
-              <div className="flex items-center gap-2">
-                <Edit3 className="w-4 h-4 text-[#BE185D]" />
-                <h3 className="font-serif-exam text-lg font-bold text-[#18181B]">
-                  Edit Question Bank Details
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowEditModal(false)}
-                className="text-[#52525B] hover:text-[#18181B] p-1 cursor-pointer"
-                title="Close"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {editError && (
-              <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] text-xs font-semibold text-[#B91C1C] flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{editError}</span>
-              </div>
-            )}
-
-            <div className="space-y-3">
-              <div>
-                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
-                  Course Code <span className="text-[#B91C1C]">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editCode}
-                  onChange={(e) => {
-                    setEditCode(e.target.value);
-                    if (editError && e.target.value.trim()) setEditError(null);
-                  }}
-                  placeholder="e.g. CS-301 or MATH-201"
-                  className={`w-full px-3 py-2 bg-white border font-mono-code text-sm font-bold text-[#18181B] transition-colors ${editError && !editCode.trim() ? 'border-[#B91C1C] bg-[#FEF2F2]' : 'border-[#18181B]'
-                    }`}
-                />
-                {editError && !editCode.trim() && (
-                  <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">Course code is required</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
-                  Bank Title <span className="text-[#B91C1C]">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editTitle}
-                  onChange={(e) => {
-                    setEditTitle(e.target.value);
-                    if (editError && e.target.value.trim()) setEditError(null);
-                  }}
-                  placeholder="e.g. Organic Chemistry & Kinetics Final Bank"
-                  className={`w-full px-3 py-2 bg-white border text-sm font-semibold text-[#18181B] transition-colors ${editError && !editTitle.trim() ? 'border-[#B91C1C] bg-[#FEF2F2]' : 'border-[#18181B]'
-                    }`}
-                />
-                {editError && !editTitle.trim() && (
-                  <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">Bank title is required</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
-                  Subject / Department (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={editSubject}
-                  onChange={(e) => setEditSubject(e.target.value)}
-                  placeholder="e.g. Chemistry & Chemical Engineering"
-                  className="w-full px-3 py-2 bg-white border border-[#D4D4D8] text-sm text-[#18181B]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
-                  Description (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={editDescription}
-                  onChange={(e) => setEditDescription(e.target.value)}
-                  placeholder="Add notes, syllabus coverage, or exam session info..."
-                  className="w-full px-3 py-2 bg-white border border-[#D4D4D8] text-xs text-[#18181B] resize-y"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#D4D4D8]">
-              <button
-                type="button"
-                onClick={() => setShowEditModal(false)}
-                className="px-4 py-2 bg-white border border-[#D4D4D8] text-xs font-semibold text-[#3F3F46] hover:border-[#18181B] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveBankDetails}
-                className="px-5 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold cursor-pointer"
-              >
-                Save Changes
-              </button>
-            </div>
+      <ModalDialog
+        open={showEditModal}
+        onClose={() => setShowEditModal(false)}
+        title="Edit Question Bank Details"
+        icon={<Edit3 className="w-3.5 h-3.5" />}
+        maxWidth="lg"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setShowEditModal(false)}
+              className="hover:bg-[#F4F4F6]"
+            >
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={handleSaveBankDetails}>
+              Save Changes
+            </Button>
+          </>
+        }
+      >
+        {editError && (
+          <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] text-xs font-semibold text-[#B91C1C] flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{editError}</span>
           </div>
+        )}
+
+        <div>
+          <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+            Course Code <span className="text-[#B91C1C]">*</span>
+          </label>
+          <input
+            type="text"
+            required
+            value={editCode}
+            onChange={(e) => {
+              setEditCode(e.target.value);
+              if (editError && e.target.value.trim()) setEditError(null);
+            }}
+            placeholder="e.g. CS-301 or MATH-201"
+            className={`w-full px-3 py-2 bg-white border font-mono-code text-sm font-bold text-[#18181B] transition-colors ${
+              editError && !editCode.trim()
+                ? 'border-[#B91C1C] bg-[#FEF2F2]'
+                : 'border-[#18181B]'
+            }`}
+          />
+          {editError && !editCode.trim() && (
+            <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">
+              Course code is required
+            </p>
+          )}
         </div>
-      )}
+
+        <div>
+          <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+            Bank Title <span className="text-[#B91C1C]">*</span>
+          </label>
+          <input
+            type="text"
+            required
+            value={editTitle}
+            onChange={(e) => {
+              setEditTitle(e.target.value);
+              if (editError && e.target.value.trim()) setEditError(null);
+            }}
+            placeholder="e.g. Organic Chemistry & Kinetics Final Bank"
+            className={`w-full px-3 py-2 bg-white border text-sm font-semibold text-[#18181B] transition-colors ${
+              editError && !editTitle.trim()
+                ? 'border-[#B91C1C] bg-[#FEF2F2]'
+                : 'border-[#18181B]'
+            }`}
+          />
+          {editError && !editTitle.trim() && (
+            <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">
+              Bank title is required
+            </p>
+          )}
+        </div>
+
+        <div>
+          <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+            Subject / Department (Optional)
+          </label>
+          <input
+            type="text"
+            value={editSubject}
+            onChange={(e) => setEditSubject(e.target.value)}
+            placeholder="e.g. Chemistry & Chemical Engineering"
+            className="w-full px-3 py-2 bg-white border border-[#18181B] text-sm text-[#18181B]"
+          />
+        </div>
+
+        <div>
+          <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+            Description (Optional)
+          </label>
+          <textarea
+            rows={2}
+            value={editDescription}
+            onChange={(e) => setEditDescription(e.target.value)}
+            placeholder="Add notes, syllabus coverage, or exam session info..."
+            className="w-full px-3 py-2 bg-white border border-[#18181B] text-xs text-[#18181B] resize-y"
+          />
+        </div>
+      </ModalDialog>
 
       <ConfirmModal
         open={showDeleteConfirm}
@@ -779,25 +797,29 @@ export const BankView: React.FC<BankViewProps> = ({
       />
 
       {/* Edit Question Modal */}
-      {editingQuestion && (
-        <div className="fixed inset-0 z-50 bg-[#18181B]/60 flex items-center justify-center p-4">
-          <div className="bg-white border-2 border-[#18181B] w-full max-w-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-[#D4D4D8]">
-              <div className="flex items-center gap-2">
-                <Edit3 className="w-4 h-4 text-[#BE185D]" />
-                <h3 className="font-serif-exam text-lg font-bold text-[#18181B]">
-                  Edit Question [{editingQuestion.serialCode}]
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingQuestion(null)}
-                className="text-[#52525B] hover:text-[#18181B] p-1 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+      <ModalDialog
+        open={Boolean(editingQuestion)}
+        onClose={() => setEditingQuestion(null)}
+        title={`Edit Question [${editingQuestion?.serialCode ?? ''}]`}
+        icon={<Edit3 className="w-3.5 h-3.5" />}
+        maxWidth="xl"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setEditingQuestion(null)}
+              className="hover:bg-[#F4F4F6]"
+            >
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={handleSaveQuestion}>
+              Save Question
+            </Button>
+          </>
+        }
+      >
+        {editingQuestion && (
+          <>
             {qEditError && (
               <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] text-xs font-semibold text-[#B91C1C] flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -805,111 +827,93 @@ export const BankView: React.FC<BankViewProps> = ({
               </div>
             )}
 
-            <div className="space-y-3">
-              <div>
-                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
-                  Question Prompt <span className="text-[#B91C1C]">*</span>
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  value={qEditText}
-                  onChange={(e) => {
-                    setQEditText(e.target.value);
-                    if (qEditError && e.target.value.trim()) setQEditError(null);
-                  }}
-                  className="w-full px-3 py-2 bg-white border border-[#18181B] text-sm text-[#18181B] resize-y"
-                />
-              </div>
+            <div>
+              <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+                Question Prompt <span className="text-[#B91C1C]">*</span>
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={qEditText}
+                onChange={(e) => {
+                  setQEditText(e.target.value);
+                  if (qEditError && e.target.value.trim()) setQEditError(null);
+                }}
+                className="w-full px-3 py-2 bg-white border border-[#18181B] text-sm text-[#18181B] resize-y"
+              />
+            </div>
 
-              {(editingQuestion.type === 'mcq_single' || editingQuestion.type === 'mcq_multi') && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="block font-mono-code text-xs font-bold text-[#18181B]">
-                      Answer Options
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setQEditOptions((prev) => [
-                          ...prev,
-                          `Option ${String.fromCharCode(65 + prev.length)}`
-                        ])
-                      }
-                      className="text-xs font-bold text-[#BE185D] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <PlusCircle className="w-3.5 h-3.5" /> Add Option
-                    </button>
-                  </div>
-                  {qEditOptions.map((opt, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <span className="w-6 font-mono-code text-xs font-bold text-[#71717A] text-right">
-                        {String.fromCharCode(65 + i)}.
-                      </span>
-                      <input
-                        type="text"
-                        value={opt}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setQEditOptions((prev) =>
-                            prev.map((o, idx) => (idx === i ? val : o))
-                          );
-                        }}
-                        className="flex-1 px-3 py-1.5 bg-white border border-[#D4D4D8] text-xs text-[#18181B]"
-                      />
-                      {qEditOptions.length > 2 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setQEditOptions((prev) => prev.filter((_, idx) => idx !== i))
-                          }
-                          className="p-1 text-[#71717A] hover:text-[#B91C1C] cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
+            {(editingQuestion.type === 'mcq_single' ||
+              editingQuestion.type === 'mcq_multi') && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block font-mono-code text-xs font-bold text-[#18181B]">
+                    Answer Options
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQEditOptions((prev) => [
+                        ...prev,
+                        `Option ${String.fromCharCode(65 + prev.length)}`
+                      ])
+                    }
+                    className="text-xs font-bold text-[#BE185D] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" /> Add Option
+                  </button>
                 </div>
-              )}
-
-              <div>
-                <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
-                  Correct Answer
-                </label>
-                <input
-                  type="text"
-                  value={qEditAnswer}
-                  onChange={(e) => setQEditAnswer(e.target.value)}
-                  placeholder={
-                    editingQuestion.type === 'true_false'
-                      ? 'True or False'
-                      : 'Exact option text or value'
-                  }
-                  className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
-                />
+                {qEditOptions.map((opt, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <span className="w-6 font-mono-code text-xs font-bold text-[#71717A] text-right">
+                      {String.fromCharCode(65 + i)}.
+                    </span>
+                    <input
+                      type="text"
+                      value={opt}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setQEditOptions((prev) =>
+                          prev.map((o, idx) => (idx === i ? val : o))
+                        );
+                      }}
+                      className="flex-1 px-3 py-1.5 bg-white border border-[#D4D4D8] text-xs text-[#18181B]"
+                    />
+                    {qEditOptions.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQEditOptions((prev) => prev.filter((_, idx) => idx !== i))
+                        }
+                        className="p-1 text-[#71717A] hover:text-[#B91C1C] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
-            </div>
+            )}
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#D4D4D8]">
-              <button
-                type="button"
-                onClick={() => setEditingQuestion(null)}
-                className="px-4 py-2 bg-white border border-[#D4D4D8] text-xs font-semibold text-[#3F3F46] hover:border-[#18181B] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveQuestion}
-                className="px-5 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold cursor-pointer"
-              >
-                Save Question
-              </button>
+            <div>
+              <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
+                Correct Answer
+              </label>
+              <input
+                type="text"
+                value={qEditAnswer}
+                onChange={(e) => setQEditAnswer(e.target.value)}
+                placeholder={
+                  editingQuestion.type === 'true_false'
+                    ? 'True or False'
+                    : 'Exact option text or value'
+                }
+                className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
+              />
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
 
       {/* Delete Question Confirmation */}
       <ConfirmModal

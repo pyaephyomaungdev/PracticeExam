@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   generateRoomCode,
+  getSharedRoomStore,
   hashRoomPassword,
   isValidRoomCode,
   isRoomExpired,
@@ -113,14 +114,23 @@ describe('room records', () => {
     expect(isRoomExpired(makeRoom({ expiresAt: now + 1000 }), now)).toBe(false);
   });
 
-  it('summarises without exposing the password digest', () => {
+  it('summarises without exposing the password digest and includes live members', () => {
     const room = makeRoom({
       password: { hash: 'secretdigest', salt: 'somesalt' },
+      members: [
+        { id: 'm1', name: 'Aung', joinedAt: 1000 },
+        { id: 'm2', name: 'Su', joinedAt: 2000 }
+      ],
       bank: { payload: '{}', title: 'Physics', questionCount: 12, createdAt: Date.now() }
     });
     const summary = toRoomSummary(room);
     expect(summary.hasPassword).toBe(true);
     expect(summary.questionCount).toBe(12);
+    expect(summary.memberCount).toBe(2);
+    expect(summary.members).toEqual([
+      { id: 'm1', name: 'Aung', joinedAt: 1000 },
+      { id: 'm2', name: 'Su', joinedAt: 2000 }
+    ]);
     expect(JSON.stringify(summary)).not.toContain('secretdigest');
     expect(JSON.stringify(summary)).not.toContain('somesalt');
   });
@@ -132,6 +142,16 @@ describe('MemoryRoomStore', () => {
     const room = makeRoom();
     await store.put(room);
     expect((await store.get(room.code))?.hostName).toBe('Aung');
+  });
+
+  it('persists rooms across getSharedRoomStore instances (surviving HMR reloads)', async () => {
+    const storeA = getSharedRoomStore();
+    const room = makeRoom({ code: 'SHR234', hostName: 'Thura' });
+    await storeA.put(room);
+
+    const storeB = getSharedRoomStore();
+    expect((await storeB.get('SHR234'))?.hostName).toBe('Thura');
+    await storeB.delete('SHR234');
   });
 
   it('returns null for unknown codes', async () => {

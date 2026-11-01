@@ -8,6 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 /** In-page sections of the landing page the header can jump to. */
 const SECTION_LINKS = [
   { id: 'why', label: 'Why it works' },
+  { id: 'tutor-and-rooms', label: 'Tutor Q & Rooms' },
   { id: 'plan', label: 'Study plan' },
   { id: 'languages', label: 'Languages' },
   { id: 'faq', label: 'FAQ' }
@@ -68,7 +69,7 @@ function MarketingHeader() {
 
         <Link
           to="/app"
-          className="shrink-0 h-9 px-4 bg-[#BE185D] hover:bg-[#9D174D] text-white text-sm font-bold inline-flex items-center gap-1.5 transition-colors"
+          className="shrink-0 h-9 px-4 bg-[#BE185D] hover:bg-[#9D174D] text-white text-sm font-bold border border-white/30 shadow-[2px_2px_0px_#000000] inline-flex items-center gap-1.5 transition-colors"
         >
           Open app <ArrowRight className="w-4 h-4" />
         </Link>

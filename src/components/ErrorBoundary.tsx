@@ -1,4 +1,5 @@
 import React from 'react';
+import { AlertTriangle } from 'lucide-react';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -43,9 +44,15 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
     return (
       <div className="min-h-screen bg-[#F4F4F6] p-6 sm:p-10 flex items-start justify-center">
-        <div className="w-full max-w-2xl border border-[#18181B] bg-white">
-          <div className="px-4 sm:px-6 py-3 bg-[#FEF2F2] border-b border-[#B91C1C]">
-            <h1 className="font-serif-exam text-base sm:text-lg font-bold text-[#B91C1C]">
+        <div className="w-full max-w-2xl border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
+          <div className="px-4 sm:px-6 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center gap-2.5">
+            <span
+              className="w-6 h-6 bg-[#B91C1C] text-white flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+            </span>
+            <h1 className="font-serif-exam text-base sm:text-lg font-bold text-[#F4F4F6]">
               {this.props.title || 'Something went wrong while rendering this screen'}
             </h1>
           </div>
@@ -60,14 +67,14 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               <button
                 type="button"
                 onClick={this.handleReload}
-                className="px-4 py-2 bg-[#18181B] hover:bg-[#3F3F46] text-white font-mono-code text-xs font-bold cursor-pointer transition-colors"
+                className="px-4 py-2 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold cursor-pointer transition-colors"
               >
                 Reload this page
               </button>
               <button
                 type="button"
                 onClick={this.handleBack}
-                className="px-4 py-2 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] cursor-pointer transition-colors"
+                className="px-4 py-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] cursor-pointer transition-colors"
               >
                 Back to my banks
               </button>

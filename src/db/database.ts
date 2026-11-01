@@ -293,6 +293,8 @@ export interface ExamSessionRecord {
   startedAt: number;
   completedAt?: number;
   status: 'in_progress' | 'completed';
+  /** True when the countdown reached 0:00 and the platform submitted the paper for the student. */
+  autoSubmitted?: boolean;
   score: number;
   totalQuestions: number;
   items: InstantiatedExamItem[];

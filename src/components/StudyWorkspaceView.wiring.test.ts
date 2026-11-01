@@ -4,73 +4,76 @@ import { join } from 'node:path';
 import { FORGE_KINDS } from '../../worker/tools/studyForge';
 
 /**
- * Structural guard for the Study rail.
+ * Structural guard for the Study workspace.
  *
- * Each rail label must post the artefact kind its wording promises. A copy-paste slip here would
- * send `kind: 'report'` when the student clicked "Mind Map" — the button would look right and the
- * output would be wrong, which is the hardest kind of bug to notice in review.
+ * The rail carries THREE tools (Flashcards / Make / Tutor); every generated artefact kind is
+ * reached through the Make pane's kind picker. These guards keep the picker exhaustive — if a
+ * new ForgeKind appears server-side, the picker must offer it, and the selected kind must be
+ * the one posted — otherwise the student clicks "Mind Map" and gets a report.
  */
 const source = readFileSync(
   join(process.cwd(), 'src/components/StudyWorkspaceView.tsx'),
   'utf8'
 );
 
-/** Every `<GeneratedPane ... kind="x"` block, with the tool id that renders it. */
-function extractKindBindings(): Array<{ tool: string; kind: string }> {
-  const bindings: Array<{ tool: string; kind: string }> = [];
-  // Match: {tool === 'x' && ( <GeneratedPane ... kind="y" ... />
-  const re = /\{tool === '([a-z_]+)' && \(\s*<GeneratedPane[\s\S]*?kind="([a-z_]+)"/g;
+/** Every `{ kind: 'x', ... }` entry in the MAKE_KINDS picker table. */
+function extractPickerKinds(): string[] {
+  const block = source.slice(
+    source.indexOf('const MAKE_KINDS'),
+    source.indexOf('];', source.indexOf('const MAKE_KINDS'))
+  );
+  const re = /kind: '([a-z_]+)'/g;
+  const kinds: string[] = [];
   let m: RegExpExecArray | null;
-  while ((m = re.exec(source)) !== null) {
-    bindings.push({ tool: m[1], kind: m[2] });
-  }
-  return bindings;
+  while ((m = re.exec(block)) !== null) kinds.push(m[1]);
+  return kinds;
 }
 
-const EXPECTED: Record<string, string> = {
-  guide: 'study_guide',
-  notes: 'important_notes',
-  slide_deck: 'slide_deck',
-  mind_map: 'mind_map',
-  report: 'report',
-  infographic: 'infographic'
-};
+describe('Study Make pane → artefact kind mapping', () => {
+  const kinds = extractPickerKinds();
 
-describe('Study rail → artefact kind mapping', () => {
-  const bindings = extractKindBindings();
-
-  it('finds a binding for every generated tool', () => {
-    expect(bindings.length).toBe(Object.keys(EXPECTED).length);
+  it('offers the six generative kinds exactly once each', () => {
+    // `flashcards` is also a ForgeKind, but flashcards are the local Flashcards tool — the
+    // picker intentionally offers the six AI-generated kinds only.
+    const GENERATIVE: Record<string, true> = {
+      study_guide: true,
+      important_notes: true,
+      slide_deck: true,
+      mind_map: true,
+      report: true,
+      infographic: true
+    };
+    expect(kinds.length).toBe(Object.keys(GENERATIVE).length);
+    for (const kind of Object.keys(GENERATIVE)) {
+      expect(kinds, `picker is missing kind "${kind}"`).toContain(kind);
+    }
+    expect(new Set(kinds).size).toBe(kinds.length);
   });
 
-  it.each(Object.entries(EXPECTED))('tool "%s" posts kind "%s"', (tool, kind) => {
-    const found = bindings.find((b) => b.tool === tool);
-    expect(found, `no GeneratedPane bound to tool "${tool}"`).toBeTruthy();
-    expect(found!.kind).toBe(kind);
-  });
-
-  it('never posts a kind the server does not understand', () => {
-    for (const b of bindings) {
-      expect(FORGE_KINDS).toContain(b.kind);
+  it('never offers a kind the server does not understand', () => {
+    for (const k of kinds) {
+      expect(FORGE_KINDS).toContain(k);
     }
   });
 
-  it('binds each tool exactly once (no duplicate panels)', () => {
-    const tools = bindings.map((b) => b.tool);
-    expect(new Set(tools).size).toBe(tools.length);
+  it('renders exactly one GeneratedPane, through the Make pane', () => {
+    // The consolidation replaced six tool-gated panes with one pane fed by the picker.
+    expect((source.match(/<GeneratedPane/g) || []).length).toBe(1);
+    expect(source).toContain('{tool === \'make\' && (');
+    expect(source).toContain('<MakePane');
+  });
+
+  it('posts the kind the student picked, not a hard-coded one', () => {
+    expect(source).toContain('onArtifact={(artifact, meta) => onArtifact(kind, artifact, meta)}');
   });
 });
 
 describe('Study rail labels', () => {
-  /** Label/blurb pairs the rail actually renders. */
+  /** The three jobs, and the blurb each rail entry renders. */
   const expectedLabels: Array<[string, string]> = [
-    ['Study Guide', 'A structured revision guide for this bank.'],
-    ['Important Notes', 'The formulas and traps that cost marks.'],
-    ['Slide Deck', 'A presentable deck with speaker notes.'],
-    ['Mind Map', 'The topic graph, from the centre outward.'],
-    ['Report', 'A written study report with a checklist.'],
-    ['Infographic', 'Key numbers on a one-pager.'],
-    ['Ask Tutor Q', 'Ask about this bank in your own words.']
+    ['Flashcards', 'Flip-card recall, built from your own questions.'],
+    ['Make', 'Generate a guide, notes, slides, mind map, report or infographic.'],
+    ['Tutor', 'Ask about this bank in your own words.']
   ];
 
   it.each(expectedLabels)('renders "%s" with its blurb', (label, blurb) => {
@@ -79,9 +82,14 @@ describe('Study rail labels', () => {
   });
 
   it('groups tools the way the rail headings promise', () => {
-    // Revision / Make / Ask groupings must exist so the rail reads as sections, not a flat list.
-    expect(source).toContain("guides: 'Revision'");
-    expect(source).toContain("artefacts: 'Make'");
+    expect(source).toContain("recall: 'Recall'");
+    expect(source).toContain("make: 'Make'");
     expect(source).toContain("ask: 'Ask'");
+  });
+
+  it('keeps the tutor title legible without a second header row', () => {
+    // The old section header is gone; the ink title bar carries the thread title instead.
+    expect(source).toContain('headerTitle');
+    expect(source).not.toContain('Section header — mirrors');
   });
 });

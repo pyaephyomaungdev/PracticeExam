@@ -22,7 +22,9 @@ describe('mobile conversation drawer', () => {
   });
 
   it('a mobile-only trigger opens the drawer', () => {
-    expect(workspace).toContain('lg:hidden h-8');
+    // The trigger lives in the ink title bar now. On phones it is always visible; on desktop
+    // it only appears when the rail (and with it the conversation list) is hidden.
+    expect(workspace).toMatch(/railHidden \? '' : 'lg:hidden'/);
     expect(workspace).toMatch(/onClick=\{\(\) => setMobileThreadsOpen\(true\)\}/);
     // The trigger only makes sense while the tutor is open.
     expect(workspace).toMatch(/tool === 'tutor' && \(/);

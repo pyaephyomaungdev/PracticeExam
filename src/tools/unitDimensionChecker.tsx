@@ -35,7 +35,7 @@ export const UnitDimensionCard: React.FC<UnitDimensionCardProps> = ({ spec }) =>
   const style = VERDICT_STYLE[check.verdict];
   const VerdictIcon = style.icon;
   return (
-    <div className="p-3.5 bg-[#F0FDF4] border border-[#15803D] space-y-2">
+    <div className="p-3.5 bg-[#F0FDF4] border-2 border-[#15803D] shadow-[3px_3px_0px_#15803D] space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[#15803D]">
           <Gauge className="w-4 h-4 shrink-0" />

@@ -121,6 +121,7 @@ describe('tutor identity', () => {
 
   it('the rail entry names the tutor', () => {
     const workspace = read('src/components/StudyWorkspaceView.tsx');
-    expect(workspace).toContain("label: 'Ask Tutor Q'");
+    // Renamed from "Ask Tutor Q" — the "Q" was unexplained jargon to a first-timer.
+    expect(workspace).toContain("label: 'Tutor'");
   });
 });

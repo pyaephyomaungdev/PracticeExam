@@ -5,7 +5,6 @@ import {
   FileText,
   Layers,
   BarChart3,
-  Loader2,
   Download,
   AlertCircle,
   Settings as SettingsIcon,
@@ -17,7 +16,7 @@ import type { QuestionRecord } from '../db/database';
 import { db, getDecryptedOpenRouterApiKey } from '../db/database';
 import { safeFetchJson } from '../lib/utils';
 import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
-import { ModelPicker } from './ui/ModelPicker';
+import { Button, LogoLoader, ModelPicker, useAsyncLoading } from './ui';
 import { ForgeArtifactView } from './ForgeArtifactViews';
 import { getDisplayLang } from '../lib/lang';
 import { downloadTextFile } from '../lib/download';
@@ -134,7 +133,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
   const [kind, setKind] = useState<ForgeKind>('slide_deck');
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
   const [focus, setFocus] = useState('');
-  const [isRunning, setIsRunning] = useState(false);
+  const { isLoading: isRunning, runWithLoading } = useAsyncLoading();
   const [artifact, setArtifact] = useState<ForgeArtifact | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
@@ -160,63 +159,66 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
 
   const handleGenerate = async () => {
     setError(null);
-    setIsRunning(true);
     setArtifact(null);
-    try {
-      const apiKey = await getDecryptedOpenRouterApiKey();
-      if (!apiKey) {
-        setHasKey(false);
-        setError('Study Forge needs your own OpenRouter API key. Add one in Settings.');
-        return;
-      }
-
-      const { ok, data, error: err } = await safeFetchJson<{
-        artifact?: ForgeArtifact;
-        costUsd?: number;
-        modelUsed?: string;
-      }>('/api/study-forge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
-        body: JSON.stringify({
-          kind,
-          model,
-          bankTitle,
-          subject,
-          outputLanguage: getDisplayLang() === 'both' ? 'both' : getDisplayLang(),
-          focus: focus.trim() || undefined,
-          questions: usableQuestions.slice(0, 40).map((q) => ({
-            topic: q.topic,
-            difficulty: q.difficulty,
-            questionText: q.questionText,
-            correctAnswer: q.correctAnswer,
-            formula: q.steps?.find((s) => s.formula)?.formula,
-            steps: q.steps?.map((s) => ({ title: s.title, explanation: s.explanation })),
-            eli5: q.eli5Spec?.analogyBody,
-            commonTrap: q.eli5Spec?.commonTrap
-          }))
-        })
-      });
-
-      if (!ok || !data?.artifact) {
-        throw new Error(err || 'The model did not return a usable artefact.');
-      }
-      setArtifact(data.artifact);
-
-      if (data.costUsd && data.costUsd > 0) {
-        const bank = await db.questionBanks.get(bankId);
-        if (bank) {
-          await db.questionBanks.put({
-            ...bank,
-            actualCostUsd: (bank.actualCostUsd || 0) + data.costUsd,
-            updatedAt: Date.now()
-          });
+    await runWithLoading(async (waitMinDelay) => {
+      try {
+        const apiKey = await getDecryptedOpenRouterApiKey();
+        if (!apiKey) {
+          await waitMinDelay();
+          setHasKey(false);
+          setError('Study Forge needs your own OpenRouter API key. Add one in Settings.');
+          return;
         }
+
+        const { ok, data, error: err } = await safeFetchJson<{
+          artifact?: ForgeArtifact;
+          costUsd?: number;
+          modelUsed?: string;
+        }>('/api/study-forge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
+          body: JSON.stringify({
+            kind,
+            model,
+            bankTitle,
+            subject,
+            outputLanguage: getDisplayLang() === 'both' ? 'both' : getDisplayLang(),
+            focus: focus.trim() || undefined,
+            questions: usableQuestions.slice(0, 40).map((q) => ({
+              topic: q.topic,
+              difficulty: q.difficulty,
+              questionText: q.questionText,
+              correctAnswer: q.correctAnswer,
+              formula: q.steps?.find((s) => s.formula)?.formula,
+              steps: q.steps?.map((s) => ({ title: s.title, explanation: s.explanation })),
+              eli5: q.eli5Spec?.analogyBody,
+              commonTrap: q.eli5Spec?.commonTrap
+            }))
+          })
+        });
+
+        if (!ok || !data?.artifact) {
+          throw new Error(err || 'The model did not return a usable artefact.');
+        }
+
+        if (data.costUsd && data.costUsd > 0) {
+          const bank = await db.questionBanks.get(bankId);
+          if (bank) {
+            await db.questionBanks.put({
+              ...bank,
+              actualCostUsd: (bank.actualCostUsd || 0) + data.costUsd,
+              updatedAt: Date.now()
+            });
+          }
+        }
+
+        await waitMinDelay();
+        setArtifact(data.artifact);
+      } catch (err) {
+        await waitMinDelay();
+        setError(err instanceof Error ? err.message : 'Study Forge failed.');
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Study Forge failed.');
-    } finally {
-      setIsRunning(false);
-    }
+    });
   };
 
   const handleDownload = () => {
@@ -233,15 +235,20 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
       className={
         embedded
           ? 'bg-white flex flex-col'
-          : 'border border-[#18181B] bg-white flex flex-col'
+          : 'border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white flex flex-col'
       }
     >
       {!embedded && (
         <div className="px-4 py-3 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Wand2 className="w-4 h-4 text-[#F472B6] shrink-0" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+            </span>
             <div className="min-w-0">
-              <div className="font-mono-code text-xs font-bold">STUDY FORGE</div>
+              <div className="font-serif-exam text-sm sm:text-base font-bold">Study Forge</div>
               <div className="font-mono-code text-[10px] text-[#A1A1AA] truncate">
                 {usableQuestions.length} questions from {bankTitle}
               </div>
@@ -251,7 +258,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="font-mono-code text-[11px] text-[#E4E4E7] hover:text-white underline cursor-pointer shrink-0"
+              className="px-2.5 py-1 bg-white text-[#18181B] hover:bg-[#FDF2F8] border border-[#18181B] font-mono-code text-[11px] font-bold cursor-pointer shrink-0"
             >
               Close
             </button>
@@ -333,29 +340,28 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            tactile={false}
+            loading={isRunning}
+            loadingText="Generating…"
+            leftIcon={<Wand2 className="w-3.5 h-3.5" />}
+            disabled={usableQuestions.length === 0}
             onClick={() => void handleGenerate()}
-            disabled={isRunning || usableQuestions.length === 0}
-            className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            {isRunning ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Wand2 className="w-3.5 h-3.5" />
-            )}
-            {isRunning ? 'Generating…' : `Generate ${KINDS.find((k) => k.id === kind)?.label}`}
-          </button>
+            {`Generate ${KINDS.find((k) => k.id === kind)?.label}`}
+          </Button>
 
           {artifact && (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              tactile={false}
+              leftIcon={<Download className="w-3.5 h-3.5" />}
               onClick={handleDownload}
-              className="px-3 py-2 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-3 py-2 hover:bg-[#F4F4F6]"
             >
-              <Download className="w-3.5 h-3.5" />
               Download as Markdown
-            </button>
+            </Button>
           )}
         </div>
 
@@ -366,13 +372,23 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
           </div>
         )}
 
+        {isRunning && !artifact && (
+          <div className="border border-[#D4D4D8] bg-[#F4F4F6]">
+            <LogoLoader
+              size={40}
+              label={`Forging ${KINDS.find((k) => k.id === kind)?.label ?? 'artefact'}`}
+              sublabel="Synthesizing grounded study material from your question bank…"
+            />
+          </div>
+        )}
+
         {artifact && (
           <div className="space-y-2 pt-1 border-t border-[#D4D4D8]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-serif-exam text-sm font-bold text-[#18181B]">
                 {artifact.title}
               </span>
-              <span className="font-mono-code text-[9px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold uppercase">
+              <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold uppercase">
                 {artifact.kind.replace('_', ' ')}
               </span>
             </div>

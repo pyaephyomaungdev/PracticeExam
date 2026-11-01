@@ -1,6 +1,7 @@
 import React from 'react';
 import { MathText } from './MathText';
 import { CopyButton } from './CopyButton';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { parseChatVisuals, splitByVisualMarkers, type ChatVisual } from '../lib/chatVisuals';
 import {
   parseInlineSpans,
@@ -103,12 +104,12 @@ const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = ({ text, co
         switch (block.kind) {
           case 'heading': {
             const size = compact
-              ? 'text-[13px]'
+              ? 'text-xs'
               : block.level === 1
                 ? 'text-[15px]'
                 : block.level === 2
-                  ? 'text-[14px]'
-                  : 'text-[13px]';
+                  ? 'text-sm'
+                  : 'text-xs';
             return (
               <div
                 key={i}
@@ -140,16 +141,18 @@ const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = ({ text, co
             );
           case 'code':
             return (
-              <div key={i} className="border border-[#D4D4D8] bg-[#F4F4F6]">
-                <div className="flex items-center justify-between px-2 py-1 border-b border-[#D4D4D8]">
-                  <span className="font-mono-code text-[9px] font-bold text-[#71717A] uppercase">
+              <div key={i} className="border border-[#18181B] shadow-[2px_2px_0px_#18181B] bg-[#F4F4F6]">
+                <div className="flex items-center justify-between px-2.5 py-1 bg-[#E4E4E7] border-b border-[#18181B]">
+                  <span className="font-mono-code text-[10px] font-bold text-[#18181B] uppercase">
                     {block.language || 'code'}
                   </span>
                   <CopyButton text={block.code} label="Copy" title="Copy this code" />
                 </div>
-                <pre className="p-2.5 font-mono-code text-[11.5px] leading-relaxed overflow-x-auto">
-                  <code>{block.code}</code>
-                </pre>
+                <ScrollArea className="w-full">
+                  <pre className="p-2.5 font-mono-code text-[11.5px] leading-relaxed">
+                    <code>{block.code}</code>
+                  </pre>
+                </ScrollArea>
               </div>
             );
           case 'quote':

@@ -20,7 +20,7 @@ export const AttachmentChips: React.FC<{
       {attachments.map((attachment) => (
         <li
           key={attachment.id}
-          className="group relative flex items-center gap-1.5 pl-1 pr-1.5 py-1 bg-[#F4F4F6] border border-[#D4D4D8] max-w-[220px]"
+          className="group relative flex items-center gap-1.5 pl-1 pr-1.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] max-w-[220px]"
         >
           {attachment.kind === 'image' && attachment.dataUrl ? (
             <img
@@ -38,7 +38,7 @@ export const AttachmentChips: React.FC<{
             <span className="block font-mono-code text-[10px] font-bold text-[#18181B] truncate">
               {attachment.name}
             </span>
-            <span className="block font-mono-code text-[9px] text-[#71717A]">
+            <span className="block font-mono-code text-[10px] text-[#71717A]">
               {formatBytes(attachment.size)}
               {attachment.truncated ? ' · truncated' : ''}
             </span>
@@ -107,8 +107,8 @@ export const AttachButton: React.FC<{
         aria-label="Attach files"
         className={
           full
-            ? 'w-full px-1 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] disabled:opacity-40 font-mono-code text-[10px] font-bold text-[#3F3F46] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors'
-            : 'px-1 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] disabled:opacity-40 text-[#3F3F46] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0'
+            ? 'w-full h-7 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all'
+            : 'h-7 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-all shrink-0'
         }
       >
         <Paperclip className="w-3.5 h-3.5" />
@@ -133,7 +133,7 @@ export const DropHint: React.FC<{ active: boolean }> = ({ active }) => {
         <div className="font-mono-code text-[11px] font-bold text-[#9D174D]">
           Drop to attach
         </div>
-        <div className="font-mono-code text-[9px] text-[#52525B]">
+        <div className="font-mono-code text-[10px] text-[#52525B]">
           Images, PDF, DOCX or text
         </div>
       </div>

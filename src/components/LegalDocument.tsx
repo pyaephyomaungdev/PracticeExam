@@ -99,9 +99,9 @@ export const LegalDocument: React.FC<LegalDocumentProps> = ({ title, intro, sect
       <div className="grid lg:grid-cols-[15rem_minmax(0,1fr)] gap-8 lg:gap-12 items-start">
         <nav
           aria-label={`${title} contents`}
-          className="lg:sticky lg:top-4 border border-[#18181B] bg-white"
+          className="lg:sticky lg:top-4 border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white"
         >
-          <p className="px-4 py-2.5 bg-[#E4E4E7] border-b border-[#18181B] text-xs font-bold">
+          <p className="px-4 py-2.5 bg-[#18181B] text-[#F4F4F6] border-b border-[#18181B] font-mono-code text-xs font-bold uppercase tracking-wider">
             On this page
           </p>
           <ul className="divide-y divide-[#D4D4D8]">
@@ -136,7 +136,7 @@ export const LegalDocument: React.FC<LegalDocumentProps> = ({ title, intro, sect
           </ul>
         </nav>
 
-        <div className="min-w-0 bg-white border border-[#18181B] px-5 sm:px-8 lg:px-10 divide-y divide-[#D4D4D8]">
+        <div className="min-w-0 bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] px-5 sm:px-8 lg:px-10 divide-y divide-[#D4D4D8]">
           {all.map((s) => (
             <section
               key={s.id}

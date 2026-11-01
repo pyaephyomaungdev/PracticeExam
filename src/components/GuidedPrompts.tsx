@@ -157,12 +157,12 @@ export const GuidedPrompts: React.FC<{
 
       {units.length > 0 && !compact && (
         <div className="pt-1">
-          <div className="font-mono-code text-[9px] text-[#71717A] mb-1">Units in this bank</div>
+          <div className="font-mono-code text-[10px] text-[#71717A] mb-1">Units in this bank</div>
           <div className="flex flex-wrap gap-1">
             {units.map((u) => (
               <span
                 key={u.unit}
-                className="font-mono-code text-[9px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#3F3F46]"
+                className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#3F3F46]"
                 title={u.topics.join(', ')}
               >
                 {u.unit} ({u.count})

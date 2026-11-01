@@ -66,7 +66,7 @@ const RecommendationRow: React.FC<{
               {model.name}
             </span>
             {isTopPick && (
-              <span className="font-mono-code text-[9px] font-bold px-1.5 py-0.5 bg-[#BE185D] text-white">
+              <span className="font-mono-code text-[10px] font-bold px-1.5 py-0.5 bg-[#BE185D] text-white">
                 BEST FOR THIS BANK
               </span>
             )}
@@ -98,7 +98,7 @@ const RecommendationRow: React.FC<{
                 title="Can read images you paste or attach"
               >
                 <Eye className="w-3 h-3" aria-hidden />
-                vision
+                Vision
               </span>
             )}
             <span className="font-mono-code text-[10px] text-[#71717A]">{score}% fit</span>
@@ -137,9 +137,9 @@ const RecommendationRow: React.FC<{
           type="button"
           onClick={() => onSelect(model)}
           className={cn(
-            'shrink-0 h-8 px-2.5 font-mono-code text-[10px] font-bold border cursor-pointer transition-colors',
+            'shrink-0 h-8 px-2.5 font-mono-code text-[10px] font-bold border shadow-[2px_2px_0px_#18181B] cursor-pointer transition-colors',
             isSelected
-              ? 'bg-[#BE185D] border-[#BE185D] text-white'
+              ? 'bg-[#BE185D] border-[#18181B] text-white'
               : 'bg-white border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
           )}
         >
@@ -170,7 +170,7 @@ export const ModelRecommendationPanel: React.FC<{
   const hasSubject = result.family !== 'general';
 
   return (
-    <div className="border border-[#18181B] bg-white">
+    <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
       <div className="px-3 py-2 bg-[#F4F4F6] border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-mono-code text-[11px] font-bold text-[#18181B]">
           <Sparkles className="w-3.5 h-3.5 text-[#BE185D]" aria-hidden />

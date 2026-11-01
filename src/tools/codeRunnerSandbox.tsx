@@ -19,7 +19,7 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
   };
 
   return (
-    <div className="border border-[#18181B] bg-[#FFFFFF] p-4 space-y-3">
+    <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-[#FFFFFF] p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-[#18181B]">
           <Terminal className="w-4 h-4 shrink-0" />

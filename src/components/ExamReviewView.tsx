@@ -143,17 +143,23 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
   return (
     <div className="space-y-5 sm:space-y-6">
       {/* Top Official Grading Ledger Banner */}
-      <div className="border border-[#18181B] bg-white">
+      <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
         <div className="px-4 sm:px-6 py-4 bg-[#18181B] text-[#F4F4F6] flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 sm:gap-4">
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={onBackToDashboard}
-              className="px-3 py-1.5 bg-[#3F3F46] hover:bg-[#52525B] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 bg-[#3F3F46] hover:bg-[#52525B] border border-white/25 shadow-[2px_2px_0px_#000000] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               All Banks
             </button>
+            <span
+              className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            </span>
             <h2 className="font-serif-exam text-base sm:text-xl font-bold break-words">
               Exam Results — {session.bankTitle}
             </h2>
@@ -164,18 +170,20 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             <button
               type="button"
               onClick={() => onRetakeRandomized('unseen_wrong')}
-              className="px-3.5 py-2 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              aria-label="Retry unseen and missed questions"
+              className="px-3.5 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-white/25 shadow-[2px_2px_0px_#000000] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Retry Unseen & Missed
+              <span className="hidden sm:inline">Retry Unseen &amp; Missed</span>
             </button>
             <button
               type="button"
               onClick={() => onRetakeRandomized('random')}
-              className="px-3.5 py-2 bg-white text-[#18181B] font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              aria-label="Start a new randomized exam"
+              className="px-3.5 py-2 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#000000] text-[#18181B] font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              New Randomized Exam
+              <span className="hidden sm:inline">New Randomized Exam</span>
             </button>
           </div>
         </div>
@@ -192,13 +200,12 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                   {session.score} / {session.totalQuestions}
                 </span>
                 <span
-                  className={`font-mono-code text-base sm:text-lg font-bold px-2.5 py-0.5 border ${
-                    percentage >= 75
-                      ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
-                      : percentage >= 50
+                  className={`font-mono-code text-base sm:text-lg font-bold px-2.5 py-0.5 border ${percentage >= 75
+                    ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
+                    : percentage >= 50
                       ? 'bg-[#FFFBEB] border-[#B45309] text-[#B45309]'
                       : 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
-                  }`}
+                    }`}
                 >
                   {percentage}%
                 </span>
@@ -242,11 +249,10 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       </div>
                     </div>
                     <span
-                      className={`font-mono-code text-xs font-bold px-2 py-0.5 border shrink-0 ${
-                        pct >= 75
-                          ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
-                          : 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
-                      }`}
+                      className={`font-mono-code text-xs font-bold px-2 py-0.5 border shrink-0 ${pct >= 75
+                        ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
+                        : 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
+                        }`}
                     >
                       {pct}%
                     </span>
@@ -259,7 +265,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
 
         {/* What to do next — a raw score alone does not tell a student what to revise. */}
         {weakestTopics.length > 0 && (
-          <div className="p-4 sm:p-5 bg-[#FFFBEB] border border-[#B45309] space-y-2.5">
+          <div className="p-4 sm:p-5 bg-[#FFFBEB] border-t border-[#18181B] space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono-code text-xs font-bold text-[#B45309]">
                 WHAT TO REVISE NEXT
@@ -284,7 +290,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
               <button
                 type="button"
                 onClick={() => onRetakeRandomized('weak_topics')}
-                className="px-3 py-2 bg-[#B45309] hover:bg-[#92400E] text-white font-mono-code text-xs font-bold cursor-pointer transition-colors"
+                className="px-3 py-2 bg-[#B45309] hover:bg-[#92400E] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-xs font-bold cursor-pointer transition-colors"
               >
                 Drill these weak topics
               </button>
@@ -295,7 +301,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                   setVisibleCount(20);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="px-3 py-2 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] cursor-pointer transition-colors"
+                className="px-3 py-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] cursor-pointer transition-colors"
               >
                 Read only the {session.items.filter((i) => !i.isCorrect).length} missed answers
               </button>
@@ -305,7 +311,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
       </div>
 
       {/* Filter Bar */}
-      <div className="px-4 sm:px-5 py-3 bg-[#E4E4E7] border border-[#18181B] flex flex-wrap items-center justify-between gap-3">
+      <div className="px-4 sm:px-5 py-3 bg-[#E4E4E7] border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="w-4 h-4 text-[#18181B]" />
           <span className="font-mono-code text-xs font-bold text-[#18181B]">
@@ -318,15 +324,13 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
               { id: 'all', label: `All (${session.items.length})` },
               {
                 id: 'wrong',
-                label: `Incorrect (${
-                  session.items.filter((i) => !i.isCorrect).length
-                })`
+                label: `Incorrect (${session.items.filter((i) => !i.isCorrect).length
+                  })`
               },
               {
                 id: 'correct',
-                label: `Correct (${
-                  session.items.filter((i) => i.isCorrect).length
-                })`
+                label: `Correct (${session.items.filter((i) => i.isCorrect).length
+                  })`
               },
               {
                 id: 'flagged',
@@ -341,11 +345,10 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 setFilter(tab.id);
                 setVisibleCount(20);
               }}
-              className={`px-3 py-1.5 border font-bold cursor-pointer ${
-                filter === tab.id
-                  ? 'bg-[#18181B] border-[#18181B] text-white'
-                  : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
-              }`}
+              className={`px-3 py-1.5 border shadow-[2px_2px_0px_#18181B] font-bold cursor-pointer transition-colors ${filter === tab.id
+                ? 'bg-[#18181B] border-[#18181B] text-white'
+                : 'bg-white border-[#18181B] text-[#3F3F46] hover:bg-[#FDF2F8]'
+                }`}
             >
               {tab.label}
             </button>
@@ -362,13 +365,12 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
           return (
             <div
               key={item.questionId + '-' + idx}
-              className="border border-[#18181B] bg-white"
+              className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white"
             >
               {/* Item Status Header */}
               <div
-                className={`px-4 sm:px-6 py-3 border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2 ${
-                  item.isCorrect ? 'bg-[#F0FDF4]' : 'bg-[#FEF2F2]'
-                }`}
+                className={`px-4 sm:px-6 py-3 border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2 ${item.isCorrect ? 'bg-[#F0FDF4]' : 'bg-[#FEF2F2]'
+                  }`}
               >
                 <div className="flex flex-wrap items-center gap-2">
                   {item.isCorrect ? (
@@ -380,11 +382,10 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     [{item.serialCode}] • {item.topic}
                   </span>
                   <span
-                    className={`font-mono-code text-xs font-bold px-2 py-0.5 ${
-                      item.isCorrect
-                        ? 'bg-[#15803D] text-white'
-                        : 'bg-[#B91C1C] text-white'
-                    }`}
+                    className={`font-mono-code text-xs font-bold px-2 py-0.5 ${item.isCorrect
+                      ? 'bg-[#15803D] text-white'
+                      : 'bg-[#B91C1C] text-white'
+                      }`}
                   >
                     {item.isCorrect ? 'CORRECT' : 'INCORRECT'}
                   </span>
@@ -392,12 +393,6 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     <span className="font-mono-code text-xs px-2 py-0.5 bg-white border border-[#B91C1C] text-[#B91C1C] flex items-center gap-1">
                       <Bookmark className="w-3 h-3 fill-[#B91C1C]" />
                       FLAGGED
-                    </span>
-                  )}
-                  {(item.sourceType === 'past_exam_web' ||
-                    item.sourceType === 'hybrid') && (
-                    <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D]">
-                      PAST PAPER PATTERN
                     </span>
                   )}
                   {item.sourceReference?.url && (
@@ -418,10 +413,11 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleSpawnLiveSandbox(item.questionId)}
-                      className="flex-1 sm:flex-none px-3 py-1.5 sm:py-1 bg-[#18181B] hover:bg-[#BE185D] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      aria-label="Practice this question with fresh numbers"
+                      className="flex-1 sm:flex-none px-3 py-1.5 sm:py-1 bg-[#18181B] hover:bg-[#BE185D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
-                      Practice Fresh Numbers
+                      <span className="hidden sm:inline">Practice Fresh Numbers</span>
                     </button>
                   )}
                   <button
@@ -432,14 +428,16 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                         ? 'Question reported as incorrect (excluded from future exams)'
                         : 'Report wrong answer or mistake in this question'
                     }
-                    className={`flex-1 sm:flex-none px-3 py-1.5 sm:py-1 font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border transition-colors ${
-                      reportedIds.has(item.questionId)
-                        ? 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
-                        : 'bg-white border-[#D4D4D8] text-[#52525B] hover:border-[#B91C1C] hover:text-[#B91C1C]'
-                    }`}
+                    aria-label={reportedIds.has(item.questionId) ? 'Reported as defective' : 'Report wrong answer or mistake in this question'}
+                    className={`flex-1 sm:flex-none px-3 py-1.5 sm:py-1 font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border shadow-[2px_2px_0px_#18181B] transition-colors ${reportedIds.has(item.questionId)
+                      ? 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
+                      : 'bg-white border-[#18181B] text-[#52525B] hover:border-[#B91C1C] hover:text-[#B91C1C]'
+                      }`}
                   >
                     <Flag className="w-3.5 h-3.5" />
-                    {reportedIds.has(item.questionId) ? 'Reported as Defective' : 'Report Wrong Answer'}
+                    <span className="hidden sm:inline">
+                      {reportedIds.has(item.questionId) ? 'Reported as Defective' : 'Report Wrong Answer'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -460,20 +458,19 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div
-                    className={`p-3.5 border ${
-                      item.isCorrect
-                        ? 'bg-[#F0FDF4] border-[#15803D]'
-                        : 'bg-[#FEF2F2] border-[#B91C1C]'
-                    }`}
+                    className={`p-3.5 border ${item.isCorrect
+                      ? 'bg-[#F0FDF4] border-[#15803D]'
+                      : 'bg-[#FEF2F2] border-[#B91C1C]'
+                      }`}
                   >
                     <span className="font-mono-code text-[11px] font-bold text-[#3F3F46] block">
                       YOUR SUBMITTED ANSWER
                     </span>
                     <div className="font-mono-code text-sm font-bold text-[#18181B] mt-1 break-words">
                       {item.userAnswer === undefined ||
-                      item.userAnswer === '' ||
-                      (Array.isArray(item.userAnswer) &&
-                        item.userAnswer.length === 0) ? (
+                        item.userAnswer === '' ||
+                        (Array.isArray(item.userAnswer) &&
+                          item.userAnswer.length === 0) ? (
                         <span className="text-[#B91C1C]">
                           [No Answer Submitted]
                         </span>
@@ -487,9 +484,8 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                         </div>
                       ) : (
                         <MathText
-                          text={`${item.optionLabels?.[String(item.userAnswer)] ?? item.userAnswer}${
-                            item.unit ? ` ${item.unit}` : ''
-                          }`}
+                          text={`${item.optionLabels?.[String(item.userAnswer)] ?? item.userAnswer}${item.unit ? ` ${item.unit}` : ''
+                            }`}
                         />
                       )}
                     </div>
@@ -510,90 +506,118 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                         </div>
                       ) : (
                         <MathText
-                          text={`${item.optionLabels?.[String(item.resolvedCorrectAnswer)] ?? item.resolvedCorrectAnswer}${
-                            item.unit ? ` ${item.unit}` : ''
-                          }`}
+                          text={`${item.optionLabels?.[String(item.resolvedCorrectAnswer)] ?? item.resolvedCorrectAnswer}${item.unit ? ` ${item.unit}` : ''
+                            }`}
                         />
                       )}
                     </div>
                   </div>
                 </div>
 
-                {/* Step-by-Step Solution Ledger (Always Visible for Both Right & Wrong Answers) */}
-                <div className="border border-[#18181B] formula-grid-surface p-4 sm:p-5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D4D4D8] pb-2">
+                {/* Step-by-Step Solution Ledger — expanded for missed items, collapsed for correct
+                    ones so a 100-item review is not a wall of KaTeX. Every derivation stays one
+                    click away, so "show the work, always" still holds. */}
+                <details
+                  open={!item.isCorrect}
+                  className="border border-[#18181B] formula-grid-surface"
+                >
+                  <summary className="p-4 sm:p-5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 border-b border-[#D4D4D8] list-none [&::-webkit-details-marker]:hidden">
                     <span className="font-mono-code text-xs font-bold text-[#18181B]">
-                      STEP-BY-STEP DERIVATION & EXPLANATION
+                      STEP-BY-STEP DERIVATION &amp; EXPLANATION
                     </span>
-                    {item.mutatedVariables && (
-                      <span className="font-mono-code text-[11px] text-[#B45309] font-semibold">
-                        Computed for:{' '}
-                        {Object.entries(item.mutatedVariables)
-                          .map(([k, v]) => `${k}=${v}`)
-                          .join(', ')}
+                    <span className="flex flex-wrap items-center gap-2">
+                      {item.mutatedVariables && (
+                        <span className="font-mono-code text-[11px] text-[#B45309] font-semibold">
+                          Computed for:{' '}
+                          {Object.entries(item.mutatedVariables)
+                            .map(([k, v]) => `${k}=${v}`)
+                            .join(', ')}
+                        </span>
+                      )}
+                      <span className="font-mono-code text-[11px] font-bold text-[#52525B]">
+                        {item.isCorrect ? 'Show' : 'Hide'}
                       </span>
-                    )}
-                  </div>
+                    </span>
+                  </summary>
 
-                  <div className="space-y-3">
-                    {normalizeSolutionSteps(item.renderedSteps).map((step, sIdx) => {
-                      const stepTitle = step.title?.trim() || `Step ${sIdx + 1}`;
-                      const stepExpl = step.explanation?.trim();
-                      const stepFormula = step.formula?.trim();
-                      return (
-                        <div
-                          key={sIdx}
-                          className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5"
-                        >
-                          <div className="font-mono-code text-xs font-bold text-[#BE185D]">
-                            {stepTitle}
+                  <div className="p-4 sm:p-5 space-y-3">
+                    <div className="space-y-3">
+                      {normalizeSolutionSteps(item.renderedSteps).map((step, sIdx) => {
+                        const stepTitle = step.title?.trim() || `Step ${sIdx + 1}`;
+                        const stepExpl = step.explanation?.trim();
+                        const stepFormula = step.formula?.trim();
+                        return (
+                          <div
+                            key={sIdx}
+                            className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5"
+                          >
+                            <div className="font-mono-code text-xs font-bold text-[#BE185D]">
+                              {stepTitle}
+                            </div>
+                            {stepFormula && (
+                              <ScrollArea className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
+                                <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
+                              </ScrollArea>
+                            )}
+                            {stepExpl && (
+                              <p className="text-sm text-[#18181B] leading-relaxed break-words whitespace-pre-line">
+                                <MathText text={sanitizeExplanation(stepExpl)} />
+                              </p>
+                            )}
                           </div>
-                          {stepFormula && (
-                            <ScrollArea className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
-                              <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
-                            </ScrollArea>
-                          )}
-                          {stepExpl && (
-                            <p className="text-sm text-[#18181B] leading-relaxed break-words whitespace-pre-line">
-                              <MathText text={sanitizeExplanation(stepExpl)} />
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
+
+                    {/* Up to six auxiliary tool cards — one disclosure instead of a second wall. */}
+                    {Boolean(
+                      item.socraticHints ||
+                      (item.distractorAnalysis && item.distractorAnalysis.length > 0) ||
+                      item.codeRunnerSpec ||
+                      item.unitAnalysis ||
+                      item.eli5Spec ||
+                      item.playgroundSpec
+                    ) && (
+                        <details className="border border-[#D4D4D8] bg-white">
+                          <summary className="px-3 py-2 font-mono-code text-[11px] font-bold text-[#3F3F46] cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                            EXTRA HELP FOR THIS QUESTION — hints, distractor analysis, sandboxes
+                          </summary>
+                          <div className="px-3 pb-3 space-y-3">
+                            {item.socraticHints && (
+                              <SocraticHintLadderCard
+                                key={`hints-${item.questionId}`}
+                                hints={item.socraticHints}
+                              />
+                            )}
+
+                            {item.distractorAnalysis && item.distractorAnalysis.length > 0 && (
+                              <DistractorAnalysisCard
+                                items={item.distractorAnalysis}
+                                correctAnswer={item.resolvedCorrectAnswer}
+                              />
+                            )}
+
+                            {item.codeRunnerSpec && (
+                              <CodeRunnerSandboxCard spec={item.codeRunnerSpec} />
+                            )}
+
+                            {item.unitAnalysis && (
+                              <UnitDimensionCard spec={item.unitAnalysis} />
+                            )}
+
+                            {item.eli5Spec && <Eli5IntuitionCard spec={item.eli5Spec} />}
+
+                            {item.playgroundSpec && (
+                              <InteractivePlaygroundCanvas
+                                spec={item.playgroundSpec}
+                                initialVariables={item.mutatedVariables}
+                              />
+                            )}
+                          </div>
+                        </details>
+                      )}
                   </div>
-
-                  {item.socraticHints && (
-                    <SocraticHintLadderCard
-                      key={`hints-${item.questionId}`}
-                      hints={item.socraticHints}
-                    />
-                  )}
-
-                  {item.distractorAnalysis && item.distractorAnalysis.length > 0 && (
-                    <DistractorAnalysisCard
-                      items={item.distractorAnalysis}
-                      correctAnswer={item.resolvedCorrectAnswer}
-                    />
-                  )}
-
-                  {item.codeRunnerSpec && (
-                    <CodeRunnerSandboxCard spec={item.codeRunnerSpec} />
-                  )}
-
-                  {item.unitAnalysis && (
-                    <UnitDimensionCard spec={item.unitAnalysis} />
-                  )}
-
-                  {item.eli5Spec && <Eli5IntuitionCard spec={item.eli5Spec} />}
-
-                  {item.playgroundSpec && (
-                    <InteractivePlaygroundCanvas
-                      spec={item.playgroundSpec}
-                      initialVariables={item.mutatedVariables}
-                    />
-                  )}
-                </div>
+                </details>
 
                 {/* Interactive Parametric Retry Sandbox (if user clicked "Practice Fresh Numbers") */}
                 {sandbox && (
@@ -639,9 +663,8 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                             }
                           }))
                         }
-                        placeholder={`Enter new answer (${
-                          sandbox.unit || 'units'
-                        })`}
+                        placeholder={`Enter new answer (${sandbox.unit || 'units'
+                          })`}
                         className="w-full sm:w-auto px-3.5 py-2 bg-white border border-[#18181B] font-mono-code text-sm font-bold text-[#18181B]"
                       />
                       <button
@@ -657,19 +680,16 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     {sandbox.checkedInPractice && (
                       <div className="p-4 bg-white border border-[#18181B] space-y-2">
                         <div
-                          className={`font-mono-code text-xs font-bold ${
-                            sandbox.isCorrect
-                              ? 'text-[#15803D]'
-                              : 'text-[#B91C1C]'
-                          }`}
+                          className={`font-mono-code text-xs font-bold ${sandbox.isCorrect
+                            ? 'text-[#15803D]'
+                            : 'text-[#B91C1C]'
+                            }`}
                         >
                           {sandbox.isCorrect
-                            ? `✓ CORRECT! Exact answer for these mutated parameters is ${sandbox.resolvedCorrectAnswer} ${
-                                sandbox.unit || ''
-                              }`
-                            : `✗ Not quite. Correct answer for these parameters is ${sandbox.resolvedCorrectAnswer} ${
-                                sandbox.unit || ''
-                              }`}
+                            ? `✓ CORRECT! Exact answer for these mutated parameters is ${sandbox.resolvedCorrectAnswer} ${sandbox.unit || ''
+                            }`
+                            : `✗ Not quite. Correct answer for these parameters is ${sandbox.resolvedCorrectAnswer} ${sandbox.unit || ''
+                            }`}
                         </div>
                         <div className="space-y-2 pt-2 border-t border-[#D4D4D8]">
                           {sandbox.renderedSteps.map((st, i) => (
@@ -695,7 +715,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
           <button
             type="button"
             onClick={() => setVisibleCount((n) => n + 20)}
-            className="w-full py-3 bg-white border border-[#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] cursor-pointer transition-colors"
+            className="w-full py-3 bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] cursor-pointer transition-colors"
           >
             Show next {Math.min(20, filteredItems.length - visibleCount)} of{' '}
             {filteredItems.length - visibleCount} remaining
