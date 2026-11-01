@@ -17,7 +17,8 @@ import {
   Target,
   FileText,
   Coins,
-  ArrowRight
+  ArrowRight,
+  Bookmark
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -27,6 +28,7 @@ import { CopyButton } from './CopyButton';
 import { GuidedPrompts } from './GuidedPrompts';
 import { ModelRecommendationPanel } from './ModelRecommendationPanel';
 import { getDecryptedOpenRouterApiKey, getOpenRouterKeyStatus, db } from '../db/database';
+import { saveChatFlashcardsToDeck } from '../lib/flashcards';
 import { downloadTextFile } from '../lib/download';
 import {
   ATTACHMENT_LIMITS,
@@ -42,6 +44,7 @@ import {
 } from '../lib/chatAttachments';
 import { parseUploadedFile } from '../lib/documentParser';
 import { STUDENT_SPEAKER, TUTOR_SPEAKER } from '../lib/tutorIdentity';
+import { parseChatVisuals } from '../lib/chatVisuals';
 import { AttachButton, AttachmentChips, DropHint } from './ChatAttachments';
 import { cn } from '../lib/utils';
 import {
@@ -162,6 +165,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
    * The gate uses this to ask for a re-entry instead of claiming no key exists.
    */
   const [keyStatus, setKeyStatus] = useState<'none' | 'ok' | 'unreadable'>('none');
+  /** One-line confirmation after a tutor explanation is saved to the bank's flashcard deck. */
+  const [savedFlashcardNotice, setSavedFlashcardNotice] = useState<string | null>(null);
   const [showThreads, setShowThreads] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Id of the student message being edited in place, if any. */
@@ -1091,6 +1096,31 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   };
 
   /**
+   * Saves a tutor explanation into the bank's "flashcards" artefact so it outlives the chat.
+   * Front: the question the student asked (or the reply's first line). Back: the explanation,
+   * with pe:* visual blocks stripped (they render as [[VISUAL]] markers in plain text).
+   */
+  const saveMessageAsFlashcard = useCallback(
+    (content: string) => {
+      const parsed = parseChatVisuals(content);
+      const back = parsed.text.replace(/\[\[VISUAL:\d+\]\]/g, '').trim();
+      const sourceQuestion = [...messages].reverse().find((m) => m.role === 'user');
+      const front = sourceQuestion
+        ? displayMessageContent(sourceQuestion.content, false)
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 180) || 'Tutor explanation'
+        : (parsed.text.split('\n').find((l) => l.trim()) ?? 'Tutor explanation').trim().slice(0, 180);
+      if (!back.trim()) return;
+      saveChatFlashcardsToDeck(bankId, [{ front, back: back.slice(0, 1500), topic: 'Tutor' }]);
+      setSavedFlashcardNotice('Saved to your Flashcards deck — Study mode → Flashcards.');
+      window.dispatchEvent(new Event('study-flashcards-saved'));
+      setTimeout(() => setSavedFlashcardNotice(null), 4000);
+    },
+    [bankId, messages]
+  );
+
+  /**
    * Topics worth practising right now.
    *
    * Derived from the bank rather than from the model's prose: matching against the known topic
@@ -1373,6 +1403,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         </ScrollArea>
       )}
 
+      {savedFlashcardNotice && (
+        <div className="px-3 py-1.5 bg-[#F0FDF4] border-b border-[#15803D] text-[11px] font-semibold text-[#15803D] shrink-0">
+          {savedFlashcardNotice}
+        </div>
+      )}
+
       {/* aria-live: streaming and errors announce politely; the transcript itself stays quiet. */}
       <span className="sr-only" role="status" aria-live="polite">
         {isStreaming ? 'Tutor is writing' : error ? error : ''}
@@ -1517,6 +1553,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                           entry.role === 'assistant' ? 'Copy this answer' : 'Copy your message'
                         }
                       />
+                      {entry.role === 'assistant' && !entry.error && (
+                        <button
+                          type="button"
+                          onClick={() => void saveMessageAsFlashcard(entry.content)}
+                          title="Save this explanation as a flashcard"
+                          aria-label="Save this explanation as a flashcard"
+                          className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#15803D] cursor-pointer transition-colors"
+                        >
+                          <Bookmark className="w-3 h-3" />
+                        </button>
+                      )}
                       {/* Editing a question and resending is how you fix a typo, or ask the same
                           thing with more detail — without starting the conversation over. */}
                       {entry.role === 'user' && !isStreaming && (
