@@ -62,6 +62,10 @@ export interface StudyChatContext {
    * from the start of the study session without replaying every full turn.
    */
   conversationSummary?: string;
+  /** Student's self-assessed starting familiarity level with this subject */
+  studentFamiliarity?: 'beginner' | 'intermediate' | 'advanced';
+  /** Student's favorite hobby or passion, used for tailored analogies when stuck */
+  studentHobby?: string;
 }
 
 export interface StudyChatRequest {
@@ -188,6 +192,13 @@ export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
     recentWrongTopics: strArray(rawCtx.recentWrongTopics, LIMITS.maxRecentTopics),
     masterySummary: str(rawCtx.masterySummary, LIMITS.maxMasteryChars) || undefined,
     conversationSummary: str(rawCtx.conversationSummary, LIMITS.maxSummaryChars) || undefined,
+    studentFamiliarity:
+      rawCtx.studentFamiliarity === 'beginner' ||
+      rawCtx.studentFamiliarity === 'intermediate' ||
+      rawCtx.studentFamiliarity === 'advanced'
+        ? rawCtx.studentFamiliarity
+        : undefined,
+    studentHobby: str(rawCtx.studentHobby, 100).trim() || undefined,
     currentQuestion: rawQ
       ? {
           serialCode: str(rawQ.serialCode, 40) || undefined,
@@ -359,9 +370,30 @@ export function buildStudyChatSystemPrompt(
     context.conversationSummary
       ? `<earlier_conversation_summary>\n${context.conversationSummary}\n</earlier_conversation_summary>`
       : '',
-    '</bank>'  ]
+    '</bank>'
+  ]
     .filter(Boolean)
     .join('\n');
+
+  const profileParts: string[] = [];
+  if (context.studentFamiliarity) {
+    const desc =
+      context.studentFamiliarity === 'beginner'
+        ? 'Beginner / Zero-knowledge. Start from absolute fundamentals. Use intuitive everyday analogies, gentle scaffolding, step-by-step concrete examples, and avoid unearned academic jargon.'
+        : context.studentFamiliarity === 'advanced'
+          ? 'Advanced / Proficient. Skip basic definitions. Provide high-rigor proofs, structural insights, exam-speed shortcuts, edge cases, and nuanced theoretical depth.'
+          : 'Intermediate / Standard. The student has foundational background. Focus on standard exam patterns, core steps, and common trap avoidance.';
+    profileParts.push(`- Starting Familiarity Level: ${desc}`);
+  }
+  if (context.studentHobby) {
+    profileParts.push(
+      `- Favorite Hobby / Interest: "${context.studentHobby}".` +
+        `\n  * CRITICAL HOBBY ANALOGY INSTRUCTION: If the student indicates they are stuck, confused, struggling with a step, or asking for simpler intuition, IMMEDIATELY switch to an intuitive analogy rooted directly in "${context.studentHobby}". Relate the problem's variables, rules, forces, or constraints to mechanics or scenarios in ${context.studentHobby}, show how it works there, and then map it cleanly back to the exam formula!`
+    );
+  }
+
+  const studentProfileBlock =
+    profileParts.length > 0 ? `<student_profile>\n${profileParts.join('\n')}\n</student_profile>` : '';
 
   const subjectLabel = context.subject ? `**${context.subject}**` : 'this course';
 
@@ -371,7 +403,7 @@ Your job is not to hand over answers. It is to make the student able to solve th
 
 ${bankBlock}
 
-${questionBlock}
+${studentProfileBlock ? `${studentProfileBlock}\n\n` : ''}${questionBlock}
 
 ## Who you are
 - Your name is Tutor Q. If the student asks who you are, that is your answer.
@@ -391,6 +423,9 @@ ${questionBlock}
    - Without an explicit count, use 2–3 questions.
    - If you promise a set and then cannot fit it in one reply, say so instead of quietly giving fewer.
 8. **Match their level.** Read the question's difficulty: use plainer language for foundation items, and skip the basics for challenging ones.
+9. **Personalized Learner Persona & Hobby Analogy:**
+   - Honor their stated familiarity level (Beginner vs Intermediate vs Advanced) in your tone, depth, and starting assumptions.
+   - If a favorite hobby is set in <student_profile>, and the student says they don't understand, are confused, or struggle with a standard explanation, IMMEDIATELY connect the concept to an intuitive real-world metaphor from "${context.studentHobby || ''}" before returning to the formal exam solution.
 
 ## Formatting
 - Use Markdown: "##" for a section heading, "-" for bullets, "1." for ordered steps, "**bold**" for the key term, and fenced code blocks for code.

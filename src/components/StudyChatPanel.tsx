@@ -27,6 +27,7 @@ import { ChatMarkdown } from './ChatMarkdown';
 import { CopyButton } from './CopyButton';
 import { GuidedPrompts } from './GuidedPrompts';
 import { ModelRecommendationPanel } from './ModelRecommendationPanel';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { getDecryptedOpenRouterApiKey, getOpenRouterKeyStatus, db } from '../db/database';
 import { saveChatFlashcardsToDeck } from '../lib/flashcards';
 import { downloadTextFile } from '../lib/download';
@@ -563,6 +564,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   });
   const [showSpendCapMenu, setShowSpendCapMenu] = useState(false);
+  const currentBank = useLiveQuery(() => db.questionBanks.get(bankId), [bankId]);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollViewportRef = useRef<HTMLDivElement>(null);
@@ -1026,6 +1028,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       displayLanguage,
       recentWrongTopics: recentWrongTopics.slice(0, 12),
       masterySummary,
+      studentFamiliarity: currentBank?.studentFamiliarity,
+      studentHobby: currentBank?.studentHobby,
       ...(conversationSummary ? { conversationSummary } : {}),
       currentQuestion:
         localized && item
@@ -1050,7 +1054,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           }
           : undefined
     };
-  }, [item, displayLanguage, bankTitle, subject, topics, recentWrongTopics, masterySummary, answerRevealed, messages]);
+  }, [item, displayLanguage, bankTitle, subject, topics, recentWrongTopics, masterySummary, answerRevealed, messages, currentBank]);
 
 
   /**
@@ -1667,16 +1671,25 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       ? [
         'Why is this the answer?',
         'Where would I lose marks on this question?',
-        'Explain step 2 in simpler words.',
+        currentBank?.studentHobby
+          ? `Explain this question using an analogy from ${currentBank.studentHobby}`
+          : 'Explain step 2 in simpler words.',
         `What else in ${item.topic} should I revise?`
       ]
       : [
         'What concept does this question test?',
         'Give me a hint without the answer.',
-        'What formula am I expected to know here?',
+        currentBank?.studentHobby
+          ? `Explain the intuition via ${currentBank.studentHobby}`
+          : 'What formula am I expected to know here?',
         `What else in ${item.topic} should I revise?`
       ]
-    : ['Make me a two-day revision plan.', 'What is the most common mistake in this course?'];
+    : [
+        'Make me a two-day revision plan.',
+        currentBank?.studentHobby
+          ? `Summarize key concepts using analogies from ${currentBank.studentHobby}`
+          : 'What is the most common mistake in this course?'
+      ];
 
   return (
     <div
@@ -1773,7 +1786,19 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <MessageCircle className="w-4 h-4 text-[#F472B6] shrink-0" />
             <div className="min-w-0">
-              <div className="font-mono-code text-xs font-bold">{TUTOR_SPEAKER}</div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-mono-code text-xs font-bold">{TUTOR_SPEAKER}</span>
+                {currentBank?.studentFamiliarity && (
+                  <span className="font-mono-code text-[9px] px-1.5 py-0.2 bg-[#7E22CE] text-white font-bold">
+                    {currentBank.studentFamiliarity.toUpperCase()}
+                  </span>
+                )}
+                {currentBank?.studentHobby && (
+                  <span className="font-mono-code text-[9px] px-1.5 py-0.2 bg-[#BE185D] text-white font-bold truncate max-w-[130px]" title={`Hobby: ${currentBank.studentHobby}`}>
+                    HOBBY: {currentBank.studentHobby}
+                  </span>
+                )}
+              </div>
               <div className="font-mono-code text-[10px] text-[#A1A1AA] truncate">
                 {item ? `${item.serialCode} · ${item.topic}` : bankTitle}
               </div>
@@ -2073,6 +2098,24 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 className="text-[#71717A] hover:text-[#18181B] cursor-pointer shrink-0"
               >
                 <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
+          {currentBank?.studentHobby && messages.length > 0 && !isStreaming && (
+            <div className="flex items-center gap-1.5 pb-1">
+              <button
+                type="button"
+                onClick={() =>
+                  void handleSend(
+                    `I am finding this difficult to visualize. Since my favorite hobby is ${currentBank.studentHobby}, can you explain the core intuition using an analogy from ${currentBank.studentHobby}?`
+                  )
+                }
+                className="px-2.5 py-1 bg-[#FDF2F8] border border-[#BE185D] hover:bg-[#FCE7F3] font-mono-code text-[11px] font-bold text-[#BE185D] inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-[1px_1px_0px_#BE185D]"
+                title={`Explain using ${currentBank.studentHobby} analogy`}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#BE185D]" />
+                <span>Explain via {currentBank.studentHobby} analogy</span>
               </button>
             </div>
           )}

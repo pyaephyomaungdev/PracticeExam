@@ -11,7 +11,7 @@ const FOOTER_LINKS = [
 /** Footer for marketing pages only. Never rendered inside the app. */
 export function SiteFooter() {
   return (
-    <footer className="border-t-2 border-[#18181B] bg-white">
+    <footer className="bg-white">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row sm:items-start justify-between gap-6">
         <div className="space-y-2">
           <Link to="/" className="inline-flex items-center gap-2.5 font-serif-exam font-bold text-lg">

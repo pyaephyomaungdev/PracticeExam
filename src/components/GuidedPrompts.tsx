@@ -80,7 +80,8 @@ export const GuidedPrompts: React.FC<{
   onAsk: (prompt: string) => void;
   disabled?: boolean;
   compact?: boolean;
-}> = ({ questions, currentQuestion, onAsk, disabled = false, compact = false }) => {
+  studentHobby?: string;
+}> = ({ questions, currentQuestion, onAsk, disabled = false, compact = false, studentHobby }) => {
   const units = useMemo(() => deriveUnits(questions).slice(0, 4), [questions]);
   const easiest = useMemo(() => pickEasiestQuestion(questions), [questions]);
   const followUp = useMemo(
@@ -109,6 +110,17 @@ export const GuidedPrompts: React.FC<{
       ? `This question is about "${currentQuestion.topic}". What other forms could an exam question on this topic take? Give me 3 likely variants and what changes in each one.`
       : `What are the most common question forms in this course? Group them by topic and tell me which form the exam favours.`
   });
+
+  if (studentHobby) {
+    prompts.push({
+      id: 'hobby_analogy',
+      icon: Sparkles,
+      label: `Explain via my hobby: ${studentHobby}`,
+      prompt: currentQuestion
+        ? `I am having trouble visualizing this question (${currentQuestion.serialCode}, ${currentQuestion.topic}). Since my favorite hobby is "${studentHobby}", could you explain the core intuition and mechanism using an everyday analogy from ${studentHobby}?`
+        : `Could you give me an intuitive overview of the most critical concepts in this bank using analogies related to my favorite hobby: "${studentHobby}"?`
+    });
+  }
 
   if (followUp) {
     prompts.push({

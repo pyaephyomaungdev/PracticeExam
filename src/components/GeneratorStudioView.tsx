@@ -32,6 +32,7 @@ import {
   ChevronDown,
   ChevronUp,
   Languages,
+  Heart,
   X
 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, languageInfo } from '../lib/languages';
@@ -48,7 +49,8 @@ import {
   type QuestionSourceType,
   type QuestionType,
   type ToolId,
-  type WebSearchSourceItem
+  type WebSearchSourceItem,
+  type StudentFamiliarity
 } from '../db/database';
 import {
   buildStratifiedBatchChunks,
@@ -252,6 +254,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [toolOrchestrationMode, setToolOrchestrationMode] = useState<'auto' | 'manual'>('auto');
   const [enabledTools, setEnabledTools] = useState<ToolId[]>(
     appendToBank?.enabledTools || ALL_TOOL_IDS
+  );
+
+  // Optional Learner Persona & Tutor Q Personalization
+  const [studentFamiliarity, setStudentFamiliarity] = useState<StudentFamiliarity | undefined>(
+    appendToBank?.studentFamiliarity
+  );
+  const [studentHobby, setStudentHobby] = useState<string>(
+    appendToBank?.studentHobby || ''
   );
 
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -1616,6 +1626,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           formulaSheet: mergedFormulaSheet,
           estimatedCostUsd: (appendToBank.estimatedCostUsd || 0) + costEstimate.totalCostUsd,
           actualCostUsd: (appendToBank.actualCostUsd || 0) + totalCostUsd,
+          studentFamiliarity: studentFamiliarity || appendToBank.studentFamiliarity,
+          studentHobby: studentHobby.trim() || appendToBank.studentHobby,
           updatedAt: Date.now()
         }
         : {
@@ -1636,6 +1648,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           formulaSheet: compiledFormulaSheet,
           estimatedCostUsd: costEstimate.totalCostUsd,
           actualCostUsd: totalCostUsd,
+          studentFamiliarity,
+          studentHobby: studentHobby.trim() || undefined,
           createdAt: Date.now(),
           updatedAt: Date.now()
         };
@@ -1734,11 +1748,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               ? onCancel
               : () => setStep(1)
         }
-        className={`px-3 py-1.5 bg-white border shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold cursor-pointer transition-all ${
-          isCompiling
-            ? 'border-[#BE185D] text-[#BE185D] hover:bg-[#FDF2F8]'
-            : 'border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
-        }`}
+        className={`px-3 py-1.5 bg-white border shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold cursor-pointer transition-all ${isCompiling
+          ? 'border-[#BE185D] text-[#BE185D] hover:bg-[#FDF2F8]'
+          : 'border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
+          }`}
       >
         {isCompiling ? (
           <span className="inline-flex items-center gap-1.5">
@@ -3090,6 +3103,110 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* ── Optional: Learner Profile & Tutor Q Personalization ── */}
+              <div className="p-4 sm:p-5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#D4D4D8]">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#BE185D]" />
+                    <span className="font-mono-code text-xs font-bold text-[#18181B] uppercase tracking-wider">
+                      Learner Persona &amp; Tutor Q (Optional)
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-xs text-[#52525B] leading-relaxed">
+                  Personalize <strong>Tutor Q</strong> for this course. Select your starting knowledge level and an optional favorite hobby. If you ever feel stuck or a textbook explanation feels too abstract, Tutor Q will adapt its explanations and draw intuitive analogies from your hobby.
+                </p>
+
+                {/* Starting Familiarity Selection */}
+                <div className="space-y-2 pt-0.5">
+                  <label className="block font-mono-code text-xs font-bold text-[#18181B] uppercase tracking-wider">
+                    Starting Familiarity
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {[
+                      {
+                        id: 'beginner',
+                        title: 'Beginner',
+                        badge: 'ZERO-KNOWLEDGE',
+                        sub: 'Builds from first principles with intuitive step-by-step guidance.'
+                      },
+                      {
+                        id: 'intermediate',
+                        title: 'Intermediate',
+                        badge: 'STANDARD RIGOR',
+                        sub: 'Focuses on typical final exam problem archetypes and derivation steps.'
+                      },
+                      {
+                        id: 'advanced',
+                        title: 'Advanced',
+                        badge: 'PROFICIENT',
+                        sub: 'Emphasizes high-rigor proofs, speed shortcuts, and challenging edge cases.'
+                      }
+                    ].map((lvl) => {
+                      const isSelected = studentFamiliarity === lvl.id;
+                      return (
+                        <button
+                          key={lvl.id}
+                          type="button"
+                          onClick={() =>
+                            setStudentFamiliarity(isSelected ? undefined : (lvl.id as StudentFamiliarity))
+                          }
+                          className={`p-3 text-left border transition-all cursor-pointer ${isSelected
+                            ? 'bg-[#18181B] text-white border-[#18181B] shadow-[2px_2px_0px_#BE185D]'
+                            : 'bg-white text-[#18181B] border-[#D4D4D8] hover:border-[#18181B] hover:bg-[#FDF2F8]/40'
+                            }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono-code text-xs font-bold">{lvl.title}</span>
+                            {isSelected && (
+                              <span className="text-[10px] font-mono-code text-[#F472B6] font-bold">
+                                ACTIVE ✓
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className={`text-[11px] mt-1.5 leading-snug ${isSelected ? 'text-[#D4D4D8]' : 'text-[#52525B]'
+                              }`}
+                          >
+                            {lvl.sub}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Favorite Hobby Input */}
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between">
+                    <label className="block font-mono-code text-xs font-bold text-[#18181B] uppercase tracking-wider flex items-center gap-1.5">
+                      <Heart className="w-3.5 h-3.5 text-[#BE185D]" />
+                      Favorite Hobby or Passion (Optional)
+                    </label>
+                    {studentHobby && (
+                      <button
+                        type="button"
+                        onClick={() => setStudentHobby('')}
+                        className="text-[10px] font-mono-code text-[#71717A] hover:text-[#BE185D] underline cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={studentHobby}
+                    onChange={(e) => setStudentHobby(e.target.value)}
+                    placeholder="e.g. Football, Gaming, Photography, Music, Chess, Anime, Coding"
+                    className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none focus:ring-1 focus:ring-[#BE185D]"
+                  />
+                  <p className="text-[11px] text-[#71717A] leading-relaxed">
+                    Tutor Q will use this hobby to create vivid, relatable analogies whenever you are stuck on a difficult formula or theorem.
+                  </p>
+                </div>
+              </div>
 
 
               {/* ── Group: COST & START ── */}

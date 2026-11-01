@@ -245,6 +245,8 @@ export interface QuestionRecord {
   createdAt: number;
 }
 
+export type StudentFamiliarity = 'beginner' | 'intermediate' | 'advanced';
+
 export interface QuestionBankRecord {
   id: string;
   code: string;
@@ -265,6 +267,10 @@ export interface QuestionBankRecord {
   estimatedCostUsd?: number;
   /** Actual OpenRouter cost (USD) from research + generation, summed across appends */
   actualCostUsd?: number;
+  /** Student's starting familiarity level for this bank (optional) */
+  studentFamiliarity?: StudentFamiliarity;
+  /** Student's favorite hobby or interest for customized analogies when stuck (optional) */
+  studentHobby?: string;
   createdAt: number;
   updatedAt: number;
 }

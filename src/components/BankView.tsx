@@ -22,7 +22,8 @@ import {
   db,
   type ExamSessionRecord,
   type QuestionBankRecord,
-  type QuestionRecord
+  type QuestionRecord,
+  type StudentFamiliarity
 } from '../db/database';
 import { ActionMenu, Button, ConfirmModal, ModalDialog } from './ui';
 import {
@@ -79,6 +80,10 @@ export const BankView: React.FC<BankViewProps> = ({
   const [editTitle, setEditTitle] = useState(bank.title);
   const [editSubject, setEditSubject] = useState(bank.subject || '');
   const [editDescription, setEditDescription] = useState(bank.description || '');
+  const [editFamiliarity, setEditFamiliarity] = useState<StudentFamiliarity | undefined>(
+    bank.studentFamiliarity
+  );
+  const [editHobby, setEditHobby] = useState(bank.studentHobby || '');
   const [editError, setEditError] = useState<string | null>(null);
 
   // Question Edit Modal State
@@ -206,6 +211,8 @@ export const BankView: React.FC<BankViewProps> = ({
       title: trimmedTitle,
       subject: editSubject.trim(),
       description: editDescription.trim(),
+      studentFamiliarity: editFamiliarity,
+      studentHobby: editHobby.trim() || undefined,
       updatedAt: Date.now()
     };
     await db.questionBanks.put(updated);
@@ -341,6 +348,16 @@ export const BankView: React.FC<BankViewProps> = ({
             <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#18181B] text-white">
               {currentBank.code}
             </span>
+            {currentBank.studentFamiliarity && (
+              <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#FAF5FF] border border-[#7E22CE] text-[#7E22CE]">
+                LEVEL: {currentBank.studentFamiliarity.toUpperCase()}
+              </span>
+            )}
+            {currentBank.studentHobby && (
+              <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D]">
+                HOBBY: {currentBank.studentHobby}
+              </span>
+            )}
           </div>
         </div>
         <h1 className="font-serif-exam text-xl sm:text-2xl font-bold break-words">
@@ -782,6 +799,53 @@ export const BankView: React.FC<BankViewProps> = ({
             placeholder="Add notes, syllabus coverage, or exam session info..."
             className="w-full px-3 py-2 bg-white border border-[#18181B] text-xs text-[#18181B] resize-y"
           />
+        </div>
+
+        <div className="pt-2.5 border-t border-[#D4D4D8] space-y-2.5">
+          <label className="block font-mono-code text-xs font-bold text-[#18181B] uppercase tracking-wider">
+            Learner Persona &amp; Tutor Q Customization
+          </label>
+          <div>
+            <label className="block font-mono-code text-[11px] font-bold text-[#52525B] uppercase mb-1">
+              Starting Level (Optional)
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'beginner', label: 'Beginner' },
+                { id: 'intermediate', label: 'Standard' },
+                { id: 'advanced', label: 'Advanced' }
+              ].map((lvl) => {
+                const isSelected = editFamiliarity === lvl.id;
+                return (
+                  <button
+                    key={lvl.id}
+                    type="button"
+                    onClick={() => setEditFamiliarity(isSelected ? undefined : (lvl.id as StudentFamiliarity))}
+                    className={`px-2 py-1.5 font-mono-code text-xs border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#18181B] text-white border-[#18181B] shadow-[2px_2px_0px_#BE185D] font-bold'
+                        : 'bg-white text-[#18181B] border-[#D4D4D8] hover:border-[#18181B]'
+                    }`}
+                  >
+                    {lvl.label} {isSelected && '✓'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-mono-code text-[11px] font-bold text-[#52525B] uppercase mb-1">
+              Favorite Hobby / Passion (for intuitive analogies)
+            </label>
+            <input
+              type="text"
+              value={editHobby}
+              onChange={(e) => setEditHobby(e.target.value)}
+              placeholder="e.g. Football, Gaming, Photography, Music, Chess"
+              className="w-full px-3 py-1.5 bg-white border border-[#18181B] font-mono-code text-xs text-[#18181B] focus:outline-none focus:ring-1 focus:ring-[#BE185D]"
+            />
+          </div>
         </div>
       </ModalDialog>
 

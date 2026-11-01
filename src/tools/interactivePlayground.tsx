@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Sliders, RotateCcw, Minus, Plus, Crosshair } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Sliders, RotateCcw, Minus, Plus, Crosshair, BarChart3, TrendingUp } from 'lucide-react';
 import type { InteractivePlaygroundSpec } from '../db/database';
 import { evaluateFormula } from '../lib/parametricEngine';
 import { MathText } from '../components/MathText';
@@ -26,6 +26,9 @@ export const InteractivePlaygroundCanvas: React.FC<
 
   const [values, setValues] = useState<Record<string, number>>(buildDefaultMap);
   const [hoverX, setHoverX] = useState<number | null>(null);
+  const [activeVisualMode, setActiveVisualMode] = useState<'function_curve' | 'bar_comparison'>(
+    spec.visualMode === 'bar_comparison' ? 'bar_comparison' : 'function_curve'
+  );
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   // Depend on the *content* of the spec, never on object identity. Localized items are rebuilt
@@ -34,12 +37,14 @@ export const InteractivePlaygroundCanvas: React.FC<
   const specSignature = JSON.stringify({
     keys: spec.sliders.map((s) => [s.key, s.min, s.max, s.step, s.defaultValue]),
     formula: spec.outputFormula,
-    graph: spec.graphExpression
+    graph: spec.graphExpression,
+    mode: spec.visualMode
   });
   const variablesSignature = JSON.stringify(initialVariables || {});
 
   useEffect(() => {
     setValues(buildDefaultMap());
+    setActiveVisualMode(spec.visualMode === 'bar_comparison' ? 'bar_comparison' : 'function_curve');
   }, [specSignature, variablesSignature]);
 
   const fmtAxis = (n: number) =>
@@ -158,6 +163,8 @@ export const InteractivePlaygroundCanvas: React.FC<
       ? evaluateFormula(graphExpr, { ...values, x: hoverX, t: hoverX })
       : null;
 
+  const hasDirectDragKey = spec.sliders.some((s) => s.key === 'x' || s.key === 't');
+
   const handleSvgPointer = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!svgRef.current) return;
     const rect = svgRef.current.getBoundingClientRect();
@@ -165,8 +172,15 @@ export const InteractivePlaygroundCanvas: React.FC<
     const normX = (mousePixelX / rect.width) * width;
     if (normX >= padL && normX <= padL + plotW) {
       const frac = (normX - padL) / plotW;
-      const dataX = xMin + frac * (xMax - xMin);
-      setHoverX(Number(dataX.toFixed(2)));
+      const dataX = Number((xMin + frac * (xMax - xMin)).toFixed(2));
+      setHoverX(dataX);
+      if (e.buttons === 1) {
+        if (spec.sliders.some((s) => s.key === 'x')) {
+          setValues((prev) => ({ ...prev, x: dataX }));
+        } else if (spec.sliders.some((s) => s.key === 't')) {
+          setValues((prev) => ({ ...prev, t: dataX }));
+        }
+      }
     } else {
       setHoverX(null);
     }
@@ -187,17 +201,44 @@ export const InteractivePlaygroundCanvas: React.FC<
             <MathText text={spec.title || 'INTERACTIVE CONCEPT PLAYGROUND'} />
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setValues(buildDefaultMap());
-            setHoverX(null);
-          }}
-          className="px-2.5 py-1 bg-[#3F3F46] hover:bg-[#52525B] border border-white/25 shadow-[2px_2px_0px_#000000] text-white font-mono-code text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-        >
-          <RotateCcw className="w-3 h-3" />
-          Reset Sliders
-        </button>
+        <div className="flex items-center gap-2">
+          {/* View mode toggle between Curve and Bar Comparison */}
+          <div className="inline-flex items-center border border-white/20 bg-[#27272A] p-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveVisualMode('function_curve')}
+              className={`px-2 py-0.5 font-mono-code text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${activeVisualMode === 'function_curve'
+                  ? 'bg-[#BE185D] text-white shadow-[1px_1px_0px_#000]'
+                  : 'text-[#A1A1AA] hover:text-white'
+                }`}
+            >
+              <TrendingUp className="w-3 h-3" />
+              <span>Curve</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveVisualMode('bar_comparison')}
+              className={`px-2 py-0.5 font-mono-code text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${activeVisualMode === 'bar_comparison'
+                  ? 'bg-[#BE185D] text-white shadow-[1px_1px_0px_#000]'
+                  : 'text-[#A1A1AA] hover:text-white'
+                }`}
+            >
+              <BarChart3 className="w-3 h-3" />
+              <span>Bars</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setValues(buildDefaultMap());
+              setHoverX(null);
+            }}
+            className="px-2.5 py-1 bg-[#3F3F46] hover:bg-[#52525B] border border-white/25 shadow-[2px_2px_0px_#000000] text-white font-mono-code text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            <RotateCcw className="w-3 h-3" />
+            Reset Sliders
+          </button>
+        </div>
       </div>
 
       <div className="p-4 space-y-4">
@@ -306,187 +347,247 @@ export const InteractivePlaygroundCanvas: React.FC<
 
           {/* Right: High-Resolution Live Visual Canvas */}
           <div className="lg:col-span-7 flex flex-col items-center justify-center space-y-2">
-            <div className="w-full relative">
-              <svg
-                ref={svgRef}
-                viewBox={`0 0 ${width} ${height}`}
-                className="w-full h-auto bg-white border border-[#18181B] cursor-crosshair select-none"
-                role="img"
-                aria-label="Interactive simulation curve"
-                onPointerMove={handleSvgPointer}
-                onPointerDown={handleSvgPointer}
-                onPointerLeave={() => setHoverX(null)}
-                style={{ touchAction: 'pan-y' }}
-              >
-                {/* Background Grid */}
-                {[0.25, 0.5, 0.75].map((f) => (
-                  <React.Fragment key={f}>
+            {activeVisualMode === 'function_curve' ? (
+              <div className="w-full relative">
+                <svg
+                  ref={svgRef}
+                  viewBox={`0 0 ${width} ${height}`}
+                  className="w-full h-auto bg-white border border-[#18181B] cursor-crosshair select-none"
+                  role="img"
+                  aria-label="Interactive simulation curve"
+                  onPointerMove={handleSvgPointer}
+                  onPointerDown={handleSvgPointer}
+                  onPointerLeave={() => setHoverX(null)}
+                  style={{ touchAction: 'pan-y' }}
+                >
+                  {/* Background Grid */}
+                  {[0.25, 0.5, 0.75].map((f) => (
+                    <React.Fragment key={f}>
+                      <line
+                        x1={padL}
+                        y1={padT + plotH * f}
+                        x2={padL + plotW}
+                        y2={padT + plotH * f}
+                        stroke="#E4E4E7"
+                        strokeDasharray="3 3"
+                      />
+                      <line
+                        x1={padL + plotW * f}
+                        y1={padT}
+                        x2={padL + plotW * f}
+                        y2={padT + plotH}
+                        stroke="#E4E4E7"
+                        strokeDasharray="3 3"
+                      />
+                    </React.Fragment>
+                  ))}
+
+                  {/* Zero Reference Line (y = 0) */}
+                  {zeroY !== null && (
                     <line
                       x1={padL}
-                      y1={padT + plotH * f}
+                      y1={zeroY}
                       x2={padL + plotW}
-                      y2={padT + plotH * f}
-                      stroke="#E4E4E7"
-                      strokeDasharray="3 3"
+                      y2={zeroY}
+                      stroke="#18181B"
+                      strokeWidth={1.5}
                     />
-                    <line
-                      x1={padL + plotW * f}
-                      y1={padT}
-                      x2={padL + plotW * f}
-                      y2={padT + plotH}
-                      stroke="#E4E4E7"
-                      strokeDasharray="3 3"
-                    />
-                  </React.Fragment>
-                ))}
+                  )}
 
-                {/* Zero Reference Line (y = 0) */}
-                {zeroY !== null && (
+                  {/* Y-Axis */}
                   <line
-                    x1={padL}
-                    y1={zeroY}
-                    x2={padL + plotW}
-                    y2={zeroY}
+                    x1={zeroX}
+                    y1={padT}
+                    x2={zeroX}
+                    y2={padT + plotH}
                     stroke="#18181B"
                     strokeWidth={1.5}
                   />
-                )}
 
-                {/* Y-Axis */}
-                <line
-                  x1={zeroX}
-                  y1={padT}
-                  x2={zeroX}
-                  y2={padT + plotH}
-                  stroke="#18181B"
-                  strokeWidth={1.5}
-                />
-
-                {/* Live Curve Segments */}
-                {polylineSegments.map((pts, idx) => (
-                  <polyline
-                    key={idx}
-                    fill="none"
-                    stroke="#BE185D"
-                    strokeWidth={2.5}
-                    points={pts}
-                  />
-                ))}
-
-                {/* Critical Point / Solution Marker */}
-                {Number.isFinite(activeX) && Number.isFinite(activeY) && (
-                  <g>
-                    <line
-                      x1={toSvgX(activeX)}
-                      y1={zeroY !== null ? zeroY : padT + plotH}
-                      x2={toSvgX(activeX)}
-                      y2={toSvgY(activeY)}
-                      stroke="#B45309"
-                      strokeDasharray="3 2"
-                      strokeWidth={1.2}
+                  {/* Live Curve Segments */}
+                  {polylineSegments.map((pts, idx) => (
+                    <polyline
+                      key={idx}
+                      fill="none"
+                      stroke="#BE185D"
+                      strokeWidth={2.5}
+                      points={pts}
                     />
-                    <circle
-                      cx={toSvgX(activeX)}
-                      cy={toSvgY(activeY)}
-                      r={5}
-                      fill="#B45309"
-                      stroke="#FFFFFF"
-                      strokeWidth={1.5}
-                    />
-                    <text
-                      x={Math.min(toSvgX(activeX) + 8, width - 120)}
-                      y={Math.max(toSvgY(activeY) - 8, padT + 12)}
-                      fill="#18181B"
-                      fontSize="10"
-                      fontFamily="JetBrains Mono, monospace"
-                      fontWeight="700"
-                    >
-                      Output = {formattedResult}
-                    </text>
-                  </g>
-                )}
+                  ))}
 
-                {/* Interactive Hover Crosshair */}
+                  {/* Critical Point / Solution Marker */}
+                  {Number.isFinite(activeX) && Number.isFinite(activeY) && (
+                    <g>
+                      <line
+                        x1={toSvgX(activeX)}
+                        y1={zeroY !== null ? zeroY : padT + plotH}
+                        x2={toSvgX(activeX)}
+                        y2={toSvgY(activeY)}
+                        stroke="#B45309"
+                        strokeDasharray="3 2"
+                        strokeWidth={1.2}
+                      />
+                      <circle
+                        cx={toSvgX(activeX)}
+                        cy={toSvgY(activeY)}
+                        r={5}
+                        fill="#B45309"
+                        stroke="#FFFFFF"
+                        strokeWidth={1.5}
+                      />
+                      <text
+                        x={Math.min(toSvgX(activeX) + 8, width - 120)}
+                        y={Math.max(toSvgY(activeY) - 8, padT + 12)}
+                        fill="#18181B"
+                        fontSize="10"
+                        fontFamily="JetBrains Mono, monospace"
+                        fontWeight="700"
+                      >
+                        Output = {formattedResult}
+                      </text>
+                    </g>
+                  )}
+
+                  {/* Interactive Hover Crosshair */}
+                  {hoverX !== null && hoverY !== null && Number.isFinite(hoverY) && (
+                    <g>
+                      <line
+                        x1={toSvgX(hoverX)}
+                        y1={padT}
+                        x2={toSvgX(hoverX)}
+                        y2={padT + plotH}
+                        stroke="#0D9488"
+                        strokeDasharray="2 2"
+                        strokeWidth={1}
+                      />
+                      <circle
+                        cx={toSvgX(hoverX)}
+                        cy={toSvgY(hoverY)}
+                        r={4}
+                        fill="#0D9488"
+                        stroke="#FFFFFF"
+                        strokeWidth={1.5}
+                      />
+                    </g>
+                  )}
+
+                  {/* Axis Value Labels */}
+                  <text
+                    x={padL - 6}
+                    y={padT + 8}
+                    textAnchor="end"
+                    fill="#52525B"
+                    fontSize="9"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {fmtAxis(rawYMax)}
+                  </text>
+                  <text
+                    x={padL - 6}
+                    y={padT + plotH}
+                    textAnchor="end"
+                    fill="#52525B"
+                    fontSize="9"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {fmtAxis(rawYMin)}
+                  </text>
+                  <text
+                    x={padL}
+                    y={height - 10}
+                    fill="#52525B"
+                    fontSize="9"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {fmtAxis(xMin)}
+                  </text>
+                  <text
+                    x={padL + plotW}
+                    y={height - 10}
+                    textAnchor="end"
+                    fill="#52525B"
+                    fontSize="9"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    x = {fmtAxis(xMax)}
+                  </text>
+                </svg>
+
+                {/* Hover Live Coordinates Badge */}
                 {hoverX !== null && hoverY !== null && Number.isFinite(hoverY) && (
-                  <g>
-                    <line
-                      x1={toSvgX(hoverX)}
-                      y1={padT}
-                      x2={toSvgX(hoverX)}
-                      y2={padT + plotH}
-                      stroke="#0D9488"
-                      strokeDasharray="2 2"
-                      strokeWidth={1}
-                    />
-                    <circle
-                      cx={toSvgX(hoverX)}
-                      cy={toSvgY(hoverY)}
-                      r={4}
-                      fill="#0D9488"
-                      stroke="#FFFFFF"
-                      strokeWidth={1.5}
-                    />
-                  </g>
+                  <div className="absolute top-2 right-2 bg-[#18181B] text-white px-2 py-0.5 font-mono-code text-[10px] font-bold border border-white/20 tabular-nums pointer-events-none">
+                    x: {hoverX.toFixed(2)} | y: {hoverY.toFixed(2)}
+                  </div>
                 )}
-
-                {/* Axis Value Labels */}
-                <text
-                  x={padL - 6}
-                  y={padT + 8}
-                  textAnchor="end"
-                  fill="#52525B"
-                  fontSize="9"
-                  fontFamily="JetBrains Mono, monospace"
-                >
-                  {fmtAxis(rawYMax)}
-                </text>
-                <text
-                  x={padL - 6}
-                  y={padT + plotH}
-                  textAnchor="end"
-                  fill="#52525B"
-                  fontSize="9"
-                  fontFamily="JetBrains Mono, monospace"
-                >
-                  {fmtAxis(rawYMin)}
-                </text>
-                <text
-                  x={padL}
-                  y={height - 10}
-                  fill="#52525B"
-                  fontSize="9"
-                  fontFamily="JetBrains Mono, monospace"
-                >
-                  {fmtAxis(xMin)}
-                </text>
-                <text
-                  x={padL + plotW}
-                  y={height - 10}
-                  textAnchor="end"
-                  fill="#52525B"
-                  fontSize="9"
-                  fontFamily="JetBrains Mono, monospace"
-                >
-                  x = {fmtAxis(xMax)}
-                </text>
-              </svg>
-
-              {/* Hover Live Coordinates Badge */}
-              {hoverX !== null && hoverY !== null && Number.isFinite(hoverY) && (
-                <div className="absolute top-2 right-2 bg-[#18181B] text-white px-2 py-0.5 font-mono-code text-[10px] font-bold border border-white/20 tabular-nums pointer-events-none">
-                  x: {hoverX.toFixed(2)} | y: {hoverY.toFixed(2)}
+              </div>
+            ) : (
+              /* Bar Comparison Mode View */
+              <div className="w-full h-full min-h-[210px] p-3.5 bg-white border border-[#18181B] flex flex-col justify-between space-y-3">
+                <div className="flex items-center justify-between border-b border-[#E4E4E7] pb-1.5 font-mono-code text-[11px] text-[#52525B]">
+                  <span className="font-bold text-[#18181B] flex items-center gap-1.5">
+                    <BarChart3 className="w-3.5 h-3.5 text-[#BE185D]" />
+                    Comparative Parameter Impact
+                  </span>
+                  <span className="text-[10px] text-[#71717A]">Values vs Max</span>
                 </div>
-              )}
-            </div>
+
+                <div className="space-y-2.5 py-1">
+                  {spec.sliders.map((s) => {
+                    const val = values[s.key] ?? s.defaultValue;
+                    const range = Math.max(s.max - s.min, 1);
+                    const pct = Math.max(0, Math.min(100, Math.round(((val - s.min) / range) * 100)));
+                    return (
+                      <div key={s.key} className="space-y-1">
+                        <div className="flex items-center justify-between font-mono-code text-xs">
+                          <span className="text-[#3F3F46]">{s.label} ({s.key})</span>
+                          <span className="font-bold text-[#18181B] tabular-nums">
+                            {val} {s.unit || ''}
+                          </span>
+                        </div>
+                        <div className="w-full h-3 bg-[#F4F4F6] border border-[#D4D4D8] overflow-hidden">
+                          <div
+                            className="h-full bg-[#0D9488] transition-all duration-150"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Output Result Bar */}
+                  <div className="pt-2 border-t border-[#E4E4E7] space-y-1">
+                    <div className="flex items-center justify-between font-mono-code text-xs">
+                      <span className="font-bold text-[#BE185D]">{spec.outputLabel} (Output)</span>
+                      <span className="font-bold text-[#BE185D] tabular-nums">
+                        {formattedResult} {spec.outputUnit || ''}
+                      </span>
+                    </div>
+                    <div className="w-full h-4 bg-[#FDF2F8] border border-[#BE185D] overflow-hidden">
+                      <div
+                        className="h-full bg-[#BE185D] transition-all duration-150"
+                        style={{
+                          width: `${Math.max(5, Math.min(100, Math.round((Math.abs(formattedResult) / Math.max(Math.abs(formattedResult), 100)) * 100)))}%`
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-[10px] font-mono-code text-[#71717A] text-right">
+                  Formula: {spec.outputFormula}
+                </div>
+              </div>
+            )}
 
             {/* Bottom Curve Indicator & Tip */}
-            <div className="w-full flex items-center justify-between font-mono-code text-[11px] px-1 text-[#52525B]">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-0.5 bg-[#BE185D] inline-block" />
-                <span>f(x) Curve</span>
+            <div className="w-full flex flex-wrap items-center justify-between gap-1 font-mono-code text-[11px] px-1 text-[#52525B]">
+              <span className="inline-flex items-center gap-1.5 truncate max-w-[280px]">
+                <span className="w-3 h-0.5 bg-[#BE185D] inline-block shrink-0" />
+                <span className="truncate">f(x) = {formatMathForSvg(graphExpr)}</span>
               </span>
               <span className="inline-flex items-center gap-1 text-[10px] text-[#71717A]">
-                <Crosshair className="w-3 h-3 text-[#0D9488]" /> Hover graph to inspect coordinates
+                <Crosshair className="w-3 h-3 text-[#0D9488]" />
+                {hasDirectDragKey ? 'Hover coordinates • Drag graph to change x' : 'Hover graph to inspect coordinates'}
               </span>
             </div>
           </div>

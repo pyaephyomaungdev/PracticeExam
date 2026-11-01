@@ -144,6 +144,44 @@ describe('buildStudyChatSystemPrompt', () => {
     }
   });
 
+  it('includes student familiarity level and hobby analogy rule when provided', () => {
+    const prompt = buildStudyChatSystemPrompt({
+      bankTitle: 'Physics 101',
+      displayLanguage: 'en',
+      studentFamiliarity: 'beginner',
+      studentHobby: 'Football'
+    });
+    expect(prompt).toContain('<student_profile>');
+    expect(prompt).toContain('Beginner / Zero-knowledge');
+    expect(prompt).toContain('Football');
+    expect(prompt).toContain('CRITICAL HOBBY ANALOGY INSTRUCTION');
+    expect(prompt).toContain('Personalized Learner Persona & Hobby Analogy');
+  });
+
+  it('sanitizes valid and invalid learner profile fields', () => {
+    const valid = sanitizeStudyChatRequest({
+      messages: [{ role: 'user', content: 'help' }],
+      context: {
+        bankTitle: 'Math',
+        studentFamiliarity: 'advanced',
+        studentHobby: '  Photography and Chess  '
+      }
+    });
+    expect(valid.context.studentFamiliarity).toBe('advanced');
+    expect(valid.context.studentHobby).toBe('Photography and Chess');
+
+    const invalid = sanitizeStudyChatRequest({
+      messages: [{ role: 'user', content: 'help' }],
+      context: {
+        bankTitle: 'Math',
+        studentFamiliarity: 'expert_ninja' as any,
+        studentHobby: 12345 as any
+      }
+    });
+    expect(invalid.context.studentFamiliarity).toBeUndefined();
+    expect(invalid.context.studentHobby).toBeUndefined();
+  });
+
   it('instructs the model not to claim it graded the answer', () => {
     const prompt = buildStudyChatSystemPrompt({ bankTitle: 'B', displayLanguage: 'en' });
     expect(prompt).toContain('Never claim to have graded');
