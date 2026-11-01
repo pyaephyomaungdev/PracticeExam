@@ -262,6 +262,10 @@ async function writeThreadFields(
 ): Promise<ChatThread | null> {
   try {
     const current = await getThread(threadId);
+    // No record and no creation fields: nothing to merge into. A rename or cost for a thread
+    // that never existed must not conjure an orphan row the rail cannot list.
+    if (!current && !fields.create) return null;
+
     const create = fields.create;
     const base: ChatThread = current ?? {
       id: threadId,
