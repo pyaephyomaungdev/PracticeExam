@@ -115,6 +115,33 @@ export async function verifyRoomPassword(
   return timingSafeEqual(attempt.hash, stored.hash);
 }
 
+/**
+ * Generates the per-room host secret issued once at room creation.
+ *
+ * Two UUIDv4s concatenated give ~244 bits of CSPRNG entropy (well above the 128-bit floor), so the
+ * secret cannot be guessed even though every member can read the host's display name. The room
+ * record only ever stores `hashRoomPassword(secret)`; the plaintext is returned to the host exactly
+ * once and never persisted server-side.
+ */
+export function generateHostSecret(): string {
+  return crypto.randomUUID() + crypto.randomUUID();
+}
+
+/**
+ * Verifies a supplied host secret against the stored digest.
+ *
+ * Mirrors `verifyRoomPassword` (same PBKDF2 parameters, constant-time compare). A `null` stored
+ * digest means the room predates host secrets and has nothing to verify against, so it fails closed.
+ */
+export async function verifyHostSecret(
+  secret: string,
+  stored: { hash: string; salt: string } | null
+): Promise<boolean> {
+  if (!stored) return false;
+  const attempt = await hashRoomPassword(secret, stored.salt);
+  return timingSafeEqual(attempt.hash, stored.hash);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Room state                                                                 */
 /* -------------------------------------------------------------------------- */
@@ -140,6 +167,11 @@ export interface StudyRoomRecord {
   hostName: string;
   /** Null when the host chose not to protect the room. */
   password: { hash: string; salt: string } | null;
+  /**
+   * Salted digest of the per-room host secret required to reuse or close the room. Null only for
+   * rooms created before host secrets existed; never exposed through `toRoomSummary`.
+   */
+  hostSecretHash: { hash: string; salt: string } | null;
   members: RoomMember[];
   bank: RoomBankSnapshot | null;
 }

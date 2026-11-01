@@ -15,6 +15,7 @@ import {
 import { generateChatTitle, runStudyChat, sanitizeStudyChatRequest, streamStudyChat } from './tools/studyChat';
 import { runStudyForge, sanitizeForgeRequest } from './tools/studyForge';
 import {
+  generateHostSecret,
   generateRoomCode,
   getSharedRoomStore,
   hashRoomPassword,
@@ -22,6 +23,7 @@ import {
   normalizeRoomCode,
   ROOM_LIMITS,
   toRoomSummary,
+  verifyHostSecret,
   verifyRoomPassword,
   type StudyRoomRecord
 } from './tools/studyRoom';
@@ -34,6 +36,7 @@ import {
   MAX_CHAT_BODY_BYTES,
   MAX_SMALL_BODY_BYTES,
   modelNotAllowedMessage,
+  parseAllowedModels,
   readJsonBody,
   sanitizeGenerateRequest,
   sanitizeModelId,
@@ -52,33 +55,13 @@ export interface Env {
   RATE_LIMITER?: RateLimiterBinding;
 }
 
-/**
- * Single source of truth for the shared-key model allowlist.
- *
- * This is the union of the lists that previously lived (and drifted) separately in
- * `wrangler.toml` [vars].ALLOWED_MODELS, the dev fallback in vite.config.ts, and this file.
- * `wrangler.toml` may override it per deployment via ALLOWED_MODELS.
- */
 export const DEFAULT_ALLOWED_MODELS = [
   'google/gemini-2.5-flash',
   'google/gemini-2.5-flash-lite',
   'deepseek/deepseek-chat',
   'meta-llama/llama-3.3-70b-instruct',
-  'openai/gpt-4o-mini',
-  'google/gemini-2.0-flash-001',
-  'google/gemini-2.0-flash-lite-preview-02-05:free'
+  'openai/gpt-4o-mini'
 ];
-
-/**
- * Resolves the effective shared-key allowlist from the ALLOWED_MODELS env var.
- * A missing or blank value falls back to DEFAULT_ALLOWED_MODELS; otherwise the
- * comma-separated ids are trimmed and empties dropped.
- */
-export function resolveAllowedModels(configured?: string): Set<string> {
-  const raw = configured?.trim();
-  if (!raw) return new Set(DEFAULT_ALLOWED_MODELS);
-  return new Set(raw.split(',').map((s) => s.trim()).filter(Boolean));
-}
 
 const DEFAULT_MODEL = 'google/gemini-2.5-flash';
 const HOUR_MS = 3600_000;
@@ -267,7 +250,7 @@ app.post('/api/research-past-exams', async (c) => {
         'Web research in multi-agent mode requires your own OpenRouter API key (add it in Settings). Switch to Single Model mode to use the shared key.'
       );
     }
-    const allowedList = resolveAllowedModels(c.env?.ALLOWED_MODELS);
+    const allowedList = parseAllowedModels(c.env?.ALLOWED_MODELS, DEFAULT_ALLOWED_MODELS);
     let chosenModel = sanitizeModelId(body.model) || DEFAULT_MODEL;
     if (!userKey && !isModelAllowed(chosenModel, allowedList)) {
       chosenModel = DEFAULT_MODEL;
@@ -295,7 +278,7 @@ app.post('/api/generate-questions', async (c) => {
 
     const chosenModel = normalizeOpenRouterModelId(body.model || DEFAULT_MODEL);
     if (!userKey) {
-      const allowedList = resolveAllowedModels(c.env?.ALLOWED_MODELS);
+      const allowedList = parseAllowedModels(c.env?.ALLOWED_MODELS, DEFAULT_ALLOWED_MODELS);
       if (!isModelAllowed(chosenModel, allowedList)) {
         return c.json({ error: modelNotAllowedMessage(allowedList) }, 400);
       }
@@ -440,6 +423,7 @@ app.post('/api/rooms', async (c) => {
       hostName?: unknown;
       password?: unknown;
       preferredCode?: unknown;
+      hostSecret?: unknown;
       bank?: unknown;
     }>(c, MAX_GENERATE_BODY_BYTES);
 
@@ -475,7 +459,36 @@ app.post('/api/rooms', async (c) => {
 
     if (requestedCode && isValidRoomCode(requestedCode)) {
       const existing = await roomStore.get(requestedCode);
-      if (!existing || existing.hostName.toLowerCase() === hostName.toLowerCase()) {
+      if (!existing) {
+        // The code is free: claim it with a brand-new room.
+        code = requestedCode;
+        existingForReuse = null;
+      } else {
+        // A live room sits on this code, so the caller must prove hostship with the per-room host
+        // secret — a matching display name is public information and proves nothing.
+        const suppliedSecret = typeof body.hostSecret === 'string' ? body.hostSecret : '';
+        let authorized = suppliedSecret
+          ? await verifyHostSecret(suppliedSecret, existing.hostSecretHash)
+          : false;
+        if (
+          !authorized &&
+          !existing.hostSecretHash &&
+          !existing.password &&
+          existing.hostName.toLowerCase() === hostName.toLowerCase()
+        ) {
+          // Legacy room created before host secrets existed. Name-match is the only proof left;
+          // the first authorized reuse rotates the room onto a proper secret below.
+          console.warn(
+            `Room ${requestedCode} has no host secret hash; falling back to name-match for reuse.`
+          );
+          authorized = true;
+        }
+        if (!authorized) {
+          throw new HttpError(
+            403,
+            'This room code is already hosted. Ask the host for their host key, or pick another code.'
+          );
+        }
         code = requestedCode;
         existingForReuse = existing;
       }
@@ -495,12 +508,17 @@ app.post('/api/rooms', async (c) => {
       ? await hashRoomPassword(rawPassword)
       : existingForReuse?.password ?? null;
 
+    // Every create/reuse issues a fresh secret (rotation on reuse), stored only as a digest.
+    const hostSecret = generateHostSecret();
+    const hostSecretHash = await hashRoomPassword(hostSecret);
+
     const room: StudyRoomRecord = {
       code,
       createdAt: existingForReuse?.createdAt ?? now,
       expiresAt: now + ROOM_LIMITS.ttlMs,
       hostName,
       password,
+      hostSecretHash,
       members:
         existingForReuse && existingForReuse.members.length > 0
           ? existingForReuse.members
@@ -513,7 +531,8 @@ app.post('/api/rooms', async (c) => {
       }
     };
     await roomStore.put(room);
-    return c.json({ room: toRoomSummary(room) });
+    // `hostSecret` is handed to the host exactly once, here; `toRoomSummary` never includes it.
+    return c.json({ room: toRoomSummary(room), hostSecret });
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Could not open the study room', 500);
     return c.json({ error }, status);
@@ -588,11 +607,17 @@ app.delete('/api/rooms/:code', async (c) => {
     const room = await roomStore.get(code);
     if (!room) throw new HttpError(404, 'That room has already closed.');
 
-    // The host proves ownership with the same password they set (or a member id when open).
-    const suppliedName = String(c.req.header('X-Room-Host') || '').trim();
-    if (suppliedName.toLowerCase() !== room.hostName.toLowerCase()) {
-      throw new HttpError(403, 'Only the host can close this room.');
+    // The host proves ownership with the per-room host secret issued at creation — not with their
+    // display name, which every member can read from the public room summary.
+    const suppliedSecret = c.req.header('X-Room-Host') || '';
+    let ok = await verifyHostSecret(suppliedSecret, room.hostSecretHash);
+    if (!ok && !room.hostSecretHash && !room.password) {
+      // Legacy room created before host secrets existed, and open (no password): the old
+      // name-match is the only proof available until the room is re-created or expires.
+      console.warn(`Room ${code} has no host secret hash; falling back to name-match for close.`);
+      ok = suppliedSecret.trim().toLowerCase() === room.hostName.toLowerCase();
     }
+    if (!ok) throw new HttpError(403, 'Only the host can close this room.');
 
     await roomStore.delete(code);
     return c.json({ closed: true });

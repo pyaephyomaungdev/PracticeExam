@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  generateHostSecret,
   generateRoomCode,
   getSharedRoomStore,
   hashRoomPassword,
@@ -8,6 +9,7 @@ import {
   MemoryRoomStore,
   normalizeRoomCode,
   toRoomSummary,
+  verifyHostSecret,
   verifyRoomPassword,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
@@ -87,6 +89,35 @@ describe('password hashing', () => {
   });
 });
 
+describe('host secrets', () => {
+  it('generates a different value on every call', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 100; i++) {
+      const secret = generateHostSecret();
+      expect(secret.length).toBeGreaterThanOrEqual(32);
+      seen.add(secret);
+    }
+    expect(seen.size).toBe(100);
+  });
+
+  it('round-trips: hashRoomPassword digest verifies with verifyHostSecret', async () => {
+    const secret = generateHostSecret();
+    const stored = await hashRoomPassword(secret);
+    expect(await verifyHostSecret(secret, stored)).toBe(true);
+  });
+
+  it('rejects wrong secrets and empty input', async () => {
+    const stored = await hashRoomPassword(generateHostSecret());
+    expect(await verifyHostSecret('not the secret', stored)).toBe(false);
+    expect(await verifyHostSecret('', stored)).toBe(false);
+  });
+
+  it('fails closed when the room has no stored digest (legacy record)', async () => {
+    const secret = generateHostSecret();
+    expect(await verifyHostSecret(secret, null)).toBe(false);
+  });
+});
+
 describe('timingSafeEqual', () => {
   it('compares equal and unequal strings correctly', () => {
     expect(timingSafeEqual('abc', 'abc')).toBe(true);
@@ -102,6 +133,7 @@ const makeRoom = (overrides: Partial<StudyRoomRecord> = {}): StudyRoomRecord => 
   expiresAt: Date.now() + 60_000,
   hostName: 'Aung',
   password: null,
+  hostSecretHash: null,
   members: [{ id: 'm1', name: 'Aung', joinedAt: Date.now() }],
   bank: null,
   ...overrides
@@ -114,9 +146,10 @@ describe('room records', () => {
     expect(isRoomExpired(makeRoom({ expiresAt: now + 1000 }), now)).toBe(false);
   });
 
-  it('summarises without exposing the password digest and includes live members', () => {
+  it('summarises without exposing the password digest, host secret, or host secret digest', () => {
     const room = makeRoom({
       password: { hash: 'secretdigest', salt: 'somesalt' },
+      hostSecretHash: { hash: 'hostsecretdigest', salt: 'hostsomesalt' },
       members: [
         { id: 'm1', name: 'Aung', joinedAt: 1000 },
         { id: 'm2', name: 'Su', joinedAt: 2000 }
@@ -131,8 +164,13 @@ describe('room records', () => {
       { id: 'm1', name: 'Aung', joinedAt: 1000 },
       { id: 'm2', name: 'Su', joinedAt: 2000 }
     ]);
-    expect(JSON.stringify(summary)).not.toContain('secretdigest');
-    expect(JSON.stringify(summary)).not.toContain('somesalt');
+    const summaryJson = JSON.stringify(summary);
+    expect(summaryJson).not.toContain('secretdigest');
+    expect(summaryJson).not.toContain('somesalt');
+    expect(summaryJson).not.toContain('hostsecretdigest');
+    expect(summaryJson).not.toContain('hostsomesalt');
+    expect(Object.keys(summary)).not.toContain('hostSecret');
+    expect(Object.keys(summary)).not.toContain('hostSecretHash');
   });
 });
 
