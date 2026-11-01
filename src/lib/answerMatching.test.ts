@@ -101,6 +101,19 @@ describe('answerMatching engine', () => {
       expect(clampTolerance(0.001)).toBe(0.001);
     });
 
+    it('parses %-suffixed strings at their true value (0.5% -> 0.005)', () => {
+      expect(clampTolerance('0.5%')).toBe(0.005);
+      expect(clampTolerance('5%')).toBe(0.05);
+      expect(clampTolerance('0.1%')).toBe(0.001);
+    });
+
+    it('keeps non-% tolerances and floor/clamp boundaries unchanged', () => {
+      expect(clampTolerance('5')).toBe(0.05);
+      expect(clampTolerance(5)).toBe(0.05);
+      expect(clampTolerance('0.0001%')).toBe(0.0001); // floor applies after % scaling
+      expect(clampTolerance('80%')).toBe(0.5); // clamp applies after % scaling
+    });
+
     it('clamps values to safe bounds [0.0001, 0.5]', () => {
       expect(clampTolerance(0.000001)).toBe(0.0001);
       expect(clampTolerance(80)).toBe(0.5); // 80 -> 0.8 clamped to 0.5
@@ -164,6 +177,11 @@ describe('answerMatching engine', () => {
     it('matches unprefixed target against prefixed options', () => {
       const prefixed = ['A) Helium', 'B) Hydrogen', 'C) Oxygen'];
       expect(resolveCorrectAnswerToOption('Hydrogen', prefixed)).toBe('B) Hydrogen');
+    });
+
+    it('returns the raw empty string for empty answer keys instead of defaulting to option A', () => {
+      expect(resolveCorrectAnswerToOption('', sampleOptions)).toBe('');
+      expect(resolveCorrectAnswerToOption('   ', sampleOptions)).toBe('');
     });
   });
 
