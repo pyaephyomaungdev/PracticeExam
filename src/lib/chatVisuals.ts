@@ -162,13 +162,19 @@ function parseFlashcards(raw: unknown): FlashcardItem[] | null {
  * Only multiple-choice questions are accepted: free-text checking would need another model call and
  * can mark a correct answer wrong. A checkpoint with no usable questions is dropped so the tutor's
  * "do you understand?" never renders an empty widget.
+ *
+ * The question count is *not* clamped to a fixed size. The tutor decides how many to ask, and the
+ * student may explicitly ask for a set ("give me 4"). Silently truncating to three produced a
+ * widget labelled "4" that showed "0 / 3" — the model said four, the parser kept three.
  */
+const MAX_CHECKPOINT_QUESTIONS = 20;
+
 function parseCheckpoint(raw: unknown): { title: string; questions: CheckpointQuestion[] } | null {
   const o = raw as Record<string, unknown>;
   const list = Array.isArray(o?.questions) ? o.questions : [];
   const questions: CheckpointQuestion[] = [];
 
-  for (const entry of list.slice(0, 3)) {
+  for (const entry of list.slice(0, MAX_CHECKPOINT_QUESTIONS)) {
     const q = entry as Record<string, unknown>;
     const prompt = text(q?.prompt, 400);
     const options = Array.isArray(q?.options)

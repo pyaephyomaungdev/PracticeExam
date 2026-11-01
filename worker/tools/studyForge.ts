@@ -66,11 +66,38 @@ export const FORGE_LIMITS = {
   maxTitleChars: 200
 } as const;
 
-const LANGUAGE_NAMES: Record<string, string> = {
+/**
+ * Names used inside prompts, keyed by language code.
+ *
+ * Shared by Study Chat and Study Forge so the two never drift: previously Study Forge only knew
+ * `en/my/both` and silently rewrote any other language to English, so a student reading the app in
+ * Japanese got English study guides with no warning.
+ */
+export const LANGUAGE_NAMES: Record<string, string> = {
   en: 'English',
   my: 'Burmese (Myanmar Unicode)',
-  both: 'English followed by Burmese (Myanmar Unicode)'
+  both: 'English followed by Burmese (Myanmar Unicode)',
+  zh: 'Simplified Chinese',
+  ja: 'Japanese',
+  ko: 'Korean',
+  th: 'Thai',
+  vi: 'Vietnamese',
+  id: 'Indonesian',
+  hi: 'Hindi',
+  bn: 'Bengali',
+  es: 'Spanish',
+  fr: 'French',
+  de: 'German',
+  pt: 'Portuguese',
+  ru: 'Russian',
+  ar: 'Arabic',
+  tr: 'Turkish'
 };
+
+/** True when the code is one we can instruct a model to write in. */
+export function isSupportedLanguageCode(code: unknown): boolean {
+  return typeof code === 'string' && Object.prototype.hasOwnProperty.call(LANGUAGE_NAMES, code);
+}
 
 function s(value: unknown, max: number): string {
   return typeof value === 'string' ? value.slice(0, max).trim() : '';
@@ -124,9 +151,9 @@ export function sanitizeForgeRequest(raw: unknown): ForgeRequest {
     kind,
     bankTitle: s(b.bankTitle, FORGE_LIMITS.maxTitleChars) || 'Question bank',
     subject: s(b.subject, 120) || undefined,
-    outputLanguage: ['en', 'my', 'both'].includes(String(b.outputLanguage))
-      ? String(b.outputLanguage)
-      : 'en',
+    // Accept every language the app offers, not just en/my/both. Anything else falls back to
+    // English rather than being silently mislabelled as Burmese.
+    outputLanguage: isSupportedLanguageCode(b.outputLanguage) ? String(b.outputLanguage) : 'en',
     questions,
     model: s(b.model, 120) || undefined,
     focus: s(b.focus, FORGE_LIMITS.maxFocusChars) || undefined

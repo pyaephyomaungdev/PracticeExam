@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStudyChatSystemPrompt,
+  detectMessageLanguage,
   normalizeChatTitle,
+  resolveReplyLanguage,
   sanitizeStudyChatRequest,
   LIMITS
 } from './studyChat';
@@ -116,6 +118,32 @@ describe('buildStudyChatSystemPrompt', () => {
     expect(prompt.toLowerCase()).toContain('english first');
   });
 
+  it('honours any supported UI language, not just Burmese', () => {
+    // These used to collapse to English, so a student reading the app in Japanese was answered in
+    // English with no explanation.
+    const cases: Array<[string, string]> = [
+      ['ja', 'Japanese'],
+      ['zh', 'Simplified Chinese'],
+      ['ko', 'Korean'],
+      ['th', 'Thai'],
+      ['es', 'Spanish'],
+      ['fr', 'French'],
+      ['ar', 'Arabic'],
+      ['ru', 'Russian'],
+      ['hi', 'Hindi'],
+      ['vi', 'Vietnamese'],
+      ['tr', 'Turkish'],
+      ['de', 'German'],
+      ['pt', 'Portuguese'],
+      ['id', 'Indonesian'],
+      ['bn', 'Bengali']
+    ];
+    for (const [code, name] of cases) {
+      const prompt = buildStudyChatSystemPrompt({ bankTitle: 'B', displayLanguage: code });
+      expect(prompt, code).toContain(name);
+    }
+  });
+
   it('instructs the model not to claim it graded the answer', () => {
     const prompt = buildStudyChatSystemPrompt({ bankTitle: 'B', displayLanguage: 'en' });
     expect(prompt).toContain('Never claim to have graded');
@@ -129,6 +157,58 @@ describe('buildStudyChatSystemPrompt', () => {
     });
     expect(prompt).toContain('Thermodynamics');
     expect(prompt).toContain('Circuits');
+  });
+});
+
+describe('detectMessageLanguage', () => {
+  it('detects Burmese, including mixed with English terms', () => {
+    expect(detectMessageLanguage('ကျနော့်ကို ရှင်းပြပါ')).toBe('my');
+    expect(detectMessageLanguage('slope ကို ဘယ်လိုရှာလဲ')).toBe('my');
+  });
+
+  it('detects Latin script as English', () => {
+    expect(detectMessageLanguage('explain the vertex form')).toBe('en');
+  });
+
+  it('distinguishes Japanese from Chinese by kana', () => {
+    // Kana is decisive: kanji alone is ambiguous between the two.
+    expect(detectMessageLanguage('二次関数を説明してください')).toBe('ja');
+    expect(detectMessageLanguage('请解释二次函数')).toBe('zh');
+  });
+
+  it('detects Korean, Thai, Arabic, Cyrillic and Devanagari scripts', () => {
+    expect(detectMessageLanguage('이차 함수를 설명해 주세요')).toBe('ko');
+    expect(detectMessageLanguage('อธิบายฟังก์ชันกำลังสอง')).toBe('th');
+    expect(detectMessageLanguage('اشرح الدالة التربيعية')).toBe('ar');
+    expect(detectMessageLanguage('объясните квадратичную функцию')).toBe('ru');
+    expect(detectMessageLanguage('द्विघात फलन समझाइए')).toBe('hi');
+  });
+
+  it('detects Bengali', () => {
+    expect(detectMessageLanguage('দ্বিঘাত ফাংশন ব্যাখ্যা করুন')).toBe('bn');
+  });
+
+  it('returns null for empty or symbol-only input', () => {
+    expect(detectMessageLanguage('')).toBeNull();
+    expect(detectMessageLanguage('   ')).toBeNull();
+    expect(detectMessageLanguage('2 + 2 = 4')).toBeNull();
+  });
+});
+
+describe('resolveReplyLanguage', () => {
+  it('the student language beats the UI language', () => {
+    // Someone reading the app in English but writing in Burmese expects Burmese.
+    expect(resolveReplyLanguage('en', 'ဒါကို ရှင်းပြပါ')).toBe('my');
+    expect(resolveReplyLanguage('my', 'explain this')).toBe('en');
+  });
+
+  it('falls back to the UI language when the message is ambiguous', () => {
+    expect(resolveReplyLanguage('ja', '2 + 2')).toBe('ja');
+    expect(resolveReplyLanguage('both', '2 + 2')).toBe('both');
+  });
+
+  it('defaults to English when the UI language is unset', () => {
+    expect(resolveReplyLanguage('', undefined)).toBe('en');
   });
 });
 

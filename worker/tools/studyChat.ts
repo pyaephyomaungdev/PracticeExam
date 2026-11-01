@@ -11,6 +11,7 @@
 import { salvageJson } from './jsonSalvage';
 import { callOpenRouterJson } from './openrouterJson';
 import { HttpError } from './guards';
+import { LANGUAGE_NAMES } from './studyForge';
 
 export interface StudyChatMessage {
   role: 'user' | 'assistant';
@@ -210,16 +211,43 @@ export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
   };
 }
 
-/** Detects the script a message is written in, so the reply can match the student's language. */
-export function detectMessageLanguage(text: string): 'my' | 'en' | null {
+/**
+ * Detects the script a message is written in, so the reply can match the student's language.
+ *
+ * Script-based rather than word-based: it needs no dictionaries and works for every language the app
+ * supports. Returns a language *code* (not just 'my' | 'en') so the tutor can answer a student who
+ * writes in Japanese even if the app UI is in English.
+ */
+export function detectMessageLanguage(text: string): string | null {
   const source = String(text ?? '');
   if (!source.trim()) return null;
-  const myanmar = (source.match(/[\u1000-\u109F\uAA60-\uAA7F]/g) || []).length;
-  const latin = (source.match(/[A-Za-z]/g) || []).length;
-  // Burmese first when it is present in any meaningful amount: a student often writes
+
+  const count = (re: RegExp) => (source.match(re) || []).length;
+
+  const myanmar = count(/[\u1000-\u109F\uAA60-\uAA7F]/g);
+  const han = count(/[\u4E00-\u9FFF\u3400-\u4DBF]/g);
+  const kana = count(/[\u3040-\u309F\u30A0-\u30FF]/g);
+  const hangul = count(/[\uAC00-\uD7AF\u1100-\u11FF]/g);
+  const thai = count(/[\u0E00-\u0E7F]/g);
+  const devanagari = count(/[\u0900-\u097F]/g);
+  const bengali = count(/[\u0980-\u09FF]/g);
+  const arabic = count(/[\u0600-\u06FF\u0750-\u077F]/g);
+  const cyrillic = count(/[\u0400-\u04FF]/g);
+  const latin = count(/[A-Za-z]/g);
+
+  // Burmese first when present in any meaningful amount: students often write
   // "slope ကို ဘယ်လိုရှာလဲ" — mostly Burmese with English terms mixed in.
   if (myanmar >= 2 && myanmar * 2 >= latin) return 'my';
   if (myanmar > 0) return 'my';
+  // Kana is decisive for Japanese (kanji alone would be ambiguous with Chinese).
+  if (kana >= 1) return 'ja';
+  if (hangul >= 2) return 'ko';
+  if (thai >= 2) return 'th';
+  if (han >= 2 && han > latin) return 'zh';
+  if (bengali >= 2) return 'bn';
+  if (devanagari >= 2) return 'hi';
+  if (arabic >= 2) return 'ar';
+  if (cyrillic >= 2) return 'ru';
   if (latin > 0) return 'en';
   return null;
 }
@@ -228,30 +256,41 @@ export function detectMessageLanguage(text: string): 'my' | 'en' | null {
  * Decides which language the tutor should answer in.
  *
  * The student's own words win over the UI language: someone reading the app in English but asking
- * in Burmese expects a Burmese answer, which is exactly what was missing before.
+ * in Burmese expects a Burmese answer. The UI setting is the fallback, and any supported language
+ * code is honoured rather than collapsing everything non-Burmese to English.
  */
 export function resolveReplyLanguage(
   displayLanguage: string,
   latestUserMessage?: string
-): 'en' | 'my' | 'both' {
+): string {
   const detected = latestUserMessage ? detectMessageLanguage(latestUserMessage) : null;
   if (detected) return detected;
+
   const code = (displayLanguage || 'en').toLowerCase();
-  if (code === 'my') return 'my';
   if (code === 'both') return 'both';
-  return 'en';
+  return code;
 }
+
+/** Human name for a language code, used inside the prompt. */
 
 function languageInstruction(displayLanguage: string, latestUserMessage?: string): string {
   const replyLanguage = resolveReplyLanguage(displayLanguage, latestUserMessage);
 
-  if (replyLanguage === 'my') {
-    return 'Answer in formal, polite Burmese (Myanmar Unicode) — this applies even if the course material is in English, because the student asked in Burmese. Keep all mathematical notation, variable names, formulas and numbers in LaTeX exactly as they appear. Never use crude slang such as "လူပိန်း" or "လူပြိန်း".';
-  }
   if (replyLanguage === 'both') {
     return 'Answer in English first, then give the same explanation in polite formal Burmese (Myanmar Unicode) in a second paragraph. Keep mathematical notation in LaTeX.';
   }
-  return 'Answer in clear academic English, because the student wrote in English. If the student switches to Burmese, switch with them.';
+
+  if (replyLanguage === 'my') {
+    return 'Answer in formal, polite Burmese (Myanmar Unicode) — this applies even if the course material is in English, because the student asked in Burmese. Keep all mathematical notation, variable names, formulas and numbers in LaTeX exactly as they appear. Never use crude slang such as "လူပိန်း" or "လူပြိန်း".';
+  }
+
+  const name = LANGUAGE_NAMES[replyLanguage] ?? replyLanguage;
+
+  if (replyLanguage === 'en') {
+    return 'Answer in clear academic English, because the student wrote in English. If the student switches to another language, switch with them.';
+  }
+
+  return `Answer in ${name} — the student is writing in ${name}, so reply in it even if the course material is in English. Keep all mathematical notation, variable names, formulas and numbers in LaTeX exactly as they appear. Write the same script the student used (do not romanise it).`;
 }
 
 /** The most recent user message, which decides the reply language. */
@@ -336,7 +375,10 @@ ${questionBlock}
 4. **One idea per paragraph.** Short paragraphs. Bold the key term or result. Students skim.
 5. **Show the reasoning, not just the outcome.** State the principle, then the substitution, then the result. Label each step.
 6. **Name the trap.** When a question has a classic mistake (sign error, forgetting the domain restriction, confusing permutation with combination), say so explicitly.
-6. **Check understanding with a checkpoint, not just a question.** After teaching a method or a multi-step derivation, emit a ${'`'}pe:checkpoint${'`'} block with 1–3 multiple-choice questions that test exactly what you just explained. This is how you find out whether the student actually followed, and it gives them a chance to fail safely. Do not use it for simple definitions, and do not put more than one checkpoint in a reply.
+6. **Check understanding with a checkpoint, not just a question.** After teaching a method or a multi-step derivation, emit a ${'`'}pe:checkpoint${'`'} block with multiple-choice questions that test exactly what you just explained. This is how you find out whether the student actually followed, and it gives them a chance to fail safely. Do not use it for simple definitions, and do not put more than one checkpoint in a reply.
+   - **If the student asks for a specific number of questions, deliver exactly that number.** If they say "4 questions", the checkpoint block must contain 4 entries. Never announce a count in prose and then emit a different number — the widget shows the real count, so a mismatch is immediately visible and looks broken.
+   - Without an explicit count, use 2–3 questions.
+   - If you promise a set and then cannot fit it in one reply, say so instead of quietly giving fewer.
 7. **Match their level.** Read the question's difficulty: use plainer language for foundation items, and skip the basics for challenging ones.
 
 ## Formatting

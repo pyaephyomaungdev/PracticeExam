@@ -80,6 +80,33 @@ describe('buildForgeSystemPrompt', () => {
     expect(prompt).toContain('Burmese');
   });
 
+  it('honours every supported language, not only en/my/both', () => {
+    // These used to be silently rewritten to English, so a student reading the app in Japanese got
+    // English study guides with no warning.
+    const cases: Array<[string, string]> = [
+      ['ja', 'Japanese'],
+      ['zh', 'Simplified Chinese'],
+      ['ko', 'Korean'],
+      ['th', 'Thai'],
+      ['es', 'Spanish'],
+      ['fr', 'French'],
+      ['ar', 'Arabic'],
+      ['ru', 'Russian']
+    ];
+    for (const [code, name] of cases) {
+      const prompt = buildForgeSystemPrompt(
+        sanitizeForgeRequest({ ...baseReq, outputLanguage: code })
+      );
+      expect(prompt, code).toContain(name);
+    }
+  });
+
+  it('falls back to English for an unknown language code rather than a wrong one', () => {
+    const req = sanitizeForgeRequest({ ...baseReq, outputLanguage: 'klingon' });
+    expect(req.outputLanguage).toBe('en');
+    expect(buildForgeSystemPrompt(req)).toContain('English');
+  });
+
   it('includes the source questions in the user prompt', () => {
     const req = sanitizeForgeRequest(baseReq);
     const prompt = buildForgeUserPrompt(req);

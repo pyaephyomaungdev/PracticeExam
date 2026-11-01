@@ -80,6 +80,7 @@ import {
 } from '../lib/aiPricing';
 import { CustomSelect } from './ui/CustomSelect';
 import { ModelPicker } from './ui/ModelPicker';
+import { ModelRecommendationPanel } from './ModelRecommendationPanel';
 import { safeFetchJson } from '../lib/utils';
 
 interface GeneratorStudioViewProps {
@@ -3078,6 +3079,23 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {/* Recommendation engine: ranks the live catalog for *this* bank's subject, so a
+                    maths bank does not end up on a tiny fast model that invents wrong answers. */}
+                <ModelRecommendationPanel
+                  request={{
+                    subjectCode,
+                    bankTitle,
+                    sourceText: pastedText.slice(0, 4000),
+                    imageCount: totalImages,
+                    sourceChars: totalSourceChars
+                  }}
+                  catalog={modelCatalog}
+                  selectedModelId={selectedModel}
+                  onSelect={(info) => {
+                    setSelectedModel(info.id);
+                  }}
+                />
 
                 <div>
                   <label className="block text-xs font-bold text-[#3F3F46] mb-1.5">

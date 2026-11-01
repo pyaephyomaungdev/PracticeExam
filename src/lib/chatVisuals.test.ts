@@ -270,9 +270,28 @@ describe('parseChatVisuals — checkpoint', () => {
     expect(q!.correctIndex).toBe(1);
   });
 
-  it('caps a checkpoint at three questions', () => {
+  it('honours the number of questions the tutor actually sent', () => {
+    /**
+     * This used to cap at 3, which silently broke an explicit request: the tutor announced "4
+     * questions", the parser kept 3, and the widget rendered "0 / 3" right under a sentence saying
+     * four. The parser must not disagree with the model about how many questions exist.
+     */
+    const four = {
+      questions: Array.from({ length: 4 }, (_, i) => ({
+        prompt: `Q${i}`,
+        options: ['a', 'b'],
+        correctIndex: 0
+      }))
+    };
+    const { visuals } = parseChatVisuals(fence('checkpoint', four));
+    const questions = visuals[0].kind === 'checkpoint' ? visuals[0].questions : [];
+    expect(questions).toHaveLength(4);
+  });
+
+  it('still bounds a runaway checkpoint', () => {
+    // A hard ceiling protects the UI from a model that emits a thousand questions.
     const many = {
-      questions: Array.from({ length: 8 }, (_, i) => ({
+      questions: Array.from({ length: 500 }, (_, i) => ({
         prompt: `Q${i}`,
         options: ['a', 'b'],
         correctIndex: 0
@@ -280,7 +299,37 @@ describe('parseChatVisuals — checkpoint', () => {
     };
     const { visuals } = parseChatVisuals(fence('checkpoint', many));
     const questions = visuals[0].kind === 'checkpoint' ? visuals[0].questions : [];
-    expect(questions).toHaveLength(3);
+    expect(questions.length).toBeLessThanOrEqual(20);
+    expect(questions.length).toBeGreaterThan(3);
+  });
+
+  it('renders the exact case that was reported: 4 asked, 4 shown', () => {
+    /**
+     * The student asked for 4 questions; the tutor said so in prose; the widget showed "0 / 3".
+     * The title even said "Practice Set 4". This is the regression, pinned verbatim.
+     */
+    const reported = {
+      title: 'Horizontal Asymptote Practice Set 4',
+      questions: [1, 2, 3, 4].map((n) => ({
+        prompt: `Question ${n}: find the horizontal asymptote.`,
+        options: ['y = 0', 'y = 2', 'y = 3', 'none of these'],
+        correctIndex: 1,
+        explanation: 'Compare the degrees of numerator and denominator.'
+      }))
+    };
+    const { visuals } = parseChatVisuals(fence('checkpoint', reported));
+    expect(visuals).toHaveLength(1);
+    const visual = visuals[0];
+    expect(visual.kind).toBe('checkpoint');
+    if (visual.kind === 'checkpoint') {
+      expect(visual.questions).toHaveLength(4);
+      expect(visual.title).toBe('Horizontal Asymptote Practice Set 4');
+      // Every question must survive with its options and answer intact.
+      for (const q of visual.questions) {
+        expect(q.options).toHaveLength(4);
+        expect(q.correctIndex).toBe(1);
+      }
+    }
   });
 
   it('rejects an empty checkpoint so no blank widget renders', () => {
