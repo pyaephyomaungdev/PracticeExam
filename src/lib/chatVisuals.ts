@@ -289,6 +289,54 @@ function parseCodeRunner(raw: unknown): CodeRunnerSpec | null {
  * Invalid blocks are removed from the text only when they parse successfully — otherwise the raw
  * block is left in place so the student can still read what the model produced.
  */
+/**
+ * Best-effort repair for malformed `pe:` block JSON. Models occasionally emit trailing commas,
+ * smart quotes, or forget to close the last brace — the strict parser would drop the whole widget,
+ * so we attempt common fixes before falling back to plain text. Returns `null` when nothing works.
+ */
+export function repairLooseJson(raw: string): unknown | null {
+  const attempts: Array<(s: string) => string> = [
+    // 1. trailing commas before } or ]
+    (s) => s.replace(/,\s*([}\]])/g, '$1'),
+    // 2. smart quotes → straight quotes
+    (s) => s.replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'"),
+    // 3. literal newlines inside string values → escaped (the most common fenced-block break)
+    (s) => s.replace(/"([^"]*)"/gs, (_m, inner: string) => `"${inner.replace(/\r?\n/g, '\\n')}"`),
+    // 4. close unbalanced braces / brackets (stack-ordered, so nesting closes correctly)
+    (s) => {
+      const stack: string[] = [];
+      let inString = false;
+      let escaped = false;
+      for (const ch of s) {
+        if (escaped) { escaped = false; continue; }
+        if (ch === '\\') { escaped = true; continue; }
+        if (ch === '"') { inString = !inString; continue; }
+        if (inString) continue;
+        if (ch === '{' || ch === '[') stack.push(ch === '{' ? '}' : ']');
+        else if (ch === '}' || ch === ']') {
+          // tolerate mis-nesting by popping whatever is open
+          if (stack[stack.length - 1] === ch) stack.pop();
+          else stack.pop();
+        }
+      }
+      // Appended closers can expose a trailing comma from an earlier attempt — strip again.
+      return (s + stack.reverse().join('')).replace(/,\s*([}\]])/g, '$1');
+    }
+  ];
+
+  let current = raw.trim();
+  for (const fix of attempts) {
+    current = fix(current);
+    try {
+      const parsed = JSON.parse(current);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      /* try the next repair */
+    }
+  }
+  return null;
+}
+
 export function parseChatVisuals(markdown: string): ParsedChatContent {
   const source = String(markdown ?? '');
   const visuals: ChatVisual[] = [];
@@ -301,7 +349,10 @@ export function parseChatVisuals(markdown: string): ParsedChatContent {
     try {
       parsed = JSON.parse(body.trim());
     } catch {
-      continue; // leave the block as text so nothing is silently lost
+      // The model sometimes emits near-JSON (trailing commas, smart quotes, unclosed braces).
+      // Repair before dropping the widget to plain text.
+      parsed = repairLooseJson(body.trim());
+      if (parsed === null) continue; // leave the block as text so nothing is silently lost
     }
 
     if (type === 'playground') {

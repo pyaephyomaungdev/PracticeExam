@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseChatVisuals, splitByVisualMarkers } from './chatVisuals';
+import { parseChatVisuals, repairLooseJson, splitByVisualMarkers } from './chatVisuals';
 
 const fence = (type: string, json: unknown) =>
   '```pe:' + type + '\n' + JSON.stringify(json) + '\n```';
@@ -343,5 +343,45 @@ describe('parseChatVisuals — checkpoint', () => {
     );
     const title = visuals[0].kind === 'checkpoint' ? visuals[0].title : '';
     expect(title).toBe('Quick check');
+  });
+});
+
+describe('repairLooseJson — guardrail for malformed pe: blocks', () => {
+  it('repairs trailing commas', () => {
+    expect(repairLooseJson('{"title": "T", "body": "B",}')).toEqual({ title: 'T', body: 'B' });
+  });
+
+  it('repairs smart quotes', () => {
+    expect(repairLooseJson('{“title”: “T”}')).toEqual({ title: 'T' });
+  });
+
+  it('repairs literal newlines inside strings', () => {
+    expect(repairLooseJson('{"body": "line one\nline two"}')).toEqual({ body: 'line one\nline two' });
+  });
+
+  it('repairs unclosed braces and brackets', () => {
+    expect(repairLooseJson('{"cards": [{"front": "F", "back": "B"')).toEqual({
+      cards: [{ front: 'F', back: 'B' }]
+    });
+  });
+
+  it('repairs stacked damage (smart quotes + trailing comma + unclosed brace)', () => {
+    expect(repairLooseJson('{“hints”: [“a”, “b”,')).toEqual({ hints: ['a', 'b'] });
+  });
+
+  it('returns null for hopeless input', () => {
+    expect(repairLooseJson('not json at all')).toBeNull();
+  });
+
+  it('parseChatVisuals renders a repaired checkpoint instead of dropping it', () => {
+    const md = [
+      '```pe:checkpoint',
+      '{"title": "Check", "questions": [{"prompt": "P?", "options": ["a", "b"], "correctIndex": 0,}]}',
+      '```'
+    ].join('\n');
+    const { text, visuals } = parseChatVisuals(md);
+    expect(visuals).toHaveLength(1);
+    expect(visuals[0].kind).toBe('checkpoint');
+    expect(text).not.toContain('pe:checkpoint');
   });
 });
