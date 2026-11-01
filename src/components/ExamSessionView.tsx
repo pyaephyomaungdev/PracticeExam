@@ -411,7 +411,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const translationLangs = availableTranslationLanguages(items);
   const currentItem = localizeItem(items[currentIndex], displayLang);
   const [isTranslatingOnDemand, setIsTranslatingOnDemand] = useState(false);
+  /** One-line transient failure notice shown near the "Translating via Sub-Agent…" chip. */
+  const [translationNotice, setTranslationNotice] = useState<string | null>(null);
   const attemptedTranslationIdsRef = useRef<Set<string>>(new Set());
+  /** Number of on-demand translation requests currently running across effect instances. */
+  const translationInFlightRef = useRef(0);
 
   // On-demand Translation Sub-Agent for existing banks that were compiled before translations were stored
   useEffect(() => {
@@ -436,10 +440,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       });
 
     if (batchToTranslate.length === 0) return;
-    batchToTranslate.forEach((it) => attemptedTranslationIdsRef.current.add(`${it.questionId}:${targetCode}`));
 
     let cancelled = false;
+    translationInFlightRef.current += 1;
     setIsTranslatingOnDemand(true);
+    setTranslationNotice(null);
 
     (async () => {
       try {
@@ -454,7 +459,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         };
 
         const langName = languageInfo(targetCode)?.name || 'Burmese';
-        const { ok, data } = await safeFetchJson<{ translationsById?: Record<string, any>; costUsd?: number; modelUsed?: string }>(
+        // Record the exact option array sent per item: the response options come back in that
+        // order, and the session displays a different (shuffled) order that the labels must be
+        // re-mapped onto.
+        const originalOptionsById = new Map<string, string[]>();
+        const { ok, status, data } = await safeFetchJson<{ translationsById?: Record<string, any>; costUsd?: number; modelUsed?: string }>(
           '/api/translate-questions',
           {
             method: 'POST',
@@ -462,31 +471,68 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             body: JSON.stringify({
               targetLanguageCode: targetCode,
               targetLanguageName: langName,
-              items: batchToTranslate.map((it) => ({
-                id: it.questionId,
-                questionText: it.renderedQuestionText,
-                options: it.shuffledOptions,
-                steps: normalizeSolutionSteps(it.renderedSteps).map((s) => ({
-                  title: s.title,
-                  explanation: s.explanation
-                })),
-                answerRemark: it.answerRemark
+              // The persisted translation contract (QuestionTranslation.options) is "same
+              // length/order as QuestionRecord.options" and every read side maps persisted
+              // options positionally against the original list, so we must translate the
+              // unshuffled bank options — never the per-attempt shuffle.
+              items: await Promise.all(batchToTranslate.map(async (it) => {
+                const q = await db.questions.get(it.questionId);
+                const sentOptions =
+                  q?.options && q.options.length === it.shuffledOptions.length
+                    ? q.options
+                    : it.shuffledOptions;
+                originalOptionsById.set(it.questionId, sentOptions);
+                return {
+                  id: it.questionId,
+                  questionText: it.renderedQuestionText,
+                  options: sentOptions,
+                  steps: normalizeSolutionSteps(it.renderedSteps).map((s) => ({
+                    title: s.title,
+                    explanation: s.explanation
+                  })),
+                  answerRemark: it.answerRemark
+                };
               }))
             })
           }
         );
 
-        if (cancelled || !ok || !data?.translationsById) return;
+        if (cancelled) return;
+        if (!ok) {
+          if (status >= 400 && status < 500) {
+            // Definitive rejection (bad key, malformed request): retrying won't help, so treat
+            // these items as attempted for the rest of the session.
+            batchToTranslate.forEach((it) => attemptedTranslationIdsRef.current.add(`${it.questionId}:${targetCode}`));
+          } else {
+            // Network failure or server-side error: leave the items unmarked (the effect
+            // retries) and surface the failure instead of silently swallowing it.
+            setTranslationNotice('Translation is temporarily unavailable — will retry.');
+          }
+          return;
+        }
+        if (!data?.translationsById) return;
         const trMap = data.translationsById;
+        // Mark attempted only once the request definitively succeeded — and only the ids the
+        // server actually translated.
+        Object.keys(trMap).forEach((qId) => attemptedTranslationIdsRef.current.add(`${qId}:${targetCode}`));
 
         setItems((prev) =>
           prev.map((it) => {
             const tr = trMap[it.questionId];
             if (!tr) return it;
+            // The response options are in the question's ORIGINAL order (that is what we sent),
+            // but this session displays the shuffled order. Key the labels by option text —
+            // mapping positionally against the shuffle used to misattach them.
             const optionLabels: Record<string, string> = {};
-            if (Array.isArray(tr.options) && Array.isArray(it.shuffledOptions)) {
-              it.shuffledOptions.forEach((opt, i) => {
-                if (tr.options[i]) optionLabels[opt] = String(tr.options[i]);
+            const sentOptions = originalOptionsById.get(it.questionId);
+            if (Array.isArray(tr.options) && sentOptions) {
+              const byOriginalText = new Map<string, string>();
+              sentOptions.forEach((opt, i) => {
+                if (tr.options[i]) byOriginalText.set(opt, String(tr.options[i]));
+              });
+              it.shuffledOptions.forEach((opt) => {
+                const label = byOriginalText.get(opt);
+                if (label) optionLabels[opt] = label;
               });
             }
             const renderedSteps = Array.isArray(tr.steps)
@@ -538,9 +584,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           }
         }
       } catch {
-        // ignore transient network errors
+        // Transient failure: leave the items unmarked (retryable) and surface it.
+        setTranslationNotice('Translation is temporarily unavailable — will retry.');
       } finally {
-        if (!cancelled) setIsTranslatingOnDemand(false);
+        translationInFlightRef.current = Math.max(0, translationInFlightRef.current - 1);
+        if (translationInFlightRef.current === 0) setIsTranslatingOnDemand(false);
       }
     })();
 
@@ -1120,6 +1168,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   {isTranslatingOnDemand && (
                     <span className="px-2 py-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-mono-code text-[10px] font-bold animate-pulse">
                       Translating via Sub-Agent…
+                    </span>
+                  )}
+                  {translationNotice && (
+                    <span className="px-2 py-1 font-mono-code text-[10px] text-[#71717A]">
+                      {translationNotice}
                     </span>
                   )}
                   <div className="hidden lg:inline-flex">
