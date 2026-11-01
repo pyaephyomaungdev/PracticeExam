@@ -17,7 +17,10 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Strikethrough,
-  Undo2
+  Undo2,
+  Wrench,
+  AlertTriangle,
+  LogOut
 } from 'lucide-react';
 import {
   db,
@@ -80,6 +83,8 @@ interface ToolButtonProps {
   title?: string;
   pressed?: boolean;
   className?: string;
+  /** Accessible name — required when the label text is hidden on small screens. */
+  ariaLabel?: string;
   children: React.ReactNode;
 }
 
@@ -89,12 +94,14 @@ const ToolButton: React.FC<ToolButtonProps> = ({
   title,
   pressed,
   className = '',
+  ariaLabel,
   children
 }) => (
   <button
     type="button"
     onClick={onClick}
     title={title}
+    aria-label={ariaLabel}
     aria-pressed={pressed}
     className={`h-8 px-3 border font-mono-code text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${TOOL_TONES[tone]} ${className}`}
   >
@@ -170,25 +177,36 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 }) => {
   const [items, setItems] = useState<InstantiatedExamItem[]>(session.items);
   const [currentIndex, setCurrentIndex] = useState(0);
+  // A timed paper runs on wall clock from startedAt: leaving and resuming never pauses the
+  // countdown (a real exam doesn't). Practice sessions keep the lenient saved-elapsed anchor.
+  const wallClockElapsedSec =
+    session.mode === 'timed'
+      ? Math.max(session.elapsedSec, Math.floor((Date.now() - session.startedAt) / 1000))
+      : session.elapsedSec;
   const [remainingSec, setRemainingSec] = useState(
-    Math.max(session.timeLimitSec - session.elapsedSec, 0)
+    Math.max(session.timeLimitSec - wallClockElapsedSec, 0)
   );
-  const [elapsedSec, setElapsedSec] = useState(session.elapsedSec);
+  const [elapsedSec, setElapsedSec] = useState(wallClockElapsedSec);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formulas, setFormulas] = useState<FormulaSheetItem[]>([]);
   const [showFormulaSheet, setShowFormulaSheet] = useState(false);
   const [showScratchpad, setShowScratchpad] = useState(false);
   const [eliminated, setEliminated] = useState<Record<number, string[]>>({});
 
-  const startTimeRef = useRef(Date.now() - session.elapsedSec * 1000);
+  const startTimeRef = useRef(Date.now() - wallClockElapsedSec * 1000);
   const handleFinalizeExamRef = useRef<(auto?: boolean) => void>(() => { });
   const isSubmittingRef = useRef(false);
 
   useEffect(() => {
     setItems(session.items);
     setCurrentIndex(0);
-    setRemainingSec(Math.max(session.timeLimitSec - session.elapsedSec, 0));
-    setElapsedSec(session.elapsedSec);
+    const wallElapsed =
+      session.mode === 'timed'
+        ? Math.max(session.elapsedSec, Math.floor((Date.now() - session.startedAt) / 1000))
+        : session.elapsedSec;
+    setRemainingSec(Math.max(session.timeLimitSec - wallElapsed, 0));
+    setElapsedSec(wallElapsed);
+    startTimeRef.current = Date.now() - wallElapsed * 1000;
     setIsSubmitting(false);
 
     // Load bank formula sheet & hydrate any missing item metadata (unit, decimals, answerRemark, diagramSpec)
@@ -328,6 +346,19 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     }
   }, [items]);
 
+  // Guard against an accidental tab close or reload mid-paper. Answers survive in IndexedDB and
+  // the paper can be resumed from the bank page, but a timed attempt still deserves one warning.
+  useEffect(() => {
+    if (session.status !== 'in_progress') return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (isSubmittingRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [session.status]);
+
   // Scroll the question pane back to the top whenever the question changes.
   //
   // Only the booklet's own scroll container is reset. Resetting every Radix viewport also reset the
@@ -336,6 +367,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const questionScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    // The Tools popover is per-question chrome; a new question starts with the stem visible.
+    setMobileToolsOpen(false);
     const el = questionScrollRef.current;
     if (!el) return;
     el.scrollTop = 0;
@@ -505,6 +538,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const [showMutateConfirm, setShowMutateConfirm] = useState(false);
+  // Collapses Scratchpad / Mutate / language toggle into one popover on phones so the question
+  // stem starts near the top of the viewport instead of below four rows of chrome.
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  // Visually-hidden polite announcements for the final countdown. The visible clock must NOT
+  // use aria-live: a polite announcement every second for five minutes makes the exam
+  // unusable with a screen reader, so only whole-minute milestones are announced instead.
+  const [timeAnnouncement, setTimeAnnouncement] = useState('');
   const [highlightUnanswered, setHighlightUnanswered] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   /** True when the rail was hidden by opening chat, so closing chat can restore it. */
@@ -602,6 +643,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
 
+  useEffect(() => {
+    if (session.mode !== 'timed') return;
+    if (remainingSec <= 0 || remainingSec > 300 || remainingSec % 60 !== 0) return;
+    setTimeAnnouncement(
+      `${remainingSec / 60} minute${remainingSec === 60 ? '' : 's'} remaining`
+    );
+  }, [remainingSec, session.mode]);
+
   const handleSelectSingleAnswer = (val: string) => {
     setItems((prev) =>
       prev.map((it, idx) =>
@@ -675,13 +724,25 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     }
   };
 
-  const handleMutateCurrentParametric = async () => {
+  const runMutateCurrentParametric = async () => {
     const qRecord = await db.questions.get(currentItem.questionId);
     if (!qRecord) return;
     const freshlyMutated = instantiateQuestionItem(qRecord);
     setItems((prev) =>
       prev.map((it, idx) => (idx === currentIndex ? freshlyMutated : it))
     );
+  };
+
+  const handleMutateCurrentParametric = async () => {
+    // Re-rolling replaces the instantiated item, which silently discards the typed answer and
+    // any scratchpad notes — ask before destroying that work, mutate freely when there is none.
+    const hasWork =
+      isItemAnswered(currentItem) || Boolean(currentItem.scratchpad?.trim());
+    if (hasWork) {
+      setShowMutateConfirm(true);
+      return;
+    }
+    await runMutateCurrentParametric();
   };
 
   const handleCheckInPractice = () => {
@@ -734,6 +795,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         elapsedSec: autoTriggered ? session.timeLimitSec : elapsedSec,
         completedAt: Date.now(),
         status: 'completed',
+        autoSubmitted: autoTriggered,
         score: totalCorrect,
         totalQuestions: gradedItems.length,
         items: gradedItems
@@ -789,7 +851,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
-      if (showSubmitConfirm || showExitConfirm || showFormulaSheet) return;
+      if (showSubmitConfirm || showExitConfirm || showMutateConfirm || showFormulaSheet) return;
       if (isSubmittingRef.current) return;
 
       const key = event.key;
@@ -843,11 +905,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     currentIndex,
     showSubmitConfirm,
     showExitConfirm,
+    showMutateConfirm,
     showFormulaSheet
   ]);
 
   return (
     <div className="p-2 sm:p-3 lg:p-5 min-h-screen lg:h-screen" style={{ ['--rail' as string]: `${railWidth}px` }}>
+      <span className="sr-only" role="status" aria-live="polite">
+        {timeAnnouncement}
+      </span>
       <div className="flex flex-col lg:flex-row bg-white border border-[#18181B] min-h-[calc(100vh-16px)] sm:min-h-[calc(100vh-24px)] lg:min-h-0 lg:h-full lg:overflow-hidden">
         {/* Mobile Sticky Top Exam Bar (<lg) */}
         <div className="lg:hidden sticky top-0 z-20 px-4 py-2.5 bg-[#18181B] text-[#F4F4F6] border-b border-[#3F3F46] flex items-center justify-between gap-2">
@@ -861,7 +927,6 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             <span
               className="font-mono-code text-base font-bold tabular-nums"
               role="timer"
-              aria-live={session.mode === 'timed' && remainingSec <= 300 ? 'polite' : 'off'}
               aria-label={
                 session.mode === 'timed'
                   ? `${Math.floor(remainingSec / 60)} minutes ${remainingSec % 60} seconds remaining`
@@ -877,13 +942,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             <button
               type="button"
               onClick={() => setShowFormulaSheet((v) => !v)}
+              aria-label="Formula sheet"
               className={`px-2 py-1 font-mono-code text-xs font-bold cursor-pointer flex items-center gap-1 ${showFormulaSheet
                 ? 'bg-[#F472B6] text-[#18181B]'
                 : 'bg-[#3F3F46] text-[#F4F4F6]'
                 }`}
             >
               <BookOpen className="w-3.5 h-3.5" />
-              Formulas
+              <span className="hidden sm:inline">Formulas</span>
             </button>
             <button
               type="button"
@@ -895,9 +961,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             <button
               type="button"
               onClick={() => setShowExitConfirm(true)}
+              aria-label="Exit exam"
               className="px-2 py-1 bg-[#3F3F46] text-[#F4F4F6] font-mono-code text-xs font-semibold cursor-pointer"
             >
-              Exit
+              <XCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Exit</span>
             </button>
           </div>
         </div>
@@ -927,73 +995,95 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
                 <div className="flex items-center gap-2">
                   {railHidden && (
-                    <>
-                      <span className="hidden lg:inline font-mono-code text-sm font-bold tabular-nums px-2">
+                    <div className="hidden lg:flex items-center gap-2">
+                      <span className="font-mono-code text-sm font-bold tabular-nums px-2">
                         {session.mode === 'timed' ? formatClock(remainingSec) : formatClock(elapsedSec)}
                       </span>
                       <ToolButton
                         onClick={() => setShowExitConfirm(true)}
-                        className="hidden lg:inline-flex"
                       >
                         Exit
                       </ToolButton>
-                    </>
+                    </div>
                   )}
                   <ToolButton
                     tone={currentItem.flagged ? 'danger' : 'neutral'}
                     onClick={handleToggleFlag}
                     pressed={Boolean(currentItem.flagged)}
                     title="Flag this item to review later (shortcut: F)"
+                    ariaLabel={currentItem.flagged ? 'Flagged — select to unflag' : 'Flag this item for review'}
                   >
                     <Bookmark className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-[#B91C1C]' : ''}`} />
-                    {currentItem.flagged ? 'Flagged' : 'Flag'}
+                    <span className="hidden sm:inline">{currentItem.flagged ? 'Flagged' : 'Flag'}</span>
                   </ToolButton>
                 </div>
               </div>
 
-              {/* Row 2 — reference tools (left) and view settings (right) */}
+              {/* Row 2 — reference tools (left) and view settings (right).
+                  Scratchpad / Mutate / language live inline on desktop and inside one "Tools"
+                  popover on phones, so the stem is not buried under four rows of chrome. */}
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <ToolButton
-                    tone={showFormulaSheet ? 'active' : 'neutral'}
-                    onClick={() => setShowFormulaSheet((v) => !v)}
-                    pressed={showFormulaSheet}
-                    title="Open Official Course Formula & Constants Reference Sheet"
-                  >
-                    <BookOpen className="w-3.5 h-3.5 text-[#BE185D]" />
-                    Formula Sheet
-                    <span className="px-1.5 py-px text-[10px] leading-4 bg-[#BE185D] text-white tabular-nums">
-                      {formulas.length}
-                    </span>
-                  </ToolButton>
+                  {/* Duplicated in the mobile sticky bar, so the booklet copy is desktop-only —
+                      one less wrapped row between the student and the question on phones. */}
+                  <div className="hidden lg:inline-flex">
+                    <ToolButton
+                      tone={showFormulaSheet ? 'active' : 'neutral'}
+                      onClick={() => setShowFormulaSheet((v) => !v)}
+                      pressed={showFormulaSheet}
+                      title="Open Official Course Formula & Constants Reference Sheet"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-[#BE185D]" />
+                      Formula Sheet
+                      <span className="px-1.5 py-px text-[10px] leading-4 bg-[#BE185D] text-white tabular-nums">
+                        {formulas.length}
+                      </span>
+                    </ToolButton>
+                  </div>
 
-                  <ToolButton
-                    tone={
-                      showScratchpad || Boolean(currentItem.scratchpad?.trim())
-                        ? 'accent'
-                        : 'neutral'
-                    }
-                    onClick={() => setShowScratchpad((v) => !v)}
-                    pressed={showScratchpad}
-                    title="Open Rough Work / Calculation Scratchpad"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    Scratchpad
-                    {Boolean(currentItem.scratchpad?.trim()) && (
-                      <span className="w-1.5 h-1.5 bg-[#BE185D]" aria-label="Has notes" />
-                    )}
-                  </ToolButton>
+                  <div className="hidden lg:inline-flex">
+                    <ToolButton
+                      tone={
+                        showScratchpad || Boolean(currentItem.scratchpad?.trim())
+                          ? 'accent'
+                          : 'neutral'
+                      }
+                      onClick={() => setShowScratchpad((v) => !v)}
+                      pressed={showScratchpad}
+                      title="Open Rough Work / Calculation Scratchpad"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Scratchpad
+                      {Boolean(currentItem.scratchpad?.trim()) && (
+                        <span className="w-1.5 h-1.5 bg-[#BE185D]" aria-label="Has notes" />
+                      )}
+                    </ToolButton>
+                  </div>
 
                   {currentItem.type === 'parametric' && (
-                    <ToolButton
-                      tone="warn"
-                      onClick={handleMutateCurrentParametric}
-                      title="Re-roll dynamic variable values and recompute exact formula solution"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Mutate Numbers
-                    </ToolButton>
+                    <div className="hidden lg:inline-flex">
+                      <ToolButton
+                        tone="warn"
+                        onClick={handleMutateCurrentParametric}
+                        title="Re-roll dynamic variable values and recompute exact formula solution"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Mutate Numbers
+                      </ToolButton>
+                    </div>
                   )}
+
+                  <div className="lg:hidden">
+                    <ToolButton
+                      tone={mobileToolsOpen ? 'active' : 'neutral'}
+                      onClick={() => setMobileToolsOpen((v) => !v)}
+                      pressed={mobileToolsOpen}
+                      title="Scratchpad, number mutation and language tools"
+                      ariaLabel="Question tools"
+                    >
+                      <Wrench className="w-3.5 h-3.5" />
+                    </ToolButton>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -1002,28 +1092,60 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       Translating via Sub-Agent…
                     </span>
                   )}
-                  <LangToggle languages={translationLangs} className="h-8" />
+                  <div className="hidden lg:inline-flex">
+                    <LangToggle languages={translationLangs} className="h-8" />
+                  </div>
                   {session.mode === 'practice' && (
                     <ToolButton
                       tone={chatOpen ? 'active' : 'neutral'}
                       onClick={() => toggleChat()}
                       pressed={chatOpen}
                       title="Ask a tutor about this question (practice mode)"
+                      ariaLabel="Ask the tutor"
                     >
                       <MessageCircle className="w-3.5 h-3.5 text-[#BE185D]" />
-                      Ask tutor
+                      <span className="hidden sm:inline">Ask tutor</span>
                     </ToolButton>
                   )}
-                  <ToolButton
-                    onClick={() => setRailHidden((h) => !h)}
-                    className="hidden lg:inline-flex"
-                    title={railHidden ? 'Show answer sheet' : 'Hide answer sheet'}
-                  >
-                    {railHidden ? <PanelRightOpen className="w-3.5 h-3.5" /> : <PanelRightClose className="w-3.5 h-3.5" />}
-                    {railHidden ? 'Show sheet' : 'Hide sheet'}
-                  </ToolButton>
+                  {/* Wrapper div carries the lg-only visibility: putting `hidden lg:inline-flex`
+                      on ToolButton itself loses to its base `inline-flex` (Tailwind v4 orders
+                      display utilities alphabetically, so `hidden` never wins). */}
+                  <div className="hidden lg:inline-flex">
+                    <ToolButton
+                      onClick={() => setRailHidden((h) => !h)}
+                      title={railHidden ? 'Show answer sheet' : 'Hide answer sheet'}
+                    >
+                      {railHidden ? <PanelRightOpen className="w-3.5 h-3.5" /> : <PanelRightClose className="w-3.5 h-3.5" />}
+                      {railHidden ? 'Show sheet' : 'Hide sheet'}
+                    </ToolButton>
+                  </div>
                 </div>
               </div>
+
+              {/* Mobile Tools popover — the same three controls, one tap away. */}
+              {mobileToolsOpen && (
+                <div className="lg:hidden border border-[#D4D4D8] bg-white p-2 flex flex-wrap items-center gap-2">
+                  <ToolButton
+                    tone={
+                      showScratchpad || Boolean(currentItem.scratchpad?.trim())
+                        ? 'accent'
+                        : 'neutral'
+                    }
+                    onClick={() => setShowScratchpad((v) => !v)}
+                    pressed={showScratchpad}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    Scratchpad
+                  </ToolButton>
+                  {currentItem.type === 'parametric' && (
+                    <ToolButton tone="warn" onClick={handleMutateCurrentParametric}>
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Mutate Numbers
+                    </ToolButton>
+                  )}
+                  <LangToggle languages={translationLangs} className="h-8" />
+                </div>
+              )}
             </div>
 
             {/* Progress through the exam */}
@@ -1063,7 +1185,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 currentItem.type === 'true_false') && (
                   <div className="space-y-3 pt-2">
                     {currentItem.shuffledOptions.map((optionText, optIdx) => {
-                      const letter = OPTION_LETTERS[optIdx] || String(optIdx + 1);
+                      // True/False items carry T/F ovals everywhere — the rail already does, so
+                      // the booklet must not label the same question A/B.
+                      const letter =
+                        currentItem.type === 'true_false'
+                          ? optionText === 'True'
+                            ? 'T'
+                            : 'F'
+                          : OPTION_LETTERS[optIdx] || String(optIdx + 1);
                       const isSelected = currentItem.userAnswer === optionText;
                       return (
                         <OptionRow
@@ -1419,8 +1548,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={() => handleFinalizeExam(false)}
-                className="px-4 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                onClick={() => setShowSubmitConfirm(true)}
+                disabled={isSubmitting}
+                className="px-4 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-60 disabled:cursor-not-allowed text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Submit exam</span>
@@ -1474,7 +1604,6 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 <span
                   className="font-mono-code text-2xl font-bold tabular-nums tracking-tight"
                   role="timer"
-                  aria-live={session.mode === 'timed' && remainingSec <= 300 ? 'polite' : 'off'}
                 >
                   {session.mode === 'timed'
                     ? formatClock(remainingSec)
@@ -1506,8 +1635,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             {/* High-Density Scantron Bubble Rows */}
             <ScrollArea className="max-h-[360px] lg:max-h-none lg:flex-1 lg:min-h-0 bg-white border-b border-[#D4D4D8]">
               {unansweredIdx.length > 0 && (
-                <div className="sticky top-0 z-10 px-4 py-2 bg-[#FEF2F2] border-b border-[#B91C1C] flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono-code text-[11px] font-bold text-[#B91C1C]">
+                <div className="sticky top-0 z-10 px-4 py-2 bg-[#FFFBEB] border-b border-[#B45309] flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono-code text-[11px] font-bold text-[#B45309]">
                     {unansweredIdx.length} unanswered
                   </span>
                   <button
@@ -1516,7 +1645,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       setCurrentIndex(unansweredIdx[0]);
                       setMobileSheetOpen(false);
                     }}
-                    className="font-mono-code text-[11px] font-bold text-[#B91C1C] underline cursor-pointer"
+                    className="font-mono-code text-[11px] font-bold text-[#B45309] underline cursor-pointer"
                   >
                     Jump to first
                   </button>
@@ -1540,7 +1669,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       className={`w-full text-left px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${isCurrent
                           ? 'bg-[#FDF2F8]'
                           : isMissing
-                            ? 'bg-[#FEF2F2] hover:bg-[#FEE2E2]'
+                            ? 'bg-[#FFFBEB] hover:bg-[#FEF3C7]'
                             : 'hover:bg-[#F4F4F6]'
                         }`}
                     >
@@ -1617,6 +1746,20 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             >
               Exit exam
             </button>
+            {/* The exam shortcuts were real but undiscoverable — one quiet disclosure fixes it. */}
+            <details className="pt-1">
+              <summary className="font-mono-code text-[11px] font-semibold text-[#3F3F46] hover:text-[#18181B] cursor-pointer select-none">
+                Keyboard shortcuts
+              </summary>
+              <ul className="mt-2 space-y-1 font-mono-code text-[11px] text-[#52525B]">
+                <li><span className="font-bold text-[#18181B]">A–F / 1–6</span> — select answer</li>
+                <li><span className="font-bold text-[#18181B]">N / →</span> — next question</li>
+                <li><span className="font-bold text-[#18181B]">P / ←</span> — previous question</li>
+                <li><span className="font-bold text-[#18181B]">F</span> — flag for review</li>
+                <li><span className="font-bold text-[#18181B]">S</span> — open submit review</li>
+                <li><span className="font-bold text-[#18181B]">Esc</span> — close any dialog</li>
+              </ul>
+            </details>
           </div>
         </div>
         )}
@@ -1624,6 +1767,13 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
       <ConfirmModal
         open={showSubmitConfirm}
+        icon={
+          unansweredIdx.length > 0 ? (
+            <AlertTriangle className="w-3.5 h-3.5" />
+          ) : (
+            <CheckCircle2 className="w-3.5 h-3.5" />
+          )
+        }
         title="Submit this exam now?"
         description={
           unansweredIdx.length > 0
@@ -1668,9 +1818,25 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       />
 
       <ConfirmModal
+        open={showMutateConfirm}
+        icon={<RefreshCw className="w-3.5 h-3.5" />}
+        title="Mutate numbers on this question?"
+        description="Re-rolling replaces this item with freshly generated variable values. Your current answer and any scratchpad notes for this question will be cleared — the rest of the paper is untouched."
+        confirmLabel="Mutate anyway"
+        cancelLabel="Keep my answer"
+        variant="danger"
+        onConfirm={() => {
+          setShowMutateConfirm(false);
+          void runMutateCurrentParametric();
+        }}
+        onCancel={() => setShowMutateConfirm(false)}
+      />
+
+      <ConfirmModal
         open={showExitConfirm}
+        icon={<LogOut className="w-3.5 h-3.5" />}
         title="Leave exam session?"
-        description="Are you sure you want to leave this exam? You can return to your question banks now or stay and finish grading your answer sheet."
+        description="Your answers are saved automatically and you can resume this paper from its question bank page. Timed papers keep counting while you are away — practice sessions pause until you return."
         details={`Progress: ${answeredCount} of ${items.length} questions answered
           `}
         confirmLabel="Leave Exam"
