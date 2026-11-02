@@ -26,7 +26,9 @@ import type {
   FormulaSheetItem,
   InteractivePlaygroundSpec,
   PlaygroundSliderSpec,
-  SocraticHintsSpec
+  SocraticHintsSpec,
+  StepDiagramSpec,
+  StepDiagramStep
 } from '../db/database';
 import type { FlashcardItem } from '../../worker/tools/studyForge';
 
@@ -48,6 +50,7 @@ export type ChatVisual =
   | { kind: 'eli5'; spec: Eli5IntuitionSpec }
   | { kind: 'formulas'; formulas: FormulaSheetItem[] }
   | { kind: 'code_runner'; spec: CodeRunnerSpec }
+  | { kind: 'steps'; spec: StepDiagramSpec }
   | { kind: 'followups'; suggestions: string[] };
 
 export interface ParsedChatContent {
@@ -57,7 +60,7 @@ export interface ParsedChatContent {
 }
 
 const VISUAL_FENCE =
-  /```pe:(playground|diagram|flashcards|checkpoint|hints|eli5|formulas|code_runner|followups)\s*\n([\s\S]*?)```/g;
+  /```pe:(playground|diagram|flashcards|checkpoint|hints|eli5|formulas|code_runner|steps|followups)\s*\n([\s\S]*?)```/g;
 
 const num = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -296,6 +299,65 @@ function parseCodeRunner(raw: unknown): CodeRunnerSpec | null {
 }
 
 /**
+ * Step-by-step walkthrough: sequential derivations the student advances through, or a
+ * full graph (architecture, dependency flows). Needs at least two steps to be worth a
+ * canvas; edges are optional in sequential mode (implicit chain) and required to be
+ * well-formed (both endpoints exist) in graph mode.
+ */
+const MAX_STEPS = 12;
+
+function parseSteps(raw: unknown): StepDiagramSpec | null {
+  const o = raw as Record<string, unknown>;
+  if (!o || typeof o !== 'object') return null;
+
+  const list = Array.isArray(o.steps) ? o.steps : [];
+  const steps: StepDiagramStep[] = [];
+  const seenIds = new Set<string>();
+  for (const [i, entry] of list.slice(0, MAX_STEPS).entries()) {
+    const s = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+    const label = text(s.label, 200) || text(s.detail, 200);
+    if (!label) continue;
+    const id = text(s.id, 40) || `s${i + 1}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    steps.push({
+      id,
+      label,
+      detail: text(s.detail, 600) || undefined,
+      latex: text(s.latex, 300) || undefined
+    });
+  }
+  if (steps.length < 2) return null;
+
+  const mode = o.mode === 'graph' ? 'graph' : 'sequential';
+  const ids = new Set(steps.map((s) => s.id));
+
+  let edges: StepDiagramSpec['edges'];
+  if (mode === 'graph') {
+    const rawEdges = Array.isArray(o.edges) ? o.edges : [];
+    const valid = rawEdges
+      .slice(0, MAX_STEPS * 3)
+      .map((e: unknown) => {
+        const edge = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>;
+        const from = text(edge.from, 40);
+        const to = text(edge.to, 40);
+        if (!ids.has(from) || !ids.has(to) || from === to) return null;
+        return { from, to, label: text(edge.label, 80) || undefined };
+      })
+      .filter((e): e is NonNullable<typeof e> => e !== null);
+    if (valid.length === 0) return null;
+    edges = valid;
+  }
+
+  return {
+    title: text(o.title, 120) || (mode === 'graph' ? 'Diagram walkthrough' : 'Step-by-step'),
+    mode,
+    steps,
+    edges
+  };
+}
+
+/**
  * Follow-up chips the student can tap to keep the conversation going.
  *
  * Accepted as a bare array too, since models sometimes skip the wrapper object. Two to four
@@ -456,6 +518,12 @@ function parseChatVisualsUncached(markdown: string): ParsedChatContent {
       const spec = parseCodeRunner(parsed);
       if (spec) {
         visuals.push({ kind: 'code_runner', spec });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'steps') {
+      const spec = parseSteps(parsed);
+      if (spec) {
+        visuals.push({ kind: 'steps', spec });
         replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
       }
     } else if (type === 'followups') {

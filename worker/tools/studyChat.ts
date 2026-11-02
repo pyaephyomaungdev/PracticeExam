@@ -531,13 +531,20 @@ ${'```'}pe:code_runner
 {"language":"python","code":"def solve(n):\n    return n * (n + 1) // 2","explanation":"Closed-form Gauss sum avoids loop overhead.","timeComplexity":"O(1)","spaceComplexity":"O(1)","testCases":[{"input":"solve(10)","output":"55"}]}
 ${'```'}
 
+Step-by-step walkthrough (best for multi-step derivations, proofs, or system architectures the student should walk through one stage at a time):
+${'```'}pe:steps
+{"title":"Deriving the quadratic formula","mode":"sequential","steps":[{"id":"s1","label":"Start from the standard form","latex":"ax^2 + bx + c = 0","detail":"Divide by a first so the coefficient of $x^2$ is 1."},{"id":"s2","label":"Complete the square","latex":"(x + \\\\frac{b}{2a})^2 = \\\\frac{b^2 - 4ac}{4a^2}","detail":"Add and subtract $(b/2a)^2$ on the left."}]}
+${'```'}
+For a dependency graph or architecture instead, set "mode":"graph" and add "edges":[{"from":"s1","to":"s2","label":"then"}].
+
 Follow-up suggestions (REQUIRED at the very end of EVERY reply — the app shows them as tappable chips):
 ${'```'}pe:followups
 {"suggestions":["Why does the vertex formula work?","Give me one harder practice question","How do I spot this trap in the exam?"]}
 ${'```'}
 
 Rules for visuals:
-- At most two per answer, and only when the student is learning a shape, a graph, or a parameter — not for plain definitions.
+- At most two per answer, and only when the student is learning a shape, a graph, or a parameter — not for plain definitions. A pe:steps walkthrough counts as one of the two.
+- Prefer pe:steps over pe:diagram when the value is in the SEQUENCE of reasoning (derivations, algorithms, multi-stage processes); prefer pe:diagram for a single shape or curve.
 - The pe:followups block is exempt from that limit and mandatory: close every reply with 2–4 short follow-up prompts the student might naturally ask next. Write them in the student's language, keep each under 12 words, and make them genuinely useful next steps (a deeper why, a practice request, an exam-angle) — not generic filler like "Tell me more".
 - \`graphExpression\` and \`outputFormula\` must be plain arithmetic in the variable \`x\` (and the slider keys), using \`* / + - ^\` and functions like \`sqrt()\`, \`sin()\`, \`exp()\`. No LaTeX, no prose.
 - Add \`xDomain\` and \`yDomain\` (each \`[min, max]\`) whenever the curve has negative x values or a known range (parabola vertex, sine waves, roots); without them the graph only shows x from 0 upward. Keep the domains tight around the interesting part.

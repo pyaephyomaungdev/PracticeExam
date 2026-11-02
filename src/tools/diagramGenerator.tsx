@@ -1,7 +1,8 @@
 import React from 'react';
-import type { DiagramSpec } from '../db/database';
+import type { DiagramSpec, StepDiagramSpec } from '../db/database';
 import { evaluateFormula, interpolateTemplate } from '../lib/parametricEngine';
 import { MathText } from '../components/MathText';
+import { StepDiagramCard } from './stepDiagram';
 
 /**
  * Converts LaTeX expressions into clean, legible Unicode mathematical typography for SVG <text> elements.
@@ -781,6 +782,24 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
   const equationSubtitle = spec.labels?.equation
     ? interpolateTemplate(spec.labels.equation, interpolationVars)
     : null;
+
+  // kind 'flow' hands the canvas to the interactive step-walkthrough widget; the SVG kinds
+  // keep their static figures. A flow spec without usable steps falls back to a node graph
+  // so a truncated diagram never renders an empty card.
+  if (spec.kind === 'flow' && (spec.steps?.length ?? 0) >= 2) {
+    const flowSpec: StepDiagramSpec = {
+      title: renderTitle,
+      mode: spec.edges && spec.edges.length > 0 ? 'graph' : 'sequential',
+      steps: (spec.steps ?? []).map((s) => ({
+        id: s.id,
+        label: interpolateTemplate(s.label, interpolationVars),
+        detail: s.detail ? interpolateTemplate(s.detail, interpolationVars) : undefined,
+        latex: s.latex
+      })),
+      edges: spec.edges
+    };
+    return <StepDiagramCard spec={flowSpec} />;
+  }
 
   return (
     <figure className="p-3.5 bg-[#F4F4F6] border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] space-y-2.5">

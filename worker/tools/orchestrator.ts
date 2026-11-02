@@ -151,6 +151,18 @@ export async function runOrchestratedQuestionGeneration(params: {
         "labels": { "xAxis": "x", "yAxis": "f(x)", "equation": "f(x) = ..." }
       }`);
   }
+  if (activeTools.has('step_by_step_diagram')) {
+    toolInstructions.push(`- Step-by-Step Walkthroughs: on multi-step derivation, proof, algorithm, or architecture questions, attach a "diagramSpec" with "kind":"flow":
+      "diagramSpec": {
+        "kind": "flow",
+        "title": "What the walkthrough shows",
+        "steps": [
+          { "id": "s1", "label": "Short imperative name of the step", "detail": "One-sentence justification or rule used", "latex": "the formula on this line, in LaTeX" }
+        ],
+        "edges": [{ "from": "s1", "to": "s2" }]
+      }
+      Use 3-8 steps with proper LaTeX in "latex". Omit "edges" for linear derivations (the chain is implicit and revealed one step at a time); include them for branching structures, which render as a graph.`);
+  }
   if (activeTools.has('interactive_playground')) {
     toolInstructions.push(`- Token-Efficient Playgrounds: Include "playgroundSpec" on ~25-35% of parametric/functional questions where interactive sliders provide hands-on visual intuition:
       "playgroundSpec": {

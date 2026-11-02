@@ -69,6 +69,7 @@ import { QuestionDiagram } from '../tools/diagramGenerator';
 import { SocraticHintLadderCard } from '../tools/socraticHintLadder';
 import { Eli5IntuitionCard } from '../tools/eli5Intuition';
 import { CodeRunnerSandboxCard } from '../tools/codeRunnerSandbox';
+import { StepDiagramCard } from '../tools/stepDiagram';
 import { FormulaCheatSheetPanel } from '../tools/formulaCheatSheet';
 import { normalizeSolutionSteps } from '../lib/parametricEngine';
 import { localizeItem } from '../lib/lang';
@@ -355,6 +356,9 @@ const MessageEntry: React.FC<{
               }
               if (visual.kind === 'diagram') {
                 return <QuestionDiagram spec={visual.spec} />;
+              }
+              if (visual.kind === 'steps') {
+                return <StepDiagramCard spec={visual.spec} />;
               }
               if (visual.kind === 'hints') {
                 return <SocraticHintLadderCard hints={visual.hints} />;

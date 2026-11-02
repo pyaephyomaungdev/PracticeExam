@@ -138,6 +138,16 @@ export const TOOL_REGISTRY: ToolCatalogEntry[] = [
     kind: 'prompt'
   },
   {
+    id: 'step_by_step_diagram',
+    name: 'Step-by-Step Walkthrough Diagrams',
+    badge: 'REVEAL-AS-YOU-GO CANVAS',
+    category: 'visual_interactive',
+    description:
+      'Turns multi-step derivations, proofs, and architectures into an interactive React Flow canvas: each step starts hidden and the student reveals the next line only when ready. Costs a few extra output tokens on qualifying questions.',
+    defaultEnabled: false,
+    kind: 'prompt'
+  },
+  {
     id: 'unit_dimension_checker',
     name: 'SI Units & Dimensional Analysis',
     badge: 'PHYSICS & SI UNITS',
@@ -246,6 +256,7 @@ export function autoRecommendTools(params: {
   if (isQuantitative) {
     active.add('diagram_generator');
     active.add('interactive_playground');
+    active.add('step_by_step_diagram');
   }
 
   if (hasMcq) {

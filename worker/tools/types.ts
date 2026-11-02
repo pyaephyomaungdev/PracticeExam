@@ -14,7 +14,9 @@ export type ToolId =
   | 'unit_dimension_checker'
   | 'anki_deck_exporter'
   | 'memory_mnemonic'
-  | 'exam_strategy';
+  | 'exam_strategy'
+  | 'review_drill'
+  | 'step_by_step_diagram';
 
 export interface WebSearchSource {
   title: string;

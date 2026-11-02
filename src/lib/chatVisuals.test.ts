@@ -447,3 +447,54 @@ describe('followup chips', () => {
     expect(parseChatVisuals(broken).text).toContain('pe:followups');
   });
 });
+
+describe('step walkthrough (pe:steps)', () => {
+  it('parses a sequential walkthrough and strips the block from the text', () => {
+    const md = [
+      '```pe:steps',
+      '{"title":"Deriving roots","mode":"sequential","steps":[',
+      '{"id":"s1","label":"Start from standard form","latex":"ax^2+bx+c=0","detail":"Divide by a."},',
+      '{"id":"s2","label":"Complete the square","latex":"(x+b/2a)^2=..."}',
+      ']}',
+      '```'
+    ].join('\n');
+    const { text, visuals } = parseChatVisuals(md);
+    expect(visuals).toHaveLength(1);
+    expect(visuals[0].kind).toBe('steps');
+    const spec = (visuals[0] as { spec: { mode: string; steps: unknown[] } }).spec;
+    expect(spec.mode).toBe('sequential');
+    expect(spec.steps).toHaveLength(2);
+    expect(text).not.toContain('pe:steps');
+  });
+
+  it('defaults to sequential mode and mints ids for unnamed steps', () => {
+    const md = '```pe:steps\n{"steps":[{"label":"One"},{"label":"Two"},{"label":"Three"}]}\n```';
+    const { visuals } = parseChatVisuals(md);
+    const spec = (visuals[0] as { spec: { mode: string; steps: Array<{ id: string }> } }).spec;
+    expect(spec.mode).toBe('sequential');
+    expect(spec.steps.map((s) => s.id)).toEqual(['s1', 's2', 's3']);
+  });
+
+  it('rejects single-step blocks and graph blocks with dangling edges', () => {
+    const single = '```pe:steps\n{"steps":[{"label":"Only"}]}\n```';
+    expect(parseChatVisuals(single).visuals).toHaveLength(0);
+
+    const dangling = [
+      '```pe:steps',
+      '{"mode":"graph","steps":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"edges":[{"from":"a","to":"zzz"}]}',
+      '```'
+    ].join('\n');
+    expect(parseChatVisuals(dangling).visuals).toHaveLength(0);
+  });
+
+  it('keeps a graph block whose edges all reference real steps', () => {
+    const md = [
+      '```pe:steps',
+      '{"mode":"graph","title":"Architecture","steps":[{"id":"a","label":"Client"},{"id":"b","label":"Worker"}],"edges":[{"from":"a","to":"b","label":"fetch"}]}',
+      '```'
+    ].join('\n');
+    const { visuals } = parseChatVisuals(md);
+    const spec = (visuals[0] as { spec: { edges: Array<{ label?: string }> } }).spec;
+    expect(spec.edges).toEqual([{ from: 'a', to: 'b', label: 'fetch' }]);
+  });
+});

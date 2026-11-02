@@ -58,7 +58,8 @@ export type ToolId =
   | 'anki_deck_exporter'
   | 'memory_mnemonic'
   | 'exam_strategy'
-  | 'review_drill';
+  | 'review_drill'
+  | 'step_by_step_diagram';
 
 export interface QuestionSourceReference {
   title: string;
@@ -91,7 +92,7 @@ export interface DiagramEdgeItem {
 }
 
 export interface DiagramSpec {
-  kind: 'function_plot' | 'geometry_triangle' | 'vector_forces' | 'node_graph';
+  kind: 'function_plot' | 'geometry_triangle' | 'vector_forces' | 'node_graph' | 'flow';
   title: string;
   fnExpression?: string;
   xDomain?: [number, number];
@@ -100,6 +101,36 @@ export interface DiagramSpec {
   labels?: Record<string, string>;
   nodes?: DiagramNodeItem[];
   edges?: DiagramEdgeItem[];
+  /** Step-by-step walkthrough for kind 'flow': derivations, proofs, architectures. */
+  steps?: StepDiagramStep[];
+}
+
+export interface StepDiagramStep {
+  id: string;
+  label: string;
+  /** Shown once the step is revealed — the "why" of this line of the derivation. */
+  detail?: string;
+  /** The formula of this step, rendered as LaTeX when set. */
+  latex?: string;
+}
+
+export interface StepDiagramEdge {
+  from: string;
+  to: string;
+  label?: string;
+}
+
+/**
+ * Interactive step-by-step diagram (React Flow canvas).
+ *
+ * `sequential` reveals one step at a time — a derivation the student walks through — while
+ * `graph` shows the full topology (architecture, dependency graph) with pan/zoom.
+ */
+export interface StepDiagramSpec {
+  title: string;
+  mode: 'sequential' | 'graph';
+  steps: StepDiagramStep[];
+  edges?: StepDiagramEdge[];
 }
 
 export interface PlaygroundSliderSpec {
