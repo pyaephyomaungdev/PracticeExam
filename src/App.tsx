@@ -685,7 +685,7 @@ export function App() {
     return (
       <ScrollArea
         viewportRef={examScrollContainerRef}
-        className="h-screen bg-[#F4F4F6] text-[#18181B]"
+        className="h-dvh bg-[#F4F4F6] text-[#18181B]"
       >
         <Routes>
           <Route
@@ -708,7 +708,7 @@ export function App() {
 
   if (isStudyPage) {
     return (
-      <div className="h-screen bg-[#F4F4F6] text-[#18181B] overflow-hidden">
+      <div className="h-dvh bg-[#F4F4F6] text-[#18181B] overflow-hidden">
         <Routes>
           <Route
             path="/banks/:bankId/study"
@@ -731,9 +731,9 @@ export function App() {
   const showContextualHeader = Boolean(headerContext && scrolledPastBack);
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden bg-[#F4F4F6] text-[#18181B]">
+    <div className="fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-[#F4F4F6] text-[#18181B]">
       {/* Fixed Top Header — Never Overlapped by Body Scrollbar */}
-      <header className="shrink-0 bg-[#18181B] text-white border-b border-[#3F3F46] z-30">
+      <header className="shrink-0 bg-[#18181B] text-white border-b border-[#3F3F46] z-30 pt-[env(safe-area-inset-top)]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Animated Morph Slot: [Logo + Practice Exam] <-> [Back Button + Page/Form Title] */}
           <div className="relative h-9 flex-1 min-w-0 overflow-hidden flex items-center">
@@ -789,7 +789,7 @@ export function App() {
           <Link
             to="/settings"
             aria-current={location.pathname === '/settings' ? 'page' : undefined}
-            className="text-sm text-[#E4E4E7] hover:text-white inline-flex items-center gap-1.5 py-1 cursor-pointer shrink-0"
+            className="text-sm text-[#E4E4E7] hover:text-white inline-flex items-center gap-1.5 min-h-10 px-1 cursor-pointer shrink-0"
           >
             <Settings className="w-4 h-4" /> Settings
           </Link>

@@ -1013,11 +1013,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   ]);
 
   return (
-    <div className="p-2 sm:p-3 lg:p-5 min-h-screen lg:h-screen" style={{ ['--rail' as string]: `${railWidth}px` }}>
+    <div className="p-2 sm:p-3 lg:p-5 min-h-dvh lg:h-dvh" style={{ ['--rail' as string]: `${railWidth}px` }}>
       <span className="sr-only" role="status" aria-live="polite">
         {timeAnnouncement}
       </span>
-      <div className="flex flex-col lg:flex-row bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] min-h-[calc(100vh-16px)] sm:min-h-[calc(100vh-24px)] lg:min-h-0 lg:h-full lg:overflow-hidden">
+      <div className="flex flex-col lg:flex-row bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] min-h-[calc(100dvh-16px)] sm:min-h-[calc(100dvh-24px)] lg:min-h-0 lg:h-full lg:overflow-hidden">
         {/* Mobile Sticky Top Exam Bar (<lg) */}
         <div className="lg:hidden sticky top-0 z-20 px-4 py-2.5 bg-[#18181B] text-[#F4F4F6] border-b border-[#3F3F46] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">

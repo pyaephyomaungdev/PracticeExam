@@ -1076,7 +1076,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
 
   return (
     <div
-      className="p-2 sm:p-3 lg:p-5 h-screen flex flex-col"
+      className="p-2 sm:p-3 lg:p-5 h-dvh flex flex-col"
       style={{ ['--study-rail' as string]: `${railWidth}px` }}
     >
       <div className="flex-1 min-h-0 flex flex-col bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] overflow-hidden">

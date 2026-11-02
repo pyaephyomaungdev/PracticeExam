@@ -11,7 +11,7 @@ const FOOTER_LINKS = [
 /** Footer for marketing pages only. Never rendered inside the app. */
 export function SiteFooter() {
   return (
-    <footer className="bg-white">
+    <footer className="bg-white pb-[env(safe-area-inset-bottom)]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row sm:items-start justify-between gap-6">
         <div className="space-y-2">
           <Link to="/" className="inline-flex items-center gap-2.5 font-serif-exam font-bold text-lg">
@@ -22,12 +22,12 @@ export function SiteFooter() {
             Practice exams built from your own notes. Your question banks stay in this browser.
           </p>
         </div>
-        <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2.5 text-sm font-medium">
+        <nav aria-label="Footer" className="grid grid-cols-2 sm:flex sm:flex-wrap gap-x-6 gap-y-1 text-sm font-medium">
           {FOOTER_LINKS.map((l) => (
             <Link
               key={l.to}
               to={l.to}
-              className="text-[#3F3F46] hover:text-[#BE185D] underline-offset-4 hover:underline"
+              className="min-h-11 sm:min-h-0 inline-flex items-center text-[#3F3F46] hover:text-[#BE185D] underline-offset-4 hover:underline"
             >
               {l.label}
             </Link>

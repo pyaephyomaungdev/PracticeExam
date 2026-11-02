@@ -52,6 +52,8 @@
   #root {
     height: 100%;
     overflow: hidden;
+    /* Stop rubber-band overscroll from dragging the whole page (and its header) off-screen. */
+    overscroll-behavior: none;
   }
 
   ::selection {
