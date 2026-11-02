@@ -26,7 +26,6 @@ import { ModelPicker } from './ui/ModelPicker';
 import { ChatMarkdown } from './ChatMarkdown';
 import { CopyButton } from './CopyButton';
 import { GuidedPrompts } from './GuidedPrompts';
-import { ModelRecommendationPanel } from './ModelRecommendationPanel';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getDecryptedOpenRouterApiKey, getOpenRouterKeyStatus, db } from '../db/database';
 import { saveChatFlashcardsToDeck } from '../lib/flashcards';
@@ -528,7 +527,6 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   const [isStreaming, setIsStreaming] = useState(false);
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
   const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(FALLBACK_MODELS);
-  const [showModelRecommender, setShowModelRecommender] = useState(false);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   /**
    * Why `hasKey` is false: 'none' (no key saved) or 'unreadable' (a saved key exists but its
@@ -2049,25 +2047,6 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         >
           <DropHint active={isDraggingFiles} />
 
-          {showModelRecommender && (
-            <div className="mb-2">
-              <ModelRecommendationPanel
-                request={{
-                  bankTitle,
-                  subjectCode: subject,
-                  sourceText: topics.join(', '),
-                  imageCount: attachments.filter((a) => a.kind === 'image').length
-                }}
-                catalog={modelCatalog}
-                selectedModelId={model}
-                onSelect={(picked) => {
-                  setModel(picked.id);
-                  setShowModelRecommender(false);
-                }}
-              />
-            </div>
-          )}
-
 
           {isOverSpendCap && (
             <div className="flex items-center justify-between gap-2 p-2 bg-[#FEF2F2] border border-[#B91C1C] text-[11px] text-[#B91C1C]">
@@ -2154,22 +2133,13 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 variant="compact"
                 placement="up"
                 bordered={true}
+                recommendation={{
+                  bankTitle,
+                  subjectCode: subject,
+                  sourceText: topics.join(', '),
+                  imageCount: attachments.filter((a) => a.kind === 'image').length
+                }}
               />
-              <button
-                type="button"
-                onClick={() => setShowModelRecommender((v) => !v)}
-                aria-pressed={showModelRecommender}
-                title="Get subject-aware model recommendations for this bank"
-                className={cn(
-                  'h-7 px-2 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-[10px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all',
-                  showModelRecommender
-                    ? 'bg-[#FDF2F8] text-[#BE185D]'
-                    : 'bg-white hover:bg-[#FDF2F8] text-[#18181B]'
-                )}
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#BE185D] shrink-0" />
-                <span className="hidden sm:inline">Recommend</span>
-              </button>
               <AttachButton
                 onFiles={(files) => void addFiles(files)}
                 acceptsImages={visionEnabled !== false}

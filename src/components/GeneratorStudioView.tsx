@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import {
@@ -79,12 +79,12 @@ import {
   MODEL_CATALOG,
   estimateBankCompilationCost,
   fetchOpenRouterModelCatalog,
+  formatPrice,
   normalizeOpenRouterModelId,
   type ModelPricingInfo
 } from '../lib/aiPricing';
-import { CustomSelect } from './ui/CustomSelect';
+import { CustomSelect, type SelectOption } from './ui/CustomSelect';
 import { ModelPicker } from './ui/ModelPicker';
-import { ModelRecommendationPanel } from './ModelRecommendationPanel';
 import { safeFetchJson } from '../lib/utils';
 
 
@@ -164,24 +164,43 @@ const QUESTION_TYPE_OPTIONS: Array<{
   ];
 
 // Cheap, specialised sub-agent models. `label` stays short so the trigger never truncates in a
-// narrow column; price and capability notes live in `description` and show only in the dropdown.
-// Prices are OpenRouter list prices per 1M tokens, in/out.
-const SUB_AGENT_TEXT_OPTIONS = [
-  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', description: '$0.10 / $0.40 · multilingual' },
-  { value: 'openai/gpt-5-nano', label: 'GPT-5 Nano', description: '$0.05 / $0.40' },
-  { value: 'qwen/qwen3-235b-a22b-2507', label: 'Qwen3 235B', description: '$0.09 / $0.55' },
-  { value: 'deepseek/deepseek-v3.2', label: 'DeepSeek V3.2', description: '$0.26 / $0.38' },
-  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2', description: '$0.075 / $0.20' }
+// narrow column. Prices are NOT stored here: they come from the live OpenRouter catalog at render
+// time, so the dropdown always shows what OpenRouter charges today. `note` is capability only.
+const SUB_AGENT_TEXT_MODELS: Array<{ value: string; label: string; note?: string }> = [
+  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', note: 'multilingual' },
+  { value: 'openai/gpt-5-nano', label: 'GPT-5 Nano' },
+  { value: 'qwen/qwen3-235b-a22b-2507', label: 'Qwen3 235B' },
+  { value: 'deepseek/deepseek-v3.2', label: 'DeepSeek V3.2' },
+  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2' }
 ];
-const SUB_AGENT_VISION_OPTIONS = [
-  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', description: '$0.10 / $0.40 · image + PDF' },
-  { value: 'openai/gpt-4.1-nano', label: 'GPT-4.1 Nano', description: '$0.10 / $0.40 · image' },
-  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2', description: '$0.075 / $0.20 · image' }
+const SUB_AGENT_VISION_MODELS: Array<{ value: string; label: string; note?: string }> = [
+  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', note: 'image + PDF' },
+  { value: 'openai/gpt-4.1-nano', label: 'GPT-4.1 Nano', note: 'image' },
+  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2', note: 'image' }
 ];
+
+/** Dropdown options with the live OpenRouter price line; the trigger shows only `label`. */
+function subAgentOptions(
+  models: Array<{ value: string; label: string; note?: string }>,
+  catalog: ModelPricingInfo[]
+): SelectOption[] {
+  return models.map((m) => {
+    const info = catalog.find((c) => c.id === m.value);
+    const priceLine =
+      info && info.priceKnown !== false
+        ? `${formatPrice(info.inputPer1M)} in / ${formatPrice(info.outputPer1M)} out per 1M`
+        : 'Price unavailable';
+    return {
+      value: m.value,
+      label: m.label,
+      description: m.note ? `${priceLine} · ${m.note}` : priceLine
+    };
+  });
+}
 
 /** Short display name for a sub-agent model id; falls back to the raw id for custom values. */
 function subAgentShortName(modelId: string): string {
-  const option = [...SUB_AGENT_TEXT_OPTIONS, ...SUB_AGENT_VISION_OPTIONS].find((o) => o.value === modelId);
+  const option = [...SUB_AGENT_TEXT_MODELS, ...SUB_AGENT_VISION_MODELS].find((o) => o.value === modelId);
   return option?.label ?? normalizeOpenRouterModelId(modelId);
 }
 
@@ -249,6 +268,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [researchModel, setResearchModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
   const [visionModel, setVisionModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
   const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
+  const subAgentTextOptions = useMemo(
+    () => subAgentOptions(SUB_AGENT_TEXT_MODELS, modelCatalog),
+    [modelCatalog]
+  );
+  const subAgentVisionOptions = useMemo(
+    () => subAgentOptions(SUB_AGENT_VISION_MODELS, modelCatalog),
+    [modelCatalog]
+  );
 
   // Online Past Exam Web Search state.
   // Defaults OFF for new banks: a first compile should never silently take the most expensive
@@ -3261,33 +3288,26 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   </summary>
                   <div className="px-3 pb-3 pt-3 space-y-4 border-t border-[#D4D4D8]">
 
-                    {/* Recommendation engine: ranks the live catalog for *this* bank's subject, so a
-                      maths bank does not end up on a tiny fast model that invents wrong answers. */}
-                    <ModelRecommendationPanel
-                      request={{
-                        subjectCode,
-                        bankTitle,
-                        sourceText: pastedText.slice(0, 4000),
-                        imageCount: totalImages,
-                        sourceChars: totalSourceChars
-                      }}
-                      catalog={modelCatalog}
-                      selectedModelId={selectedModel}
-                      onSelect={(info) => {
-                        setSelectedModel(info.id);
-                      }}
-                    />
-
                     <div>
                       <FieldLabel>Main control model</FieldLabel>
                       <p className="text-xs text-[#52525B] mb-2 leading-snug">
                         Writes the exam questions and checks the math derivations.
                       </p>
+                      {/* The recommended models for this bank are the top of this list, not a second
+                          panel: the engine ranks the live catalog for *this* bank's subject, so a maths
+                          bank does not end up on a tiny fast model that invents wrong answers. */}
                       <ModelPicker
                         value={selectedModel}
                         onChange={(id, cat) => {
                           setSelectedModel(id);
                           setModelCatalog(cat);
+                        }}
+                        recommendation={{
+                          subjectCode,
+                          bankTitle,
+                          sourceText: pastedText.slice(0, 4000),
+                          imageCount: totalImages,
+                          sourceChars: totalSourceChars
                         }}
                       />
                     </div>
@@ -3381,7 +3401,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 id="translation-model-select"
                                 value={translationModel}
                                 onChange={(val) => setTranslationModel(val)}
-                                options={SUB_AGENT_TEXT_OPTIONS}
+                                options={subAgentTextOptions}
                               />
                             </div>
                             <div className="min-w-0">
@@ -3392,7 +3412,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 id="research-model-select"
                                 value={researchModel}
                                 onChange={(val) => setResearchModel(val)}
-                                options={SUB_AGENT_TEXT_OPTIONS}
+                                options={subAgentTextOptions}
                               />
                             </div>
                             <div className="min-w-0">
@@ -3403,7 +3423,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 id="vision-model-select"
                                 value={visionModel}
                                 onChange={(val) => setVisionModel(val)}
-                                options={SUB_AGENT_VISION_OPTIONS}
+                                options={subAgentVisionOptions}
                               />
                             </div>
                           </div>

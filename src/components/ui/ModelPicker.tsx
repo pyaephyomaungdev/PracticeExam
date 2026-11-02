@@ -16,10 +16,23 @@ import { DropdownPanel } from './DropdownPanel';
 import {
   MODEL_CATALOG,
   fetchOpenRouterModelCatalog,
+  formatPrice,
   normalizeOpenRouterModelId,
   resolveModelInfo,
   type ModelPricingInfo
 } from '../../lib/aiPricing';
+import {
+  recommendModels,
+  type RecommendationRequest,
+  type RecommendationResult
+} from '../../lib/modelRecommender';
+import {
+  ModelRecommendationList,
+  type RecommendationPriority
+} from '../ModelRecommendationPanel';
+
+/** Same price formatting as the rest of the app; re-exported so existing imports keep working. */
+export { formatPrice };
 
 interface ModelPickerProps {
   value: string;
@@ -45,6 +58,12 @@ interface ModelPickerProps {
    * back to `currentColor` (the text colour). Each permitted colour is written out in full below.
    */
   borderColor?: ModelPickerBorderColor;
+  /**
+   * When set, the model list opens with the recommended models for this bank at the top. The
+   * recommendations are ranked from the same live catalog as the rest of the list, so picking one
+   * and picking a model further down are the same action.
+   */
+  recommendation?: Omit<RecommendationRequest, 'catalog' | 'priority'>;
 }
 
 export type ModelPickerBorderColor =
@@ -72,11 +91,6 @@ export function formatContext(tokens: number): string {
   return String(tokens);
 }
 
-/** Price with the trailing zeros trimmed: 0.30 → "$0.30", 0 → "Free". */
-export function formatPrice(perMillion: number): string {
-  if (perMillion === 0) return 'Free';
-  return `$${perMillion < 0.01 ? perMillion.toFixed(4) : perMillion.toFixed(2)}`;
-}
 
 /**
  * One capability badge, icon-led.
@@ -121,6 +135,7 @@ const ModelCapabilities: React.FC<{ model: ModelPricingInfo; dense?: boolean }> 
   model
 }) => {
   const isFree = model.inputPer1M === 0 && model.outputPer1M === 0;
+  const priceUnknown = model.priceKnown === false;
 
   return (
     <span className="flex flex-wrap items-center gap-1.5">
@@ -140,20 +155,29 @@ const ModelCapabilities: React.FC<{ model: ModelPricingInfo; dense?: boolean }> 
           tone="context"
         />
       ) : null}
-      <CapabilityBadge
-        icon={Coins}
-        label={
-          isFree
-            ? 'Free'
-            : `${formatPrice(model.inputPer1M)} / ${formatPrice(model.outputPer1M)}`
-        }
-        title={
-          isFree
-            ? 'Free — no charge per token'
-            : `Price per 1M tokens — in ${formatPrice(model.inputPer1M)}, out ${formatPrice(model.outputPer1M)}`
-        }
-        tone={isFree ? 'free' : 'cost'}
-      />
+      {priceUnknown ? (
+        <CapabilityBadge
+          icon={Coins}
+          label="Price n/a"
+          title="This model is not in the live OpenRouter catalog, so its price is unknown"
+          tone="cost"
+        />
+      ) : (
+        <CapabilityBadge
+          icon={Coins}
+          label={
+            isFree
+              ? 'Free'
+              : `${formatPrice(model.inputPer1M)} / ${formatPrice(model.outputPer1M)}`
+          }
+          title={
+            isFree
+              ? 'Free — no charge per token'
+              : `OpenRouter price per 1M tokens — in ${formatPrice(model.inputPer1M)}, out ${formatPrice(model.outputPer1M)}`
+          }
+          tone={isFree ? 'free' : 'cost'}
+        />
+      )}
     </span>
   );
 };
@@ -164,7 +188,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
   variant = 'full',
   placement = 'down',
   bordered = false,
-  borderColor = 'graphite'
+  borderColor = 'graphite',
+  recommendation
 }) => {
   const compact = variant === 'compact';
   const [open, setOpen] = useState(false);
@@ -174,7 +199,24 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
     'recommended' | 'vision' | 'google' | 'deepseek' | 'openai' | 'free' | 'all' | 'custom'
   >('recommended');
   const [customId, setCustomId] = useState(value);
+  const [priority, setPriority] = useState<RecommendationPriority>('balanced');
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // Ranked from the same catalog the list uses. Memoised on the request's fields so a keystroke in
+  // an unrelated field does not re-sort the catalog.
+  const recommendationKey = recommendation ? JSON.stringify(recommendation) : '';
+  const recommendationResult: RecommendationResult | null = useMemo(
+    () =>
+      recommendation
+        ? recommendModels({ ...recommendation, catalog, priority })
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [recommendationKey, catalog, priority]
+  );
+  const recommendedIds = useMemo(
+    () => new Set(recommendationResult?.recommendations.map((r) => r.model.id) ?? []),
+    [recommendationResult]
+  );
 
   useEffect(() => {
     fetchOpenRouterModelCatalog().then((models) => {
@@ -210,7 +252,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
             m.provider.toLowerCase().includes(q)
           );
         }
-        if (tab === 'recommended') return Boolean(m.recommended);
+        // With a recommendation section on top, do not repeat those models in the popular list.
+        if (tab === 'recommended') return Boolean(m.recommended) && !recommendedIds.has(m.id);
         if (tab === 'vision') return m.supportsVision;
         if (tab === 'free') return m.inputPer1M === 0 && m.outputPer1M === 0;
         if (tab === 'google') return m.provider.toLowerCase().includes('google') || m.id.startsWith('google/');
@@ -219,7 +262,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
         return true;
       })
       .slice(0, 300);
-  }, [catalog, search, tab]);
+  }, [catalog, search, tab, recommendedIds]);
 
   return (
     <div ref={containerRef} className="relative">
@@ -294,7 +337,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
             <div className="flex flex-wrap items-center gap-1.5 font-mono-code text-[11px]">
               {(
                 [
-                  { id: 'recommended', label: 'Popular' },
+                  { id: 'recommended', label: recommendation ? 'Recommended' : 'Popular' },
                   // Placed early: a student who wants to paste a screenshot is looking for this.
                   { id: 'vision', label: 'Vision' },
                   { id: 'google', label: 'Google / Gemini' },
@@ -331,6 +374,19 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
               </div>
             )}
           </div>
+
+          {recommendationResult && tab === 'recommended' && !search && (
+            <ModelRecommendationList
+              result={recommendationResult}
+              priority={priority}
+              onPriorityChange={setPriority}
+              selectedModelId={value}
+              onSelect={(model) => {
+                onChange(model.id, catalog);
+                setOpen(false);
+              }}
+            />
+          )}
 
           {tab === 'custom' && !search ? (
             <div className="p-4 space-y-3 bg-white">
@@ -374,7 +430,12 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
               </p>
             </div>
           ) : (
-            <ScrollArea className="max-h-64">
+            <ScrollArea className={recommendationResult ? 'max-h-80' : 'max-h-64'}>
+              {recommendationResult && tab === 'recommended' && !search && filteredModels.length > 0 && (
+                <div className="px-3.5 py-1.5 bg-[#F4F4F6] border-b border-[#D4D4D8] font-mono-code text-[10px] font-bold text-[#52525B]">
+                  OTHER POPULAR MODELS
+                </div>
+              )}
               <ul
                 role="listbox"
                 className="divide-y divide-[#D4D4D8]"

@@ -16,7 +16,7 @@
  * catalog changes.
  */
 
-import type { ModelPricingInfo } from './aiPricing';
+import { formatPrice, type ModelPricingInfo } from './aiPricing';
 
 /* -------------------------------------------------------------------------- */
 /* Subject families                                                           */
@@ -525,7 +525,7 @@ export function estimateCompileCost(model: ModelPricingInfo, questionCount = 60)
 
 function priceLabel(model: ModelPricingInfo): string {
   if (model.inputPer1M === 0 && model.outputPer1M === 0) return 'free';
-  return `$${model.inputPer1M.toFixed(2)}/$${model.outputPer1M.toFixed(2)} per 1M tokens`;
+  return `${formatPrice(model.inputPer1M)} / ${formatPrice(model.outputPer1M)} per 1M tokens`;
 }
 
 /**

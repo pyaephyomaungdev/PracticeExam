@@ -8,6 +8,30 @@ export interface ModelPricingInfo {
   contextLength?: number;
   supportsVision: boolean;
   recommended?: boolean;
+  /**
+   * False when the model is not in the live catalog, so `inputPer1M`/`outputPer1M` are a guess.
+   * Undefined means the price came from the catalog.
+   */
+  priceKnown?: boolean;
+}
+
+/**
+ * USD per 1M tokens, formatted the way OpenRouter shows them: `$0.30`, `$0.075`, `$0.2574`.
+ *
+ * Two decimals is the floor, four is the ceiling for normal prices, so a sub-dollar price is never
+ * rounded into a different number. Sub-cent prices keep at least four decimals so they do not read
+ * as `$0.00`.
+ */
+export function formatPrice(perMillion: number): string {
+  if (perMillion === 0) return 'Free';
+  const trimTo = (fixed: string, minDecimals: number): string => {
+    const [whole, dec = ''] = fixed.split('.');
+    let d = dec;
+    while (d.length > minDecimals && d.endsWith('0')) d = d.slice(0, -1);
+    return `${whole}.${d.padEnd(minDecimals, '0')}`;
+  };
+  if (perMillion < 0.01) return `$${trimTo(perMillion.toFixed(6), 4)}`;
+  return `$${trimTo(perMillion.toFixed(4), 2)}`;
 }
 
 export const DEFAULT_MODEL_ID = 'google/gemini-2.5-flash';
@@ -93,7 +117,8 @@ const RECOMMENDED_MODEL_IDS = new Set([
   'anthropic/claude-3.5-haiku'
 ]);
 
-const CACHE_STORAGE_KEY = 'openrouter_live_models_cache_v3';
+// Bumped when price precision changed: older entries hold rounded prices.
+const CACHE_STORAGE_KEY = 'openrouter_live_models_cache_v4';
 let cachedLiveModels: ModelPricingInfo[] | null = null;
 
 /**
@@ -148,8 +173,10 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
       const outPerToken = parseFloat(item.pricing?.completion || '0') || 0;
       if (inPerToken < 0 || outPerToken < 0) continue;
 
-      const inputPer1M = Number((inPerToken * 1_000_000).toFixed(4));
-      const outputPer1M = Number((outPerToken * 1_000_000).toFixed(4));
+      // Per-token → per-1M. Rounding only strips float noise (0.30000000000000004); it never
+      // drops real digits, so the displayed price matches OpenRouter's own.
+      const inputPer1M = Number((inPerToken * 1_000_000).toFixed(6));
+      const outputPer1M = Number((outPerToken * 1_000_000).toFixed(6));
       const isFree = inputPer1M === 0 && outputPer1M === 0;
       const rawProvider = item.id.split('/')[0] || 'OpenRouter';
       const provider = rawProvider.charAt(0).toUpperCase() + rawProvider.slice(1);
@@ -164,8 +191,8 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
         name: item.name || item.id,
         provider,
         costTier: isFree
-          ? 'Free ($0.00)'
-          : `$${inputPer1M.toFixed(2)} in / $${outputPer1M.toFixed(2)} out`,
+          ? 'Free'
+          : `${formatPrice(inputPer1M)} in / ${formatPrice(outputPer1M)} out`,
         inputPer1M,
         outputPer1M,
         contextLength: item.context_length,
@@ -251,10 +278,12 @@ export function resolveModelInfo(
     id: normalizedId,
     name: normalizedId,
     provider: rawProvider.charAt(0).toUpperCase() + rawProvider.slice(1),
-    costTier: isFree ? 'Free ($0.00)' : 'Custom (~$0.15 in / $0.50 out)',
+    costTier: isFree ? 'Free' : 'Price not in catalog',
+    // Placeholder numbers so cost maths stays finite; the UI must not present them as a price.
     inputPer1M: isFree ? 0 : 0.15,
     outputPer1M: isFree ? 0 : 0.5,
-    supportsVision: true
+    supportsVision: true,
+    priceKnown: false
   };
 }
 
