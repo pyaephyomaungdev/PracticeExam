@@ -168,6 +168,16 @@ export const TOOL_REGISTRY: ToolCatalogEntry[] = [
     kind: 'export'
   },
   {
+    id: 'qti_exporter',
+    name: 'QTI 2.1 & Moodle GIFT Export',
+    badge: 'LMS QUESTION BANKS',
+    category: 'pedagogy_intuition',
+    description:
+      'Packages the finished bank as a QTI 2.1 zip for Canvas, Blackboard and Moodle plugin imports, or as GIFT text that Moodle core imports natively. Runs client-side — no prompt cost.',
+    defaultEnabled: true,
+    kind: 'export'
+  },
+  {
     id: 'review_drill',
     name: 'SM-2 Spaced Repetition Review Drill',
     badge: 'EXAM-READY RESURFACING',
@@ -278,6 +288,8 @@ export function autoRecommendTools(params: {
 
   // Same for the local spaced-repetition drill: pure client-side scheduling, zero prompt cost.
   active.add('review_drill');
+  // And the LMS exports: both are client-side conversions of the finished bank.
+  active.add('qti_exporter');
 
   return Array.from(active);
 }

@@ -31,6 +31,8 @@ import {
   synthesizeFormulaSheet
 } from '../tools/formulaCheatSheet';
 import { exportBankToAnki } from '../tools/ankiExporter';
+import { exportBankToQti } from '../tools/qtiExporter';
+import { exportBankToGift } from '../tools/giftExporter';
 import { ForgeStudioPanel } from './ForgeStudioPanel';
 import { ResumeExamCard } from './ResumeExamCard';
 import { BankProgressPanel } from './BankProgressPanel';
@@ -342,6 +344,26 @@ export const BankView: React.FC<BankViewProps> = ({
               label: 'Export to Anki Flashcards (.tsv)',
               icon: <Layers className="w-3.5 h-3.5" />,
               onClick: () => exportBankToAnki(currentBank, questions)
+            },
+            {
+              id: 'export_qti',
+              label: 'Export QTI 2.1 (.zip — Canvas / Moodle / Blackboard)',
+              icon: <Download className="w-3.5 h-3.5" />,
+              onClick: async () => {
+                const result = await exportBankToQti(currentBank, questions);
+                if (result.skipped.length > 0) {
+                  window.alert(
+                    `Exported ${result.exported} questions. Skipped ${result.skipped.length}: ` +
+                      result.skipped.map((s) => `${s.serialCode} (${s.reason})`).join('; ')
+                  );
+                }
+              }
+            },
+            {
+              id: 'export_gift',
+              label: 'Export Moodle GIFT (.txt)',
+              icon: <Download className="w-3.5 h-3.5" />,
+              onClick: () => exportBankToGift(currentBank, questions)
             },
             {
               id: 'print_paper',

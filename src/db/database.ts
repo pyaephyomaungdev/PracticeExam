@@ -59,7 +59,8 @@ export type ToolId =
   | 'memory_mnemonic'
   | 'exam_strategy'
   | 'review_drill'
-  | 'step_by_step_diagram';
+  | 'step_by_step_diagram'
+  | 'qti_exporter';
 
 export interface QuestionSourceReference {
   title: string;
