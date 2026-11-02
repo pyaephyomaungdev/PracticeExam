@@ -22,6 +22,30 @@ export function slideDeckFileBase(title: string): string {
   return title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'slide-deck';
 }
 
+/** Brand palette, matching the app and the PDF export. */
+const BRAND = {
+  ink: '18181B',
+  body: '27272A',
+  muted: '52525B',
+  faint: 'A1A1AA',
+  rule: 'D4D4D8',
+  magenta: 'BE185D',
+  pink: 'F472B6',
+  paper: 'FFFFFF'
+} as const;
+
+const HEADING_FONT = 'Georgia';
+const BODY_FONT = 'Arial';
+const MONO_FONT = 'Consolas';
+
+/** Bigger type for sparse slides, smaller for dense ones so nothing spills off the slide. */
+function bodySizeFor(bullets: string[]): number {
+  const chars = bullets.reduce((n, b) => n + b.length, 0);
+  if (bullets.length <= 3 && chars <= 260) return 24;
+  if (bullets.length <= 5 && chars <= 480) return 20;
+  return 17;
+}
+
 /** Builds a 16:9 .pptx file. pptxgenjs is loaded on demand so it stays out of the main bundle. */
 export async function slideDeckToPptx(artifact: SlideDeckArtifact): Promise<Blob> {
   const { default: PptxGenJS } = await import('pptxgenjs');
@@ -29,34 +53,78 @@ export async function slideDeckToPptx(artifact: SlideDeckArtifact): Promise<Blob
   pptx.layout = 'LAYOUT_WIDE'; // 13.33 × 7.5 in
   pptx.title = artifact.title;
   pptx.author = 'Practice Exam';
+  pptx.company = 'Practice Exam';
 
+  const deckTitle = plainSlideText(artifact.title);
+  const total = artifact.slides.length;
+
+  // Cover: dark field, magenta spine, serif title, mono kicker.
   const cover = pptx.addSlide();
-  cover.background = { color: '18181B' };
-  cover.addShape(pptx.ShapeType.rect, { x: 0.8, y: 2.6, w: 0.12, h: 2.2, fill: { color: 'BE185D' }, line: { color: 'BE185D' } });
-  cover.addText(plainSlideText(artifact.title), {
-    x: 1.2, y: 2.4, w: 11.2, h: 2.6, fontSize: 40, bold: true, color: 'FFFFFF', valign: 'middle', fit: 'shrink'
+  cover.background = { color: BRAND.ink };
+  cover.addShape(pptx.ShapeType.rect, {
+    x: 0, y: 0, w: 0.22, h: 7.5, fill: { color: BRAND.magenta }, line: { color: BRAND.magenta }
   });
-  cover.addText(`${artifact.slides.length} slides`, {
-    x: 1.2, y: 5.1, w: 11, h: 0.5, fontSize: 16, color: 'F472B6'
+  cover.addText('PRACTICE EXAM  ·  SLIDE DECK', {
+    x: 1.1, y: 1.7, w: 11, h: 0.4, fontFace: MONO_FONT, fontSize: 13, bold: true, color: BRAND.pink, charSpacing: 2
+  });
+  cover.addText(deckTitle, {
+    x: 1.1, y: 2.25, w: 11.2, h: 2.7, fontFace: HEADING_FONT, fontSize: 46, bold: true,
+    color: BRAND.paper, valign: 'top', fit: 'shrink', lineSpacingMultiple: 1.05
+  });
+  cover.addShape(pptx.ShapeType.rect, {
+    x: 1.1, y: 5.15, w: 1.4, h: 0.06, fill: { color: BRAND.magenta }, line: { color: BRAND.magenta }
+  });
+  cover.addText(`${total} ${total === 1 ? 'slide' : 'slides'}`, {
+    x: 1.1, y: 5.35, w: 6, h: 0.45, fontFace: BODY_FONT, fontSize: 16, color: BRAND.faint
   });
 
   artifact.slides.forEach((slide, idx) => {
+    const number = idx + 1;
     const s = pptx.addSlide();
-    s.background = { color: 'FFFFFF' };
-    s.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 0.12, fill: { color: 'BE185D' }, line: { color: 'BE185D' } });
-    s.addText(`SLIDE ${idx + 1}`, {
-      x: 0.7, y: 0.45, w: 6, h: 0.35, fontSize: 12, bold: true, color: '52525B', fontFace: 'Consolas'
+    s.background = { color: BRAND.paper };
+
+    // Top accent bar and footer rule, as in the PDF export.
+    s.addShape(pptx.ShapeType.rect, {
+      x: 0, y: 0, w: 13.33, h: 0.1, fill: { color: BRAND.magenta }, line: { color: BRAND.magenta }
+    });
+    s.addText(`SLIDE ${String(number).padStart(2, '0')} / ${String(total).padStart(2, '0')}`, {
+      x: 0.8, y: 0.5, w: 6, h: 0.35, fontFace: MONO_FONT, fontSize: 12, bold: true, color: BRAND.muted, charSpacing: 1
     });
     s.addText(plainSlideText(slide.title), {
-      x: 0.7, y: 0.85, w: 11.9, h: 1.2, fontSize: 32, bold: true, color: '18181B', valign: 'top', fit: 'shrink'
+      x: 0.8, y: 0.9, w: 11.7, h: 1.2, fontFace: HEADING_FONT, fontSize: 34, bold: true,
+      color: BRAND.ink, valign: 'top', fit: 'shrink'
     });
+    s.addShape(pptx.ShapeType.rect, {
+      x: 0.8, y: 2.12, w: 1.2, h: 0.06, fill: { color: BRAND.magenta }, line: { color: BRAND.magenta }
+    });
+
+    const bullets = slide.bullets.map(plainSlideText).filter(Boolean);
     s.addText(
-      slide.bullets.map((b) => ({
-        text: plainSlideText(b),
-        options: { bullet: { indent: 22 }, breakLine: true, paraSpaceAfter: 10 }
+      bullets.map((text, i) => ({
+        text,
+        options: {
+          bullet: { indent: 24 },
+          breakLine: i < bullets.length - 1,
+          paraSpaceAfter: 14,
+          color: BRAND.body
+        }
       })),
-      { x: 0.7, y: 2.2, w: 11.9, h: 4.6, fontSize: 20, color: '18181B', valign: 'top', fit: 'shrink' }
+      {
+        x: 0.8, y: 2.45, w: 11.7, h: 4.2, fontFace: BODY_FONT, fontSize: bodySizeFor(bullets),
+        valign: 'top', fit: 'shrink', lineSpacingMultiple: 1.2
+      }
     );
+
+    s.addShape(pptx.ShapeType.line, {
+      x: 0.8, y: 6.85, w: 11.73, h: 0, line: { color: BRAND.rule, width: 0.75 }
+    });
+    s.addText(deckTitle, {
+      x: 0.8, y: 6.92, w: 9, h: 0.3, fontFace: BODY_FONT, fontSize: 10, color: BRAND.muted
+    });
+    s.addText(String(number), {
+      x: 11.5, y: 6.92, w: 1.03, h: 0.3, fontFace: MONO_FONT, fontSize: 10, bold: true, color: BRAND.muted, align: 'right'
+    });
+
     if (slide.notes) s.addNotes(plainSlideText(slide.notes));
   });
 

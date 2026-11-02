@@ -261,12 +261,9 @@ export function LandingView() {
                     <MessageCircle className="w-3.5 h-3.5" />
                   </span>
                   <span className="font-mono-code text-xs font-bold uppercase tracking-wider">
-                    STUDY MODE · {TUTOR_SPEAKER}
+                    STUDY MODE
                   </span>
                 </div>
-                <span className="font-mono-code text-[11px] px-2 py-0.5 bg-[#BE185D] text-white font-bold">
-                  PERSONAL AI TUTOR
-                </span>
               </header>
 
               <div className="p-5 sm:p-6 space-y-5 flex-1">
@@ -409,12 +406,9 @@ export function LandingView() {
                     <Users className="w-3.5 h-3.5" />
                   </span>
                   <span className="font-mono-code text-xs font-bold uppercase tracking-wider">
-                    STUDY ROOM · SAME NETWORK &amp; LINK
+                    STUDY ROOM
                   </span>
                 </div>
-                <span className="font-mono-code text-[11px] px-2 py-0.5 bg-[#15803D] text-white font-bold">
-                  6-CHAR ROOM CODE
-                </span>
               </header>
 
               <div className="p-5 sm:px-6 sm:py-6 space-y-5 flex-1">
@@ -440,7 +434,7 @@ export function LandingView() {
                         K7M4P9
                       </span>
                     </div>
-                    <div className="text-right font-mono-code text-xs space-y-0.5">
+                    <div className="w-full text-right font-mono-code text-xs space-y-0.5">
                       <div className="font-bold text-[#18181B]">CS-301 · 30 questions</div>
                       <div className="text-[#52525B]">Closes automatically in 6h</div>
                     </div>
@@ -568,11 +562,10 @@ export function LandingView() {
                   <li
                     key={row.short}
                     aria-current={isToday ? 'date' : undefined}
-                    className={`grid grid-cols-[4.5rem_minmax(0,1fr)] sm:grid-cols-[6rem_13rem_minmax(0,1fr)] border-l-4 transition-colors ${
-                      isToday
-                        ? 'bg-[#FDF2F8] border-l-[#BE185D]'
-                        : 'border-l-transparent hover:bg-[#F4F4F6]'
-                    }`}
+                    className={`grid grid-cols-[4.5rem_minmax(0,1fr)] sm:grid-cols-[6rem_13rem_minmax(0,1fr)] border-l-4 transition-colors ${isToday
+                      ? 'bg-[#FDF2F8] border-l-[#BE185D]'
+                      : 'border-l-transparent hover:bg-[#F4F4F6]'
+                      }`}
                   >
                     <div className="px-3 sm:px-4 py-4 sm:row-span-1 flex flex-col gap-1.5 items-start">
                       <span className="font-mono-code text-sm font-bold uppercase tracking-wide">{row.short}</span>
