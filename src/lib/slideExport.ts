@@ -5,17 +5,93 @@ import type { SlideDeckArtifact } from '../../worker/tools/studyForge';
  * document, so the student's own browser does the rendering — Myanmar glyphs included).
  */
 
+const SUPERSCRIPT: Record<string, string> = {
+  '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+  '+': '⁺', '-': '⁻', '−': '⁻', '(': '⁽', ')': '⁾', n: 'ⁿ', i: 'ⁱ'
+};
+const SUBSCRIPT: Record<string, string> = {
+  '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+  '+': '₊', '-': '₋', '(': '₍', ')': '₎', a: 'ₐ', e: 'ₑ', h: 'ₕ', i: 'ᵢ', j: 'ⱼ', k: 'ₖ', l: 'ₗ',
+  m: 'ₘ', n: 'ₙ', o: 'ₒ', p: 'ₚ', r: 'ᵣ', s: 'ₛ', t: 'ₜ', x: 'ₓ'
+};
+
+/** Maps a whole script body to Unicode super/subscripts, or null if any character has no glyph. */
+function toScript(body: string, map: Record<string, string>): string | null {
+  let out = '';
+  for (const ch of body) {
+    const mapped = map[ch];
+    if (!mapped) return null;
+    out += mapped;
+  }
+  return out;
+}
+
+const LATEX_COMMANDS: Record<string, string> = {
+  circ: '∘', cdot: '·', times: '×', div: '÷', pm: '±', mp: '∓',
+  leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠', ne: '≠', approx: '≈', equiv: '≡', sim: '∼',
+  infty: '∞', to: '→', rightarrow: '→', leftarrow: '←', Rightarrow: '⇒', Leftarrow: '⇐',
+  leftrightarrow: '↔', Leftrightarrow: '⇔', iff: '⇔', implies: '⇒',
+  in: '∈', notin: '∉', subset: '⊂', subseteq: '⊆', cup: '∪', cap: '∩', emptyset: '∅',
+  sum: 'Σ', prod: 'Π', int: '∫', partial: '∂', nabla: '∇', forall: '∀', exists: '∃',
+  ldots: '…', cdots: '⋯', dots: '…', prime: '′', degree: '°',
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η',
+  theta: 'θ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ',
+  phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Pi: 'Π', Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+  left: '', right: '', mathrm: '', mathbf: '', text: '', operatorname: '', displaystyle: '',
+  quad: ' ', qquad: '  ', ',': ' ', ';': ' ', '!': ''
+};
+
+/**
+ * Turns LaTeX-style notation into readable Unicode for slide text: `f^{-1}(x)` → `f⁻¹(x)`,
+ * `\circ` → `∘`, `\frac{a}{b}` → `(a)/(b)`, `x_{n}` → `xₙ`. Anything it cannot map stays readable
+ * (`^(…)`, `_(…)`) instead of showing raw backslashes or braces.
+ */
+export function latexToUnicode(input: string): string {
+  let s = input
+    .replace(/\$\$?([^$]+)\$\$?/g, '$1')
+    .replace(/\\\(|\\\)|\\\[|\\\]/g, '');
+
+  // Fractions and roots with simple (non-nested) braces.
+  for (let i = 0; i < 3; i++) {
+    s = s.replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '($1)/($2)');
+    s = s.replace(/\\sqrt\s*\{([^{}]*)\}/g, '√($1)');
+  }
+
+  // Commands → symbols. A backslash with an unknown name is dropped, not shown.
+  s = s.replace(/\\([A-Za-z]+|[,;!])/g, (_, name: string) =>
+    name in LATEX_COMMANDS ? LATEX_COMMANDS[name] : ''
+  );
+
+  // Superscripts and subscripts: braced or single-character.
+  const script = (
+    marker: '^' | '_',
+    map: Record<string, string>
+  ) => {
+    const braced = new RegExp(`\\${marker}\\s*\\{([^{}]*)\\}`, 'g');
+    const single = new RegExp(`\\${marker}(-?[A-Za-z0-9])`, 'g');
+    s = s.replace(braced, (_, body: string) => toScript(body, map) ?? `${marker}(${body})`);
+    s = s.replace(single, (_, body: string) => toScript(body, map) ?? `${marker}${body}`);
+  };
+  script('^', SUPERSCRIPT);
+  script('_', SUBSCRIPT);
+
+  return s.replace(/[{}]/g, '').replace(/[ \t]+/g, ' ').trim();
+}
+
 /** Bullets and notes are written as light Markdown/LaTeX; slides need plain text. */
 export function plainSlideText(raw: string): string {
-  return raw
-    .replace(/\$\$?([^$]+)\$\$?/g, '$1')
-    .replace(/\\\(|\\\)|\\\[|\\\]/g, '')
-    .replace(/\\text\{([^}]*)\}/g, '$1')
+  return latexToUnicode(raw)
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
     .replace(/[*`]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** Slide titles already get a "SLIDE 09 / 10" kicker, so a leading "Slide 9:" is redundant. */
+export function slideTitleText(raw: string): string {
+  return plainSlideText(raw).replace(/^slide\s*\d+\s*[:.\-–—]\s*/i, '').trim() || plainSlideText(raw);
 }
 
 export function slideDeckFileBase(title: string): string {
@@ -90,7 +166,7 @@ export async function slideDeckToPptx(artifact: SlideDeckArtifact): Promise<Blob
     s.addText(`SLIDE ${String(number).padStart(2, '0')} / ${String(total).padStart(2, '0')}`, {
       x: 0.8, y: 0.5, w: 6, h: 0.35, fontFace: MONO_FONT, fontSize: 12, bold: true, color: BRAND.muted, charSpacing: 1
     });
-    s.addText(plainSlideText(slide.title), {
+    s.addText(slideTitleText(slide.title), {
       x: 0.8, y: 0.9, w: 11.7, h: 1.2, fontFace: HEADING_FONT, fontSize: 34, bold: true,
       color: BRAND.ink, valign: 'top', fit: 'shrink'
     });
@@ -157,7 +233,7 @@ export function openSlideDeckPrint(artifact: SlideDeckArtifact): boolean {
     ...artifact.slides.map(
       (slide, idx) => `<section class="page">
         <p class="kicker">SLIDE ${idx + 1}</p>
-        <h2>${esc(plainSlideText(slide.title))}</h2>
+        <h2>${esc(slideTitleText(slide.title))}</h2>
         <ul>${slide.bullets.map((b) => `<li>${esc(plainSlideText(b))}</li>`).join('')}</ul>
       </section>`
     )
