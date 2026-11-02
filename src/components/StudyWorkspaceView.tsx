@@ -40,6 +40,7 @@ import { loadArtifact, saveArtifact } from '../lib/artifactStore';
 import { formatMasteryForPrompt, summarizeMastery } from '../lib/mastery';
 import { cn, safeFetchJson } from '../lib/utils';
 import { downloadTextFile } from '../lib/download';
+import { downloadBlob, openSlideDeckPrint, slideDeckFileBase, slideDeckToPptx } from '../lib/slideExport';
 import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
 import { getDisplayLang } from '../lib/lang';
 import { ForgeArtifactView } from './ForgeArtifactViews';
@@ -720,6 +721,35 @@ const GeneratedPane: React.FC<{
             >
               Markdown
             </Button>
+            {artifact?.kind === 'slide_deck' && (
+              <>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  leftIcon={<Download className="w-3 h-3" />}
+                  onClick={async () => {
+                    const blob = await slideDeckToPptx(artifact);
+                    downloadBlob(`${slideDeckFileBase(artifact.title)}.pptx`, blob);
+                  }}
+                  className="px-2.5 py-2"
+                >
+                  PPTX
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  leftIcon={<Download className="w-3 h-3" />}
+                  onClick={() => {
+                    if (!openSlideDeckPrint(artifact)) {
+                      window.alert('Allow pop-ups for this site to save the deck as PDF.');
+                    }
+                  }}
+                  className="px-2.5 py-2"
+                >
+                  PDF
+                </Button>
+              </>
+            )}
           </div>
         </div>
 

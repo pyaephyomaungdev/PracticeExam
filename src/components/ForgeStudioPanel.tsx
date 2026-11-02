@@ -20,6 +20,7 @@ import { Button, LogoLoader, ModelPicker, useAsyncLoading } from './ui';
 import { ForgeArtifactView } from './ForgeArtifactViews';
 import { getDisplayLang } from '../lib/lang';
 import { downloadTextFile } from '../lib/download';
+import { downloadBlob, openSlideDeckPrint, slideDeckFileBase, slideDeckToPptx } from '../lib/slideExport';
 
 interface ForgeStudioPanelProps {
   bankId: string;
@@ -362,6 +363,35 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
             >
               Download as Markdown
             </Button>
+          )}
+          {artifact?.kind === 'slide_deck' && (
+            <>
+              <Button
+                variant="secondary"
+                tactile={false}
+                leftIcon={<Download className="w-3.5 h-3.5" />}
+                onClick={async () => {
+                  const blob = await slideDeckToPptx(artifact);
+                  downloadBlob(`${slideDeckFileBase(artifact.title)}.pptx`, blob);
+                }}
+                className="px-3 py-2 hover:bg-[#F4F4F6]"
+              >
+                Download PPTX
+              </Button>
+              <Button
+                variant="secondary"
+                tactile={false}
+                leftIcon={<Download className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  if (!openSlideDeckPrint(artifact)) {
+                    window.alert('Allow pop-ups for this site to save the deck as PDF.');
+                  }
+                }}
+                className="px-3 py-2 hover:bg-[#F4F4F6]"
+              >
+                Save as PDF
+              </Button>
+            </>
           )}
         </div>
 
