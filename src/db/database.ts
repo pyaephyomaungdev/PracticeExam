@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { seedReviewItemsFromSessions } from '../lib/reviewQueue';
 
 export type QuestionType =
   | 'mcq_single'
@@ -271,6 +272,8 @@ export interface QuestionBankRecord {
   studentFamiliarity?: StudentFamiliarity;
   /** Student's favorite hobby or interest for customized analogies when stuck (optional) */
   studentHobby?: string;
+  /** The student's real exam date for this bank (epoch ms); drives the countdown and readiness view. */
+  examDate?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -312,7 +315,27 @@ export interface InstantiatedExamItem {
   checkedInPractice?: boolean;
 }
 
-export type SelectionStrategy = 'random' | 'unseen_wrong' | 'weak_topics' | 'bookmarked';
+export type SelectionStrategy =
+  | 'random'
+  | 'unseen_wrong'
+  | 'weak_topics'
+  | 'bookmarked'
+  | 'review';
+
+/** A question scheduled for spaced-repetition retry. Lives until the student passes the last box. */
+export interface ReviewItemRecord {
+  /** `${bankId}:${questionId}` — one queue entry per question. */
+  id: string;
+  bankId: string;
+  questionId: string;
+  /** Leitner box; box N is retried after REVIEW_INTERVAL_DAYS[N-1] days. */
+  box: number;
+  /** Earliest timestamp the question should be drilled again. */
+  dueAt: number;
+  lastResult: 'correct' | 'wrong' | null;
+  lastAttemptedAt?: number;
+  createdAt: number;
+}
 
 export interface ExamSessionRecord {
   id: string;
@@ -361,6 +384,7 @@ export class PracticeExamDB extends Dexie {
   examSessions!: Table<ExamSessionRecord, string>;
   settings!: Table<AppSettings, string>;
   cryptoKeys!: Table<StoredCryptoKeyRecord, string>;
+  reviewItems!: Table<ReviewItemRecord, string>;
 
   constructor() {
     super('PracticeExamBookletDB');
@@ -377,6 +401,25 @@ export class PracticeExamDB extends Dexie {
       settings: 'id',
       cryptoKeys: 'id'
     });
+    this.version(3)
+      .stores({
+        questionBanks: 'id, code, title, subject, createdAt, updatedAt',
+        questions: 'id, bankId, serialCode, type, topic, difficulty, createdAt',
+        examSessions: 'id, bankId, status, startedAt, completedAt',
+        settings: 'id',
+        cryptoKeys: 'id',
+        reviewItems: 'id, bankId, questionId, dueAt'
+      })
+      .upgrade(async (tx) => {
+        // Seed the review queue by replaying exam history through the same rules the
+        // live queue uses, so existing students open the drill to a populated queue
+        // instead of starting from an empty one.
+        const sessions = await tx.table('examSessions').toArray();
+        const seeds = seedReviewItemsFromSessions(sessions, Date.now());
+        if (seeds.length > 0) {
+          await tx.table('reviewItems').bulkPut(seeds);
+        }
+      });
   }
 }
 

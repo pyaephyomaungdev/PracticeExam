@@ -22,6 +22,8 @@ import { HomeView } from './components/HomeView';
 import { BankView } from './components/BankView';
 import { ExamSetupView } from './components/ExamSetupView';
 import { StudyWorkspaceView } from './components/StudyWorkspaceView';
+import { ReviewDrillLauncher } from './components/ReviewDrillLauncher';
+import { ProgressView } from './components/ProgressView';
 import { SettingsView } from './components/SettingsView';
 import { FeaturesView } from './components/FeaturesView';
 import { PrivacyView } from './components/PrivacyView';
@@ -98,6 +100,7 @@ function HomeRoute() {
       onOpenBank={(id) => navigate(`/banks/${id}`)}
       onCreate={() => navigate('/create')}
       onRefresh={loadBanks}
+      onOpenProgress={() => navigate('/progress')}
       onLoadExample={async () => {
         const id = await loadExampleBank();
         await loadBanks();
@@ -174,7 +177,26 @@ function BankDetailRoute() {
       onStudy={() => navigate(`/banks/${bank.id}/study`)}
       onExpandBank={() => navigate(`/banks/${bank.id}/expand`)}
       onReview={(s) => navigate(`/exams/${s.id}/review`)}
+      onDrillReview={() => navigate(`/banks/${bank.id}/review`)}
+      onDrillTopic={(topic) =>
+        navigate(`/banks/${bank.id}/setup?topics=${encodeURIComponent(topic)}`)
+      }
       onDeleted={() => navigate(APP_HOME)}
+    />
+  );
+}
+
+/** All-banks progress & readiness dashboard. */
+function ProgressRoute() {
+  const navigate = useNavigate();
+  return (
+    <ProgressView
+      onBack={() => navigate(APP_HOME)}
+      onOpenBank={(bankId) => navigate(`/banks/${bankId}`)}
+      onDrillReview={(bankId) => navigate(`/banks/${bankId}/review`)}
+      onDrillTopic={(bankId, topic) =>
+        navigate(`/banks/${bankId}/setup?topics=${encodeURIComponent(topic)}`)
+      }
     />
   );
 }
@@ -268,6 +290,36 @@ function ExpandBankRoute() {
       appendToBank={bank}
       onCancel={() => navigate(`/banks/${bank.id}`)}
       onBankCreated={(id) => navigate(`/banks/${id}`)}
+    />
+  );
+}
+
+/** Review drill launch pad: shows the spaced-repetition queue due for this bank. */
+function ReviewDrillRoute() {
+  const { bankId } = useParams<{ bankId: string }>();
+  const navigate = useNavigate();
+  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(undefined);
+  const showLoading = useMinLoadingDuration(bank === undefined, MIN_LOGO_LOAD_MS, bankId);
+
+  useEffect(() => {
+    setBank(undefined);
+    if (!bankId) {
+      setBank(null);
+      return;
+    }
+    db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
+  }, [bankId]);
+
+  if (showLoading || bank === undefined) {
+    return <LogoLoader label="Preparing review drill" />;
+  }
+  if (bank === null) return <Navigate to={APP_HOME} replace />;
+
+  return (
+    <ReviewDrillLauncher
+      bank={bank}
+      onBack={() => navigate(`/banks/${bank.id}`)}
+      onStart={(sessionId) => navigate(`/exams/${sessionId}`)}
     />
   );
 }
@@ -805,6 +857,7 @@ export function App() {
         <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8">
           <Routes>
             <Route path={APP_HOME} element={<HomeRoute />} />
+            <Route path="/progress" element={<ProgressRoute />} />
             <Route
               path="/create/*"
               element={
@@ -824,6 +877,7 @@ export function App() {
               }
             />
             <Route path="/banks/:bankId/setup" element={<ExamSetupRoute />} />
+            <Route path="/banks/:bankId/review" element={<ReviewDrillRoute />} />
             <Route
               path="/exams/:sessionId/review"
               element={

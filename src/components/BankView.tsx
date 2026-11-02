@@ -11,12 +11,12 @@ import {
   Layers,
   Play,
   PlusCircle,
+  Printer,
   ShieldAlert,
   Trash2,
   Users,
   Wand2,
-  Wrench,
-  X
+  Wrench
 } from 'lucide-react';
 import {
   db,
@@ -33,8 +33,12 @@ import {
 import { exportBankToAnki } from '../tools/ankiExporter';
 import { ForgeStudioPanel } from './ForgeStudioPanel';
 import { ResumeExamCard } from './ResumeExamCard';
+import { BankProgressPanel } from './BankProgressPanel';
+import { QuestionEditorModal } from './QuestionEditorModal';
 import { StudyRoomPanel, getActiveHostedRoomForBank } from './StudyRoomPanel';
 import { parseBankImportJson } from '../lib/bankImport';
+import { openMockPaperPrint } from '../lib/paperExport';
+import { selectQuestionsForExam } from '../lib/parametricEngine';
 import { deleteThreadsForBank } from '../lib/chatStore';
 import { deleteArtifactsForBank } from '../lib/artifactStore';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -42,6 +46,14 @@ import {
   normalizeQuestionRecord,
   validateQuestionRecord
 } from '../lib/questionQuality';
+
+/** Exam date <-> `<input type="date">` value, in local time. */
+function toISODateInput(ts?: number): string {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 interface BankViewProps {
   bank: QuestionBankRecord;
@@ -51,6 +63,10 @@ interface BankViewProps {
   onStudy: () => void;
   onExpandBank: () => void;
   onReview: (s: ExamSessionRecord) => void;
+  /** Opens the spaced-repetition review drill launcher for this bank. */
+  onDrillReview: () => void;
+  /** Opens exam setup pre-scoped to one topic. */
+  onDrillTopic: (topic: string) => void;
   onDeleted: () => void;
 }
 
@@ -61,6 +77,8 @@ export const BankView: React.FC<BankViewProps> = ({
   onStudy,
   onExpandBank,
   onReview,
+  onDrillReview,
+  onDrillTopic,
   onDeleted
 }) => {
   const [currentBank, setCurrentBank] = useState<QuestionBankRecord>(bank);
@@ -84,14 +102,11 @@ export const BankView: React.FC<BankViewProps> = ({
     bank.studentFamiliarity
   );
   const [editHobby, setEditHobby] = useState(bank.studentHobby || '');
+  const [editExamDate, setEditExamDate] = useState(() => toISODateInput(bank.examDate));
   const [editError, setEditError] = useState<string | null>(null);
 
-  // Question Edit Modal State
-  const [editingQuestion, setEditingQuestion] = useState<QuestionRecord | null>(null);
-  const [qEditText, setQEditText] = useState('');
-  const [qEditOptions, setQEditOptions] = useState<string[]>([]);
-  const [qEditAnswer, setQEditAnswer] = useState('');
-  const [qEditError, setQEditError] = useState<string | null>(null);
+  // Question editor modal: a QuestionRecord to edit, 'new' to author one, null when closed.
+  const [editorTarget, setEditorTarget] = useState<QuestionRecord | 'new' | null>(null);
 
   // Question Delete Modal State
   const [deletingQuestion, setDeletingQuestion] = useState<QuestionRecord | null>(null);
@@ -112,32 +127,20 @@ export const BankView: React.FC<BankViewProps> = ({
     return { unhealthy, reported, map };
   }, [questions]);
 
-  const handleStartEditQuestion = (q: QuestionRecord) => {
-    setEditingQuestion(q);
-    setQEditText(q.questionText);
-    setQEditOptions(Array.isArray(q.options) ? [...q.options] : []);
-    setQEditAnswer(
-      Array.isArray(q.correctAnswer) ? q.correctAnswer.join(', ') : String(q.correctAnswer ?? '')
+  /** Persists a question saved by the editor modal and keeps the bank's count honest. */
+  const handleQuestionSaved = async (saved: QuestionRecord, isNew: boolean) => {
+    setQuestions((prev) =>
+      isNew ? [...prev, saved] : prev.map((q) => (q.id === saved.id ? saved : q))
     );
-    setQEditError(null);
-  };
-
-  const handleSaveQuestion = async () => {
-    if (!editingQuestion) return;
-    if (!qEditText.trim()) {
-      setQEditError('Question prompt cannot be empty.');
-      return;
+    if (isNew) {
+      const updatedBank = {
+        ...currentBank,
+        questionCount: questions.length + 1,
+        updatedAt: Date.now()
+      };
+      await db.questionBanks.put(updatedBank);
+      setCurrentBank(updatedBank);
     }
-    const updatedQ: QuestionRecord = {
-      ...editingQuestion,
-      questionText: qEditText.trim(),
-      options: qEditOptions.map((o) => o.trim()).filter(Boolean),
-      correctAnswer: qEditAnswer.trim()
-    };
-    const normalized = normalizeQuestionRecord(updatedQ, currentBank.id);
-    await db.questions.put(normalized);
-    setQuestions((prev) => prev.map((q) => (q.id === normalized.id ? normalized : q)));
-    setEditingQuestion(null);
   };
 
   const handleToggleReportQuestion = async (q: QuestionRecord) => {
@@ -173,6 +176,7 @@ export const BankView: React.FC<BankViewProps> = ({
     setEditTitle(bank.title);
     setEditSubject(bank.subject || '');
     setEditDescription(bank.description || '');
+    setEditExamDate(toISODateInput(bank.examDate));
     setEditError(null);
   }, [bank]);
 
@@ -190,6 +194,7 @@ export const BankView: React.FC<BankViewProps> = ({
     setEditTitle(currentBank.title);
     setEditSubject(currentBank.subject || '');
     setEditDescription(currentBank.description || '');
+    setEditExamDate(toISODateInput(currentBank.examDate));
     setEditError(null);
     setShowEditModal(true);
   };
@@ -213,6 +218,7 @@ export const BankView: React.FC<BankViewProps> = ({
       description: editDescription.trim(),
       studentFamiliarity: editFamiliarity,
       studentHobby: editHobby.trim() || undefined,
+      examDate: editExamDate ? new Date(`${editExamDate}T00:00:00`).getTime() : undefined,
       updatedAt: Date.now()
     };
     await db.questionBanks.put(updated);
@@ -230,6 +236,24 @@ export const BankView: React.FC<BankViewProps> = ({
     a.download = `${currentBank.code.toLowerCase()}-question-bank.json`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  /** Prints the whole bank as an exam paper + marking scheme (browser print → Save as PDF). */
+  const handlePrintMockPaper = () => {
+    const items = selectQuestionsForExam(questions, questions.length, 'random');
+    if (items.length === 0) {
+      setRoomNotice({
+        tone: 'error',
+        text: 'This bank has no healthy questions to print yet.'
+      });
+      return;
+    }
+    if (!openMockPaperPrint(currentBank, items)) {
+      setRoomNotice({
+        tone: 'error',
+        text: 'Allow pop-ups for this site to save the paper as PDF.'
+      });
+    }
   };
 
   /** Saves a bank shared through a study room into this device's own library. */
@@ -318,6 +342,12 @@ export const BankView: React.FC<BankViewProps> = ({
               label: 'Export to Anki Flashcards (.tsv)',
               icon: <Layers className="w-3.5 h-3.5" />,
               onClick: () => exportBankToAnki(currentBank, questions)
+            },
+            {
+              id: 'print_paper',
+              label: 'Print mock paper (PDF via print)',
+              icon: <Printer className="w-3.5 h-3.5" />,
+              onClick: handlePrintMockPaper
             },
             {
               id: 'study_forge',
@@ -523,6 +553,14 @@ export const BankView: React.FC<BankViewProps> = ({
 
       <ResumeExamCard bankId={currentBank.id} />
 
+      <BankProgressPanel
+        bank={currentBank}
+        questions={questions}
+        sessions={sessions}
+        onDrillReview={onDrillReview}
+        onDrillTopic={onDrillTopic}
+      />
+
       <section className="space-y-2">
         <h2 className="font-bold">Past attempts</h2>
         {sessions.length === 0 ? (
@@ -552,13 +590,22 @@ export const BankView: React.FC<BankViewProps> = ({
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setShowQuestions((v) => !v)}
-            className="font-bold text-sm text-[#BE185D] underline underline-offset-2 cursor-pointer flex items-center gap-1.5"
-          >
-            {showQuestions ? 'Hide questions' : `Show questions (${questions.length})`}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowQuestions((v) => !v)}
+              className="font-bold text-sm text-[#BE185D] underline underline-offset-2 cursor-pointer flex items-center gap-1.5"
+            >
+              {showQuestions ? 'Hide questions' : `Show questions (${questions.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditorTarget('new')}
+              className="px-2.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold text-[#18181B] hover:bg-[#FDF2F8] inline-flex items-center gap-1.5 cursor-pointer transition-all"
+            >
+              <PlusCircle className="w-3.5 h-3.5" /> Add question
+            </button>
+          </div>
           {questions.length > 0 && (
             <span className="font-mono-code text-xs text-[#52525B]">
               {healthStats.reported > 0 && (
@@ -660,7 +707,7 @@ export const BankView: React.FC<BankViewProps> = ({
                     <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
                       <button
                         type="button"
-                        onClick={() => handleStartEditQuestion(q)}
+                        onClick={() => setEditorTarget(q)}
                         title="Edit question text and answers"
                         className="p-1.5 text-[#52525B] hover:text-[#18181B] bg-white border border-[#D4D4D8] hover:border-[#18181B] hover:shadow-[2px_2px_0px_#18181B] cursor-pointer transition-all"
                       >
@@ -847,6 +894,31 @@ export const BankView: React.FC<BankViewProps> = ({
             />
           </div>
         </div>
+
+        <div className="pt-2.5 border-t border-[#D4D4D8] space-y-2.5">
+          <label className="block font-mono-code text-xs font-bold text-[#18181B] uppercase tracking-wider">
+            Exam Countdown
+          </label>
+          <div>
+            <label
+              htmlFor="bank-exam-date"
+              className="block font-mono-code text-xs font-bold text-[#52525B] uppercase mb-1"
+            >
+              Real exam date (optional)
+            </label>
+            <input
+              id="bank-exam-date"
+              type="date"
+              value={editExamDate}
+              onChange={(e) => setEditExamDate(e.target.value)}
+              className="w-full px-3 py-1.5 bg-white border border-[#18181B] font-mono-code text-xs text-[#18181B] focus:outline-none focus:ring-1 focus:ring-[#BE185D]"
+            />
+            <p className="font-mono-code text-[11px] text-[#52525B] mt-1.5">
+              Shown as a countdown on this bank and your home screen. Clear it to remove the
+              countdown.
+            </p>
+          </div>
+        </div>
       </ModalDialog>
 
       <ConfirmModal
@@ -860,124 +932,15 @@ export const BankView: React.FC<BankViewProps> = ({
         onCancel={() => setShowDeleteConfirm(false)}
       />
 
-      {/* Edit Question Modal */}
-      <ModalDialog
-        open={Boolean(editingQuestion)}
-        onClose={() => setEditingQuestion(null)}
-        title={`Edit Question [${editingQuestion?.serialCode ?? ''}]`}
-        icon={<Edit3 className="w-3.5 h-3.5" />}
-        maxWidth="xl"
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => setEditingQuestion(null)}
-              className="hover:bg-[#F4F4F6]"
-            >
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={handleSaveQuestion}>
-              Save Question
-            </Button>
-          </>
-        }
-      >
-        {editingQuestion && (
-          <>
-            {qEditError && (
-              <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] text-xs font-semibold text-[#B91C1C] flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{qEditError}</span>
-              </div>
-            )}
-
-            <div>
-              <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
-                Question Prompt <span className="text-[#B91C1C]">*</span>
-              </label>
-              <textarea
-                rows={3}
-                required
-                value={qEditText}
-                onChange={(e) => {
-                  setQEditText(e.target.value);
-                  if (qEditError && e.target.value.trim()) setQEditError(null);
-                }}
-                className="w-full px-3 py-2 bg-white border border-[#18181B] text-sm text-[#18181B] resize-y"
-              />
-            </div>
-
-            {(editingQuestion.type === 'mcq_single' ||
-              editingQuestion.type === 'mcq_multi') && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="block font-mono-code text-xs font-bold text-[#18181B]">
-                    Answer Options
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setQEditOptions((prev) => [
-                        ...prev,
-                        `Option ${String.fromCharCode(65 + prev.length)}`
-                      ])
-                    }
-                    className="text-xs font-bold text-[#BE185D] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" /> Add Option
-                  </button>
-                </div>
-                {qEditOptions.map((opt, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <span className="w-6 font-mono-code text-xs font-bold text-[#52525B] text-right">
-                      {String.fromCharCode(65 + i)}.
-                    </span>
-                    <input
-                      type="text"
-                      value={opt}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setQEditOptions((prev) =>
-                          prev.map((o, idx) => (idx === i ? val : o))
-                        );
-                      }}
-                      className="flex-1 px-3 py-1.5 bg-white border border-[#D4D4D8] text-xs text-[#18181B]"
-                    />
-                    {qEditOptions.length > 2 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setQEditOptions((prev) => prev.filter((_, idx) => idx !== i))
-                        }
-                        className="p-1 text-[#52525B] hover:text-[#B91C1C] cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div>
-              <label className="block font-mono-code text-xs font-bold text-[#18181B] mb-1">
-                Correct Answer
-              </label>
-              <input
-                type="text"
-                value={qEditAnswer}
-                onChange={(e) => setQEditAnswer(e.target.value)}
-                placeholder={
-                  editingQuestion.type === 'true_false'
-                    ? 'True or False'
-                    : 'Exact option text or value'
-                }
-                className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
-              />
-            </div>
-          </>
-        )}
-      </ModalDialog>
+      {/* Edit Question Modal — replaced the minimal prompt-only editor with the full manual editor. */}
+      <QuestionEditorModal
+        open={editorTarget !== null}
+        question={editorTarget === 'new' || editorTarget === null ? null : editorTarget}
+        bank={currentBank}
+        existingSerials={questions.map((q) => q.serialCode)}
+        onClose={() => setEditorTarget(null)}
+        onSaved={handleQuestionSaved}
+      />
 
       {/* Delete Question Confirmation */}
       <ConfirmModal

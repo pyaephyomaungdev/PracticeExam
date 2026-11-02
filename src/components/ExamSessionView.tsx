@@ -31,6 +31,7 @@ import {
   type QuestionRecord
 } from '../db/database';
 import { formatMasteryForPrompt, summarizeMastery } from '../lib/mastery';
+import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
 
 import {
   buildRenderedTranslations,
@@ -858,42 +859,53 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     // student to retry, and the submit lock is released so they can.
     let completedRecord: ExamSessionRecord | null = null;
     try {
-      await db.transaction('rw', db.questions, db.examSessions, async () => {
-        const questionIds = gradedItems.map((it) => it.questionId);
-        const questions = await db.questions.bulkGet(questionIds);
-        const updated = questions
-          .map((q, i) => {
-            if (!q) return null;
-            const item = gradedItems[i];
-            return {
-              ...q,
-              stats: {
-                timesSeen: (q.stats?.timesSeen || 0) + 1,
-                timesCorrect:
-                  (q.stats?.timesCorrect || 0) + (item.isCorrect ? 1 : 0),
-                timesWrong:
-                  (q.stats?.timesWrong || 0) + (item.isCorrect ? 0 : 1),
-                lastAttemptedAt: Date.now(),
-                bookmarked: item.flagged
-              }
-            };
-          })
-          .filter((q): q is NonNullable<typeof q> => q !== null);
-        if (updated.length > 0) await db.questions.bulkPut(updated);
+      await db.transaction(
+        'rw',
+        db.questions,
+        db.examSessions,
+        db.reviewItems,
+        async () => {
+          const questionIds = gradedItems.map((it) => it.questionId);
+          const questions = await db.questions.bulkGet(questionIds);
+          const updated = questions
+            .map((q, i) => {
+              if (!q) return null;
+              const item = gradedItems[i];
+              return {
+                ...q,
+                stats: {
+                  timesSeen: (q.stats?.timesSeen || 0) + 1,
+                  timesCorrect:
+                    (q.stats?.timesCorrect || 0) + (item.isCorrect ? 1 : 0),
+                  timesWrong:
+                    (q.stats?.timesWrong || 0) + (item.isCorrect ? 0 : 1),
+                  lastAttemptedAt: Date.now(),
+                  bookmarked: item.flagged
+                }
+              };
+            })
+            .filter((q): q is NonNullable<typeof q> => q !== null);
+          if (updated.length > 0) await db.questions.bulkPut(updated);
 
-        completedRecord = {
-          ...session,
-          elapsedSec: autoTriggered ? session.timeLimitSec : elapsedSec,
-          completedAt: Date.now(),
-          status: 'completed',
-          autoSubmitted: autoTriggered,
-          score: totalCorrect,
-          totalQuestions: gradedItems.length,
-          items: gradedItems
-        };
+          completedRecord = {
+            ...session,
+            elapsedSec: autoTriggered ? session.timeLimitSec : elapsedSec,
+            completedAt: Date.now(),
+            status: 'completed',
+            autoSubmitted: autoTriggered,
+            score: totalCorrect,
+            totalQuestions: gradedItems.length,
+            items: gradedItems
+          };
 
-        await db.examSessions.put(completedRecord);
-      });
+          await db.examSessions.put(completedRecord);
+
+          // Spaced-repetition queue: wrong answers (re)enter the drill queue, correct
+          // answers advance entries that already exist. Same transaction as grading so
+          // a crash can never desync the queue from the results it was derived from.
+          await updateReviewQueueAfterExam(session.bankId, gradedItems);
+        }
+      );
       if (completedRecord) onSessionCompleted(completedRecord);
     } catch (err) {
       console.error(err);

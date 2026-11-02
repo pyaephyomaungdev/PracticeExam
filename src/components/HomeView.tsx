@@ -12,6 +12,7 @@ import {
 import { parseBankImportJson, type BankImportResult } from '../lib/bankImport';
 import { StudyRoomPanel } from './StudyRoomPanel';
 import { ResumeExamCard } from './ResumeExamCard';
+import { TodaySuggestionCard } from './TodaySuggestionCard';
 import { deleteThreadsForBank } from '../lib/chatStore';
 import { deleteArtifactsForBank } from '../lib/artifactStore';
 import { isValidRoomCode, normalizeRoomCode } from '../../worker/tools/studyRoom';
@@ -22,6 +23,7 @@ interface HomeViewProps {
   onCreate: () => void;
   onLoadExample: () => void;
   onRefresh: () => void;
+  onOpenProgress: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -29,7 +31,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenBank,
   onCreate,
   onLoadExample,
-  onRefresh
+  onRefresh,
+  onOpenProgress
 }) => {
   const [deleteTarget, setDeleteTarget] = useState<QuestionBankRecord | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -181,6 +184,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
       >
         Join a study room
       </button>
+      <button
+        type="button"
+        onClick={onOpenProgress}
+        className="text-[#BE185D] underline underline-offset-2 cursor-pointer"
+      >
+        Progress &amp; readiness
+      </button>
     </div>
   );
 
@@ -328,6 +338,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </Button>
       </div>
       <ResumeExamCard />
+      <TodaySuggestionCard />
       <ul className="border-2 border-[#18181B] bg-white shadow-[4px_4px_0px_#18181B] divide-y divide-[#D4D4D8]">
         {banks.map((b) => (
           <li
