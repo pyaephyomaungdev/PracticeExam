@@ -84,7 +84,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               <summary className="font-mono-code text-xs font-bold text-[#3F3F46] cursor-pointer">
                 Technical detail
               </summary>
-              <pre className="mt-2 whitespace-pre-wrap break-words font-mono-code text-[11px] text-[#52525B]">
+              <pre className="mt-2 whitespace-pre-wrap break-words font-mono-code text-xs text-[#52525B]">
                 {error.message}
               </pre>
             </details>

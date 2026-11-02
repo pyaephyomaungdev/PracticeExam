@@ -420,7 +420,7 @@ export const BankView: React.FC<BankViewProps> = ({
             <button
               type="button"
               onClick={() => setShowRoom(true)}
-              className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#BE185D] text-white font-mono-code text-[11px] font-bold cursor-pointer shrink-0 transition-all"
+              className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#BE185D] text-white font-mono-code text-xs font-bold cursor-pointer shrink-0 transition-all"
             >
               Manage room
             </button>
@@ -439,7 +439,7 @@ export const BankView: React.FC<BankViewProps> = ({
           <button
             type="button"
             onClick={() => setRoomNotice(null)}
-            className="font-mono-code text-[11px] underline cursor-pointer shrink-0"
+            className="font-mono-code text-xs underline cursor-pointer shrink-0"
           >
             Dismiss
           </button>
@@ -510,7 +510,7 @@ export const BankView: React.FC<BankViewProps> = ({
                     href={src.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-mono-code text-[11px] text-[#BE185D] hover:underline inline-flex items-center gap-1 shrink-0"
+                    className="font-mono-code text-xs text-[#BE185D] hover:underline inline-flex items-center gap-1 shrink-0"
                   >
                     Open <ExternalLink className="w-3 h-3" />
                   </a>
@@ -635,17 +635,17 @@ export const BankView: React.FC<BankViewProps> = ({
                           [{q.serialCode}]
                         </span>
                         <span className="font-bold text-xs truncate max-w-xs">{q.topic}</span>
-                        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B]">
+                        <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#52525B]">
                           {q.type.replace('_', ' ')}
                         </span>
                         {q.reported && (
-                          <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FEF2F2] border border-[#B91C1C] text-[#B91C1C] font-bold">
+                          <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#FEF2F2] border border-[#B91C1C] text-[#B91C1C] font-bold">
                             REPORTED (EXCLUDED)
                           </span>
                         )}
                         {hasIssues && (
                           <span
-                            className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FFFBEB] border border-[#B45309] text-[#B45309] font-bold cursor-help"
+                            className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#FFFBEB] border border-[#B45309] text-[#B45309] font-bold cursor-help"
                             title={qValidation.issues.join('; ')}
                           >
                             WARNING: {qValidation.issues[0]}
@@ -743,7 +743,7 @@ export const BankView: React.FC<BankViewProps> = ({
             }`}
           />
           {editError && !editCode.trim() && (
-            <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">
+            <p className="text-xs font-semibold text-[#B91C1C] mt-1">
               Course code is required
             </p>
           )}
@@ -769,7 +769,7 @@ export const BankView: React.FC<BankViewProps> = ({
             }`}
           />
           {editError && !editTitle.trim() && (
-            <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">
+            <p className="text-xs font-semibold text-[#B91C1C] mt-1">
               Bank title is required
             </p>
           )}
@@ -806,7 +806,7 @@ export const BankView: React.FC<BankViewProps> = ({
             Learner Persona &amp; Tutor Q Customization
           </label>
           <div>
-            <label className="block font-mono-code text-[11px] font-bold text-[#52525B] uppercase mb-1">
+            <label className="block font-mono-code text-xs font-bold text-[#52525B] uppercase mb-1">
               Starting Level (Optional)
             </label>
             <div className="grid grid-cols-3 gap-2">
@@ -835,7 +835,7 @@ export const BankView: React.FC<BankViewProps> = ({
           </div>
 
           <div>
-            <label className="block font-mono-code text-[11px] font-bold text-[#52525B] uppercase mb-1">
+            <label className="block font-mono-code text-xs font-bold text-[#52525B] uppercase mb-1">
               Favorite Hobby / Passion (for intuitive analogies)
             </label>
             <input

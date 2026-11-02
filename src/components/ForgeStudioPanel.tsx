@@ -249,7 +249,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
             </span>
             <div className="min-w-0">
               <div className="font-serif-exam text-sm sm:text-base font-bold">Study Forge</div>
-              <div className="font-mono-code text-[10px] text-[#A1A1AA] truncate">
+              <div className="font-mono-code text-[11px] text-[#A1A1AA] truncate">
                 {usableQuestions.length} questions from {bankTitle}
               </div>
             </div>
@@ -258,7 +258,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-2.5 py-1 bg-white text-[#18181B] hover:bg-[#FDF2F8] border border-[#18181B] font-mono-code text-[11px] font-bold cursor-pointer shrink-0"
+              className="px-2.5 py-1 bg-white text-[#18181B] hover:bg-[#FDF2F8] border border-[#18181B] font-mono-code text-xs font-bold cursor-pointer shrink-0"
             >
               Close
             </button>
@@ -269,7 +269,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
       <div className="p-4 space-y-4">
         {/* Artefact picker */}
         <div className="space-y-2">
-          <span className="font-mono-code text-[11px] font-bold text-[#18181B] block">
+          <span className="font-mono-code text-xs font-bold text-[#18181B] block">
             1. WHAT SHOULD WE MAKE?
           </span>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -294,14 +294,14 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
                   <div className="flex items-center gap-1.5 mb-1">
                     <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#BE185D]' : 'text-[#52525B]'}`} />
                     <span
-                      className={`font-mono-code text-[11px] font-bold ${
+                      className={`font-mono-code text-xs font-bold ${
                         active ? 'text-[#BE185D]' : 'text-[#18181B]'
                       }`}
                     >
                       {k.label}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#3F3F46] leading-snug">{k.blurb}</p>
+                  <p className="text-xs text-[#3F3F46] leading-snug">{k.blurb}</p>
                 </button>
               );
             })}
@@ -310,7 +310,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
 
         {/* Model + focus */}
         <div className="space-y-2">
-          <span className="font-mono-code text-[11px] font-bold text-[#18181B] block">
+          <span className="font-mono-code text-xs font-bold text-[#18181B] block">
             2. MODEL & FOCUS (OPTIONAL)
           </span>
           <ModelPicker value={model} onChange={(id) => setModel(id)} bordered />
@@ -326,7 +326,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
         {hasKey === false && (
           <div className="p-3 bg-[#FFFBEB] border border-[#B45309] flex items-start gap-2">
             <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
-            <div className="text-[11px] text-[#18181B] leading-relaxed">
+            <div className="text-xs text-[#18181B] leading-relaxed">
               Study Forge uses your own OpenRouter key.{' '}
               <button
                 type="button"
@@ -366,7 +366,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
         </div>
 
         {error && (
-          <div className="p-3 bg-[#FEF2F2] border border-[#B91C1C] text-[11px] text-[#18181B] leading-relaxed flex items-start gap-2">
+          <div className="p-3 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#18181B] leading-relaxed flex items-start gap-2">
             <AlertCircle className="w-3.5 h-3.5 text-[#B91C1C] shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
@@ -388,7 +388,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
               <span className="font-serif-exam text-sm font-bold text-[#18181B]">
                 {artifact.title}
               </span>
-              <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold uppercase">
+              <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold uppercase">
                 {artifact.kind.replace('_', ' ')}
               </span>
             </div>

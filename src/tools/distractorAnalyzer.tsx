@@ -28,7 +28,7 @@ export const DistractorAnalysisCard: React.FC<DistractorAnalysisCardProps> = ({
             Distractor & Misconception Breakdown
           </span>
         </div>
-        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#B91C1C] text-[#B91C1C] font-bold">
+        <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-white border border-[#B91C1C] text-[#B91C1C] font-bold">
           WHY WRONG CHOICES ARE TEMPTING
         </span>
       </div>
@@ -55,7 +55,7 @@ export const DistractorAnalysisCard: React.FC<DistractorAnalysisCardProps> = ({
                   Choice: <MathText text={item.option} />
                 </span>
                 {cleanMisc && (
-                  <span className="inline-flex items-center gap-1 font-mono-code text-[10px] text-[#B91C1C] bg-[#FEF2F2] px-1.5 py-0.5 border border-[#D4D4D8] font-bold">
+                  <span className="inline-flex items-center gap-1 font-mono-code text-[11px] text-[#B91C1C] bg-[#FEF2F2] px-1.5 py-0.5 border border-[#D4D4D8] font-bold">
                     <AlertCircle className="w-3 h-3 shrink-0" />
                     Trap: {cleanMisc}
                   </span>

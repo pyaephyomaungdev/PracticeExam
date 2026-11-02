@@ -117,7 +117,7 @@ export const ChatCheckpoint: React.FC<{
             <span className="font-serif-exam font-bold text-sm sm:text-base text-[#18181B] truncate">
               {title}
             </span>
-            <span className="font-mono-code text-[10px] text-[#71717A]">
+            <span className="font-mono-code text-[11px] text-[#71717A]">
               QUICK CHECK · {answeredCount} OF {questions.length} ANSWERED
               {savedResult && answeredCount === 0
                 ? ` · LAST SCORE: ${savedResult.correct}/${savedResult.total}`
@@ -140,7 +140,7 @@ export const ChatCheckpoint: React.FC<{
                   type="button"
                   onClick={() => setCurrentIndex(idx)}
                   title={`Jump to question ${idx + 1}`}
-                  className={`w-6 h-6 font-mono-code text-[11px] font-bold border transition-colors cursor-pointer flex items-center justify-center ${
+                  className={`w-6 h-6 font-mono-code text-xs font-bold border transition-colors cursor-pointer flex items-center justify-center ${
                     isCurr
                       ? 'bg-[#18181B] text-white border-[#18181B]'
                       : isAns
@@ -322,7 +322,7 @@ export const ChatCheckpoint: React.FC<{
               <button
                 type="button"
                 onClick={reset}
-                className="px-2.5 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="px-2.5 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
                 Try again
@@ -339,7 +339,7 @@ export const ChatCheckpoint: React.FC<{
                         .map((q) => q.prompt)
                     })
                   }
-                  className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   Ask about the ones I missed <ArrowRight className="w-3.5 h-3.5" />
                 </button>

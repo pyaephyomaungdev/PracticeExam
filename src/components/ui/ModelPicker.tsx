@@ -116,7 +116,7 @@ const CapabilityBadge: React.FC<{
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 font-mono-code text-[10px] font-bold px-1.5 py-0.5 border shrink-0 ${classes[tone]}`}
+      className={`inline-flex items-center gap-1 font-mono-code text-[11px] font-bold px-1.5 py-0.5 border shrink-0 ${classes[tone]}`}
     >
       <Icon className="w-3 h-3" aria-hidden />
       {label}
@@ -280,7 +280,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
             bordered ? BORDER_CLASS[borderColor] : 'border-[#18181B]'
           )}
         >
-          <span className="font-mono-code text-[10px] font-bold text-[#18181B] truncate">
+          <span className="font-mono-code text-[11px] font-bold text-[#18181B] truncate">
             {selectedModel.name}
           </span>
           <ChevronDown
@@ -334,7 +334,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 font-mono-code text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5 font-mono-code text-xs">
               {(
                 [
                   { id: 'recommended', label: recommendation ? 'Recommended' : 'Popular' },
@@ -355,7 +355,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                     setTab(t.id);
                     setSearch('');
                   }}
-                  className={`px-2 py-0.5 border font-bold cursor-pointer text-[11px] ${tab === t.id && !search
+                  className={`px-2 py-0.5 border font-bold cursor-pointer text-xs ${tab === t.id && !search
                     ? 'bg-[#18181B] border-[#18181B] text-white'
                     : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
                     }`}
@@ -366,7 +366,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
             </div>
 
             {tab === 'free' && !search && (
-              <div className="p-2.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[11px] text-[#3F3F46] flex items-start gap-1.5">
+              <div className="p-2.5 bg-[#E4E4E7] border border-[#D4D4D8] text-xs text-[#3F3F46] flex items-start gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 text-[#BE185D] mt-0.5" />
                 <span className="leading-relaxed">
                   <strong>Free Tier Notice:</strong> OpenRouter allows 20 requests/minute and 50 requests/day (1,000/day after $10 lifetime credits); failed requests count too. Upstream providers may also return temporary 429s. For guaranteed 100-question compilation without rate limits, <strong>Google Gemini 2.5 Flash</strong> costs only ~$0.05.
@@ -416,7 +416,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                   Use
                 </button>
               </div>
-              <p className="text-[11px] text-[#52525B]">
+              <p className="text-xs text-[#52525B]">
                 Supports any live model slug from{' '}
                 <a
                   href="https://openrouter.ai/models"
@@ -432,7 +432,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           ) : (
             <ScrollArea className={recommendationResult ? 'max-h-80' : 'max-h-64'}>
               {recommendationResult && tab === 'recommended' && !search && filteredModels.length > 0 && (
-                <div className="px-3.5 py-1.5 bg-[#F4F4F6] border-b border-[#D4D4D8] font-mono-code text-[10px] font-bold text-[#52525B]">
+                <div className="px-3.5 py-1.5 bg-[#F4F4F6] border-b border-[#D4D4D8] font-mono-code text-[11px] font-bold text-[#52525B]">
                   OTHER POPULAR MODELS
                 </div>
               )}
@@ -492,7 +492,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                           <Sparkles className="w-3.5 h-3.5" />
                           <span>Use model ID: "{search.trim()}"</span>
                         </div>
-                        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#BE185D] text-[#BE185D]">
+                        <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-white border border-[#BE185D] text-[#BE185D]">
                           CUSTOM
                         </span>
                       </button>

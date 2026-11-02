@@ -145,7 +145,7 @@ const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = React.memo(
             return (
               <div key={i} className="border border-[#18181B] shadow-[2px_2px_0px_#18181B] bg-[#F4F4F6]">
                 <div className="flex items-center justify-between px-2.5 py-1 bg-[#E4E4E7] border-b border-[#18181B]">
-                  <span className="font-mono-code text-[10px] font-bold text-[#18181B] uppercase">
+                  <span className="font-mono-code text-[11px] font-bold text-[#18181B] uppercase">
                     {block.language || 'code'}
                   </span>
                   <CopyButton text={block.code} label="Copy" title="Copy this code" />

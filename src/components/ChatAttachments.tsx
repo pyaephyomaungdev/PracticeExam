@@ -35,10 +35,10 @@ export const AttachmentChips: React.FC<{
           )}
 
           <span className="min-w-0">
-            <span className="block font-mono-code text-[10px] font-bold text-[#18181B] truncate">
+            <span className="block font-mono-code text-[11px] font-bold text-[#18181B] truncate">
               {attachment.name}
             </span>
-            <span className="block font-mono-code text-[10px] text-[#71717A]">
+            <span className="block font-mono-code text-[11px] text-[#71717A]">
               {formatBytes(attachment.size)}
               {attachment.truncated ? ' · truncated' : ''}
             </span>
@@ -107,7 +107,7 @@ export const AttachButton: React.FC<{
         aria-label="Attach files"
         className={
           full
-            ? 'w-full h-7 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all'
+            ? 'w-full h-7 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all'
             : 'h-7 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-all shrink-0'
         }
       >
@@ -130,10 +130,10 @@ export const DropHint: React.FC<{ active: boolean }> = ({ active }) => {
     <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-[#FDF2F8]/92 border-2 border-dashed border-[#BE185D]">
       <div className="text-center">
         <ImageIcon className="w-5 h-5 text-[#BE185D] mx-auto mb-1" />
-        <div className="font-mono-code text-[11px] font-bold text-[#9D174D]">
+        <div className="font-mono-code text-xs font-bold text-[#9D174D]">
           Drop to attach
         </div>
-        <div className="font-mono-code text-[10px] text-[#52525B]">
+        <div className="font-mono-code text-[11px] text-[#52525B]">
           Images, PDF, DOCX or text
         </div>
       </div>

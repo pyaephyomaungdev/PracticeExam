@@ -98,7 +98,7 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
               Set up your exam
             </h1>
           </div>
-          <span className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-[#BE185D] text-white shrink-0">
+          <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#BE185D] text-white shrink-0">
             {bank.code}
           </span>
         </div>
@@ -110,14 +110,14 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
               want the whole bank after all. */}
           {topics.length > 0 && (
             <div className="p-3 bg-[#FDF2F8] border border-[#BE185D]/40 space-y-2">
-              <div className="font-mono-code text-[10px] font-bold text-[#9D174D] uppercase">
+              <div className="font-mono-code text-[11px] font-bold text-[#9D174D] uppercase">
                 Practising from your tutor conversation
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {topics.map((topic) => (
                   <span
                     key={topic}
-                    className="inline-flex items-center gap-1 font-mono-code text-[10px] px-2 py-0.5 bg-white border border-[#BE185D] text-[#18181B] font-bold"
+                    className="inline-flex items-center gap-1 font-mono-code text-[11px] px-2 py-0.5 bg-white border border-[#BE185D] text-[#18181B] font-bold"
                   >
                     {topic}
                     <button
@@ -131,7 +131,7 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
                   </span>
                 ))}
               </div>
-              <p className="font-mono-code text-[10px] text-[#52525B]">
+              <p className="font-mono-code text-[11px] text-[#52525B]">
                 {scoped.length} of {questions.length} questions match. Remove a topic to widen the
                 exam.
               </p>
@@ -173,7 +173,7 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
                 }
                 className={field}
               />
-              <p className="font-mono-code text-[11px] text-[#52525B] mt-1.5">
+              <p className="font-mono-code text-xs text-[#52525B] mt-1.5">
                 {questions.length} available
               </p>
             </div>
@@ -212,13 +212,6 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
         </div>
 
         <div className="px-5 py-3.5 bg-[#E4E4E7] border-t border-[#D4D4D8] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-          <button
-            type="button"
-            onClick={onBack}
-            className="px-4 py-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold text-[#18181B] hover:bg-[#F4F4F6] cursor-pointer transition-all"
-          >
-            Cancel
-          </button>
           <button
             type="button"
             onClick={start}

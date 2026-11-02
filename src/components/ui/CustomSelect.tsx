@@ -112,7 +112,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
             {selected?.label || value}
           </span>
           {selected?.badge && (
-            <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#18181B] text-[#BE185D] font-bold shrink-0">
+            <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#18181B] text-[#BE185D] font-bold shrink-0">
               {selected.badge}
             </span>
           )}
@@ -166,7 +166,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                           {opt.label}
                         </span>
                         {opt.badge && (
-                          <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46] shrink-0 tabular-nums">
+                          <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46] shrink-0 tabular-nums">
                             {opt.badge}
                           </span>
                         )}

@@ -43,14 +43,14 @@ export const UnitDimensionCard: React.FC<UnitDimensionCardProps> = ({ spec }) =>
             SI Units & Dimensional Analysis
           </span>
         </div>
-        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#15803D] text-[#15803D] font-bold">
+        <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-white border border-[#15803D] text-[#15803D] font-bold">
           PHYSICS RIGOR
         </span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
         <div className="p-2.5 bg-white border border-[#BBF7D0] space-y-1">
-          <span className="text-[11px] font-bold text-[#15803D] block font-mono-code">
+          <span className="text-xs font-bold text-[#15803D] block font-mono-code">
             Physical Dimension
           </span>
           <div className="font-mono-code text-xs text-[#18181B]">
@@ -59,7 +59,7 @@ export const UnitDimensionCard: React.FC<UnitDimensionCardProps> = ({ spec }) =>
         </div>
 
         <div className="p-2.5 bg-white border border-[#BBF7D0] space-y-1">
-          <span className="text-[11px] font-bold text-[#15803D] block font-mono-code">
+          <span className="text-xs font-bold text-[#15803D] block font-mono-code">
             Standard SI Unit
           </span>
           <div className="font-mono-code text-xs text-[#18181B]">
@@ -72,13 +72,13 @@ export const UnitDimensionCard: React.FC<UnitDimensionCardProps> = ({ spec }) =>
       <div className={`p-2.5 border ${style.className} space-y-1`}>
         <div className="flex items-center gap-1.5">
           <VerdictIcon className="w-3.5 h-3.5 shrink-0" />
-          <span className="font-mono-code text-[10px] font-bold tracking-wider">
+          <span className="font-mono-code text-[11px] font-bold tracking-wider">
             {style.label}
           </span>
         </div>
-        <p className="text-[11px] leading-relaxed text-[#18181B]">{check.message}</p>
+        <p className="text-xs leading-relaxed text-[#18181B]">{check.message}</p>
         {check.canonicalUnit && (
-          <p className="font-mono-code text-[11px] text-[#3F3F46]">
+          <p className="font-mono-code text-xs text-[#3F3F46]">
             Computed SI symbol:{' '}
             <strong className="text-[#15803D]">{check.canonicalUnit}</strong>
           </p>
@@ -87,7 +87,7 @@ export const UnitDimensionCard: React.FC<UnitDimensionCardProps> = ({ spec }) =>
 
       {spec.conversions && spec.conversions.length > 0 && (
         <div className="pt-2 border-t border-[#BBF7D0] space-y-1.5">
-          <div className="flex items-center gap-1 text-[11px] font-mono-code font-bold text-[#15803D]">
+          <div className="flex items-center gap-1 text-xs font-mono-code font-bold text-[#15803D]">
             <ArrowRightLeft className="w-3 h-3" />
             <span>Standard Unit Conversions:</span>
           </div>

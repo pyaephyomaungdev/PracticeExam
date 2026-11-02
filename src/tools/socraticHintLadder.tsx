@@ -37,11 +37,11 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
               <span className="font-mono-code text-xs font-bold text-[#9D174D] uppercase tracking-wide group-hover:underline">
                 Socratic Hint Ladder
               </span>
-              <span className="font-mono-code text-[10px] px-1.5 py-0.2 bg-white border border-[#BE185D] text-[#9D174D] font-bold">
+              <span className="font-mono-code text-[11px] px-1.5 py-0.2 bg-white border border-[#BE185D] text-[#9D174D] font-bold">
                 {isOpen ? `STEP ${Math.min(unlockedLevel, 3)}/3 REVEALED` : 'CLICK TO REVEAL HINTS'}
               </span>
             </div>
-            <p className="text-[11px] text-[#9D174D]">
+            <p className="text-xs text-[#9D174D]">
               Solve independently first. Reveal hints progressively instead of jumping to the answer.
             </p>
           </div>

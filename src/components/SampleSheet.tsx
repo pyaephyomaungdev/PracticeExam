@@ -74,7 +74,7 @@ function rollVariables(previous: Variables[]): Variables {
 function Bubble({ letter, filled }: { letter: string; filled: boolean }) {
   return (
     <span
-      className={`w-6 h-4 rounded-full border font-mono-code text-[10px] font-bold flex items-center justify-center transition-colors ${
+      className={`w-6 h-4 rounded-full border font-mono-code text-[11px] font-bold flex items-center justify-center transition-colors ${
         filled
           ? 'bg-[#BE185D] border-[#BE185D] text-white'
           : 'bg-white border-[#3F3F46]/60 text-[#3F3F46]'
@@ -144,12 +144,12 @@ export function SampleSheet() {
             >
               <FileText className="w-3.5 h-3.5" />
             </span>
-            <span className="h-5 inline-flex items-center px-2 bg-[#BE185D] text-white font-mono-code text-[10px] font-bold">
+            <span className="h-5 inline-flex items-center px-2 bg-[#BE185D] text-white font-mono-code text-[11px] font-bold">
               SAMPLE
             </span>
             <span className="font-serif-exam font-bold truncate">Series circuits</span>
           </div>
-          <span className="font-mono-code text-[11px] text-[#E4E4E7]">
+          <span className="font-mono-code text-xs text-[#E4E4E7]">
             Demo question · Nothing is saved
           </span>
         </div>
@@ -321,7 +321,7 @@ export function SampleSheet() {
                     Attempt {i + 1}
                     {current && <span className="ml-1.5 font-normal text-[#52525B]">now</span>}
                   </p>
-                  <p className="font-mono-code text-[11px] text-[#B45309] truncate">
+                  <p className="font-mono-code text-xs text-[#B45309] truncate">
                     {v.r1} Ω · {v.r2} Ω · {fmt(v.amps * (v.r1 + v.r2))} V
                   </p>
                 </div>

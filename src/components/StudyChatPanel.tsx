@@ -195,7 +195,7 @@ const MessageEntry: React.FC<{
         <div className="flex items-center gap-2">
           <div
             className={cn(
-              'font-mono-code text-[10px] font-bold',
+              'font-mono-code text-[11px] font-bold',
               entry.role === 'user'
                 ? 'text-[#BE185D]'
                 : entry.error || (!isPending && !entry.content.trim())
@@ -213,7 +213,7 @@ const MessageEntry: React.FC<{
             typeof entry.costUsd === 'number' &&
             entry.costUsd > 0 && (
               <span
-                className="font-mono-code text-[10px] text-[#71717A] tabular-nums"
+                className="font-mono-code text-[11px] text-[#71717A] tabular-nums"
                 title={
                   entry.modelUsed
                     ? `Model: ${entry.modelUsed} · Cost: $${entry.costUsd.toFixed(5)}`
@@ -241,7 +241,7 @@ const MessageEntry: React.FC<{
                 onClick={() => onSaveFlashcard(entry.content)}
                 title="Save this explanation as a flashcard"
                 aria-label="Save this explanation as a flashcard"
-                className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#15803D] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#71717A] hover:text-[#15803D] cursor-pointer transition-colors"
               >
                 <Bookmark className="w-3 h-3" />
               </button>
@@ -256,7 +256,7 @@ const MessageEntry: React.FC<{
                 }}
                 title="Edit and resend this question"
                 aria-label="Edit and resend this question"
-                className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
               >
                 <Pencil className="w-3 h-3" />
               </button>
@@ -267,7 +267,7 @@ const MessageEntry: React.FC<{
                 onClick={() => onRegenerate(entry.id)}
                 disabled={isStreaming}
                 title="Ask the tutor to redo this answer"
-                className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>Retry</span>
@@ -299,24 +299,24 @@ const MessageEntry: React.FC<{
               type="button"
               onClick={() => onCommitEdit(entry.id)}
               disabled={!editingDraft.trim()}
-              className="px-2 py-1 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 text-white font-mono-code text-[10px] font-bold cursor-pointer"
+              className="px-2 py-1 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 text-white font-mono-code text-[11px] font-bold cursor-pointer"
             >
               Resend
             </button>
             <button
               type="button"
               onClick={onEditCancel}
-              className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[10px] font-bold text-[#3F3F46] cursor-pointer"
+              className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#3F3F46] cursor-pointer"
             >
               Cancel
             </button>
-            <span className="font-mono-code text-[10px] text-[#71717A]">
+            <span className="font-mono-code text-[11px] text-[#71717A]">
               Replies after this point are replaced.
             </span>
           </div>
         </div>
       ) : isPending ? (
-        <div className="flex items-center gap-1.5 text-[#52525B] font-mono-code text-[11px]">
+        <div className="flex items-center gap-1.5 text-[#52525B] font-mono-code text-xs">
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
           Thinking…
         </div>
@@ -330,7 +330,7 @@ const MessageEntry: React.FC<{
             <button
               type="button"
               onClick={() => onRegenerate(entry.id)}
-              className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3 h-3" />
               <span>Retry</span>
@@ -406,7 +406,7 @@ const MessageEntry: React.FC<{
                     can either continue from where it broke or retry the whole question. */}
           {entry.interrupted && !isStreaming && (
             <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] space-y-2">
-              <div className="flex items-start gap-1.5 text-[11px] text-[#B91C1C]">
+              <div className="flex items-start gap-1.5 text-xs text-[#B91C1C]">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>
                   Stream interrupted ({entry.errorMessage || 'network error'}). Partial
@@ -421,14 +421,14 @@ const MessageEntry: React.FC<{
                       'Please continue your previous answer from the exact point where it was interrupted.'
                     )
                   }
-                  className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   Continue answer <ArrowRight className="w-3 h-3" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onRegenerate(entry.id)}
-                  className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <RotateCcw className="w-3 h-3" /> Retry
                 </button>
@@ -442,7 +442,7 @@ const MessageEntry: React.FC<{
               <button
                 type="button"
                 onClick={() => onRegenerate(entry.id)}
-                className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3 h-3" /> Retry
               </button>
@@ -452,7 +452,7 @@ const MessageEntry: React.FC<{
           {/* Truncated reply (finish_reason === 'length') */}
           {entry.truncated && !isStreaming && (
             <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] text-[#92400E] flex items-center gap-1.5">
+              <span className="text-xs text-[#92400E] flex items-center gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
                 Reply reached the token limit — click continue to keep reading.
               </span>
@@ -463,7 +463,7 @@ const MessageEntry: React.FC<{
                     'Please continue your explanation and derivation from where it was cut off.'
                   )
                 }
-                className="px-2.5 py-1 bg-[#B45309] hover:bg-[#92400E] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                className="px-2.5 py-1 bg-[#B45309] hover:bg-[#92400E] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
               >
                 Continue answer <ArrowRight className="w-3 h-3" />
               </button>
@@ -490,7 +490,7 @@ const MessageEntry: React.FC<{
               ) : (
                 <FileText className="w-3.5 h-3.5 text-[#52525B]" />
               )}
-              <span className="font-mono-code text-[10px] text-[#3F3F46] max-w-[140px] truncate">
+              <span className="font-mono-code text-[11px] text-[#3F3F46] max-w-[140px] truncate">
                 {attachment.name}
               </span>
             </li>
@@ -1712,7 +1712,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             aria-label="Conversations"
             title="Conversations"
             className={cn(
-              'inline-flex items-center gap-1.5 font-mono-code text-[10px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
+              'inline-flex items-center gap-1.5 font-mono-code text-[11px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
               hideHeader
                 ? showThreads
                   ? 'text-[#BE185D] bg-[#FDF2F8]'
@@ -1728,7 +1728,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             {activeThreadCostUsd > 0 && (
               <span
                 className={cn(
-                  'font-mono-code text-[10px] tabular-nums px-1.5 py-0.5 border',
+                  'font-mono-code text-[11px] tabular-nums px-1.5 py-0.5 border',
                   hideHeader
                     ? 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
                     : 'bg-[#18181B] border-[#3F3F46] text-[#A1A1AA]'
@@ -1745,7 +1745,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 title="Save this conversation as Markdown"
                 aria-label="Save this conversation as Markdown"
                 className={cn(
-                  'inline-flex items-center gap-1 font-mono-code text-[10px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
+                  'inline-flex items-center gap-1 font-mono-code text-[11px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
                   hideHeader ? 'text-[#3F3F46] hover:text-[#BE185D]' : 'hover:bg-[#3F3F46]'
                 )}
               >
@@ -1758,7 +1758,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               title="New conversation"
               aria-label="New conversation"
               className={cn(
-                'inline-flex items-center gap-1 font-mono-code text-[10px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
+                'inline-flex items-center gap-1 font-mono-code text-[11px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
                 hideHeader ? 'text-[#BE185D] hover:underline' : 'hover:bg-[#3F3F46]'
               )}
             >
@@ -1787,17 +1787,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-mono-code text-xs font-bold">{TUTOR_SPEAKER}</span>
                 {currentBank?.studentFamiliarity && (
-                  <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#52525B] text-white font-bold">
+                  <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#52525B] text-white font-bold">
                     {currentBank.studentFamiliarity.toUpperCase()}
                   </span>
                 )}
                 {currentBank?.studentHobby && (
-                  <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#BE185D] text-white font-bold truncate max-w-[130px]" title={`Hobby: ${currentBank.studentHobby}`}>
+                  <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#BE185D] text-white font-bold truncate max-w-[130px]" title={`Hobby: ${currentBank.studentHobby}`}>
                     HOBBY: {currentBank.studentHobby}
                   </span>
                 )}
               </div>
-              <div className="font-mono-code text-[10px] text-[#A1A1AA] truncate">
+              <div className="font-mono-code text-[11px] text-[#A1A1AA] truncate">
                 {item ? `${item.serialCode} · ${item.topic}` : bankTitle}
               </div>
             </div>
@@ -1819,19 +1819,19 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       {showThreads && (
         <ScrollArea className="shrink-0 border-b border-[#18181B] bg-[#F4F4F6] max-h-[40%]">
           <div className="px-2 py-1.5 flex items-center justify-between">
-            <span className="font-mono-code text-[10px] font-bold text-[#52525B]">
+            <span className="font-mono-code text-[11px] font-bold text-[#52525B]">
               CONVERSATIONS ({threads.length})
             </span>
             <button
               type="button"
               onClick={startNewThread}
-              className="font-mono-code text-[10px] font-bold text-[#BE185D] underline cursor-pointer"
+              className="font-mono-code text-[11px] font-bold text-[#BE185D] underline cursor-pointer"
             >
               New
             </button>
           </div>
           {threads.length === 0 && (
-            <p className="px-2 pb-2 text-[11px] text-[#71717A]">No saved conversations yet.</p>
+            <p className="px-2 pb-2 text-xs text-[#71717A]">No saved conversations yet.</p>
           )}
           {threads.map((t) => (
             <div
@@ -1859,7 +1859,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 <span className="min-w-0">
                   <span
                     className={cn(
-                      'block text-[11px] truncate',
+                      'block text-xs truncate',
                       t.id === activeId
                         ? 'font-bold text-[#18181B]'
                         : 'font-semibold text-[#3F3F46]'
@@ -1867,7 +1867,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   >
                     {t.title}
                   </span>
-                  <span className="block font-mono-code text-[10px] text-[#71717A] truncate">
+                  <span className="block font-mono-code text-[11px] text-[#71717A] truncate">
                     {t.messages.length} messages
                     {t.questionLabel ? ` · ${t.questionLabel}` : ''}
                   </span>
@@ -1887,7 +1887,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       )}
 
       {savedFlashcardNotice && (
-        <div className="px-3 py-1.5 bg-[#F0FDF4] border-b border-[#15803D] text-[11px] font-semibold text-[#15803D] shrink-0">
+        <div className="px-3 py-1.5 bg-[#F0FDF4] border-b border-[#15803D] text-xs font-semibold text-[#15803D] shrink-0">
           {savedFlashcardNotice}
         </div>
       )}
@@ -1984,14 +1984,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           })}
 
           {isStreaming && messages[messages.length - 1]?.content && (
-            <div className="flex items-center gap-1.5 font-mono-code text-[10px] text-[#71717A]">
+            <div className="flex items-center gap-1.5 font-mono-code text-[11px] text-[#71717A]">
               <Sparkles className="w-3 h-3 animate-pulse" />
               Tutor is writing…
             </div>
           )}
 
           {error && !isStreaming && (
-            <div className="p-2 bg-[#FEF2F2] border border-[#B91C1C] text-[11px] text-[#18181B] flex items-start gap-1.5">
+            <div className="p-2 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#18181B] flex items-start gap-1.5">
               <AlertCircle className="w-3.5 h-3.5 text-[#B91C1C] shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
@@ -2049,15 +2049,15 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
 
           {isOverSpendCap && (
-            <div className="flex items-center justify-between gap-2 p-2 bg-[#FEF2F2] border border-[#B91C1C] text-[11px] text-[#B91C1C]">
-              <span className="flex items-center gap-1.5 font-mono-code text-[10px] font-bold">
+            <div className="flex items-center justify-between gap-2 p-2 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#B91C1C]">
+              <span className="flex items-center gap-1.5 font-mono-code text-[11px] font-bold">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                 Bank chat spend (${bankChatSpendUsd.toFixed(3)}) reached your ${spendCapUsd?.toFixed(2)} cap.
               </span>
               <button
                 type="button"
                 onClick={() => updateSpendCap(null)}
-                className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[10px] font-bold text-[#18181B] cursor-pointer"
+                className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[11px] font-bold text-[#18181B] cursor-pointer"
               >
                 Remove cap
               </button>
@@ -2069,7 +2069,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           {attachmentNotice && (
             <div className="flex items-start gap-1.5 p-1.5 bg-[#FFFBEB] border border-[#B45309]">
               <AlertCircle className="w-3 h-3 text-[#B45309] shrink-0 mt-0.5" />
-              <span className="text-[10px] text-[#18181B] leading-snug flex-1">{attachmentNotice}</span>
+              <span className="text-[11px] text-[#18181B] leading-snug flex-1">{attachmentNotice}</span>
               <button
                 type="button"
                 onClick={() => setAttachmentNotice(null)}
@@ -2090,7 +2090,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                     `I am finding this difficult to visualize. Since my favorite hobby is ${currentBank.studentHobby}, can you explain the core intuition using an analogy from ${currentBank.studentHobby}?`
                   )
                 }
-                className="px-2.5 py-1 bg-[#FDF2F8] border border-[#BE185D] hover:bg-[#FCE7F3] font-mono-code text-[11px] font-bold text-[#BE185D] inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-[1px_1px_0px_#BE185D]"
+                className="px-2.5 py-1 bg-[#FDF2F8] border border-[#BE185D] hover:bg-[#FCE7F3] font-mono-code text-xs font-bold text-[#BE185D] inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-[1px_1px_0px_#BE185D]"
                 title={`Explain using ${currentBank.studentHobby} analogy`}
               >
                 <Sparkles className="w-3.5 h-3.5 text-[#BE185D]" />
@@ -2155,7 +2155,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   aria-expanded={showSpendCapMenu}
                   title="Pre-send turn cost estimate & per-bank chat spend cap"
                   className={cn(
-                    'h-7 px-2 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-[10px] font-bold tabular-nums inline-flex items-center gap-1.5 cursor-pointer transition-all',
+                    'h-7 px-2 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-[11px] font-bold tabular-nums inline-flex items-center gap-1.5 cursor-pointer transition-all',
                     showSpendCapMenu
                       ? 'bg-[#FDF2F8] text-[#BE185D]'
                       : 'bg-white hover:bg-[#FDF2F8] text-[#18181B]'
@@ -2175,7 +2175,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 </button>
                 {showSpendCapMenu && (
                   <div className="absolute bottom-full left-0 mb-1 z-30 w-48 bg-white border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] p-2 space-y-1.5">
-                    <div className="font-mono-code text-[10px] font-bold text-[#18181B] flex items-center justify-between">
+                    <div className="font-mono-code text-[11px] font-bold text-[#18181B] flex items-center justify-between">
                       <span>SPEND CAP</span>
                       <span className="text-[#71717A]">${bankChatSpendUsd.toFixed(3)} used</span>
                     </div>
@@ -2188,7 +2188,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                             type="button"
                             onClick={() => updateSpendCap(preset.value)}
                             className={cn(
-                              'px-2 py-1 font-mono-code text-[10px] font-bold border cursor-pointer transition-colors',
+                              'px-2 py-1 font-mono-code text-[11px] font-bold border cursor-pointer transition-colors',
                               active
                                 ? 'bg-[#BE185D] text-white border-[#18181B]'
                                 : 'bg-[#F4F4F6] text-[#18181B] border-[#D4D4D8] hover:border-[#18181B]'
@@ -2204,14 +2204,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               </div>
               {visionEnabled === false && (
                 <span
-                  className="font-mono-code text-[10px] text-[#71717A] leading-tight max-w-[120px]"
+                  className="font-mono-code text-[11px] text-[#71717A] leading-tight max-w-[120px]"
                   title="The selected model is text-only. Documents still attach; screenshots need a VISION model."
                 >
                   Text only
                 </span>
               )}
               {isPreparing && (
-                <span className="font-mono-code text-[10px] text-[#71717A] inline-flex items-center gap-1">
+                <span className="font-mono-code text-[11px] text-[#71717A] inline-flex items-center gap-1">
                   <Loader2 className="w-3 h-3 animate-spin" />
                   Reading…
                 </span>
@@ -2221,7 +2221,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               <button
                 type="button"
                 onClick={stopStreaming}
-                className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
               >
                 <Square className="w-3 h-3 fill-current" /> Stop
               </button>
@@ -2235,7 +2235,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   isPreparing ||
                   isOverSpendCap
                 }
-                className="h-7 px-3 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all shrink-0"
+                className="h-7 px-3 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
                 Send
@@ -2254,7 +2254,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               !isStreaming;
             if (!showTeachBack && !showPractise) return null;
             const actionClass =
-              'flex-1 min-w-[150px] px-2 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center justify-start gap-2 cursor-pointer transition-all text-left leading-tight';
+              'flex-1 min-w-[150px] px-2 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center justify-start gap-2 cursor-pointer transition-all text-left leading-tight';
             const badgeClass =
               'w-5 h-5 bg-[#BE185D] text-white border border-[#18181B] flex items-center justify-center shrink-0';
             return (

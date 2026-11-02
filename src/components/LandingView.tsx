@@ -142,7 +142,7 @@ export function LandingView() {
       <section className="bg-[#F4F4F6]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 sm:pt-16 pb-10 sm:pb-16">
           <div className="grid lg:grid-cols-12 gap-x-10 gap-y-7 items-end">
-            <div className="lg:col-span-12 -mb-2 flex flex-wrap items-center gap-2 font-mono-code text-[11px] font-bold">
+            <div className="lg:col-span-12 -mb-2 flex flex-wrap items-center gap-2 font-mono-code text-xs font-bold">
               <span className="px-2.5 py-1 bg-[#18181B] text-white border border-[#18181B] shadow-[2px_2px_0px_#BE185D]">
                 NO ACCOUNT
               </span>
@@ -264,7 +264,7 @@ export function LandingView() {
                     STUDY MODE · {TUTOR_SPEAKER}
                   </span>
                 </div>
-                <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#BE185D] text-white font-bold">
+                <span className="font-mono-code text-[11px] px-2 py-0.5 bg-[#BE185D] text-white font-bold">
                   PERSONAL AI TUTOR
                 </span>
               </header>
@@ -284,7 +284,7 @@ export function LandingView() {
                 {/* Realistic Tutor Q Transcript Preview */}
                 <div className="border border-[#18181B] bg-[#F4F4F6] p-3.5 sm:p-4 space-y-3 text-xs">
                   <div className="space-y-1">
-                    <span className="font-mono-code text-[10px] font-bold text-[#52525B] block">
+                    <span className="font-mono-code text-[11px] font-bold text-[#52525B] block">
                       {STUDENT_SPEAKER}
                     </span>
                     <div className="p-2.5 bg-white border border-[#D4D4D8] text-[#18181B]">
@@ -293,10 +293,10 @@ export function LandingView() {
                   </div>
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-code text-[10px] font-bold text-[#BE185D]">
+                      <span className="font-mono-code text-[11px] font-bold text-[#BE185D]">
                         {TUTOR_SPEAKER}
                       </span>
-                      <span className="font-mono-code text-[10px] text-[#52525B]">
+                      <span className="font-mono-code text-[11px] text-[#52525B]">
                         Mastery: Function Composition (33%)
                       </span>
                     </div>
@@ -311,7 +311,7 @@ export function LandingView() {
                       <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white overflow-hidden">
                         <div className="relative px-2.5 py-2 bg-[#E4E4E7] border-b border-[#18181B] flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="h-5 inline-flex items-center px-1.5 bg-[#18181B] text-[#F4F4F6] font-mono-code text-[10px] font-bold">
+                            <span className="h-5 inline-flex items-center px-1.5 bg-[#18181B] text-[#F4F4F6] font-mono-code text-[11px] font-bold">
                               ITEM 1 / 2
                             </span>
                             <span className="font-serif-exam text-xs font-bold truncate">Quick check</span>
@@ -326,7 +326,7 @@ export function LandingView() {
                               }
                             />
                           </p>
-                          <div className="space-y-1 font-mono-code text-[11px]">
+                          <div className="space-y-1 font-mono-code text-xs">
                             {[
                               ['A', '19', true],
                               ['B', '49', false],
@@ -340,7 +340,7 @@ export function LandingView() {
                                   }`}
                               >
                                 <span
-                                  className={`w-6 h-4 rounded-full border-2 text-[10px] flex items-center justify-center ${ok
+                                  className={`w-6 h-4 rounded-full border-2 text-[11px] flex items-center justify-center ${ok
                                     ? 'bg-[#15803D] border-[#15803D] text-white'
                                     : 'bg-white border-[#3F3F46] text-[#3F3F46]'
                                     }`}
@@ -385,7 +385,7 @@ export function LandingView() {
               </div>
 
               <footer className="px-5 sm:px-6 py-4 bg-[#F4F4F6] border-t border-[#D4D4D8] flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono-code text-[11px] text-[#52525B]">
+                <span className="font-mono-code text-xs text-[#52525B]">
                   Uses your own OpenRouter key · Multi-thread history saved in browser
                 </span>
                 <Link
@@ -412,7 +412,7 @@ export function LandingView() {
                     STUDY ROOM · SAME NETWORK &amp; LINK
                   </span>
                 </div>
-                <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#15803D] text-white font-bold">
+                <span className="font-mono-code text-[11px] px-2 py-0.5 bg-[#15803D] text-white font-bold">
                   6-CHAR ROOM CODE
                 </span>
               </header>
@@ -433,42 +433,42 @@ export function LandingView() {
                 <div className="border border-[#18181B] bg-[#F4F4F6] p-3.5 sm:p-4 space-y-3 text-xs">
                   <div className="p-3 bg-[#FDF2F8] border-2 border-[#BE185D] flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <span className="font-mono-code text-[10px] font-bold text-[#9D174D] block">
+                      <span className="font-mono-code text-[11px] font-bold text-[#9D174D] block">
                         STUDY ROOM OPEN · LIVE
                       </span>
                       <span className="font-mono-code text-2xl sm:text-3xl font-bold tracking-[0.28em] text-[#BE185D]">
                         K7M4P9
                       </span>
                     </div>
-                    <div className="text-right font-mono-code text-[11px] space-y-0.5">
+                    <div className="text-right font-mono-code text-xs space-y-0.5">
                       <div className="font-bold text-[#18181B]">CS-301 · 30 questions</div>
                       <div className="text-[#52525B]">Closes automatically in 6h</div>
                     </div>
                   </div>
 
-                  <div className="border border-[#D4D4D8] bg-white divide-y divide-[#E4E4E7] font-mono-code text-[11px]">
+                  <div className="border border-[#D4D4D8] bg-white divide-y divide-[#E4E4E7] font-mono-code text-xs">
                     <div className="px-3 py-1.5 bg-[#F4F4F6] flex items-center justify-between font-bold text-[#18181B]">
                       <span className="inline-flex items-center gap-1.5">
                         <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
                         PARTICIPANTS (3/40)
                       </span>
-                      <span className="text-[10px] text-[#15803D]">Live sync</span>
+                      <span className="text-[11px] text-[#15803D]">Live sync</span>
                     </div>
                     <div className="px-3 py-1.5 flex items-center justify-between">
                       <span className="font-bold text-[#18181B]">Aung</span>
-                      <span className="text-[10px] px-1.5 py-0.5 bg-[#18181B] text-white font-bold">
+                      <span className="text-[11px] px-1.5 py-0.5 bg-[#18181B] text-white font-bold">
                         HOST
                       </span>
                     </div>
                     <div className="px-3 py-1.5 flex items-center justify-between">
                       <span className="font-bold text-[#18181B]">Su Myat</span>
-                      <span className="text-[10px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                      <span className="text-[11px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
                         JOINED
                       </span>
                     </div>
                     <div className="px-3 py-1.5 flex items-center justify-between">
                       <span className="font-bold text-[#18181B]">Kyaw Zin</span>
-                      <span className="text-[10px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                      <span className="text-[11px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
                         JOINED
                       </span>
                     </div>
@@ -505,7 +505,7 @@ export function LandingView() {
               </div>
 
               <footer className="px-5 sm:px-6 py-4 bg-[#F4F4F6] border-t border-[#D4D4D8] flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono-code text-[11px] text-[#52525B]">
+                <span className="font-mono-code text-xs text-[#52525B]">
                   Up to 40 students per room · Or export as .json anytime
                 </span>
                 <Link
@@ -549,7 +549,7 @@ export function LandingView() {
                   7-DAY REVISION TIMETABLE
                 </span>
               </div>
-              <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#BE185D] text-white font-bold">
+              <span className="font-mono-code text-[11px] px-2 py-0.5 bg-[#BE185D] text-white font-bold">
                 FINALS WEEK
               </span>
             </div>
@@ -577,7 +577,7 @@ export function LandingView() {
                     <div className="px-3 sm:px-4 py-4 sm:row-span-1 flex flex-col gap-1.5 items-start">
                       <span className="font-mono-code text-sm font-bold uppercase tracking-wide">{row.short}</span>
                       {isToday && (
-                        <span className="h-5 px-1.5 inline-flex items-center bg-[#BE185D] text-white font-mono-code text-[10px] font-bold">
+                        <span className="h-5 px-1.5 inline-flex items-center bg-[#BE185D] text-white font-mono-code text-[11px] font-bold">
                           TODAY
                         </span>
                       )}
@@ -707,7 +707,7 @@ export function LandingView() {
                   FREQUENTLY ASKED QUESTIONS
                 </span>
               </div>
-              <span className="font-mono-code text-[10px] px-2 py-0.5 bg-[#3F3F46] text-[#E4E4E7] font-bold">
+              <span className="font-mono-code text-[11px] px-2 py-0.5 bg-[#3F3F46] text-[#E4E4E7] font-bold">
                 {FAQ.length} ANSWERS
               </span>
             </div>

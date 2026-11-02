@@ -28,7 +28,7 @@ export const SlideDeckView: React.FC<{ artifact: SlideDeckArtifact }> = ({ artif
     {artifact.slides.map((slide, idx) => (
       <div key={idx} className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
         <div className="px-3 py-2 bg-[#E4E4E7] border-b border-[#18181B] flex items-center justify-between gap-2">
-          <span className="font-mono-code text-[10px] font-bold text-[#52525B]">
+          <span className="font-mono-code text-[11px] font-bold text-[#52525B]">
             SLIDE {idx + 1}
           </span>
           <span className="font-serif-exam text-sm font-bold text-[#18181B] truncate">
@@ -44,7 +44,7 @@ export const SlideDeckView: React.FC<{ artifact: SlideDeckArtifact }> = ({ artif
             ))}
           </ul>
           {slide.notes && (
-            <p className="pt-1.5 border-t border-[#E4E4E7] text-[11px] text-[#52525B] italic leading-relaxed">
+            <p className="pt-1.5 border-t border-[#E4E4E7] text-xs text-[#52525B] italic leading-relaxed">
               <ChatMarkdown text={slide.notes} compact />
             </p>
           )}
@@ -79,7 +79,7 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
 
   return (
     <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
-      <div className="px-3 py-2 border-b border-[#D4D4D8] bg-[#F4F4F6] font-mono-code text-[10px] text-[#52525B] flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="px-3 py-2 border-b border-[#D4D4D8] bg-[#F4F4F6] font-mono-code text-[11px] text-[#52525B] flex flex-wrap items-center gap-x-3 gap-y-1">
         <span>{layout.nodes.length} nodes</span>
         <span aria-hidden="true">·</span>
         <span>scroll to explore</span>
@@ -191,7 +191,7 @@ export const FlashcardsView: React.FC<{ artifact: FlashcardArtifact }> = ({ arti
       <div key={i} className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white flex flex-col">
         <div className="px-3 py-2 border-b border-[#D4D4D8] bg-[#F4F4F6] space-y-1">
           {card.topic && (
-            <span className="font-mono-code text-[10px] font-bold text-[#BE185D] uppercase">
+            <span className="font-mono-code text-[11px] font-bold text-[#BE185D] uppercase">
               {card.topic}
             </span>
           )}
@@ -219,14 +219,14 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         {artifact.stats.map((stat, i) => (
           <div key={i} className="border-2 border-[#BE185D] shadow-[3px_3px_0px_#BE185D] bg-[#FDF2F8] p-3 space-y-1">
-            <div className="font-mono-code text-[10px] font-bold text-[#9D174D] uppercase leading-tight">
+            <div className="font-mono-code text-[11px] font-bold text-[#9D174D] uppercase leading-tight">
               {stat.label}
             </div>
             <div className="font-serif-exam text-lg font-bold text-[#18181B] leading-tight break-words">
               <MathText text={stat.value} />
             </div>
             {stat.detail && (
-              <div className="text-[11px] text-[#52525B] leading-snug">
+              <div className="text-xs text-[#52525B] leading-snug">
                 <ChatMarkdown text={stat.detail} compact />
               </div>
             )}

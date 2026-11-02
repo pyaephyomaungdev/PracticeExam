@@ -238,7 +238,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                       <div className="font-mono-code text-xs font-bold text-[#18181B] truncate">
                         Stored Key: {settings.encryptedOpenRouterKey.maskedPreview}
                       </div>
-                      <div className="font-mono-code text-[10px] text-[#52525B]">
+                      <div className="font-mono-code text-[11px] text-[#52525B]">
                         Encrypted in IndexedDB
                       </div>
                     </div>
@@ -362,7 +362,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </div>
 
               {storageEstimate && (
-                <div className="flex items-start gap-1.5 text-[11px] font-mono-code text-[#52525B]">
+                <div className="flex items-start gap-1.5 text-xs font-mono-code text-[#52525B]">
                   <HardDrive className="w-3.5 h-3.5 text-[#71717A]" />
                   <span>
                     Storage Usage: <strong>{storageEstimate.usageMb} MB</strong> used of ~{storageEstimate.quotaGb} GB available

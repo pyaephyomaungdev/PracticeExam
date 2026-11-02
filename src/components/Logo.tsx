@@ -87,7 +87,7 @@ export const LogoLoader: React.FC<LogoLoaderProps> = ({
           {label}
         </span>
         {sublabel && (
-          <span className="block font-mono-code text-[11px] text-[#52525B] max-w-xs">
+          <span className="block font-mono-code text-xs text-[#52525B] max-w-xs">
             {sublabel}
           </span>
         )}

@@ -35,7 +35,7 @@ export function SiteFooter() {
         </nav>
       </div>
       <div className="border-t border-[#18181B] bg-[#E4E4E7]">
-        <p className="max-w-6xl mx-auto px-4 sm:px-6 py-3 font-mono-code text-[11px] text-[#52525B]">
+        <p className="max-w-6xl mx-auto px-4 sm:px-6 py-3 font-mono-code text-xs text-[#52525B]">
           © {new Date().getFullYear()} Practice Exam
         </p>
       </div>

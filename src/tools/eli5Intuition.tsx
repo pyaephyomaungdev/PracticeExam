@@ -40,7 +40,7 @@ export const Eli5IntuitionCard: React.FC<Eli5IntuitionCardProps> = ({
               {cleanTitle}
             </span>
           </div>
-          <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#B45309] text-[#B45309] font-bold">
+          <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-white border border-[#B45309] text-[#B45309] font-bold">
             CONCEPT INTUITION
           </span>
         </div>
@@ -70,7 +70,7 @@ export const Eli5IntuitionCard: React.FC<Eli5IntuitionCardProps> = ({
             <MathText text={cleanTrap} />
           </p>
         </div>
-        <div className="font-mono-code text-[10px] text-[#B91C1C] font-bold pt-1">
+        <div className="font-mono-code text-[11px] text-[#B91C1C] font-bold pt-1">
           ✓ DOUBLE-CHECK UNITS & SIGN CONVENTIONS BEFORE SUBMITTING
         </div>
       </div>

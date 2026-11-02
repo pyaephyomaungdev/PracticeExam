@@ -531,7 +531,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         </div>
 
         {shareableBank && (
-          <div className="grid grid-cols-2 border-b border-[#D4D4D8] bg-[#F4F4F6] font-mono-code text-[11px] font-bold">
+          <div className="grid grid-cols-2 border-b border-[#D4D4D8] bg-[#F4F4F6] font-mono-code text-xs font-bold">
             <button
               type="button"
               onClick={() => setMode('host')}
@@ -554,7 +554,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
 
         <div className="p-5 space-y-4">
           <div className="p-4 bg-[#FDF2F8] border-2 border-[#BE185D] shadow-[3px_3px_0px_#18181B] text-center space-y-2">
-            <div className="font-mono-code text-[11px] font-bold text-[#9D174D] uppercase tracking-wider inline-flex items-center gap-1.5">
+            <div className="font-mono-code text-xs font-bold text-[#9D174D] uppercase tracking-wider inline-flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
               6-CHARACTER ROOM CODE
             </div>
@@ -570,7 +570,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void copyCode()}
-                className="px-3 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all"
+                className="px-3 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all"
               >
                 {copiedCode ? (
                   <>
@@ -585,7 +585,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void copyInviteLink()}
-                className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#BE185D] font-mono-code text-[11px] font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-all"
+                className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#BE185D] font-mono-code text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-all"
               >
                 {copiedLink ? (
                   <>
@@ -600,7 +600,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
             </div>
           </div>
 
-          <div className="p-3 bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] space-y-1.5 font-mono-code text-[11px]">
+          <div className="p-3 bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] space-y-1.5 font-mono-code text-xs">
             <div className="flex justify-between gap-2">
               <span className="text-[#52525B]">Bank</span>
               <span className="text-[#18181B] font-bold truncate text-right">
@@ -630,12 +630,12 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
 
           {/* Live Classmates Joined Roster */}
           <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
-            <div className="px-3 py-2 bg-[#F4F4F6] border-b border-[#18181B] flex items-center justify-between font-mono-code text-[11px]">
+            <div className="px-3 py-2 bg-[#F4F4F6] border-b border-[#18181B] flex items-center justify-between font-mono-code text-xs">
               <span className="font-bold text-[#18181B] inline-flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5 text-[#BE185D]" />
                 PARTICIPANTS ({membersList.length}/{ROOM_LIMITS.maxMembers})
               </span>
-              <span className="text-[10px] text-[#15803D] inline-flex items-center gap-1">
+              <span className="text-[11px] text-[#15803D] inline-flex items-center gap-1">
                 <RefreshCw className="w-3 h-3 animate-spin" /> Live sync
               </span>
             </div>
@@ -648,11 +648,11 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
                     <li key={m.id || idx} className="px-3 py-2 flex items-center justify-between gap-2">
                       <span className="font-bold text-[#18181B] truncate">{m.name}</span>
                       {isHostMember ? (
-                        <span className="text-[10px] px-1.5 py-0.5 bg-[#18181B] text-white font-bold">
+                        <span className="text-[11px] px-1.5 py-0.5 bg-[#18181B] text-white font-bold">
                           HOST
                         </span>
                       ) : (
-                        <span className="text-[10px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                        <span className="text-[11px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
                           JOINED
                         </span>
                       )}
@@ -724,7 +724,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       </div>
 
       {shareableBank && (
-        <div className="grid grid-cols-2 border-b border-[#D4D4D8] bg-[#F4F4F6] font-mono-code text-[11px] font-bold">
+        <div className="grid grid-cols-2 border-b border-[#D4D4D8] bg-[#F4F4F6] font-mono-code text-xs font-bold">
           <button
             type="button"
             onClick={() => {

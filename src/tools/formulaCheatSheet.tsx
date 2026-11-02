@@ -141,7 +141,7 @@ export const FormulaCheatSheetPanel: React.FC<FormulaCheatSheetPanelProps> = ({
                   <MathText text={f.whenToUse} />
                 </p>
               </div>
-              <div className="pt-2 border-t border-[#E4E4E7] font-mono-code text-[11px] text-[#52525B]">
+              <div className="pt-2 border-t border-[#E4E4E7] font-mono-code text-xs text-[#52525B]">
                 <strong className="text-[#18181B]">Symbols:</strong>{' '}
                 <MathText text={f.variablesMeaning} />
               </div>
@@ -232,7 +232,7 @@ export const ExamFormulaReferenceDrawer: React.FC<
 
       {showConstants && (
         <div className="p-3 bg-white border border-[#D4D4D8]">
-          <div className="font-mono-code text-[11px] font-bold text-[#3F3F46] mb-2">
+          <div className="font-mono-code text-xs font-bold text-[#3F3F46] mb-2">
             UNIVERSAL PHYSICAL & MATHEMATICAL CONSTANTS
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -247,7 +247,7 @@ export const ExamFormulaReferenceDrawer: React.FC<
                   </strong>{' '}
                   ({c.name})
                 </span>
-                <span className="font-mono-code text-[11px] font-bold text-[#18181B] shrink-0">
+                <span className="font-mono-code text-xs font-bold text-[#18181B] shrink-0">
                   <MathText text={c.value} />
                 </span>
               </div>
@@ -277,7 +277,7 @@ export const ExamFormulaReferenceDrawer: React.FC<
                       {f.name}
                     </span>
                     {isRelevant && (
-                      <span className="font-mono-code text-[10px] font-bold px-1.5 py-0.5 bg-[#BE185D] text-white">
+                      <span className="font-mono-code text-[11px] font-bold px-1.5 py-0.5 bg-[#BE185D] text-white">
                         CURRENT TOPIC
                       </span>
                     )}
@@ -290,7 +290,7 @@ export const ExamFormulaReferenceDrawer: React.FC<
                     <MathText text={f.whenToUse} />
                   </p>
                 </div>
-                <div className="pt-1.5 border-t border-[#E4E4E7] font-mono-code text-[11px] text-[#52525B]">
+                <div className="pt-1.5 border-t border-[#E4E4E7] font-mono-code text-xs text-[#52525B]">
                   <strong className="text-[#18181B]">Parameters:</strong>{' '}
                   <MathText text={f.variablesMeaning} />
                 </div>

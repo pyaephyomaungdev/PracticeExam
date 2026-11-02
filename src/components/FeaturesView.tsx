@@ -197,7 +197,7 @@ export function FeaturesView() {
                 >
                   <g.icon className="w-4 h-4" />
                 </span>
-                <span className="font-mono-code text-[11px] font-bold text-[#52525B] tracking-wider">
+                <span className="font-mono-code text-xs font-bold text-[#52525B] tracking-wider">
                   {String(gi + 1).padStart(2, '0')} / {String(GROUPS.length).padStart(2, '0')}
                 </span>
               </div>

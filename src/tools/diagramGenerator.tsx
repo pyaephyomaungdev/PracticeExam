@@ -786,16 +786,16 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
     <figure className="p-3.5 bg-[#F4F4F6] border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <figcaption className="text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 flex-wrap">
-          <span className="font-mono-code uppercase tracking-wider text-[11px] text-[#52525B]">FIGURE:</span>
+          <span className="font-mono-code uppercase tracking-wider text-xs text-[#52525B]">FIGURE:</span>
           <MathText text={renderTitle} />
         </figcaption>
-        <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#B45309] font-bold">
+        <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#B45309] font-bold">
           DIAGRAM
         </span>
       </div>
       {equationSubtitle && (
         <div className="flex items-center gap-2 px-2.5 py-1 bg-white border border-[#D4D4D8] text-xs font-mono-code text-[#BE185D]">
-          <span className="text-[10px] text-[#71717A] uppercase font-bold tracking-wider">Governing Curve:</span>
+          <span className="text-[11px] text-[#71717A] uppercase font-bold tracking-wider">Governing Curve:</span>
           <MathText text={equationSubtitle} />
         </div>
       )}

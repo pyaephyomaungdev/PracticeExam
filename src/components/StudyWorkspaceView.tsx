@@ -253,7 +253,7 @@ const FlashcardsPane: React.FC<{
       <div className="px-3 sm:px-6 py-2.5 border-b-2 border-[#18181B] shrink-0 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
-            <span className="hidden sm:inline-flex items-center h-8 px-2.5 bg-[#18181B] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-[10px] font-bold uppercase tracking-wider shrink-0">
+            <span className="hidden sm:inline-flex items-center h-8 px-2.5 bg-[#18181B] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-[11px] font-bold uppercase tracking-wider shrink-0">
               Topic
             </span>
             <CustomSelect
@@ -278,7 +278,7 @@ const FlashcardsPane: React.FC<{
                   setFlipped(false);
                 }}
                 title="Show all topics"
-                className="h-8 px-2.5 bg-[#FDF2F8] hover:bg-[#FCE7F3] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-[#BE185D] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all"
+                className="h-8 px-2.5 bg-[#FDF2F8] hover:bg-[#FCE7F3] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-xs font-bold text-[#BE185D] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all"
               >
                 <X className="w-3.5 h-3.5" /> All
               </button>
@@ -291,7 +291,7 @@ const FlashcardsPane: React.FC<{
               onClick={shuffle}
               aria-label="Shuffle cards"
               title="Shuffle cards"
-              className="h-8 px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
+              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
             >
               <Shuffle className="w-3.5 h-3.5 text-[#BE185D]" />
               <span className="hidden sm:inline">Shuffle</span>
@@ -301,7 +301,7 @@ const FlashcardsPane: React.FC<{
               onClick={reset}
               aria-label="Reset progress"
               title="Reset progress"
-              className="h-8 px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
+              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
             >
               <RotateCcw className="w-3.5 h-3.5 text-[#52525B]" />
               <span className="hidden sm:inline">Reset</span>
@@ -316,7 +316,7 @@ const FlashcardsPane: React.FC<{
               }
               aria-label="Export flashcards to Anki"
               title="Export flashcards to Anki"
-              className="h-8 px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
+              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
             >
               <Download className="w-3.5 h-3.5 text-[#15803D]" />
               <span className="hidden sm:inline">Anki</span>
@@ -332,7 +332,7 @@ const FlashcardsPane: React.FC<{
             <>
               {/* Card metadata & progress bar */}
               <div className="w-full max-w-xl space-y-2 shrink-0">
-                <div className="flex items-center justify-between gap-2 font-mono-code text-[11px]">
+                <div className="flex items-center justify-between gap-2 font-mono-code text-xs">
                   <span className="px-2.5 py-1 bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#BE185D] font-bold uppercase truncate max-w-[60%]">
                     {current.topic}
                   </span>
@@ -379,11 +379,11 @@ const FlashcardsPane: React.FC<{
                         <span className="w-5 h-5 bg-[#BE185D] border border-[#18181B] text-white flex items-center justify-center">
                           <Layers className="w-3 h-3" />
                         </span>
-                        <span className="font-mono-code text-[10px] font-bold text-[#18181B] tracking-wider uppercase">
+                        <span className="font-mono-code text-[11px] font-bold text-[#18181B] tracking-wider uppercase">
                           {current.kind === 'answer' ? 'RECALL THE ANSWER' : 'RECALL THE REASONING'}
                         </span>
                       </div>
-                      <span className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[10px] font-bold text-[#BE185D] inline-flex items-center gap-1">
+                      <span className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[11px] font-bold text-[#BE185D] inline-flex items-center gap-1">
                         <Rotate3d className="w-3 h-3" /> FLIP
                       </span>
                     </div>
@@ -394,7 +394,7 @@ const FlashcardsPane: React.FC<{
                       </div>
                     </ScrollArea>
 
-                    <div className="px-5 py-2.5 bg-[#FAFAFA] border-t border-[#D4D4D8] flex items-center justify-between font-mono-code text-[10px] text-[#52525B] shrink-0">
+                    <div className="px-5 py-2.5 bg-[#FAFAFA] border-t border-[#D4D4D8] flex items-center justify-between font-mono-code text-[11px] text-[#52525B] shrink-0">
                       <span>Tap card or press <kbd className="px-1.5 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]">Space</kbd> to flip</span>
                       <span className="hidden sm:inline">Use <kbd className="px-1 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]">←</kbd> <kbd className="px-1 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]">→</kbd> keys</span>
                     </div>
@@ -406,14 +406,14 @@ const FlashcardsPane: React.FC<{
                     aria-hidden={!flipped}
                   >
                     <div className="px-5 py-2.5 bg-[#DCFCE7] border-b-2 border-[#18181B] flex items-center justify-between gap-2 shrink-0">
-                      <div className="flex items-center gap-2 font-mono-code text-[10px] font-bold text-[#15803D] uppercase tracking-wider">
+                      <div className="flex items-center gap-2 font-mono-code text-[11px] font-bold text-[#15803D] uppercase tracking-wider">
                         <span className="w-5 h-5 bg-[#15803D] border border-[#18181B] text-white flex items-center justify-center">
                           <Check className="w-3 h-3" />
                         </span>
                         VERIFIED ANSWER
                       </div>
-                      <span className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[10px] font-bold text-[#15803D] inline-flex items-center gap-1">
-                        <Rotate3d className="w-3 h-3" /> PROMPT
+                      <span className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[11px] font-bold text-[#15803D] inline-flex items-center gap-1">
+                        <Rotate3d className="w-3 h-3" /> QUESTION
                       </span>
                     </div>
 
@@ -423,7 +423,7 @@ const FlashcardsPane: React.FC<{
                       </div>
                     </ScrollArea>
 
-                    <div className="px-5 py-2.5 bg-[#DCFCE7]/60 border-t border-[#15803D]/30 font-mono-code text-[10px] text-[#15803D] font-semibold shrink-0">
+                    <div className="px-5 py-2.5 bg-[#DCFCE7]/60 border-t border-[#15803D]/30 font-mono-code text-[11px] text-[#15803D] font-semibold shrink-0">
                       Did you recall this accurately? Mark it below to track your session progress.
                     </div>
                   </div>
@@ -521,7 +521,7 @@ const MakePane: React.FC<{
                 role="tab"
                 aria-selected={active}
                 onClick={() => setKind(k)}
-                className={`shrink-0 h-9 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all ${active
+                className={`shrink-0 h-9 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${active
                   ? 'bg-[#18181B] text-white'
                   : 'bg-white text-[#18181B] hover:bg-[#FDF2F8] hover:text-[#BE185D]'
                   }`}
@@ -792,7 +792,7 @@ const GeneratedPane: React.FC<{
                 <button
                   type="button"
                   onClick={() => setRepairNotice(null)}
-                  className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-white border border-[#18181B] shadow-[1px_1px_0px_#18181B] shrink-0 cursor-pointer"
+                  className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-white border border-[#18181B] shadow-[1px_1px_0px_#18181B] shrink-0 cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -993,7 +993,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
         .then((rows) => {
           if (rows && rows.length > 0) setLiveQuestions(rows);
         })
-        .catch(() => {});
+        .catch(() => { });
     };
     window.addEventListener('study-chat-mastery-updated', onMasteryUpdated);
     return () => window.removeEventListener('study-chat-mastery-updated', onMasteryUpdated);
@@ -1096,7 +1096,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   <span className="font-serif-exam font-bold text-base text-[#18181B] truncate">
                     {headerTitle}
                   </span>
-                  <span className="font-mono-code text-[11px] text-[#3F3F46] truncate">
+                  <span className="font-mono-code text-xs text-[#3F3F46] truncate">
                     {bank.code} · {questions.length} questions · {topics.length} topics
                   </span>
                 </div>
@@ -1110,7 +1110,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                     aria-expanded={mobileThreadsOpen}
                     aria-controls="mobile-threads-drawer"
                     className={cn(
-                      'h-8 px-2.5 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] bg-white hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all',
+                      'h-8 px-2.5 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] bg-white hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all',
                       railHidden ? '' : 'lg:hidden'
                     )}
                   >
@@ -1158,7 +1158,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                 <div className="p-3 space-y-4">
                   {grouped.map(({ group, tools }) => (
                     <div key={group} className="space-y-1.5">
-                      <div className="px-1 flex items-center gap-2 font-mono-code text-[10px] font-bold text-[#3F3F46] uppercase tracking-wider">
+                      <div className="px-1 flex items-center gap-2 font-mono-code text-[11px] font-bold text-[#3F3F46] uppercase tracking-wider">
                         <span>{GROUP_LABEL[group]}</span>
                         <span className="flex-1 h-px bg-[#D4D4D8]" aria-hidden="true" />
                       </div>
@@ -1195,7 +1195,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                                     <span className="w-2 h-2 bg-[#BE185D] border border-[#18181B] shrink-0" aria-hidden="true" />
                                   )}
                                 </span>
-                                <span className="block text-[11px] text-[#3F3F46] leading-snug mt-0.5">
+                                <span className="block text-xs text-[#3F3F46] leading-snug mt-0.5">
                                   {t.blurb}
                                 </span>
                               </span>
@@ -1220,7 +1220,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
               ) : (
                 <div className="p-3 border-t border-[#D4D4D8] shrink-0">
                   <div className="bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] p-2.5 space-y-2">
-                    <div className="flex items-center justify-between font-mono-code text-[10px] font-bold">
+                    <div className="flex items-center justify-between font-mono-code text-[11px] font-bold">
                       <span className="text-[#18181B] uppercase tracking-wider">Bank Progress</span>
                       <span className="px-1.5 py-0.5 bg-[#FDF2F8] border border-[#18181B] text-[#BE185D] tabular-nums">
                         {accuracyPct !== null ? `${accuracyPct}% acc` : 'Not practised'}
@@ -1234,7 +1234,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                         }}
                       />
                     </div>
-                    <div className="flex items-center justify-between font-mono-code text-[10px] text-[#52525B] tabular-nums">
+                    <div className="flex items-center justify-between font-mono-code text-[11px] text-[#52525B] tabular-nums">
                       <span>{attemptedQuestions}/{mastery.totals.questions} seen</span>
                       <span>{Object.keys(artifacts).length}/6 forged</span>
                     </div>
@@ -1273,7 +1273,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                         key={t.id}
                         type="button"
                         onClick={() => setTool(t.id)}
-                        className={`shrink-0 h-10 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all ${active
+                        className={`shrink-0 h-10 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${active
                           ? 'bg-[#18181B] text-white'
                           : 'bg-white text-[#18181B] hover:bg-[#FDF2F8]'
                           }`}
@@ -1350,7 +1350,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
             className="w-[85vw] max-w-[320px] h-full bg-[#F4F4F6] border-r-2 border-[#18181B] shadow-[4px_0px_0px_#18181B] flex flex-col min-h-0"
           >
             <div className="shrink-0 h-11 px-3 flex items-center justify-between border-b-2 border-[#18181B] bg-[#18181B] text-white">
-              <span className="font-mono-code text-[11px] font-bold flex items-center gap-2">
+              <span className="font-mono-code text-xs font-bold flex items-center gap-2">
                 <span className="w-5 h-5 bg-[#BE185D] border border-white/30 flex items-center justify-center">
                   <MessagesSquare className="w-3 h-3" />
                 </span>

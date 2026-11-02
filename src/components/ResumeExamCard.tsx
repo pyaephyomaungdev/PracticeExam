@@ -63,10 +63,10 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
               {/* Amber, not crimson: an in-progress paper is pending work, not an error —
                   crimson stays reserved for deadline-critical and destructive states. */}
               <div className="px-4 py-2 bg-[#FFFBEB] border-b border-[#B45309] flex items-center justify-between gap-2">
-                <span className="font-mono-code text-[11px] font-bold text-[#B45309] uppercase tracking-wide">
+                <span className="font-mono-code text-xs font-bold text-[#B45309] uppercase tracking-wide">
                   Paper in progress
                 </span>
-                <span className="font-mono-code text-[11px] font-bold text-[#B45309] tabular-nums uppercase">
+                <span className="font-mono-code text-xs font-bold text-[#B45309] tabular-nums uppercase">
                   {session.mode === 'timed' ? 'Timed' : 'Practice'}
                 </span>
               </div>
@@ -75,7 +75,7 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
                   <div className="font-serif-exam font-bold text-sm sm:text-base text-[#18181B] truncate">
                     {session.bankTitle}
                   </div>
-                  <div className="font-mono-code text-[11px] text-[#52525B] mt-0.5 tabular-nums">
+                  <div className="font-mono-code text-xs text-[#52525B] mt-0.5 tabular-nums">
                     Started {new Date(session.startedAt).toLocaleString()} · {answered}/
                     {session.items.length} answered
                     {remainingSec !== null && !expired && (
@@ -108,14 +108,14 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
                   <button
                     type="button"
                     onClick={() => setDiscardTarget(session)}
-                    className="font-mono-code text-[11px] text-[#3F3F46] hover:text-[#B91C1C] underline underline-offset-2 inline-flex items-center gap-1 cursor-pointer"
+                    className="font-mono-code text-xs text-[#3F3F46] hover:text-[#B91C1C] underline underline-offset-2 inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" />
                     Discard paper
                   </button>
                 </div>
                 {expired && (
-                  <p className="font-mono-code text-[11px] text-[#B45309]">
+                  <p className="font-mono-code text-xs text-[#B45309]">
                     The countdown ran out while you were away — opening the paper now grades it as-is.
                   </p>
                 )}

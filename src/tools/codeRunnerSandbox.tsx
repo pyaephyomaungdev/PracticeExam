@@ -31,13 +31,13 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
 
         <div className="flex items-center gap-2">
           {spec.timeComplexity && (
-            <span className="inline-flex items-center gap-1 font-mono-code text-[11px] px-2 py-0.5 bg-white border border-[#18181B] text-[#18181B] font-bold">
+            <span className="inline-flex items-center gap-1 font-mono-code text-xs px-2 py-0.5 bg-white border border-[#18181B] text-[#18181B] font-bold">
               <Clock className="w-3 h-3" />
               Time: {spec.timeComplexity}
             </span>
           )}
           {spec.spaceComplexity && (
-            <span className="inline-flex items-center gap-1 font-mono-code text-[11px] px-2 py-0.5 bg-white border border-[#18181B] text-[#18181B] font-bold">
+            <span className="inline-flex items-center gap-1 font-mono-code text-xs px-2 py-0.5 bg-white border border-[#18181B] text-[#18181B] font-bold">
               <Database className="w-3 h-3" />
               Space: {spec.spaceComplexity}
             </span>
@@ -84,7 +84,7 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-1 font-mono-code text-[10px] text-[#18181B] hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1 font-mono-code text-[11px] text-[#18181B] hover:underline cursor-pointer"
           >
             {copied ? <Check className="w-3 h-3 text-[#15803D]" /> : <Copy className="w-3 h-3" />}
             {copied ? 'Copied!' : 'Copy Code'}
@@ -109,7 +109,7 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
         <div className="space-y-2">
           {spec.testCases?.map((tc, idx) => (
             <div key={idx} className="p-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-xs space-y-1">
-              <div className="flex items-center gap-1 text-[#18181B] font-bold text-[11px]">
+              <div className="flex items-center gap-1 text-[#18181B] font-bold text-xs">
                 <ChevronRight className="w-3 h-3" />
                 <span>Example {idx + 1}</span>
               </div>

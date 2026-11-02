@@ -107,7 +107,7 @@ const ToolButton: React.FC<ToolButtonProps> = ({
     title={title}
     aria-label={ariaLabel}
     aria-pressed={pressed}
-    className={`h-8 px-3 border shadow-[2px_2px_0px_#18181B] font-mono-code text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${TOOL_TONES[tone]} ${className}`}
+    className={`h-11 sm:h-8 px-3 border shadow-[2px_2px_0px_#18181B] font-mono-code text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${TOOL_TONES[tone]} ${className}`}
   >
     {children}
   </button>
@@ -164,12 +164,15 @@ const OptionRow: React.FC<OptionRowProps> = ({
       aria-pressed={isEliminated}
       aria-label={isEliminated ? `Restore option ${letter}` : `Cross out option ${letter}`}
       title={isEliminated ? 'Restore this option' : 'Cross out this option'}
-      className={`shrink-0 w-11 flex items-center justify-center border-l cursor-pointer transition-colors ${isEliminated
+      className={`shrink-0 min-w-14 px-1.5 flex flex-col items-center justify-center gap-0.5 border-l cursor-pointer transition-colors ${isEliminated
         ? 'border-[#BE185D] text-[#BE185D] bg-[#FDF2F8]'
-        : 'border-[#D4D4D8] text-[#71717A] hover:text-[#BE185D] hover:bg-white'
+        : 'border-[#D4D4D8] text-[#52525B] hover:text-[#BE185D] hover:bg-white'
         }`}
     >
-      {isEliminated ? <Undo2 className="w-4 h-4" /> : <Strikethrough className="w-4 h-4" />}
+      {isEliminated ? <Undo2 className="w-4 h-4" aria-hidden /> : <Strikethrough className="w-4 h-4" aria-hidden />}
+      <span className="font-mono-code text-xs font-bold leading-none">
+        {isEliminated ? 'Restore' : 'Cross out'}
+      </span>
     </button>
   </div>
 );
@@ -1013,7 +1016,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   ]);
 
   return (
-    <div className="p-2 sm:p-3 lg:p-5 min-h-dvh lg:h-dvh" style={{ ['--rail' as string]: `${railWidth}px` }}>
+    <div className="p-2 pr-4 sm:p-3 sm:pr-5 lg:p-5 min-h-dvh lg:h-dvh" style={{ ['--rail' as string]: `${railWidth}px` }}>
       <span className="sr-only" role="status" aria-live="polite">
         {timeAnnouncement}
       </span>
@@ -1046,7 +1049,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               type="button"
               onClick={() => setShowFormulaSheet((v) => !v)}
               aria-label="Formula sheet"
-              className={`px-2 py-1 font-mono-code text-xs font-bold cursor-pointer flex items-center gap-1 ${showFormulaSheet
+              className={`min-h-11 sm:min-h-0 px-2 py-1 font-mono-code text-xs font-bold cursor-pointer flex items-center gap-1 ${showFormulaSheet
                 ? 'bg-[#F472B6] text-[#18181B]'
                 : 'bg-[#3F3F46] text-[#F4F4F6]'
                 }`}
@@ -1057,7 +1060,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             <button
               type="button"
               onClick={() => setMobileSheetOpen((v) => !v)}
-              className="px-2.5 py-1 bg-[#BE185D] text-white font-mono-code text-xs font-bold cursor-pointer"
+              className="min-h-11 sm:min-h-0 px-2.5 py-1 bg-[#BE185D] text-white font-mono-code text-xs font-bold cursor-pointer"
             >
               {mobileSheetOpen ? 'Close Sheet' : `OMR (${answeredCount}/${items.length})`}
             </button>
@@ -1065,7 +1068,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               type="button"
               onClick={() => setShowExitConfirm(true)}
               aria-label="Exit exam"
-              className="px-2 py-1 bg-[#3F3F46] text-[#F4F4F6] font-mono-code text-xs font-semibold cursor-pointer"
+              className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center px-2 py-1 bg-[#3F3F46] text-[#F4F4F6] font-mono-code text-xs font-semibold cursor-pointer"
             >
               <XCircle className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Exit</span>
@@ -1078,10 +1081,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           {/* Booklet Subheader Bar — Always Sticky at Top */}
           <div className="relative bg-[#E4E4E7] border-b border-[#18181B] shrink-0 z-10">
             <div className="px-4 sm:px-6 pt-3 pb-3 flex flex-col gap-3">
-              {/* Row 1 — where am I, plus per-item actions */}
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-                  <span className="h-8 inline-flex items-center font-mono-code text-xs font-bold px-3 bg-[#18181B] text-[#F4F4F6] tabular-nums">
+              {/* Row 1 — where am I, plus per-item actions. Never wraps: the title truncates so the
+                  flag button stays beside the item number instead of dropping to its own row. */}
+              <div className="flex flex-nowrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-x-3">
+                  <span className="h-8 inline-flex items-center whitespace-nowrap font-mono-code text-xs font-bold px-3 bg-[#18181B] text-[#F4F4F6] tabular-nums">
                     ITEM {currentIndex + 1}
                     <span className="mx-1.5 text-[#71717A]">/</span>
                     {items.length}
@@ -1090,7 +1094,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     <span className="font-serif-exam font-bold text-base text-[#18181B] truncate">
                       {currentItem.topic}
                     </span>
-                    <span className="font-mono-code text-[11px] text-[#71717A]">
+                    <span className="font-mono-code text-xs text-[#71717A]">
                       {currentItem.serialCode}
                     </span>
                   </div>
@@ -1138,7 +1142,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     >
                       <BookOpen className="w-3.5 h-3.5 text-[#BE185D]" />
                       Formula Sheet
-                      <span className="px-1.5 py-px text-[10px] leading-4 bg-[#BE185D] text-white tabular-nums">
+                      <span className="px-1.5 py-px text-[11px] leading-4 bg-[#BE185D] text-white tabular-nums">
                         {formulas.length}
                       </span>
                     </ToolButton>
@@ -1191,12 +1195,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
                 <div className="flex flex-wrap items-center gap-2">
                   {isTranslatingOnDemand && (
-                    <span className="px-2 py-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-mono-code text-[10px] font-bold animate-pulse">
+                    <span className="px-2 py-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-mono-code text-[11px] font-bold animate-pulse">
                       Translating via Sub-Agent…
                     </span>
                   )}
                   {translationNotice && (
-                    <span className="px-2 py-1 font-mono-code text-[10px] text-[#71717A]">
+                    <span className="px-2 py-1 font-mono-code text-[11px] text-[#71717A]">
                       {translationNotice}
                     </span>
                   )}
@@ -1380,7 +1384,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       )}
                     </div>
                     <div className="space-y-2 mt-2">
-                      <p className="font-mono-code text-[11px] text-[#52525B]">
+                      <p className="font-mono-code text-xs text-[#52525B]">
                         Precision tolerance: ±
                         {Math.round((currentItem.tolerance ?? 0.05) * 100)}% accepted.
                         {currentItem.decimals !== undefined
@@ -1415,7 +1419,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowScratchpad(false)}
-                      className="font-mono-code text-[11px] font-semibold text-[#3F3F46] hover:text-[#BE185D] underline cursor-pointer"
+                      className="font-mono-code text-xs font-semibold text-[#3F3F46] hover:text-[#BE185D] underline cursor-pointer"
                     >
                       Hide
                     </button>
@@ -1638,10 +1642,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               role="alert"
               className="mx-4 sm:mx-6 mb-2 px-3 py-2 bg-[#FEF2F2] border border-[#B91C1C] flex items-center gap-2.5"
             >
-              <span className="font-mono-code text-[11px] font-bold text-[#B91C1C] shrink-0">
+              <span className="font-mono-code text-xs font-bold text-[#B91C1C] shrink-0">
                 SUBMIT FAILED
               </span>
-              <span className="font-mono-code text-[11px] font-semibold text-[#B91C1C]">
+              <span className="font-mono-code text-xs font-semibold text-[#B91C1C]">
                 {finalizeError}
               </span>
             </div>
@@ -1728,7 +1732,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             {/* Timer & Session Mode Box (Desktop only, since Mobile has sticky top clock) */}
             <div className="hidden lg:flex px-5 py-4 bg-[#18181B] text-[#F4F4F6] border-b border-[#3F3F46] items-center justify-between">
               <div>
-                <span className="font-mono-code text-[11px] text-[#E4E4E7] block">
+                <span className="font-mono-code text-xs text-[#E4E4E7] block">
                   {session.mode === 'timed'
                     ? 'Time remaining'
                     : 'Time elapsed'}
@@ -1768,7 +1772,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             <ScrollArea className="max-h-[360px] lg:max-h-none lg:flex-1 lg:min-h-0 bg-white border-b border-[#D4D4D8]">
               {unansweredIdx.length > 0 && (
                 <div className="sticky top-0 z-10 px-4 py-2 bg-[#FFFBEB] border-b border-[#B45309] flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono-code text-[11px] font-bold text-[#B45309]">
+                  <span className="font-mono-code text-xs font-bold text-[#B45309]">
                     {unansweredIdx.length} unanswered
                   </span>
                   <button
@@ -1777,7 +1781,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       setCurrentIndex(unansweredIdx[0]);
                       setMobileSheetOpen(false);
                     }}
-                    className="font-mono-code text-[11px] font-bold text-[#B45309] underline cursor-pointer"
+                    className="font-mono-code text-xs font-bold text-[#B45309] underline cursor-pointer"
                   >
                     Jump to first
                   </button>
@@ -1842,7 +1846,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                             return (
                               <span
                                 key={oIdx}
-                                className={`w-6 h-4 rounded-full border font-mono-code text-[10px] font-bold flex items-center justify-center ${filled
+                                className={`w-6 h-4 rounded-full border font-mono-code text-[11px] font-bold flex items-center justify-center ${filled
                                   ? 'bg-[#BE185D] border-[#BE185D] text-white'
                                   : 'bg-white border-[#3F3F46]/60 text-[#3F3F46]'
                                   }`}
@@ -1880,10 +1884,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             </button>
             {/* The exam shortcuts were real but undiscoverable — one quiet disclosure fixes it. */}
             <details className="pt-1">
-              <summary className="font-mono-code text-[11px] font-semibold text-[#3F3F46] hover:text-[#18181B] cursor-pointer select-none">
+              <summary className="font-mono-code text-xs font-semibold text-[#3F3F46] hover:text-[#18181B] cursor-pointer select-none">
                 Keyboard shortcuts
               </summary>
-              <ul className="mt-2 space-y-1 font-mono-code text-[11px] text-[#52525B]">
+              <ul className="mt-2 space-y-1 font-mono-code text-xs text-[#52525B]">
                 <li><span className="font-bold text-[#18181B]">A–F / 1–6</span> — select answer</li>
                 <li><span className="font-bold text-[#18181B]">N / →</span> — next question</li>
                 <li><span className="font-bold text-[#18181B]">P / ←</span> — previous question</li>

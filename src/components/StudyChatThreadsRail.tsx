@@ -197,7 +197,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="w-full text-left px-2.5 py-1.5 font-mono-code text-[11px] font-bold text-[#18181B] bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="w-full text-left px-2.5 py-1.5 font-mono-code text-xs font-bold text-[#18181B] bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to tools
           </button>
@@ -206,13 +206,13 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
         <button
           type="button"
           onClick={() => void startNew()}
-          className="w-full px-2.5 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+          className="w-full px-2.5 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
         >
           <Plus className="w-3.5 h-3.5" /> New conversation
         </button>
       </div>
 
-      <div className="shrink-0 px-3 py-1.5 font-mono-code text-[10px] font-bold text-[#3F3F46] uppercase tracking-wider flex items-center gap-2">
+      <div className="shrink-0 px-3 py-1.5 font-mono-code text-[11px] font-bold text-[#3F3F46] uppercase tracking-wider flex items-center gap-2">
         <span>Conversations ({threads.length})</span>
         <span className="flex-1 h-px bg-[#D4D4D8]" aria-hidden="true" />
       </div>
@@ -228,7 +228,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search conversations"
             aria-label="Search conversations"
-            className="w-full pl-6 pr-2 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] text-[#18181B] placeholder:text-[#A1A1AA] outline-none focus:border-[#BE185D]"
+            className="w-full pl-6 pr-2 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] text-[#18181B] placeholder:text-[#A1A1AA] outline-none focus:border-[#BE185D]"
           />
         </div>
       )}
@@ -236,13 +236,13 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
       <ScrollArea className="flex-1 min-h-0">
         {threads.length === 0 ? (
           <div className="p-2.5">
-            <p className="p-3 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[11px] text-[#52525B] leading-relaxed">
+            <p className="p-3 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-xs text-[#52525B] leading-relaxed">
               No conversations yet. Ask the tutor something and it will be saved here, named by the
               tutor after your first question.
             </p>
           </div>
         ) : visible.length === 0 ? (
-          <p className="px-3 py-2 text-[11px] text-[#52525B] leading-relaxed">
+          <p className="px-3 py-2 text-xs text-[#52525B] leading-relaxed">
             Nothing matches “{query}”.{' '}
             <button
               type="button"
@@ -290,7 +290,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             }}
                             maxLength={80}
                             aria-label="Conversation name"
-                            className="flex-1 min-w-0 px-1 py-0.5 border border-[#18181B] font-mono-code text-[11px] text-[#18181B]"
+                            className="flex-1 min-w-0 px-1 py-0.5 border border-[#18181B] font-mono-code text-xs text-[#18181B]"
                           />
                           <button
                             type="button"
@@ -317,7 +317,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             className="block w-full text-left cursor-pointer"
                           >
                             <span
-                              className={`block text-[11px] break-words leading-snug ${
+                              className={`block text-xs break-words leading-snug ${
                                 isActive
                                   ? 'font-bold text-[#18181B]'
                                   : 'font-semibold text-[#3F3F46]'
@@ -325,7 +325,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             >
                               {t.title}
                             </span>
-                            <span className="block font-mono-code text-[10px] text-[#52525B] mt-0.5">
+                            <span className="block font-mono-code text-[11px] text-[#52525B] mt-0.5">
                               {t.messages.length} message{t.messages.length === 1 ? '' : 's'}
                               {t.costUsd && t.costUsd > 0
                                 ? ` · $${t.costUsd.toFixed(t.costUsd < 0.01 ? 4 : 2)}`
@@ -335,7 +335,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             {/* Why this row matched: the remembered topic is usually buried in
                                 the transcript, not in the generated title. */}
                             {snippet && (
-                              <span className="block text-[10px] text-[#52525B] mt-0.5 break-words leading-snug">
+                              <span className="block text-[11px] text-[#52525B] mt-0.5 break-words leading-snug">
                                 {snippet}
                               </span>
                             )}

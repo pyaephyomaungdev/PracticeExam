@@ -1821,7 +1821,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               ? onCancel
               : () => setStep(1)
         }
-        className={`px-3 py-1.5 bg-white border shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold cursor-pointer transition-all ${isCompiling
+        className={`min-h-11 sm:min-h-0 inline-flex items-center px-3 py-1.5 bg-white border shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold cursor-pointer transition-all ${isCompiling
           ? 'border-[#BE185D] text-[#BE185D] hover:bg-[#FDF2F8]'
           : 'border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
           }`}
@@ -1836,15 +1836,16 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         )}
       </button>
       <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
-        <div className="px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="px-4 sm:px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-start sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
             <span
               className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
               <Sparkles className="w-3.5 h-3.5" />
             </span>
-            <span className="font-serif-exam text-base sm:text-lg font-bold truncate">
+            {/* Wraps instead of truncating: a cut-off step title ("Choose question type…") reads as broken. */}
+            <span className="font-serif-exam text-base sm:text-lg font-bold leading-snug text-pretty min-w-0">
               {step === 1
                 ? appendToBank
                   ? `Expand bank — ${appendToBank.title}`
@@ -1852,7 +1853,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 : 'Choose question types & compile'}
             </span>
           </div>
-          <span className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-[#BE185D] text-white shrink-0">
+          <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#BE185D] text-white shrink-0 mt-0.5 sm:mt-0">
             STEP {step} OF 2
           </span>
         </div>
@@ -1919,7 +1920,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       }`}
                   />
                   {step1Validated && !subjectCode.trim() && (
-                    <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">
+                    <p className="text-xs font-semibold text-[#B91C1C] mt-1">
                       Course code is required
                     </p>
                   )}
@@ -1949,7 +1950,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       }`}
                   />
                   {step1Validated && !bankTitle.trim() && (
-                    <p className="text-[11px] font-semibold text-[#B91C1C] mt-1">
+                    <p className="text-xs font-semibold text-[#B91C1C] mt-1">
                       Bank title is required
                     </p>
                   )}
@@ -1977,9 +1978,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     ? 'Drop folder or files here to upload'
                     : 'Drag & drop study folder or files here'}
                 </span>
-                <p className="font-mono-code text-xs text-[#52525B] mt-1 max-w-lg mx-auto">
-                  Upload an entire course folder with all subfolders (Unit 1, Lecture slides, Textbooks)
-                  or individual files. Automatically scans PDF, Word, HTML (.html), Markdown, text & images.
+                <p className="text-sm text-[#52525B] leading-relaxed mt-1.5 max-w-md mx-auto">
+                  Add a whole course folder, or single files. PDF, Word, HTML, Markdown, text and images are read automatically.
                 </p>
 
                 {/* Parsing status banner */}
@@ -1994,21 +1994,21 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   </div>
                 )}
 
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+                <div className="mt-4 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-3">
                   <label
                     htmlFor="material-folder-upload"
-                    className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors select-none"
+                    className="min-h-11 px-4 py-2.5 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors select-none"
                   >
-                    <FolderUp className="w-4 h-4" />
-                    <span>Upload Entire Folder (with Subfolders)</span>
+                    <FolderUp className="w-4 h-4 shrink-0" />
+                    <span>Upload folder<span className="hidden sm:inline"> (with subfolders)</span></span>
                   </label>
 
                   <label
                     htmlFor="material-file-upload"
-                    className="px-4 py-2 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#18181B] font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors select-none"
+                    className="min-h-11 px-4 py-2.5 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#18181B] font-mono-code text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors select-none"
                   >
-                    <FileUp className="w-4 h-4" />
-                    <span>Upload Files</span>
+                    <FileUp className="w-4 h-4 shrink-0" />
+                    <span>Upload files</span>
                   </label>
                 </div>
 
@@ -2086,7 +2086,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             className="px-3.5 py-2.5 space-y-2 text-xs"
                           >
                             {f.folderPath && (
-                              <div className="flex items-center gap-1.5 font-mono-code text-[11px] text-[#52525B]">
+                              <div className="flex items-center gap-1.5 font-mono-code text-xs text-[#52525B]">
                                 <Folder className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
                                 <span className="truncate">{f.folderPath}/</span>
                               </div>
@@ -2112,7 +2112,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                   </span>
                                 )}
                                 {f.youtubeVideoIds && f.youtubeVideoIds.length > 0 && (
-                                  <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                                  <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
                                     {f.youtubeVideoIds.length} YT VIDEO
                                     {f.youtubeVideoIds.length > 1 ? 'S' : ''} FOUND
                                   </span>
@@ -2134,7 +2134,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
                             {/* Textbook Page-Range Slicer for Multi-Page PDFs */}
                             {f.fileType === 'pdf' && f.pageCount && f.pageCount > 1 && (
-                              <div className="pt-1.5 border-t border-[#E4E4E7] flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px]">
+                              <div className="pt-1.5 border-t border-[#E4E4E7] flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs">
                                 <span className="text-[#3F3F46]">
                                   Textbook Page Range Filter (1–{f.pageCount}):
                                 </span>
@@ -2250,10 +2250,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               {youtubeTranscripts.length > 0 && (
                 <div className="bg-white border border-[#18181B] divide-y divide-[#D4D4D8]">
                   <div className="px-3 py-1.5 bg-[#E4E4E7] flex items-center justify-between">
-                    <span className="font-mono-code text-[10px] font-bold text-[#18181B]">
+                    <span className="font-mono-code text-[11px] font-bold text-[#18181B]">
                       TRANSCRIBED YOUTUBE LECTURES ({youtubeTranscripts.length})
                     </span>
-                    <span className="font-mono-code text-[10px] text-[#15803D] font-bold">
+                    <span className="font-mono-code text-[11px] text-[#15803D] font-bold">
                       {youtubeTranscripts.reduce((a, b) => a + b.charCount, 0).toLocaleString()} CHARS ADDED
                     </span>
                   </div>
@@ -2267,7 +2267,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             <div className="font-bold text-[#18181B] break-words">
                               {yt.title}
                             </div>
-                            <div className="font-mono-code text-[11px] text-[#52525B] flex flex-wrap items-center gap-2 mt-0.5">
+                            <div className="font-mono-code text-xs text-[#52525B] flex flex-wrap items-center gap-2 mt-0.5">
                               <span>{yt.author}</span>
                               <span>•</span>
                               <span>{yt.language}</span>
@@ -2276,7 +2276,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 {yt.charCount.toLocaleString()} chars
                               </span>
                               {yt.detectedFrom && (
-                                <span className="px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[10px]">
+                                <span className="px-1.5 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[11px]">
                                   via {yt.detectedFrom}
                                 </span>
                               )}
@@ -2292,7 +2292,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                   [yt.videoId]: !prev[yt.videoId]
                                 }))
                               }
-                              className="px-2.5 py-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-mono-code text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              className="px-2.5 py-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                             >
                               {isOpen ? (
                                 <>
@@ -2308,7 +2308,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               href={yt.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-2 py-1 bg-[#F4F4F6] border border-[#D4D4D8] text-[#18181B] font-mono-code text-[11px] inline-flex items-center gap-1"
+                              className="px-2 py-1 bg-[#F4F4F6] border border-[#D4D4D8] text-[#18181B] font-mono-code text-xs inline-flex items-center gap-1"
                               title="Open video on YouTube"
                             >
                               YT <ExternalLink className="w-2.5 h-2.5" />
@@ -2320,7 +2320,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                   prev.filter((item) => item.videoId !== yt.videoId)
                                 )
                               }
-                              className="text-[#B91C1C] hover:underline font-mono-code text-[11px] cursor-pointer"
+                              className="text-[#B91C1C] hover:underline font-mono-code text-xs cursor-pointer"
                               title="Remove transcript"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -2334,7 +2334,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               {yt.segments.length > 0 ? (
                                 yt.segments.map((seg, sIdx) => (
                                   <div key={sIdx} className="flex items-start gap-2.5 text-xs leading-relaxed">
-                                    <span className="font-mono-code text-[10px] font-bold px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#BE185D] shrink-0 mt-0.5 tabular-nums">
+                                    <span className="font-mono-code text-[11px] font-bold px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#BE185D] shrink-0 mt-0.5 tabular-nums">
                                       {seg.timestamp}
                                     </span>
                                     <span className="text-[#18181B]">{seg.text}</span>
@@ -2438,7 +2438,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               {/* Header */}
               <div className="pb-5 border-b border-[#D4D4D8]">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <span className="font-mono-code text-[11px] font-bold px-2.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] flex items-center gap-1.5 uppercase tracking-wide">
+                  <span className="font-mono-code text-xs font-bold px-2.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] flex items-center gap-1.5 uppercase tracking-wide">
                     <Sparkles className="w-3.5 h-3.5 animate-spin shrink-0" />
                     COMPILATION IN PROGRESS
                   </span>
@@ -2476,7 +2476,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px] text-[#52525B]">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs text-[#52525B]">
                   <span>
                     Generated: <strong className="text-[#18181B]">{compileProgress.generatedCount}</strong> / {safeQuestionCount} Questions Ready
                   </span>
@@ -2506,7 +2506,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step1Status === 'active' ? (
                         <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
                       ) : (
-                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">1</div>
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[11px] font-bold flex items-center justify-center font-mono-code">1</div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2514,7 +2514,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <h4 className="font-bold text-sm text-[#18181B] truncate">
                           1. Syllabus & Material Balancing
                         </h4>
-                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${step1Status === 'done'
+                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${step1Status === 'done'
                           ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
                           : step1Status === 'active'
                             ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
@@ -2544,7 +2544,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step2Status === 'active' ? (
                         <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
                       ) : (
-                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">2</div>
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[11px] font-bold flex items-center justify-center font-mono-code">2</div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2552,7 +2552,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <h4 className="font-bold text-sm text-[#18181B] truncate">
                           2. Past Exam Paper Research
                         </h4>
-                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${!enableWebSearch
+                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${!enableWebSearch
                           ? 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
                           : step2Status === 'done'
                             ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
@@ -2584,7 +2584,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step3Status === 'active' ? (
                         <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
                       ) : (
-                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">3</div>
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[11px] font-bold flex items-center justify-center font-mono-code">3</div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2592,7 +2592,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <h4 className="font-bold text-sm text-[#18181B] truncate">
                           3. AI Question & Solution Synthesis
                         </h4>
-                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${step3Status === 'done'
+                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${step3Status === 'done'
                           ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
                           : step3Status === 'active'
                             ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D] flex items-center gap-1'
@@ -2626,7 +2626,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step4Status === 'active' ? (
                         <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
                       ) : (
-                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[10px] font-bold flex items-center justify-center font-mono-code">4</div>
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[11px] font-bold flex items-center justify-center font-mono-code">4</div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2634,7 +2634,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <h4 className="font-bold text-sm text-[#18181B] truncate">
                           4. Offline Library Indexing
                         </h4>
-                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-[11px] font-bold px-2.5 py-0.5 border ${step4Status === 'done'
+                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${step4Status === 'done'
                           ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
                           : step4Status === 'active'
                             ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
@@ -2653,7 +2653,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
               {/* Active Study Tools Overview */}
               <div className="p-3 bg-white border border-[#18181B]">
-                <div className="flex items-center gap-1.5 font-mono-code text-[11px] font-bold text-[#18181B] mb-2">
+                <div className="flex items-center gap-1.5 font-mono-code text-xs font-bold text-[#18181B] mb-2">
                   <Wrench className="w-3.5 h-3.5 text-[#BE185D]" />
                   <span>ACTIVE STUDY SUITE ({enabledTools.length} TOOLS)</span>
                 </div>
@@ -2663,7 +2663,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     return (
                       <span
                         key={tid}
-                        className="font-mono-code text-[10px] px-2 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#18181B] font-medium"
+                        className="font-mono-code text-[11px] px-2 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#18181B] font-medium"
                       >
                         {toolDef ? toolDef.name : tid}
                       </span>
@@ -2682,13 +2682,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-[11px] text-[#A1A1AA] font-bold tabular-nums">
+                    <span className="text-xs text-[#A1A1AA] font-bold tabular-nums">
                       {compileProgress.generatedCount} / {safeQuestionCount} Qs
                     </span>
                     <button
                       type="button"
                       onClick={() => setShowCliLogs(!showCliLogs)}
-                      className="text-[11px] text-[#E4E4E7] hover:text-white underline cursor-pointer flex items-center gap-1"
+                      className="text-xs text-[#E4E4E7] hover:text-white underline cursor-pointer flex items-center gap-1"
                     >
                       <span>{showCliLogs ? 'Collapse' : 'Expand CLI'}</span>
                       {showCliLogs ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -2697,7 +2697,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
 
                 {/* Sticky CLI Progress Header Bar */}
-                <div className="px-3 py-2 bg-[#1C1C1F] border-b border-[#2E2E33] flex flex-wrap items-center justify-between gap-2 font-mono-code text-[11px]">
+                <div className="px-3 py-2 bg-[#1C1C1F] border-b border-[#2E2E33] flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs">
                   <div className="flex items-center gap-2">
                     <span className="text-[#38BDF8] font-bold">CLI PROGRESS:</span>
                     <span className="text-[#4ADE80] font-bold font-mono">
@@ -2763,7 +2763,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     onClick={() =>
                       setSelectedTypes(QUESTION_TYPE_OPTIONS.map((o) => o.id))
                     }
-                    className="font-mono-code text-xs text-[#BE185D] hover:underline cursor-pointer"
+                    className="min-h-11 px-2 -mr-2 inline-flex items-center font-mono-code text-xs text-[#BE185D] hover:underline cursor-pointer"
                   >
                     Select all
                   </button>
@@ -2818,7 +2818,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         setTargetQuestionCount(preset);
                         setCustomCountInput(String(preset));
                       }}
-                      className={`py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${safeQuestionCount === preset
+                      className={`min-h-11 sm:min-h-0 py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${safeQuestionCount === preset
                         ? 'bg-[#18181B] border-[#18181B] text-white'
                         : 'bg-white border-[#D4D4D8] text-[#18181B] hover:border-[#18181B]'
                         }`}
@@ -2874,21 +2874,21 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       MODULAR AI TOOLBELT
                     </span>
                   </span>
-                  <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46]">
+                  <span className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46]">
                     {enabledTools.filter((id) => TOOL_REGISTRY.find((t) => t.id === id)?.kind === 'prompt').length} OF {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length} ACTIVE
                   </span>
                 </summary>
 
                 <div className="px-3.5 pb-3.5 pt-3 space-y-3 border-t border-[#D4D4D8]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono-code text-[11px] font-bold text-[#52525B]">
+                    <span className="font-mono-code text-xs font-bold text-[#52525B]">
                       ORCHESTRATION MODE
                     </span>
                     <div className="flex items-center gap-2 font-mono-code text-xs">
                       <button
                         type="button"
                         onClick={handleSetAutoTools}
-                        className={`px-2 py-0.5 border font-bold cursor-pointer ${toolOrchestrationMode === 'auto'
+                        className={`min-h-11 sm:min-h-0 px-3 sm:px-2 py-1 border font-bold cursor-pointer ${toolOrchestrationMode === 'auto'
                           ? 'bg-[#18181B] border-[#18181B] text-white'
                           : 'bg-white border-[#D4D4D8] text-[#3F3F46]'
                           }`}
@@ -2901,14 +2901,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           setToolOrchestrationMode('manual');
                           setEnabledTools(ALL_TOOL_IDS);
                         }}
-                        className="text-[#BE185D] hover:underline cursor-pointer"
+                        className="min-h-11 sm:min-h-0 inline-flex items-center text-[#BE185D] hover:underline cursor-pointer"
                       >
                         Enable all {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length}
                       </button>
                     </div>
                   </div>
 
-                  <p className="font-mono-code text-[11px] text-[#3F3F46] leading-relaxed">
+                  <p className="font-mono-code text-xs text-[#3F3F46] leading-relaxed">
                     Tools marked{' '}
                     <span className="px-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
                       +TOKENS
@@ -2944,14 +2944,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               <span className="font-bold text-xs text-[#18181B]">
                                 {tool.name}
                               </span>
-                              <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
+                              <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold">
                                 {tool.badge}
                               </span>
                             </div>
-                            <p className="text-[11px] text-[#3F3F46] mt-1 leading-snug">
+                            <p className="text-xs text-[#3F3F46] mt-1 leading-snug">
                               {tool.description}
                             </p>
-                            <span className="inline-block mt-1 font-mono-code text-[10px] font-bold px-1 py-0.5 border bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]">
+                            <span className="inline-block mt-1 font-mono-code text-[11px] font-bold px-1 py-0.5 border bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]">
                               +TOKENS PER BATCH
                             </span>
                           </div>
@@ -2963,7 +2963,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   {/* Tools that are not part of the generation prompt. Showing them as switches here
                     implied they could be enabled/disabled per compile, which was never true. */}
                   <details className="border border-[#D4D4D8] bg-[#F4F4F6]">
-                    <summary className="px-3 py-2 font-mono-code text-[11px] font-bold text-[#3F3F46] cursor-pointer">
+                    <summary className="px-3 py-2 font-mono-code text-xs font-bold text-[#3F3F46] cursor-pointer">
                       Always available ({TOOL_REGISTRY.filter((t) => t.kind !== 'prompt').length}) — no token cost, no setup
                     </summary>
                     <div className="px-3 pb-3 space-y-2">
@@ -2973,14 +2973,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           className="p-2.5 bg-white border border-[#D4D4D8] space-y-0.5"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-1">
-                            <span className="font-bold text-[11px] text-[#18181B]">
+                            <span className="font-bold text-xs text-[#18181B]">
                               {tool.name}
                             </span>
-                            <span className="font-mono-code text-[10px] px-1 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                            <span className="font-mono-code text-[11px] px-1 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
                               FREE
                             </span>
                           </div>
-                          <p className="text-[11px] text-[#3F3F46] leading-snug">
+                          <p className="text-xs text-[#3F3F46] leading-snug">
                             {tool.description}
                           </p>
                         </div>
@@ -2996,7 +2996,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setEnableWebSearch((v) => !v)}
-                    className="flex items-center gap-2.5 text-left cursor-pointer"
+                    className="min-h-11 sm:min-h-0 flex items-center gap-2.5 text-left cursor-pointer"
                   >
                     <div className="text-[#BE185D]">
                       {enableWebSearch ? (
@@ -3010,7 +3010,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </span>
                   </button>
                   <span
-                    className={`font-mono-code text-[10px] font-bold px-2 py-0.5 border ${enableWebSearch
+                    className={`font-mono-code text-[11px] font-bold px-2 py-0.5 border ${enableWebSearch
                       ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
                       : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
                       }`}
@@ -3041,7 +3041,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           <span className="font-mono-code text-xs font-bold block">
                             {opt.label}
                           </span>
-                          <span className="text-[11px] text-[#52525B] block">
+                          <span className="text-xs text-[#52525B] block">
                             {opt.sub}
                           </span>
                         </button>
@@ -3144,14 +3144,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 : [...prev, lang.code]
                             );
                           }}
-                          className={`px-2.5 py-1 text-xs font-mono-code flex items-center gap-1.5 border transition-colors cursor-pointer ${isSelected
+                          className={`min-h-11 sm:min-h-0 px-2.5 py-1 text-xs font-mono-code flex items-center gap-1.5 border transition-colors cursor-pointer ${isSelected
                             ? 'bg-[#18181B] text-white border-[#18181B] font-bold'
                             : 'bg-white text-[#18181B] border-[#D4D4D8] hover:border-[#18181B]'
                             }`}
                         >
                           <span>{lang.flag}</span>
                           <span>{lang.native}</span>
-                          <span className="text-[10px] opacity-75">({lang.name})</span>
+                          <span className="text-[11px] opacity-75">({lang.name})</span>
                           {isSelected && <span className="text-[#FDF2F8] font-bold">✓</span>}
                         </button>
                       );
@@ -3205,12 +3205,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono-code text-xs font-bold text-[#18181B]">{lvl.title}</span>
                             {isSelected && (
-                              <span className="font-mono-code text-[10px] font-bold px-1.5 py-0.5 bg-[#BE185D] text-white border border-[#BE185D]">
+                              <span className="font-mono-code text-[11px] font-bold px-1.5 py-0.5 bg-[#BE185D] text-white border border-[#BE185D]">
                                 SELECTED ✓
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] mt-1.5 leading-snug text-[#3F3F46]">{lvl.sub}</p>
+                          <p className="text-xs mt-1.5 leading-snug text-[#3F3F46]">{lvl.sub}</p>
                         </button>
                       );
                     })}
@@ -3265,7 +3265,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   </div>
                   {/* The authoritative total lives in the ledger below — the header only carries the savings signal. */}
                   {agentRoutingMode === 'multi_agent' && costEstimate.savingsPercent > 0 && (
-                    <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-[#DCFCE7] border border-[#15803D] text-[#15803D]">
+                    <span className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-[#DCFCE7] border border-[#15803D] text-[#15803D]">
                       SAVES ~{costEstimate.savingsPercent}% (${costEstimate.savedUsd.toFixed(4)})
                     </span>
                   )}
@@ -3282,7 +3282,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         ? '(SUB-AGENT KEY NOT SET — ADD INSIDE)'
                         : '(RECOMMENDED DEFAULTS ACTIVE)'}
                     </span>
-                    <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-white border border-[#D4D4D8] text-[#52525B]">
+                    <span className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-white border border-[#D4D4D8] text-[#52525B]">
                       {agentRoutingMode === 'multi_agent' ? 'MULTI-AGENT' : 'SINGLE MODEL'} · {normalizeOpenRouterModelId(selectedModel)}
                     </span>
                   </summary>
@@ -3321,7 +3321,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             AGENTIC SUB-MODEL ROUTING
                           </span>
                         </div>
-                        <div className="flex items-center gap-1.5 font-mono-code text-[11px]">
+                        <div className="flex items-center gap-1.5 font-mono-code text-xs">
                           <button
                             type="button"
                             onClick={() => setAgentRoutingMode('multi_agent')}
@@ -3352,7 +3352,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706]" />
                               <div className="space-y-1.5 min-w-0 flex-1">
                                 <span className="font-bold">Sub-agents need your own OpenRouter key</span>
-                                <p className="text-[11px] text-[#B45309] leading-relaxed">
+                                <p className="text-xs text-[#B45309] leading-relaxed">
                                   Sub-agents (Research, Vision, Translation) run on your own OpenRouter API key. Paste it here to stay in Multi-Agent mode, or switch to <strong>Single Model</strong> to use the shared proxy.
                                 </p>
                                 <div className="flex flex-col sm:flex-row gap-1.5">
@@ -3366,13 +3366,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                     placeholder="sk-or-v1-…"
                                     aria-label="OpenRouter API key"
                                     autoComplete="off"
-                                    className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-[#D97706] font-mono-code text-[11px] text-[#18181B] placeholder:text-[#71717A]"
+                                    className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-[#D97706] font-mono-code text-xs text-[#18181B] placeholder:text-[#71717A]"
                                   />
                                   <button
                                     type="button"
                                     onClick={handleSaveInlineKey}
                                     disabled={!inlineKeyInput.trim() || inlineKeyState === 'saving'}
-                                    className="px-2.5 py-1.5 bg-[#B45309] hover:bg-[#92400E] disabled:opacity-50 disabled:cursor-not-allowed text-white font-mono-code text-[11px] font-bold cursor-pointer shrink-0"
+                                    className="px-2.5 py-1.5 bg-[#B45309] hover:bg-[#92400E] disabled:opacity-50 disabled:cursor-not-allowed text-white font-mono-code text-xs font-bold cursor-pointer shrink-0"
                                   >
                                     {inlineKeyState === 'saving'
                                       ? 'Saving…'
@@ -3382,7 +3382,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                   </button>
                                 </div>
                                 {inlineKeyState === 'error' && (
-                                  <p className="text-[11px] text-[#B91C1C] font-semibold">
+                                  <p className="text-xs text-[#B91C1C] font-semibold">
                                     Could not encrypt and store the key — try again, or add it in Settings.
                                   </p>
                                 )}
@@ -3427,37 +3427,37 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               />
                             </div>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-code text-[11px]">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-code text-xs">
                             <div className="p-2.5 bg-white border border-[#D4D4D8] min-w-0">
-                              <span className="text-[10px] text-[#BE185D] font-bold block">
+                              <span className="text-[11px] text-[#BE185D] font-bold block">
                                 1. Main control agent
                               </span>
                               <span className="font-bold text-[#18181B] break-words block">
                                 {subAgentShortName(selectedModel)}
                               </span>
-                              <span className="text-[10px] text-[#52525B] block">
+                              <span className="text-[11px] text-[#52525B] block">
                                 Exam stems &amp; 3-step math
                               </span>
                             </div>
                             <div className="p-2.5 bg-white border border-[#D4D4D8] min-w-0">
-                              <span className="text-[10px] text-[#15803D] font-bold block">
+                              <span className="text-[11px] text-[#15803D] font-bold block">
                                 2. Translation sub-agent
                               </span>
                               <span className="font-bold text-[#18181B] break-words block">
                                 {subAgentShortName(translationModel)}
                               </span>
-                              <span className="text-[10px] text-[#52525B] block">
+                              <span className="text-[11px] text-[#52525B] block">
                                 Burmese / multilingual i18n
                               </span>
                             </div>
                             <div className="p-2.5 bg-white border border-[#D4D4D8] min-w-0">
-                              <span className="text-[10px] text-[#B45309] font-bold block">
+                              <span className="text-[11px] text-[#B45309] font-bold block">
                                 3. Research &amp; OCR agent
                               </span>
                               <span className="font-bold text-[#18181B] break-words block">
                                 {subAgentShortName(researchModel)} / {subAgentShortName(visionModel)}
                               </span>
-                              <span className="text-[10px] text-[#52525B] block">
+                              <span className="text-[11px] text-[#52525B] block">
                                 Past papers &amp; vision OCR
                               </span>
                             </div>
@@ -3474,37 +3474,37 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono-code text-xs">
                   <div className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8]">
-                    <span className="text-[10px] text-[#52525B] block">
+                    <span className="text-[11px] text-[#52525B] block">
                       EST. INPUT TOKENS
                     </span>
                     <span className="font-bold text-[#18181B] tabular-nums">
                       ~{costEstimate.inputTokens.toLocaleString()}
                     </span>
-                    <span className="text-[10px] text-[#52525B] block mt-0.5">
+                    <span className="text-[11px] text-[#52525B] block mt-0.5">
                       ${costEstimate.inputCostUsd.toFixed(5)} ({costEstimate.batchCount} batches)
                     </span>
                   </div>
 
                   <div className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8]">
-                    <span className="text-[10px] text-[#52525B] block">
+                    <span className="text-[11px] text-[#52525B] block">
                       EST. OUTPUT TOKENS
                     </span>
                     <span className="font-bold text-[#18181B] tabular-nums">
                       ~{costEstimate.outputTokens.toLocaleString()}
                     </span>
-                    <span className="text-[10px] text-[#52525B] block mt-0.5">
+                    <span className="text-[11px] text-[#52525B] block mt-0.5">
                       ${costEstimate.outputCostUsd.toFixed(5)} ({safeQuestionCount} Qs + steps)
                     </span>
                   </div>
 
                   <div className="p-2.5 bg-[#FDF2F8] border border-[#BE185D]">
-                    <span className="text-[10px] text-[#BE185D] font-bold block">
+                    <span className="text-[11px] text-[#BE185D] font-bold block">
                       TOTAL TOKENS & COST
                     </span>
                     <span className="font-bold text-[#18181B] tabular-nums">
                       ~{costEstimate.totalTokens.toLocaleString()} tok
                     </span>
-                    <span className="text-[10px] text-[#BE185D] font-bold block mt-0.5">
+                    <span className="text-[11px] text-[#BE185D] font-bold block mt-0.5">
                       ${costEstimate.totalCostUsd.toFixed(4)} USD one-time
                     </span>
                   </div>
@@ -3592,7 +3592,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               )}
             </button>
             {isCompiling && (
-              <p className="text-[11px] text-center text-[#71717A] mt-2 font-mono-code">
+              <p className="text-xs text-center text-[#71717A] mt-2 font-mono-code">
                 Please do not close or navigate away from this tab while AI compiles your questions.
               </p>
             )}
