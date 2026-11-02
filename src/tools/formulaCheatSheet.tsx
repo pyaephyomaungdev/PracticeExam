@@ -99,7 +99,7 @@ export const FormulaCheatSheetPanel: React.FC<FormulaCheatSheetPanelProps> = ({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full px-4 sm:px-5 py-3 bg-[#18181B] text-[#F4F4F6] flex text-left items-center justify-between gap-3 cursor-pointer"
+        className="w-full px-4 sm:px-5 py-3 bg-white text-[#18181B] hover:bg-[#FDF2F8] flex text-left items-center justify-between gap-3 cursor-pointer border-b border-[#D4D4D8]"
       >
         <div className="flex items-center gap-2.5">
           <span
@@ -112,7 +112,7 @@ export const FormulaCheatSheetPanel: React.FC<FormulaCheatSheetPanelProps> = ({
             Official Exam Formula &amp; Reference Sheet ({formulas.length})
           </span>
         </div>
-        <div className="flex items-center gap-1 font-mono-code text-xs text-[#F472B6] shrink-0">
+        <div className="flex items-center gap-1 font-mono-code text-xs font-bold text-[#BE185D] shrink-0">
           <span>{open ? 'Hide' : 'Show'}</span>
           {open ? (
             <ChevronUp className="w-4 h-4" />

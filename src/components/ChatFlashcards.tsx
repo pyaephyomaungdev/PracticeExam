@@ -127,11 +127,11 @@ export const ChatFlashcards: React.FC<{
                 <Rotate3d className="w-3 h-3 text-[#BE185D]" />
               </div>
               <ScrollArea className="flex-1 min-h-0 pr-1">
-                <div className="text-[12px] leading-relaxed text-[#18181B]">
+                <div className="text-xs leading-relaxed text-[#18181B]">
                   <ChatMarkdown text={current.front} compact />
                 </div>
               </ScrollArea>
-              <div className="pt-1.5 border-t border-[#E4E4E7] font-mono-code text-[11px] text-[#71717A]">
+              <div className="pt-1.5 border-t border-[#E4E4E7] font-mono-code text-[11px] text-[#52525B]">
                 Tap to flip
               </div>
             </div>
@@ -144,7 +144,7 @@ export const ChatFlashcards: React.FC<{
                 ANSWER
               </span>
               <ScrollArea className="flex-1 min-h-0 pr-1">
-                <div className="text-[12px] leading-relaxed text-[#18181B]">
+                <div className="text-xs leading-relaxed text-[#18181B]">
                   <ChatMarkdown text={current.back} compact />
                 </div>
               </ScrollArea>

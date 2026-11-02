@@ -2506,7 +2506,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step1Status === 'active' ? (
                         <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
                       ) : (
-                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[11px] font-bold flex items-center justify-center font-mono-code">1</div>
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#52525B] text-[11px] font-bold flex items-center justify-center font-mono-code">1</div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2518,7 +2518,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
                           : step1Status === 'active'
                             ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
-                            : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                            : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#52525B]'
                           }`}>
                           {step1Status === 'done' ? '✓ Balanced' : step1Status === 'active' ? 'Balancing...' : 'Pending'}
                         </span>
@@ -2544,7 +2544,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step2Status === 'active' ? (
                         <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
                       ) : (
-                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[11px] font-bold flex items-center justify-center font-mono-code">2</div>
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#52525B] text-[11px] font-bold flex items-center justify-center font-mono-code">2</div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2558,7 +2558,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
                             : step2Status === 'active'
                               ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
-                              : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                              : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#52525B]'
                           }`}>
                           {!enableWebSearch ? 'Direct Notes' : step2Status === 'done' ? '✓ Grounded' : step2Status === 'active' ? 'Searching...' : 'Pending'}
                         </span>
@@ -2584,7 +2584,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step3Status === 'active' ? (
                         <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
                       ) : (
-                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[11px] font-bold flex items-center justify-center font-mono-code">3</div>
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#52525B] text-[11px] font-bold flex items-center justify-center font-mono-code">3</div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2596,7 +2596,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
                           : step3Status === 'active'
                             ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D] flex items-center gap-1'
-                            : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                            : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#52525B]'
                           }`}>
                           {step3Status === 'done'
                             ? '✓ Generated'
@@ -2626,7 +2626,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step4Status === 'active' ? (
                         <Loader2 className="w-5 h-5 text-[#BE185D] animate-spin" />
                       ) : (
-                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#71717A] text-[11px] font-bold flex items-center justify-center font-mono-code">4</div>
+                        <div className="w-5 h-5 border border-[#A1A1AA] bg-white text-[#52525B] text-[11px] font-bold flex items-center justify-center font-mono-code">4</div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2638,7 +2638,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
                           : step4Status === 'active'
                             ? 'bg-[#FDF2F8] border-[#F472B6] text-[#BE185D] flex items-center gap-1'
-                            : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#71717A]'
+                            : 'bg-[#E4E4E7] border-[#D4D4D8] text-[#52525B]'
                           }`}>
                           {step4Status === 'done' ? '✓ Saved' : step4Status === 'active' ? 'Saving...' : 'Pending'}
                         </span>
@@ -2724,7 +2724,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             ) : isCompiling ? (
                               <Loader2 className="w-3.5 h-3.5 text-[#38BDF8] animate-spin shrink-0 mt-0.5" />
                             ) : (
-                              <span className="text-[#71717A] font-bold shrink-0 mt-0.5 font-mono">&gt;</span>
+                              <span className="text-[#52525B] font-bold shrink-0 mt-0.5 font-mono">&gt;</span>
                             )}
                             <span className="leading-relaxed break-all font-mono">
                               {log}
@@ -3366,7 +3366,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                     placeholder="sk-or-v1-…"
                                     aria-label="OpenRouter API key"
                                     autoComplete="off"
-                                    className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-[#D97706] font-mono-code text-xs text-[#18181B] placeholder:text-[#71717A]"
+                                    className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-[#D97706] font-mono-code text-xs text-[#18181B] placeholder:text-[#52525B]"
                                   />
                                   <button
                                     type="button"
@@ -3592,7 +3592,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               )}
             </button>
             {isCompiling && (
-              <p className="text-xs text-center text-[#71717A] mt-2 font-mono-code">
+              <p className="text-xs text-center text-[#52525B] mt-2 font-mono-code">
                 Please do not close or navigate away from this tab while AI compiles your questions.
               </p>
             )}

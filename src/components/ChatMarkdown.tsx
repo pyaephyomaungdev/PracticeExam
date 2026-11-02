@@ -108,7 +108,7 @@ const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = React.memo(
             const size = compact
               ? 'text-xs'
               : block.level === 1
-                ? 'text-[15px]'
+                ? 'text-base'
                 : block.level === 2
                   ? 'text-sm'
                   : 'text-xs';

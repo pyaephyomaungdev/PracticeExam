@@ -363,7 +363,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
               {storageEstimate && (
                 <div className="flex items-start gap-1.5 text-xs font-mono-code text-[#52525B]">
-                  <HardDrive className="w-3.5 h-3.5 text-[#71717A]" />
+                  <HardDrive className="w-3.5 h-3.5 text-[#52525B]" />
                   <span>
                     Storage Usage: <strong>{storageEstimate.usageMb} MB</strong> used of ~{storageEstimate.quotaGb} GB available
                   </span>
@@ -384,7 +384,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   ) : persistenceFeedback.type === 'error' ? (
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#DC2626]" />
                   ) : (
-                    <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#71717A]" />
+                    <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#52525B]" />
                   )}
                   <div className="space-y-0.5">
                     <span className="font-bold">{persistenceFeedback.title}</span>

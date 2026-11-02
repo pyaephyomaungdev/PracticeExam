@@ -110,14 +110,14 @@ export const ChatCheckpoint: React.FC<{
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <span className="h-7 inline-flex items-center font-mono-code text-xs font-bold px-2.5 bg-[#18181B] text-[#F4F4F6] tabular-nums shrink-0">
             ITEM {safeIndex + 1}
-            <span className="mx-1.5 text-[#71717A]">/</span>
+            <span className="mx-1.5 text-[#52525B]">/</span>
             {questions.length}
           </span>
           <div className="flex min-w-0 flex-col leading-tight">
             <span className="font-serif-exam font-bold text-sm sm:text-base text-[#18181B] truncate">
               {title}
             </span>
-            <span className="font-mono-code text-[11px] text-[#71717A]">
+            <span className="font-mono-code text-[11px] text-[#52525B]">
               QUICK CHECK · {answeredCount} OF {questions.length} ANSWERED
               {savedResult && answeredCount === 0
                 ? ` · LAST SCORE: ${savedResult.correct}/${savedResult.total}`
@@ -259,7 +259,7 @@ export const ChatCheckpoint: React.FC<{
                       ? 'border-[#D4D4D8] text-[#A1A1AA] cursor-not-allowed'
                       : isEliminated
                         ? 'border-[#BE185D] text-[#BE185D] bg-[#FDF2F8] cursor-pointer'
-                        : 'border-[#D4D4D8] text-[#71717A] hover:text-[#BE185D] hover:bg-white cursor-pointer'
+                        : 'border-[#D4D4D8] text-[#52525B] hover:text-[#BE185D] hover:bg-white cursor-pointer'
                   }`}
                 >
                   {isEliminated ? (

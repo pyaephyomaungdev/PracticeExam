@@ -38,7 +38,7 @@ export const AttachmentChips: React.FC<{
             <span className="block font-mono-code text-[11px] font-bold text-[#18181B] truncate">
               {attachment.name}
             </span>
-            <span className="block font-mono-code text-[11px] text-[#71717A]">
+            <span className="block font-mono-code text-[11px] text-[#52525B]">
               {formatBytes(attachment.size)}
               {attachment.truncated ? ' · truncated' : ''}
             </span>
@@ -49,7 +49,7 @@ export const AttachmentChips: React.FC<{
             onClick={() => onRemove(attachment.id)}
             aria-label={`Remove ${attachment.name}`}
             title="Remove"
-            className="ml-auto p-0.5 text-[#71717A] hover:text-[#B91C1C] cursor-pointer shrink-0"
+            className="ml-auto p-0.5 text-[#52525B] hover:text-[#B91C1C] cursor-pointer shrink-0"
           >
             <X className="w-3 h-3" />
           </button>

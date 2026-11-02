@@ -170,7 +170,7 @@ const OptionRow: React.FC<OptionRowProps> = ({
         }`}
     >
       {isEliminated ? <Undo2 className="w-4 h-4" aria-hidden /> : <Strikethrough className="w-4 h-4" aria-hidden />}
-      <span className="font-mono-code text-xs font-bold leading-none">
+      <span className="font-mono-code text-xs font-bold leading-none sm:hidden">
         {isEliminated ? 'Restore' : 'Cross out'}
       </span>
     </button>
@@ -1087,14 +1087,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 <div className="flex min-w-0 flex-1 items-center gap-x-3">
                   <span className="h-8 inline-flex items-center whitespace-nowrap font-mono-code text-xs font-bold px-3 bg-[#18181B] text-[#F4F4F6] tabular-nums">
                     ITEM {currentIndex + 1}
-                    <span className="mx-1.5 text-[#71717A]">/</span>
+                    <span className="mx-1.5 text-[#52525B]">/</span>
                     {items.length}
                   </span>
                   <div className="flex min-w-0 flex-col leading-tight">
                     <span className="font-serif-exam font-bold text-base text-[#18181B] truncate">
                       {currentItem.topic}
                     </span>
-                    <span className="font-mono-code text-xs text-[#71717A]">
+                    <span className="font-mono-code text-xs text-[#52525B]">
                       {currentItem.serialCode}
                     </span>
                   </div>
@@ -1200,12 +1200,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     </span>
                   )}
                   {translationNotice && (
-                    <span className="px-2 py-1 font-mono-code text-[11px] text-[#71717A]">
+                    <span className="px-2 py-1 font-mono-code text-[11px] text-[#52525B]">
                       {translationNotice}
                     </span>
                   )}
                   <div className="hidden lg:inline-flex">
-                    <LangToggle languages={translationLangs} className="h-8" />
+                    <LangToggle languages={translationLangs} />
                   </div>
                   {session.mode === 'practice' && (
                     <ToolButton
@@ -1255,7 +1255,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       Mutate Numbers
                     </ToolButton>
                   )}
-                  <LangToggle languages={translationLangs} className="h-8" />
+                  <LangToggle languages={translationLangs} />
                 </div>
               )}
             </div>

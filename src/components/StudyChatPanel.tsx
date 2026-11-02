@@ -27,7 +27,7 @@ import { ChatMarkdown } from './ChatMarkdown';
 import { CopyButton } from './CopyButton';
 import { GuidedPrompts } from './GuidedPrompts';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { getDecryptedOpenRouterApiKey, getOpenRouterKeyStatus, db } from '../db/database';
+import { getDecryptedOpenRouterApiKey, getOpenRouterKeyStatus, getOrCreateSettings, db } from '../db/database';
 import { saveChatFlashcardsToDeck } from '../lib/flashcards';
 import { downloadTextFile } from '../lib/download';
 import {
@@ -213,7 +213,7 @@ const MessageEntry: React.FC<{
             typeof entry.costUsd === 'number' &&
             entry.costUsd > 0 && (
               <span
-                className="font-mono-code text-[11px] text-[#71717A] tabular-nums"
+                className="font-mono-code text-[11px] text-[#52525B] tabular-nums"
                 title={
                   entry.modelUsed
                     ? `Model: ${entry.modelUsed} · Cost: $${entry.costUsd.toFixed(5)}`
@@ -241,7 +241,7 @@ const MessageEntry: React.FC<{
                 onClick={() => onSaveFlashcard(entry.content)}
                 title="Save this explanation as a flashcard"
                 aria-label="Save this explanation as a flashcard"
-                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#71717A] hover:text-[#15803D] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#52525B] hover:text-[#15803D] cursor-pointer transition-colors"
               >
                 <Bookmark className="w-3 h-3" />
               </button>
@@ -256,7 +256,7 @@ const MessageEntry: React.FC<{
                 }}
                 title="Edit and resend this question"
                 aria-label="Edit and resend this question"
-                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#52525B] hover:text-[#18181B] cursor-pointer transition-colors"
               >
                 <Pencil className="w-3 h-3" />
               </button>
@@ -267,7 +267,7 @@ const MessageEntry: React.FC<{
                 onClick={() => onRegenerate(entry.id)}
                 disabled={isStreaming}
                 title="Ask the tutor to redo this answer"
-                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#52525B] hover:text-[#18181B] cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>Retry</span>
@@ -310,7 +310,7 @@ const MessageEntry: React.FC<{
             >
               Cancel
             </button>
-            <span className="font-mono-code text-[11px] text-[#71717A]">
+            <span className="font-mono-code text-[11px] text-[#52525B]">
               Replies after this point are replaced.
             </span>
           </div>
@@ -534,6 +534,24 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
    * The gate uses this to ask for a re-entry instead of claiming no key exists.
    */
   const [keyStatus, setKeyStatus] = useState<'none' | 'ok' | 'unreadable'>('none');
+  const [tutorKeyInput, setTutorKeyInput] = useState('');
+  const [tutorKeyState, setTutorKeyState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const saveInlineTutorKey = async () => {
+    const trimmed = tutorKeyInput.trim();
+    if (!trimmed || tutorKeyState === 'saving') return;
+    setTutorKeyState('saving');
+    try {
+      const { encryptOpenRouterKey } = await import('../lib/secretVault');
+      const encrypted = await encryptOpenRouterKey(trimmed);
+      const settings = await getOrCreateSettings();
+      await db.settings.put({ ...settings, encryptedOpenRouterKey: encrypted });
+      setTutorKeyInput('');
+      setTutorKeyState('saved');
+      setKeyStatus('ok');
+    } catch {
+      setTutorKeyState('error');
+    }
+  };
   /** One-line confirmation after a tutor explanation is saved to the bank's flashcard deck. */
   const [savedFlashcardNotice, setSavedFlashcardNotice] = useState<string | null>(null);
   const [showThreads, setShowThreads] = useState(false);
@@ -1831,7 +1849,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             </button>
           </div>
           {threads.length === 0 && (
-            <p className="px-2 pb-2 text-xs text-[#71717A]">No saved conversations yet.</p>
+            <p className="px-2 pb-2 text-xs text-[#52525B]">No saved conversations yet.</p>
           )}
           {threads.map((t) => (
             <div
@@ -1867,7 +1885,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   >
                     {t.title}
                   </span>
-                  <span className="block font-mono-code text-[11px] text-[#71717A] truncate">
+                  <span className="block font-mono-code text-[11px] text-[#52525B] truncate">
                     {t.messages.length} messages
                     {t.questionLabel ? ` · ${t.questionLabel}` : ''}
                   </span>
@@ -1877,7 +1895,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 type="button"
                 onClick={() => void removeThread(t)}
                 title="Delete conversation"
-                className="p-1 text-[#71717A] hover:text-[#B91C1C] cursor-pointer shrink-0"
+                className="p-1 text-[#52525B] hover:text-[#B91C1C] cursor-pointer shrink-0"
               >
                 <Trash2 className="w-3 h-3" />
               </button>
@@ -1984,7 +2002,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           })}
 
           {isStreaming && messages[messages.length - 1]?.content && (
-            <div className="flex items-center gap-1.5 font-mono-code text-[11px] text-[#71717A]">
+            <div className="flex items-center gap-1.5 font-mono-code text-[11px] text-[#52525B]">
               <Sparkles className="w-3 h-3 animate-pulse" />
               Tutor is writing…
             </div>
@@ -2013,6 +2031,40 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               ? 'Your saved key could not be decrypted on this device — re-enter it in Settings to restore AI features.'
               : 'Study Chat runs on your own key, so it never drains the shared quota and your questions stay on this device either way.'}
           </p>
+          {keyStatus === 'none' && (
+            <form
+              className="flex flex-col sm:flex-row gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveInlineTutorKey();
+              }}
+            >
+              <input
+                type="password"
+                value={tutorKeyInput}
+                onChange={(e) => {
+                  setTutorKeyInput(e.target.value);
+                  setTutorKeyState('idle');
+                }}
+                placeholder="sk-or-v1-…"
+                aria-label="OpenRouter API key"
+                autoComplete="off"
+                className="flex-1 min-w-0 min-h-11 sm:min-h-0 px-2.5 py-2 bg-white border border-[#B45309] font-mono-code text-xs text-[#18181B] placeholder:text-[#52525B]"
+              />
+              <button
+                type="submit"
+                disabled={!tutorKeyInput.trim() || tutorKeyState === 'saving'}
+                className="min-h-11 sm:min-h-0 px-3 py-2 bg-[#B45309] hover:bg-[#92400E] disabled:opacity-50 disabled:cursor-not-allowed border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-xs font-bold cursor-pointer shrink-0"
+              >
+                {tutorKeyState === 'saving' ? 'Saving…' : tutorKeyState === 'saved' ? 'Saved ✓' : 'Save key'}
+              </button>
+              {tutorKeyState === 'error' && (
+                <p className="text-xs text-[#B91C1C] font-semibold sm:basis-full">
+                  Could not encrypt and store the key — try again, or add it in Settings.
+                </p>
+              )}
+            </form>
+          )}
           <button
             type="button"
             onClick={() => navigate('/settings')}
@@ -2074,7 +2126,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 type="button"
                 onClick={() => setAttachmentNotice(null)}
                 aria-label="Dismiss attachment notice"
-                className="text-[#71717A] hover:text-[#18181B] cursor-pointer shrink-0"
+                className="text-[#52525B] hover:text-[#18181B] cursor-pointer shrink-0"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -2177,7 +2229,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   <div className="absolute bottom-full left-0 mb-1 z-30 w-48 bg-white border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] p-2 space-y-1.5">
                     <div className="font-mono-code text-[11px] font-bold text-[#18181B] flex items-center justify-between">
                       <span>SPEND CAP</span>
-                      <span className="text-[#71717A]">${bankChatSpendUsd.toFixed(3)} used</span>
+                      <span className="text-[#52525B]">${bankChatSpendUsd.toFixed(3)} used</span>
                     </div>
                     <div className="grid grid-cols-2 gap-1">
                       {SPEND_CAP_PRESETS.map((preset) => {
@@ -2204,14 +2256,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               </div>
               {visionEnabled === false && (
                 <span
-                  className="font-mono-code text-[11px] text-[#71717A] leading-tight max-w-[120px]"
+                  className="font-mono-code text-[11px] text-[#52525B] leading-tight max-w-[120px]"
                   title="The selected model is text-only. Documents still attach; screenshots need a VISION model."
                 >
                   Text only
                 </span>
               )}
               {isPreparing && (
-                <span className="font-mono-code text-[11px] text-[#71717A] inline-flex items-center gap-1">
+                <span className="font-mono-code text-[11px] text-[#52525B] inline-flex items-center gap-1">
                   <Loader2 className="w-3 h-3 animate-spin" />
                   Reading…
                 </span>

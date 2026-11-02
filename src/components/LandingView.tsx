@@ -319,7 +319,7 @@ export function LandingView() {
                           <span className="absolute left-0 bottom-0 h-0.5 w-1/2 bg-[#BE185D]" aria-hidden="true" />
                         </div>
                         <div className="p-2.5 space-y-2">
-                          <p className="font-serif-exam text-[13px] text-[#18181B]">
+                          <p className="font-serif-exam text-sm text-[#18181B]">
                             <MathText
                               text={
                                 'If $f(x) = 2x + 1$ and $g(x) = x^2$, what is $(f \\circ g)(3)$?'

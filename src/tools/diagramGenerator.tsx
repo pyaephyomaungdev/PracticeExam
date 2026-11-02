@@ -795,7 +795,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
       </div>
       {equationSubtitle && (
         <div className="flex items-center gap-2 px-2.5 py-1 bg-white border border-[#D4D4D8] text-xs font-mono-code text-[#BE185D]">
-          <span className="text-[11px] text-[#71717A] uppercase font-bold tracking-wider">Governing Curve:</span>
+          <span className="text-[11px] text-[#52525B] uppercase font-bold tracking-wider">Governing Curve:</span>
           <MathText text={equationSubtitle} />
         </div>
       )}

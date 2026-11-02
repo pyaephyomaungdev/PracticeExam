@@ -46,7 +46,7 @@ const RecommendationRow: React.FC<{
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
           aria-label={`Why ${model.name}?`}
-          className="mt-0.5 text-[#71717A] hover:text-[#18181B] cursor-pointer shrink-0"
+          className="mt-0.5 text-[#52525B] hover:text-[#18181B] cursor-pointer shrink-0"
         >
           <ChevronDown
             className={cn('w-3.5 h-3.5 transition-transform', expanded && 'rotate-180')}
@@ -115,7 +115,7 @@ const RecommendationRow: React.FC<{
                 Vision
               </span>
             )}
-            <span className="font-mono-code text-[11px] text-[#71717A]">{score}% fit</span>
+            <span className="font-mono-code text-[11px] text-[#52525B]">{score}% fit</span>
           </div>
 
           {expanded && (
@@ -214,7 +214,7 @@ export const ModelRecommendationList: React.FC<{
               Treating this as{' '}
               <strong className="text-[#18181B]">{result.familyLabel}</strong> —{' '}
               {result.demand}.{' '}
-              <span className="text-[#71717A]">{result.familyEvidence}.</span>
+              <span className="text-[#52525B]">{result.familyEvidence}.</span>
             </>
           ) : (
             <>
@@ -235,7 +235,7 @@ export const ModelRecommendationList: React.FC<{
       </div>
 
       {result.recommendations.length === 0 ? (
-        <p className="px-3 py-3 text-xs text-[#71717A]">
+        <p className="px-3 py-3 text-xs text-[#52525B]">
           No recommendation available. Pick a model manually below.
         </p>
       ) : (

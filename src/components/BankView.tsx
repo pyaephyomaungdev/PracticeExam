@@ -672,7 +672,7 @@ export const BankView: React.FC<BankViewProps> = ({
                         title={q.reported ? 'Restore question to active exam pool' : 'Report question as defective (excludes from exams)'}
                         className={`p-1.5 border transition-all cursor-pointer ${q.reported
                             ? 'text-[#B91C1C] border-[#B91C1C] bg-[#FEF2F2] shadow-[2px_2px_0px_#18181B]'
-                            : 'text-[#71717A] bg-white border-[#D4D4D8] hover:text-[#B91C1C] hover:border-[#18181B] hover:shadow-[2px_2px_0px_#18181B]'
+                            : 'text-[#52525B] bg-white border-[#D4D4D8] hover:text-[#B91C1C] hover:border-[#18181B] hover:shadow-[2px_2px_0px_#18181B]'
                           }`}
                       >
                         <Flag className="w-3.5 h-3.5" />
@@ -681,7 +681,7 @@ export const BankView: React.FC<BankViewProps> = ({
                         type="button"
                         onClick={() => setDeletingQuestion(q)}
                         title="Delete question permanently"
-                        className="p-1.5 text-[#71717A] hover:text-[#B91C1C] bg-white border border-[#D4D4D8] hover:border-[#18181B] hover:shadow-[2px_2px_0px_#18181B] cursor-pointer transition-all"
+                        className="p-1.5 text-[#52525B] hover:text-[#B91C1C] bg-white border border-[#D4D4D8] hover:border-[#18181B] hover:shadow-[2px_2px_0px_#18181B] cursor-pointer transition-all"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -929,7 +929,7 @@ export const BankView: React.FC<BankViewProps> = ({
                 </div>
                 {qEditOptions.map((opt, i) => (
                   <div key={i} className="flex items-center gap-2">
-                    <span className="w-6 font-mono-code text-xs font-bold text-[#71717A] text-right">
+                    <span className="w-6 font-mono-code text-xs font-bold text-[#52525B] text-right">
                       {String.fromCharCode(65 + i)}.
                     </span>
                     <input
@@ -949,7 +949,7 @@ export const BankView: React.FC<BankViewProps> = ({
                         onClick={() =>
                           setQEditOptions((prev) => prev.filter((_, idx) => idx !== i))
                         }
-                        className="p-1 text-[#71717A] hover:text-[#B91C1C] cursor-pointer"
+                        className="p-1 text-[#52525B] hover:text-[#B91C1C] cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>

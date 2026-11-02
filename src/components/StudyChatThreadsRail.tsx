@@ -221,7 +221,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
           titles are short, so the topic the student remembers is usually only in the transcript. */}
       {threads.length > 2 && (
         <div className="shrink-0 px-2.5 pb-2 relative">
-          <Search className="w-3 h-3 text-[#71717A] absolute left-4.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3 h-3 text-[#52525B] absolute left-4.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
@@ -304,7 +304,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             type="button"
                             onClick={() => setEditingId(null)}
                             title="Cancel"
-                            className="p-0.5 text-[#71717A] cursor-pointer"
+                            className="p-0.5 text-[#52525B] cursor-pointer"
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -353,7 +353,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                           onClick={() => exportThread(t)}
                           title="Save this conversation as Markdown"
                           aria-label={`Export ${t.title}`}
-                          className="p-1 text-[#71717A] hover:text-[#18181B] cursor-pointer"
+                          className="p-1 text-[#52525B] hover:text-[#18181B] cursor-pointer"
                         >
                           <Download className="w-3 h-3" />
                         </button>
@@ -365,7 +365,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                           }}
                           title="Rename conversation"
                           aria-label={`Rename ${t.title}`}
-                          className="p-1 text-[#71717A] hover:text-[#18181B] cursor-pointer"
+                          className="p-1 text-[#52525B] hover:text-[#18181B] cursor-pointer"
                         >
                           <Pencil className="w-3 h-3" />
                         </button>
@@ -374,7 +374,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                           onClick={() => setDeleteTarget(t)}
                           title="Delete conversation"
                           aria-label={`Delete ${t.title}`}
-                          className="p-1 text-[#71717A] hover:text-[#B91C1C] cursor-pointer"
+                          className="p-1 text-[#52525B] hover:text-[#B91C1C] cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>

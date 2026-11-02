@@ -283,7 +283,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                 <span className="font-mono-code text-xs font-bold text-[#18181B] uppercase tracking-wider">
                   Controls
                 </span>
-                <span className="font-mono-code text-[11px] text-[#71717A]">
+                <span className="font-mono-code text-[11px] text-[#52525B]">
                   Real-time 60fps
                 </span>
               </div>
@@ -345,7 +345,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                       </button>
                     </div>
 
-                    <div className="flex justify-between font-mono-code text-[11px] text-[#71717A] tabular-nums">
+                    <div className="flex justify-between font-mono-code text-[11px] text-[#52525B] tabular-nums">
                       <span>min: {slider.min}</span>
                       <span>max: {slider.max}</span>
                     </div>
@@ -556,7 +556,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                     <BarChart3 className="w-3.5 h-3.5 text-[#BE185D]" />
                     Comparative Parameter Impact
                   </span>
-                  <span className="text-[11px] text-[#71717A]">Values vs Max</span>
+                  <span className="text-[11px] text-[#52525B]">Values vs Max</span>
                 </div>
 
                 <div className="space-y-2.5 py-1">
@@ -601,7 +601,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                   </div>
                 </div>
 
-                <div className="text-[11px] font-mono-code text-[#71717A] text-right">
+                <div className="text-[11px] font-mono-code text-[#52525B] text-right">
                   Formula: {spec.outputFormula}
                 </div>
               </div>
@@ -613,7 +613,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                 <span className="w-3 h-0.5 bg-[#BE185D] inline-block shrink-0" />
                 <span className="truncate">f(x) = {formatMathForSvg(graphExpr)}</span>
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] text-[#71717A]">
+              <span className="inline-flex items-center gap-1 text-[11px] text-[#52525B]">
                 <Crosshair className="w-3 h-3 text-[#0D9488]" />
                 {hasDirectDragKey ? 'Hover coordinates • Drag graph to change x' : 'Hover graph to inspect coordinates'}
               </span>

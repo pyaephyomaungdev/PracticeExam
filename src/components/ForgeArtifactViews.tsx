@@ -200,7 +200,7 @@ export const FlashcardsView: React.FC<{ artifact: FlashcardArtifact }> = ({ arti
           </div>
         </div>
         <div className="px-3 py-2 flex-1">
-          <div className="text-[12px] text-[#3F3F46] leading-relaxed">
+          <div className="text-xs text-[#3F3F46] leading-relaxed">
             <ChatMarkdown text={card.back} compact />
           </div>
         </div>
@@ -242,7 +242,7 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
             <div className="font-serif-exam text-sm font-bold text-[#18181B]">
               <ChatMarkdown text={sec.heading} compact />
             </div>
-            <div className="text-[12px] text-[#3F3F46] leading-relaxed">
+            <div className="text-xs text-[#3F3F46] leading-relaxed">
               <ChatMarkdown text={sec.body} compact />
             </div>
           </div>

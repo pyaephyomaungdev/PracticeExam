@@ -45,7 +45,7 @@ export const CopyButton: React.FC<{
       title={title ?? 'Copy to clipboard'}
       aria-label={title ?? 'Copy to clipboard'}
       className={`inline-flex items-center gap-1 font-mono-code text-[11px] font-bold cursor-pointer transition-colors ${
-        copied ? 'text-[#15803D]' : 'text-[#71717A] hover:text-[#18181B]'
+        copied ? 'text-[#15803D]' : 'text-[#52525B] hover:text-[#18181B]'
       } ${className}`}
     >
       {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}

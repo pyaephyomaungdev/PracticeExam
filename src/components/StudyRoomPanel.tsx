@@ -820,7 +820,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         ) : (
           <div>
             <label className="block text-xs font-bold text-[#18181B] mb-1">
-              Password <span className="font-normal text-[#71717A]">(only if the host set one)</span>
+              Password <span className="font-normal text-[#52525B]">(only if the host set one)</span>
             </label>
             <input
               type="password"

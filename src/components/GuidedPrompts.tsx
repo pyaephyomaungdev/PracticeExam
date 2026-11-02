@@ -169,7 +169,7 @@ export const GuidedPrompts: React.FC<{
 
       {units.length > 0 && !compact && (
         <div className="pt-1">
-          <div className="font-mono-code text-[11px] text-[#71717A] mb-1">Units in this bank</div>
+          <div className="font-mono-code text-[11px] text-[#52525B] mb-1">Units in this bank</div>
           <div className="flex flex-wrap gap-1">
             {units.map((u) => (
               <span

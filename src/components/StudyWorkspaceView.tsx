@@ -389,7 +389,7 @@ const FlashcardsPane: React.FC<{
                     </div>
 
                     <ScrollArea className="flex-1 min-h-0 px-5 sm:px-7 py-4">
-                      <div className="font-serif-exam text-[15px] sm:text-base leading-relaxed text-[#18181B]">
+                      <div className="font-serif-exam text-base sm:text-base leading-relaxed text-[#18181B]">
                         <MathText text={current.front} />
                       </div>
                     </ScrollArea>
@@ -418,7 +418,7 @@ const FlashcardsPane: React.FC<{
                     </div>
 
                     <ScrollArea className="flex-1 min-h-0 px-5 sm:px-7 py-4">
-                      <div className="text-[14px] sm:text-[15px] leading-relaxed text-[#18181B]">
+                      <div className="text-sm sm:text-base leading-relaxed text-[#18181B]">
                         <MathText text={current.back} />
                       </div>
                     </ScrollArea>

@@ -124,7 +124,7 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
                       type="button"
                       onClick={() => setTopics((prev) => prev.filter((t) => t !== topic))}
                       aria-label={`Remove ${topic} from this exam`}
-                      className="text-[#71717A] hover:text-[#B91C1C] cursor-pointer"
+                      className="text-[#52525B] hover:text-[#B91C1C] cursor-pointer"
                     >
                       ×
                     </button>
