@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, Menu, X } from 'lucide-react';
 import { Logo } from './Logo';
 import { SiteFooter } from './SiteFooter';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { cn } from '../lib/utils';
 
 /** In-page sections of the landing page the header can jump to. */
 const SECTION_LINKS = [
@@ -21,19 +22,143 @@ export function scrollToSection(id: string) {
   el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
 }
 
-function MarketingHeader() {
+/**
+ * Full-screen menu for small screens.
+ *
+ * It is always mounted and animated with opacity and visibility, so it can fade out as well as in.
+ * Links rise in one after another; reduced-motion users get the same content with no movement.
+ */
+function MobileMenu({
+  open,
+  onClose,
+  onNavigateSection,
+  currentPath
+}: {
+  open: boolean;
+  onClose: () => void;
+  onNavigateSection: (id: string) => void;
+  currentPath: string;
+}) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  // Move focus into the menu on open and let Escape close it.
+  useEffect(() => {
+    if (!open) return;
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const stagger = (i: number) => ({
+    transitionDelay: open ? `${120 + i * 60}ms` : '0ms'
+  });
+  const rise = cn(
+    'transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+    open ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
+  );
+
+  const linkClass =
+    'block w-full text-left py-3.5 font-serif-exam text-[2rem] leading-tight font-bold text-white hover:text-[#F472B6] transition-colors';
+
+  return (
+    <div
+      id="marketing-mobile-menu"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Menu"
+      aria-hidden={!open}
+      className={cn(
+        'md:hidden fixed inset-0 z-50 bg-[#18181B] text-white flex flex-col overflow-y-auto overscroll-contain',
+        'pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
+        'transition-[opacity,visibility] duration-300 ease-out motion-reduce:transition-none',
+        open ? 'opacity-100 visible' : 'opacity-0 invisible pointer-events-none'
+      )}
+    >
+      <div className="px-5 h-14 flex items-center justify-between shrink-0">
+        <Link
+          to="/"
+          onClick={onClose}
+          className="font-serif-exam text-lg font-bold inline-flex items-center gap-2.5 text-white"
+        >
+          <Logo size={28} />
+          <span>Practice Exam</span>
+        </Link>
+        <button
+          ref={closeRef}
+          type="button"
+          onClick={onClose}
+          aria-label="Close menu"
+          className="h-11 w-11 -mr-2 inline-flex items-center justify-center rounded-full text-white hover:bg-white/10 cursor-pointer transition-colors"
+        >
+          <X className="w-6 h-6" aria-hidden />
+        </button>
+      </div>
+
+      <nav aria-label="Primary" className="flex-1 px-5 pt-4 pb-6 flex flex-col">
+        <ul className="flex flex-col">
+          {SECTION_LINKS.map((s, i) => (
+            <li
+              key={s.id}
+              className={cn('border-b border-white/10', rise)}
+              style={stagger(i)}
+            >
+              <button type="button" onClick={() => onNavigateSection(s.id)} className={linkClass}>
+                {s.label}
+              </button>
+            </li>
+          ))}
+          <li
+            className={cn('border-b border-white/10', rise)}
+            style={stagger(SECTION_LINKS.length)}
+          >
+            <Link
+              to="/features"
+              onClick={onClose}
+              aria-current={currentPath === '/features' ? 'page' : undefined}
+              className={cn(linkClass, currentPath === '/features' && 'text-[#F472B6]')}
+            >
+              Features
+            </Link>
+          </li>
+        </ul>
+
+        <div className={cn('mt-auto pt-8 space-y-6', rise)} style={stagger(SECTION_LINKS.length + 1)}>
+          <Link
+            to="/app"
+            onClick={onClose}
+            className="w-full h-14 bg-[#BE185D] hover:bg-[#9D174D] text-white text-base font-bold border border-white/30 shadow-[3px_3px_0px_#000000] inline-flex items-center justify-center gap-2 transition-colors"
+          >
+            Open app <ArrowRight className="w-5 h-5" aria-hidden />
+          </Link>
+          <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#A1A1AA]">
+            <Link to="/privacy" onClick={onClose} className="min-h-11 inline-flex items-center hover:text-white">
+              Privacy Policy
+            </Link>
+            <Link to="/terms" onClick={onClose} className="min-h-11 inline-flex items-center hover:text-white">
+              Terms &amp; Conditions
+            </Link>
+          </div>
+        </div>
+      </nav>
+    </div>
+  );
+}
+
+function MarketingHeader({
+  menuOpen,
+  onToggleMenu
+}: {
+  menuOpen: boolean;
+  onToggleMenu: () => void;
+}) {
   const location = useLocation();
   const navigate = useNavigate();
   const onLanding = location.pathname === '/';
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  // Close the mobile menu whenever the route changes (section links and Features navigate).
-  useEffect(() => {
-    setMenuOpen(false);
-  }, [location.pathname]);
 
   const goToSection = (id: string) => {
-    setMenuOpen(false);
     if (onLanding) scrollToSection(id);
     else navigate('/', { state: { scrollTo: id } });
   };
@@ -81,10 +206,9 @@ function MarketingHeader() {
           >
             Open app <ArrowRight className="w-4 h-4" />
           </Link>
-          {/* Below md the section links move into this menu, so every page section stays reachable. */}
           <button
             type="button"
-            onClick={() => setMenuOpen((v) => !v)}
+            onClick={onToggleMenu}
             aria-expanded={menuOpen}
             aria-controls="marketing-mobile-menu"
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
@@ -94,48 +218,41 @@ function MarketingHeader() {
           </button>
         </div>
       </div>
-
-      {menuOpen && (
-        <nav
-          id="marketing-mobile-menu"
-          aria-label="Primary"
-          className="md:hidden absolute left-0 right-0 top-full bg-[#18181B] border-b border-[#3F3F46] shadow-[0_8px_0_rgba(0,0,0,0.25)]"
-        >
-          <ul className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex flex-col">
-            {SECTION_LINKS.map((s) => (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  onClick={() => goToSection(s.id)}
-                  className="w-full text-left min-h-11 px-1 inline-flex items-center text-base text-[#E4E4E7] hover:text-white border-b border-[#27272A] cursor-pointer"
-                >
-                  {s.label}
-                </button>
-              </li>
-            ))}
-            <li>
-              <Link
-                to="/features"
-                aria-current={location.pathname === '/features' ? 'page' : undefined}
-                className={`min-h-11 px-1 flex w-full items-center text-base border-b border-[#27272A] ${
-                  location.pathname === '/features' ? 'text-white font-bold' : 'text-[#E4E4E7] hover:text-white'
-                }`}
-              >
-                Features
-              </Link>
-            </li>
-          </ul>
-        </nav>
-      )}
     </header>
   );
 }
 
 /** Frame for the public pages: marketing header, scrolling body, footer. The app never uses this. */
 export function MarketingLayout({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Close the menu on navigation (section links and Features change the route or the anchor).
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
+
+  const closeMenu = () => setMenuOpen(false);
+
+  // Jump to a section after the menu has faded out, so the scroll is visible.
+  const navigateSection = (id: string) => {
+    setMenuOpen(false);
+    window.setTimeout(() => {
+      if (location.pathname === '/') scrollToSection(id);
+      else navigate('/', { state: { scrollTo: id } });
+    }, 250);
+  };
+
   return (
     <div className="fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-[#F4F4F6] text-[#18181B]">
-      <MarketingHeader />
+      <MarketingHeader menuOpen={menuOpen} onToggleMenu={() => setMenuOpen((v) => !v)} />
+      <MobileMenu
+        open={menuOpen}
+        onClose={closeMenu}
+        onNavigateSection={navigateSection}
+        currentPath={location.pathname}
+      />
       <ScrollArea className="flex-1 min-h-0">
         {children}
         <SiteFooter />
