@@ -1789,12 +1789,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-mono-code text-xs font-bold">{TUTOR_SPEAKER}</span>
                 {currentBank?.studentFamiliarity && (
-                  <span className="font-mono-code text-[9px] px-1.5 py-0.2 bg-[#7E22CE] text-white font-bold">
+                  <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#52525B] text-white font-bold">
                     {currentBank.studentFamiliarity.toUpperCase()}
                   </span>
                 )}
                 {currentBank?.studentHobby && (
-                  <span className="font-mono-code text-[9px] px-1.5 py-0.2 bg-[#BE185D] text-white font-bold truncate max-w-[130px]" title={`Hobby: ${currentBank.studentHobby}`}>
+                  <span className="font-mono-code text-[10px] px-1.5 py-0.5 bg-[#BE185D] text-white font-bold truncate max-w-[130px]" title={`Hobby: ${currentBank.studentHobby}`}>
                     HOBBY: {currentBank.studentHobby}
                   </span>
                 )}

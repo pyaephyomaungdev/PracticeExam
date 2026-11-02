@@ -28,4 +28,22 @@ describe('bankImport parser', () => {
     expect(result.report.accepted).toBe(1);
     expect(result.report.errors).toHaveLength(0);
   });
+
+  it('preserves the learner profile and rejects invalid levels', () => {
+    const q = [{ questionText: 'What is 2 + 2?', type: 'mcq_single', options: ['3', '4'], correctAnswer: '4' }];
+    const good = parseBankImportJson(
+      JSON.stringify({
+        bank: { title: 'T', studentFamiliarity: 'beginner', studentHobby: '  Chess   club ' },
+        questions: q
+      })
+    );
+    expect(good.bundles[0].bank.studentFamiliarity).toBe('beginner');
+    expect(good.bundles[0].bank.studentHobby).toBe('Chess club');
+
+    const bad = parseBankImportJson(
+      JSON.stringify({ bank: { title: 'T', studentFamiliarity: 'wizard', studentHobby: 5 }, questions: q })
+    );
+    expect(bad.bundles[0].bank.studentFamiliarity).toBeUndefined();
+    expect(bad.bundles[0].bank.studentHobby).toBeUndefined();
+  });
 });

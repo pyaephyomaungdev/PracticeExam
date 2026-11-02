@@ -31,6 +31,23 @@ describe('parseChatVisuals — playground', () => {
     expect(text).not.toContain('```pe:playground');
   });
 
+  it('keeps valid xDomain/yDomain and drops malformed ones', () => {
+    const ok = parseChatVisuals(
+      fence('playground', { ...playground, xDomain: [-5, 5], yDomain: [-2, 25] })
+    );
+    const bad = parseChatVisuals(
+      fence('playground', { ...playground, xDomain: [5, -5], yDomain: ['a', 3] })
+    );
+    if (ok.visuals[0].kind === 'playground' && bad.visuals[0].kind === 'playground') {
+      expect(ok.visuals[0].spec.xDomain).toEqual([-5, 5]);
+      expect(ok.visuals[0].spec.yDomain).toEqual([-2, 25]);
+      expect(bad.visuals[0].spec.xDomain).toBeUndefined();
+      expect(bad.visuals[0].spec.yDomain).toBeUndefined();
+    } else {
+      throw new Error('expected playground visuals');
+    }
+  });
+
   it('rejects a playground with no sliders', () => {
     const { text, visuals } = parseChatVisuals(fence('playground', { ...playground, sliders: [] }));
     expect(visuals).toHaveLength(0);

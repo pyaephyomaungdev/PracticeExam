@@ -87,6 +87,44 @@ import { ModelPicker } from './ui/ModelPicker';
 import { ModelRecommendationPanel } from './ModelRecommendationPanel';
 import { safeFetchJson } from '../lib/utils';
 
+
+/** Numbered section heading so a long configuration form reads as ordered, titled steps. */
+const ConfigSection: React.FC<{ index: number; title: string; hint: string; first?: boolean }> = ({
+  index,
+  title,
+  hint,
+  first
+}) => (
+  <div className={`flex items-start gap-3 ${first ? '' : 'pt-6 border-t border-[#D4D4D8]'}`}>
+    <span
+      className="w-6 h-6 bg-[#18181B] text-white font-mono-code text-xs font-bold flex items-center justify-center shrink-0"
+      aria-hidden="true"
+    >
+      {index}
+    </span>
+    <div className="min-w-0">
+      <h3 className="font-serif-exam text-base font-bold text-[#18181B] leading-tight">{title}</h3>
+      <p className="text-xs text-[#52525B] mt-0.5 leading-snug">{hint}</p>
+    </div>
+  </div>
+);
+
+/** One label style for every field in the form (mono, bold, graphite). */
+const FieldLabel: React.FC<{
+  htmlFor?: string;
+  icon?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}> = ({ htmlFor, icon, children, className = '' }) => (
+  <label
+    htmlFor={htmlFor}
+    className={`flex items-center gap-1.5 font-mono-code text-xs font-bold text-[#18181B] ${className}`}
+  >
+    {icon}
+    {children}
+  </label>
+);
+
 interface GeneratorStudioViewProps {
   onBankCreated: (bankId: string) => void;
   onCancel: () => void;
@@ -1626,8 +1664,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           formulaSheet: mergedFormulaSheet,
           estimatedCostUsd: (appendToBank.estimatedCostUsd || 0) + costEstimate.totalCostUsd,
           actualCostUsd: (appendToBank.actualCostUsd || 0) + totalCostUsd,
-          studentFamiliarity: studentFamiliarity || appendToBank.studentFamiliarity,
-          studentHobby: studentHobby.trim() || appendToBank.studentHobby,
+          studentFamiliarity,
+          studentHobby: studentHobby.trim() || undefined,
           updatedAt: Date.now()
         }
         : {
@@ -1788,11 +1826,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-5 sm:pb-6 border-b border-[#D4D4D8]">
               <div>
-                <h2 className="font-serif-exam text-lg sm:text-xl font-bold text-[#18181B]">
-                  {appendToBank
-                    ? `Expand bank — ${appendToBank.title}`
-                    : 'Add your study materials'}
-                </h2>
                 <p className="text-sm text-[#3F3F46]">
                   {appendToBank
                     ? `Step 1 of 2. Upload additional unit files, textbook chapters, or YouTube playlists to append to your existing ${appendToBank.questionCount} questions.`
@@ -2673,20 +2706,17 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           ) : (
             <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
               <div className="pb-5 sm:pb-6 border-b border-[#D4D4D8]">
-                <h2 className="font-serif-exam text-lg sm:text-xl font-bold text-[#18181B] flex items-center gap-2">
-                  <Sliders className="w-5 h-5 text-[#BE185D]" />
-                  Choose question types
-                </h2>
-                <p className="text-sm text-[#3F3F46]">Step 2 of 2.</p>
+                <p className="text-sm text-[#3F3F46]">
+                  Step 2 of 2. Decide what to generate, how it is explained, and who it is tuned for — then compile.
+                </p>
+                <p className="text-xs text-[#52525B] mt-1">
+                  Defaults are tuned for a full final-exam bank; every setting below is adjustable.
+                </p>
               </div>
 
 
               {/* ── Group: WHAT TO GENERATE ── sources, mix, and volume. */}
-              <div className="pt-2">
-                <span className="font-mono-code text-[28px] font-bold tracking-[0.18em] text-[#52525B] uppercase">
-                  1
-                </span>
-              </div>
+              <ConfigSection index={1} title="What to generate" hint="Question formats, study tools, past-paper research and bank size." first />
               {/* Explicit Question Type Checkboxes */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -2878,8 +2908,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <Square className="w-4 h-4 text-[#52525B]" />
                       )}
                     </div>
-                    <span className="font-bold text-sm text-[#18181B]">
-                      Online Past Exam Web Search Integration
+                    <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                      Online past-exam web search
                     </span>
                   </button>
                   <span
@@ -2929,14 +2959,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
               {/* Question Bank Size (Default 100, supports 20, 30, 50, etc.) */}
               <div className="space-y-3">
-                <label
-                  htmlFor="custom-question-count-input"
-                  className="block text-sm font-bold text-[#18181B]"
-                >
+                <FieldLabel htmlFor="custom-question-count-input">
                   {appendToBank
-                    ? `Additional questions to append (minimum ${minAllowedQuestions})`
-                    : `Total questions to generate (default 100, minimum ${minAllowedQuestions})`}
-                </label>
+                    ? `Additional questions to append (min ${minAllowedQuestions})`
+                    : `Total questions to generate (default 100, min ${minAllowedQuestions})`}
+                </FieldLabel>
 
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                   {(appendToBank ? [10, 20, 30, 50, 100] : [20, 30, 50, 100, 200]).map((preset) => (
@@ -2982,7 +3009,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         setCustomCountInput(String(clamped));
                       }}
                       placeholder={`Custom (${minAllowedQuestions}+)`}
-                      className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
+                      className="w-full h-full min-h-[34px] px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B] text-center"
                       title={`Enter custom question count (minimum ${minAllowedQuestions})`}
                     />
                   </div>
@@ -2994,18 +3021,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
 
               {/* ── Group: LANGUAGE & RIGOR ── */}
-              <div className="pt-2 border-t border-[#D4D4D8]">
-                <span className="font-mono-code text-[28px] font-bold tracking-[0.18em] text-[#52525B] uppercase">
-                  2
-                </span>
-              </div>
+              <ConfigSection index={2} title="Language & difficulty" hint="How explanations are written and how hard the questions are." />
               {/* Output Language & Difficulty Custom Dropdowns */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-bold text-[#18181B] mb-2 flex items-center gap-1.5">
-                    <Globe className="w-3.5 h-3.5 text-[#BE185D]" />
+                  <FieldLabel htmlFor="compiler-lang-select" icon={<Globe className="w-3.5 h-3.5 text-[#BE185D]" />} className="mb-2">
                     Explanation language
-                  </label>
+                  </FieldLabel>
                   <CustomSelect
                     id="compiler-lang-select"
                     value={outputLanguage}
@@ -3013,7 +3035,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     options={[
                       {
                         value: 'bilingual',
-                        label: 'Multilingual / Structured Translations'
+                        label: 'Multilingual (structured)'
                       },
                       {
                         value: 'en',
@@ -3021,17 +3043,16 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       },
                       {
                         value: 'my',
-                        label: 'Myanmar Unicode (မြန်မာဘာသာ သီးသန့်)'
+                        label: 'Myanmar only (မြန်မာ)'
                       }
                     ]}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-[#18181B] mb-2 flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 text-[#BE185D]" />
+                  <FieldLabel htmlFor="compiler-difficulty-select" icon={<Layers className="w-3.5 h-3.5 text-[#BE185D]" />} className="mb-2">
                     Difficulty
-                  </label>
+                  </FieldLabel>
                   <CustomSelect
                     id="compiler-difficulty-select"
                     value={difficulty}
@@ -3062,7 +3083,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
               {/* Translation Languages Selection for Multilingual Mode */}
               {outputLanguage === 'bilingual' && (
-                <div className="p-3.5 bg-[#F4F4F6] border border-[#18181B] space-y-2.5">
+                <div className="p-4 bg-white border border-[#18181B] space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5">
                       <Languages className="w-3.5 h-3.5 text-[#BE185D]" />
@@ -3105,44 +3126,34 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               )}
 
               {/* ── Optional: Learner Profile & Tutor Q Personalization ── */}
-              <div className="p-4 sm:p-5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#D4D4D8]">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#BE185D]" />
-                    <span className="font-mono-code text-xs font-bold text-[#18181B] uppercase tracking-wider">
-                      Learner Persona &amp; Tutor Q (Optional)
-                    </span>
-                  </div>
-                </div>
-
-                <p className="text-xs text-[#52525B] leading-relaxed">
-                  Personalize <strong>Tutor Q</strong> for this course. Select your starting knowledge level and an optional favorite hobby. If you ever feel stuck or a textbook explanation feels too abstract, Tutor Q will adapt its explanations and draw intuitive analogies from your hobby.
-                </p>
-
+              <ConfigSection
+                index={3}
+                title="Tutor profile (optional)"
+                hint="Tell Tutor Q your level and a hobby so explanations fit you. Skip it for the default tutor."
+              />
+              <div className="space-y-5">
                 {/* Starting Familiarity Selection */}
-                <div className="space-y-2 pt-0.5">
-                  <label className="block font-mono-code text-xs font-bold text-[#18181B] uppercase tracking-wider">
-                    Starting Familiarity
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="space-y-2">
+                  <FieldLabel>Starting familiarity</FieldLabel>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {[
                       {
                         id: 'beginner',
                         title: 'Beginner',
-                        badge: 'ZERO-KNOWLEDGE',
-                        sub: 'Builds from first principles with intuitive step-by-step guidance.'
+                        badge: 'FIRST PRINCIPLES',
+                        sub: 'Builds from the basics with intuitive, step-by-step guidance.'
                       },
                       {
                         id: 'intermediate',
                         title: 'Intermediate',
-                        badge: 'STANDARD RIGOR',
-                        sub: 'Focuses on typical final exam problem archetypes and derivation steps.'
+                        badge: 'EXAM RIGOR',
+                        sub: 'Focuses on typical final-exam problem types and derivation steps.'
                       },
                       {
                         id: 'advanced',
                         title: 'Advanced',
                         badge: 'PROFICIENT',
-                        sub: 'Emphasizes high-rigor proofs, speed shortcuts, and challenging edge cases.'
+                        sub: 'Emphasizes rigorous proofs, speed shortcuts, and edge cases.'
                       }
                     ].map((lvl) => {
                       const isSelected = studentFamiliarity === lvl.id;
@@ -3150,28 +3161,27 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <button
                           key={lvl.id}
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={() =>
                             setStudentFamiliarity(isSelected ? undefined : (lvl.id as StudentFamiliarity))
                           }
-                          className={`p-3 text-left border transition-all cursor-pointer ${isSelected
-                            ? 'bg-[#18181B] text-white border-[#18181B] shadow-[2px_2px_0px_#BE185D]'
-                            : 'bg-white text-[#18181B] border-[#D4D4D8] hover:border-[#18181B] hover:bg-[#FDF2F8]/40'
-                            }`}
+                          className={`p-3 text-left border transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#FDF2F8] border-[#BE185D]'
+                              : 'bg-white border-[#D4D4D8] hover:border-[#18181B]'
+                          }`}
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="font-mono-code text-xs font-bold">{lvl.title}</span>
-                            {isSelected && (
-                              <span className="text-[10px] font-mono-code text-[#F472B6] font-bold">
-                                ACTIVE ✓
-                              </span>
-                            )}
-                          </div>
-                          <p
-                            className={`text-[11px] mt-1.5 leading-snug ${isSelected ? 'text-[#D4D4D8]' : 'text-[#52525B]'
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono-code text-xs font-bold text-[#18181B]">{lvl.title}</span>
+                            <span
+                              className={`font-mono-code text-[10px] font-bold ${
+                                isSelected ? 'text-[#BE185D]' : 'text-[#71717A]'
                               }`}
-                          >
-                            {lvl.sub}
-                          </p>
+                            >
+                              {isSelected ? 'SELECTED ✓' : lvl.badge}
+                            </span>
+                          </div>
+                          <p className="text-[11px] mt-1.5 leading-snug text-[#3F3F46]">{lvl.sub}</p>
                         </button>
                       );
                     })}
@@ -3179,42 +3189,42 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
 
                 {/* Favorite Hobby Input */}
-                <div className="space-y-1.5 pt-1">
-                  <div className="flex items-center justify-between">
-                    <label className="block font-mono-code text-xs font-bold text-[#18181B] uppercase tracking-wider flex items-center gap-1.5">
-                      <Heart className="w-3.5 h-3.5 text-[#BE185D]" />
-                      Favorite Hobby or Passion (Optional)
-                    </label>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldLabel
+                      htmlFor="tutor-hobby-input"
+                      icon={<Heart className="w-3.5 h-3.5 text-[#BE185D]" />}
+                    >
+                      Favorite hobby or passion
+                    </FieldLabel>
                     {studentHobby && (
                       <button
                         type="button"
                         onClick={() => setStudentHobby('')}
-                        className="text-[10px] font-mono-code text-[#71717A] hover:text-[#BE185D] underline cursor-pointer"
+                        className="font-mono-code text-xs text-[#BE185D] hover:underline cursor-pointer"
                       >
                         Clear
                       </button>
                     )}
                   </div>
                   <input
+                    id="tutor-hobby-input"
                     type="text"
+                    maxLength={60}
                     value={studentHobby}
                     onChange={(e) => setStudentHobby(e.target.value)}
-                    placeholder="e.g. Football, Gaming, Photography, Music, Chess, Anime, Coding"
-                    className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none focus:ring-1 focus:ring-[#BE185D]"
+                    placeholder="e.g. Football, Gaming, Photography, Chess"
+                    className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B] placeholder:font-normal placeholder:text-[#A1A1AA]"
                   />
-                  <p className="text-[11px] text-[#71717A] leading-relaxed">
-                    Tutor Q will use this hobby to create vivid, relatable analogies whenever you are stuck on a difficult formula or theorem.
+                  <p className="text-xs text-[#52525B]">
+                    When you are stuck, Tutor Q re-explains the idea with an analogy from this hobby.
                   </p>
                 </div>
               </div>
 
 
               {/* ── Group: COST & START ── */}
-              <div className="pt-2 border-t border-[#D4D4D8]">
-                <span className="font-mono-code text-[28px] font-bold tracking-[0.18em] text-[#52525B] uppercase">
-                  3
-                </span>
-              </div>
+              <ConfigSection index={4} title="Cost & start" hint="Pick the model, review the estimate, then compile." />
               {/* AI Model Selector & Real-Time Token + Cost Estimator */}
               <div className="p-4 sm:p-5 bg-white border border-[#18181B] space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4D4D8]">
@@ -3280,7 +3290,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </div>
 
                     {/* Coding-Agent Style Multi-Model Sub-Agent Router */}
-                    <div className="p-3.5 bg-[#F4F4F6] border border-[#18181B] space-y-2.5">
+                    <div className="p-4 bg-white border border-[#18181B] space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
                           <Sparkles className="w-3.5 h-3.5 text-[#BE185D]" />

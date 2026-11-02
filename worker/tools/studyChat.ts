@@ -155,6 +155,24 @@ export function sanitizeImages(value: unknown): StudyChatImage[] {
 }
 
 /** Validates and clamps a chat request. Throws HttpError on structurally invalid input. */
+/**
+ * The hobby is free text that ends up inside the system prompt, so it is flattened to a single
+ * short line with quote, backtick and angle-bracket characters removed. That keeps a pasted
+ * paragraph (or an attempt to close the profile block and add instructions) from being read as
+ * anything other than a hobby name.
+ */
+export function sanitizeHobby(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const cleaned = value
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/["`<>{}\\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+    .trim();
+  return cleaned || undefined;
+}
+
 export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new HttpError(400, 'Request body must be a JSON object.');
@@ -198,7 +216,7 @@ export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
       rawCtx.studentFamiliarity === 'advanced'
         ? rawCtx.studentFamiliarity
         : undefined,
-    studentHobby: str(rawCtx.studentHobby, 100).trim() || undefined,
+    studentHobby: sanitizeHobby(rawCtx.studentHobby),
     currentQuestion: rawQ
       ? {
           serialCode: str(rawQ.serialCode, 40) || undefined,
@@ -437,7 +455,7 @@ When a visual genuinely helps, emit ONE fenced block with a ${'`'}pe:${'`'} tag.
 
 Interactive slider (best for "what happens if I change this?"):
 ${'```'}pe:playground
-{"title":"Effect of a on the parabola","description":"Drag a to see the vertex move.","sliders":[{"key":"a","label":"Coefficient a","min":-3,"max":3,"step":0.5,"defaultValue":1}],"outputFormula":"a * 4","outputLabel":"f(2)","visualMode":"function_curve","graphExpression":"a * x * x"}
+{"title":"Effect of a on the parabola","description":"Drag a to see the vertex move.","sliders":[{"key":"a","label":"Coefficient a","min":-3,"max":3,"step":0.5,"defaultValue":1}],"outputFormula":"a * 4","outputLabel":"f(2)","visualMode":"function_curve","graphExpression":"a * x * x","xDomain":[-5,5],"yDomain":[-2,25]}
 ${'```'}
 
 Function plot or node graph (best for shapes, graphs, state machines):
@@ -478,6 +496,7 @@ ${'```'}
 Rules for visuals:
 - At most two per answer, and only when the student is learning a shape, a graph, or a parameter — not for plain definitions.
 - \`graphExpression\` and \`outputFormula\` must be plain arithmetic in the variable \`x\` (and the slider keys), using \`* / + - ^\` and functions like \`sqrt()\`, \`sin()\`, \`exp()\`. No LaTeX, no prose.
+- Add \`xDomain\` and \`yDomain\` (each \`[min, max]\`) whenever the curve has negative x values or a known range (parabola vertex, sine waves, roots); without them the graph only shows x from 0 upward. Keep the domains tight around the interesting part.
 - Never put a visual inside a table or a bullet list.
 
 ## Attachments

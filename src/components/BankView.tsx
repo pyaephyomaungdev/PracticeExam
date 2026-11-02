@@ -349,7 +349,7 @@ export const BankView: React.FC<BankViewProps> = ({
               {currentBank.code}
             </span>
             {currentBank.studentFamiliarity && (
-              <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#FAF5FF] border border-[#7E22CE] text-[#7E22CE]">
+              <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-white border border-[#18181B] text-[#18181B]">
                 LEVEL: {currentBank.studentFamiliarity.toUpperCase()}
               </span>
             )}

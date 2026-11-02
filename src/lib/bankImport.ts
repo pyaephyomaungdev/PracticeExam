@@ -192,6 +192,16 @@ export function parseBankImportJson(rawJson: string): BankImportResult {
         typeof bankRaw?.actualCostUsd === 'number' && !isNaN(bankRaw.actualCostUsd)
           ? bankRaw.actualCostUsd
           : undefined,
+      studentFamiliarity:
+        bankRaw?.studentFamiliarity === 'beginner' ||
+        bankRaw?.studentFamiliarity === 'intermediate' ||
+        bankRaw?.studentFamiliarity === 'advanced'
+          ? bankRaw.studentFamiliarity
+          : undefined,
+      studentHobby:
+        typeof bankRaw?.studentHobby === 'string'
+          ? bankRaw.studentHobby.replace(/\s+/g, ' ').trim().slice(0, 100) || undefined
+          : undefined,
       createdAt: typeof bankRaw?.createdAt === 'number' ? bankRaw.createdAt : Date.now(),
       updatedAt: Date.now()
     };

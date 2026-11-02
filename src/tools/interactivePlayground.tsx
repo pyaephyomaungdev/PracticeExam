@@ -163,6 +163,34 @@ export const InteractivePlaygroundCanvas: React.FC<
       ? evaluateFormula(graphExpr, { ...values, x: hoverX, t: hoverX })
       : null;
 
+  // Bars mode: compare the output against its own range across the slider extremes, so the bar
+  // shows where the current result sits between the smallest and largest value it can take.
+  const outputExtremes = (() => {
+    const corners: number[] = [];
+    const keys = spec.sliders.map((s) => s.key);
+    const total = 1 << Math.min(keys.length, 4);
+    for (let mask = 0; mask < total; mask++) {
+      const vars: Record<string, number> = { ...values };
+      keys.slice(0, 4).forEach((k, i) => {
+        const s = spec.sliders[i];
+        vars[k] = mask & (1 << i) ? s.max : s.min;
+      });
+      const v = evaluateFormula(spec.outputFormula, vars);
+      if (Number.isFinite(v)) corners.push(v);
+    }
+    return corners.length ? { lo: Math.min(...corners), hi: Math.max(...corners) } : { lo: 0, hi: 1 };
+  })();
+  const barOutputPct =
+    outputExtremes.hi - outputExtremes.lo < 1e-9
+      ? 50
+      : Math.max(
+          3,
+          Math.min(
+            100,
+            Math.round(((computedResult - outputExtremes.lo) / (outputExtremes.hi - outputExtremes.lo)) * 100)
+          )
+        );
+
   const hasDirectDragKey = spec.sliders.some((s) => s.key === 'x' || s.key === 't');
 
   const handleSvgPointer = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -566,7 +594,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                       <div
                         className="h-full bg-[#BE185D] transition-all duration-150"
                         style={{
-                          width: `${Math.max(5, Math.min(100, Math.round((Math.abs(formattedResult) / Math.max(Math.abs(formattedResult), 100)) * 100)))}%`
+                          width: `${barOutputPct}%`
                         }}
                       />
                     </div>
