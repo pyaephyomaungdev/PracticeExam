@@ -325,7 +325,7 @@ const MessageEntry: React.FC<{
         <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs text-[#B91C1C]">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            <span>The tutor returned an empty reply. / အဖြေ မထွက်ပေါ်ခဲ့ပါ။</span>
+            <span>The tutor returned an empty reply.</span>
           </div>
           {!isStreaming && (
             <button
@@ -411,7 +411,7 @@ const MessageEntry: React.FC<{
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>
                   Stream interrupted ({entry.errorMessage || 'network error'}). Partial
-                  answer saved — ಪ್ರန်ချက် ပြန်စမည် သို့မဟုတ် ဆက်လက်ဖြေဆိုခိုင်းနိုင်ပါသည်။
+                  answer saved — you can continue or retry below.
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -431,7 +431,7 @@ const MessageEntry: React.FC<{
                   onClick={() => onRegenerate(entry.id)}
                   className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
-                  <RotateCcw className="w-3 h-3" /> ပြန်ချက် ပြန်စမည် (Retry)
+                  <RotateCcw className="w-3 h-3" /> Retry
                 </button>
               </div>
             </div>
@@ -445,7 +445,7 @@ const MessageEntry: React.FC<{
                 onClick={() => onRegenerate(entry.id)}
                 className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[10px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <RotateCcw className="w-3 h-3" /> ပြန်ချက် ပြန်စမည် (Retry)
+                <RotateCcw className="w-3 h-3" /> Retry
               </button>
             </div>
           )}
@@ -455,7 +455,7 @@ const MessageEntry: React.FC<{
             <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] text-[#92400E] flex items-center gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
-                Reply reached the token limit (ဖြတ်တောက်ခံရသည် — ဆက်လက်မေးနိုင်ပါသည်).
+                Reply reached the token limit — click continue to keep reading.
               </span>
               <button
                 type="button"

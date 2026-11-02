@@ -109,7 +109,7 @@ const ConfigSection: React.FC<{ index: number; title: string; hint: string; firs
   </div>
 );
 
-/** One label style for every field in the form (mono, bold, graphite). */
+/** One label style for every field in the form (sentence case, text-sm, bold, graphite, 8px mb per DESIGN.md). */
 const FieldLabel: React.FC<{
   htmlFor?: string;
   icon?: React.ReactNode;
@@ -118,7 +118,7 @@ const FieldLabel: React.FC<{
 }> = ({ htmlFor, icon, children, className = '' }) => (
   <label
     htmlFor={htmlFor}
-    className={`flex items-center gap-1.5 font-mono-code text-xs font-bold text-[#18181B] ${className}`}
+    className={`flex items-center gap-1.5 text-sm font-bold text-[#18181B] mb-2 ${className}`}
   >
     {icon}
     {children}
@@ -163,19 +163,27 @@ const QUESTION_TYPE_OPTIONS: Array<{
     }
   ];
 
-// Cheap, specialised sub-agent models (OpenRouter list prices per 1M tokens, in/out).
+// Cheap, specialised sub-agent models. `label` stays short so the trigger never truncates in a
+// narrow column; price and capability notes live in `description` and show only in the dropdown.
+// Prices are OpenRouter list prices per 1M tokens, in/out.
 const SUB_AGENT_TEXT_OPTIONS = [
-  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite · $0.10/$0.40 · multilingual' },
-  { value: 'openai/gpt-5-nano', label: 'GPT-5 Nano · $0.05/$0.40' },
-  { value: 'qwen/qwen3-235b-a22b-2507', label: 'Qwen3 235B · $0.09/$0.55' },
-  { value: 'deepseek/deepseek-v3.2', label: 'DeepSeek V3.2 · $0.26/$0.38' },
-  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2 · $0.075/$0.20' }
+  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', description: '$0.10 / $0.40 · multilingual' },
+  { value: 'openai/gpt-5-nano', label: 'GPT-5 Nano', description: '$0.05 / $0.40' },
+  { value: 'qwen/qwen3-235b-a22b-2507', label: 'Qwen3 235B', description: '$0.09 / $0.55' },
+  { value: 'deepseek/deepseek-v3.2', label: 'DeepSeek V3.2', description: '$0.26 / $0.38' },
+  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2', description: '$0.075 / $0.20' }
 ];
 const SUB_AGENT_VISION_OPTIONS = [
-  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite · $0.10/$0.40 · image + PDF' },
-  { value: 'openai/gpt-4.1-nano', label: 'GPT-4.1 Nano · $0.10/$0.40 · image' },
-  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2 · $0.075/$0.20 · image' }
+  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', description: '$0.10 / $0.40 · image + PDF' },
+  { value: 'openai/gpt-4.1-nano', label: 'GPT-4.1 Nano', description: '$0.10 / $0.40 · image' },
+  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2', description: '$0.075 / $0.20 · image' }
 ];
+
+/** Short display name for a sub-agent model id; falls back to the raw id for custom values. */
+function subAgentShortName(modelId: string): string {
+  const option = [...SUB_AGENT_TEXT_OPTIONS, ...SUB_AGENT_VISION_OPTIONS].find((o) => o.value === modelId);
+  return option?.label ?? normalizeOpenRouterModelId(modelId);
+}
 
 function renderCliProgressBar(current: number, total: number, barLength: number = 14): string {
   const safeTotal = Math.max(1, total);
@@ -2187,10 +2195,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   type="button"
                   disabled={isTranscribingYt || !youtubeUrlInput.trim()}
                   onClick={handleAddYouTubeUrl}
-                  className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                  className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 border border-[#18181B] shadow-[2px_2px_0px_#18181B] disabled:shadow-none text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                 >
-                  <Video className="w-3.5 h-3.5 text-[#F472B6]" />
-                  {isTranscribingYt ? 'Transcribing Batch…' : 'Transcribe Video(s) / Playlist'}
+                  <Video className="w-3.5 h-3.5 text-[#BE185D]" />
+                  {isTranscribingYt ? 'Transcribing Batch…' : 'Transcribe Lecture'}
                 </button>
               </div>
 
@@ -2345,9 +2353,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   type="button"
                   disabled={isReadingWebpage || !webpageUrlInput.trim()}
                   onClick={handleReadWebpageUrl}
-                  className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                  className="px-3.5 py-2 bg-[#18181B] hover:bg-[#3F3F46] disabled:opacity-40 border border-[#18181B] shadow-[2px_2px_0px_#18181B] disabled:shadow-none text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                 >
-                  <Link2 className="w-3.5 h-3.5 text-[#F472B6]" />
+                  <Link2 className="w-3.5 h-3.5 text-[#BE185D]" />
                   {isReadingWebpage ? 'Reading URL…' : 'Extract Webpage'}
                 </button>
               </div>
@@ -2720,7 +2728,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               {/* Explicit Question Type Checkboxes */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                  <span className="text-sm font-bold text-[#18181B]">
                     Question types ({selectedTypes.length} selected)
                   </span>
                   <button
@@ -2766,6 +2774,68 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
               </div>
 
+              {/* Question Bank Size (Default 100, supports 20, 30, 50, etc.) */}
+              <div className="space-y-3">
+                <FieldLabel htmlFor="custom-question-count-input">
+                  {appendToBank
+                    ? `Additional questions to append (min ${minAllowedQuestions})`
+                    : `Total questions to generate (default 100, min ${minAllowedQuestions})`}
+                </FieldLabel>
+
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {(appendToBank ? [10, 20, 30, 50, 100] : [20, 30, 50, 100, 200]).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setTargetQuestionCount(preset);
+                        setCustomCountInput(String(preset));
+                      }}
+                      className={`py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${safeQuestionCount === preset
+                        ? 'bg-[#18181B] border-[#18181B] text-white'
+                        : 'bg-white border-[#D4D4D8] text-[#18181B] hover:border-[#18181B]'
+                        }`}
+                    >
+                      {appendToBank ? `+${preset} Qs` : `${preset} Qs`}
+                    </button>
+                  ))}
+                  <div className="col-span-3 sm:col-span-1">
+                    <input
+                      id="custom-question-count-input"
+                      type="number"
+                      min={minAllowedQuestions}
+                      max={1000}
+                      step={1}
+                      value={customCountInput}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setCustomCountInput(raw);
+                        const parsed = parseInt(raw, 10);
+                        if (!Number.isNaN(parsed)) {
+                          setTargetQuestionCount(
+                            Math.max(minAllowedQuestions, Math.min(1000, parsed))
+                          );
+                        }
+                      }}
+                      onBlur={() => {
+                        const clamped = Math.max(
+                          minAllowedQuestions,
+                          Math.min(1000, parseInt(customCountInput, 10) || 100)
+                        );
+                        setTargetQuestionCount(clamped);
+                        setCustomCountInput(String(clamped));
+                      }}
+                      placeholder={`Custom (${minAllowedQuestions}+)`}
+                      className="w-full h-full min-h-[34px] px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B] text-center"
+                      title={`Enter custom question count (minimum ${minAllowedQuestions})`}
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-[#52525B]">
+                  Uses <strong>Stratified Full-Syllabus Sampling</strong> so every uploaded textbook chapter, document, and YouTube lecture is evenly represented across all compilation batches.
+                </p>
+              </div>
+
               {/* Modular AI Toolbelt & Pedagogical Suite Selector (src/tools/registry.ts).
                   Collapsed by default: Auto-Orchestrate already enables the recommended set, so
                   the nine per-tool switches only need to surface when a student curates cost. */}
@@ -2778,7 +2848,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </span>
                   </span>
                   <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46]">
-                    {enabledTools.filter((id) => TOOL_REGISTRY.find((t) => t.id === id)?.kind === 'prompt').length} OF {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length} ACTIVE · RECOMMENDED DEFAULTS
+                    {enabledTools.filter((id) => TOOL_REGISTRY.find((t) => t.id === id)?.kind === 'prompt').length} OF {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length} ACTIVE
                   </span>
                 </summary>
 
@@ -2957,68 +3027,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 )}
               </div>
 
-              {/* Question Bank Size (Default 100, supports 20, 30, 50, etc.) */}
-              <div className="space-y-3">
-                <FieldLabel htmlFor="custom-question-count-input">
-                  {appendToBank
-                    ? `Additional questions to append (min ${minAllowedQuestions})`
-                    : `Total questions to generate (default 100, min ${minAllowedQuestions})`}
-                </FieldLabel>
-
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  {(appendToBank ? [10, 20, 30, 50, 100] : [20, 30, 50, 100, 200]).map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => {
-                        setTargetQuestionCount(preset);
-                        setCustomCountInput(String(preset));
-                      }}
-                      className={`py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${safeQuestionCount === preset
-                        ? 'bg-[#18181B] border-[#18181B] text-white'
-                        : 'bg-white border-[#D4D4D8] text-[#18181B] hover:border-[#18181B]'
-                        }`}
-                    >
-                      {appendToBank ? `+${preset} Qs` : `${preset} Qs`}
-                    </button>
-                  ))}
-                  <div className="col-span-3 sm:col-span-1">
-                    <input
-                      id="custom-question-count-input"
-                      type="number"
-                      min={minAllowedQuestions}
-                      max={1000}
-                      step={1}
-                      value={customCountInput}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        setCustomCountInput(raw);
-                        const parsed = parseInt(raw, 10);
-                        if (!Number.isNaN(parsed)) {
-                          setTargetQuestionCount(
-                            Math.max(minAllowedQuestions, Math.min(1000, parsed))
-                          );
-                        }
-                      }}
-                      onBlur={() => {
-                        const clamped = Math.max(
-                          minAllowedQuestions,
-                          Math.min(1000, parseInt(customCountInput, 10) || 100)
-                        );
-                        setTargetQuestionCount(clamped);
-                        setCustomCountInput(String(clamped));
-                      }}
-                      placeholder={`Custom (${minAllowedQuestions}+)`}
-                      className="w-full h-full min-h-[34px] px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B] text-center"
-                      title={`Enter custom question count (minimum ${minAllowedQuestions})`}
-                    />
-                  </div>
-                </div>
-                <p className="text-xs text-[#52525B]">
-                  Uses <strong>Stratified Full-Syllabus Sampling</strong> so every uploaded textbook chapter, document, and YouTube lecture is evenly represented across all compilation batches.
-                </p>
-              </div>
-
 
               {/* ── Group: LANGUAGE & RIGOR ── */}
               <ConfigSection index={2} title="Language & difficulty" hint="How explanations are written and how hard the questions are." />
@@ -3117,7 +3125,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           <span>{lang.flag}</span>
                           <span>{lang.native}</span>
                           <span className="text-[10px] opacity-75">({lang.name})</span>
-                          {isSelected && <span className="text-[#F472B6]">✓</span>}
+                          {isSelected && <span className="text-[#FDF2F8] font-bold">✓</span>}
                         </button>
                       );
                     })}
@@ -3140,19 +3148,16 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       {
                         id: 'beginner',
                         title: 'Beginner',
-                        badge: 'FIRST PRINCIPLES',
                         sub: 'Builds from the basics with intuitive, step-by-step guidance.'
                       },
                       {
                         id: 'intermediate',
                         title: 'Intermediate',
-                        badge: 'EXAM RIGOR',
                         sub: 'Focuses on typical final-exam problem types and derivation steps.'
                       },
                       {
                         id: 'advanced',
                         title: 'Advanced',
-                        badge: 'PROFICIENT',
                         sub: 'Emphasizes rigorous proofs, speed shortcuts, and edge cases.'
                       }
                     ].map((lvl) => {
@@ -3165,21 +3170,18 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           onClick={() =>
                             setStudentFamiliarity(isSelected ? undefined : (lvl.id as StudentFamiliarity))
                           }
-                          className={`p-3 text-left border transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'bg-[#FDF2F8] border-[#BE185D]'
-                              : 'bg-white border-[#D4D4D8] hover:border-[#18181B]'
-                          }`}
+                          className={`p-3 text-left border transition-colors cursor-pointer ${isSelected
+                            ? 'bg-[#FDF2F8] border-[#BE185D] shadow-[2px_2px_0px_#BE185D]'
+                            : 'bg-white border-[#D4D4D8] hover:border-[#18181B]'
+                            }`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono-code text-xs font-bold text-[#18181B]">{lvl.title}</span>
-                            <span
-                              className={`font-mono-code text-[10px] font-bold ${
-                                isSelected ? 'text-[#BE185D]' : 'text-[#71717A]'
-                              }`}
-                            >
-                              {isSelected ? 'SELECTED ✓' : lvl.badge}
-                            </span>
+                            {isSelected && (
+                              <span className="font-mono-code text-[10px] font-bold px-1.5 py-0.5 bg-[#BE185D] text-white border border-[#BE185D]">
+                                SELECTED ✓
+                              </span>
+                            )}
                           </div>
                           <p className="text-[11px] mt-1.5 leading-snug text-[#3F3F46]">{lvl.sub}</p>
                         </button>
@@ -3214,7 +3216,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     value={studentHobby}
                     onChange={(e) => setStudentHobby(e.target.value)}
                     placeholder="e.g. Football, Gaming, Photography, Chess"
-                    className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B] placeholder:font-normal placeholder:text-[#A1A1AA]"
+                    className="w-full px-3.5 py-2.5 bg-white border border-[#18181B] text-sm text-[#18181B] font-mono-code placeholder:font-normal placeholder:text-[#A1A1AA] transition-colors focus:border-[#BE185D] focus:outline-none"
                   />
                   <p className="text-xs text-[#52525B]">
                     When you are stuck, Tutor Q re-explains the idea with an analogy from this hobby.
@@ -3277,9 +3279,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     />
 
                     <div>
-                      <label className="block text-xs font-bold text-[#3F3F46] mb-1.5">
-                        Main Control &amp; Math Derivation Model (User-Selected Primary Reasoning Agent)
-                      </label>
+                      <FieldLabel>Main control model</FieldLabel>
+                      <p className="text-xs text-[#52525B] mb-2 leading-snug">
+                        Writes the exam questions and checks the math derivations.
+                      </p>
                       <ModelPicker
                         value={selectedModel}
                         onChange={(id, cat) => {
@@ -3323,7 +3326,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       </div>
 
                       {agentRoutingMode === 'multi_agent' ? (
-                        <div className="space-y-2.5 text-xs text-[#3F3F46]">
+                        <div className="space-y-3 text-xs text-[#3F3F46]">
                           {!hasUserKey && (
                             <div className="p-2.5 bg-[#FEF3C7] border border-[#D97706] text-[#92400E] text-xs flex items-start gap-2">
                               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706]" />
@@ -3369,9 +3372,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           <p className="leading-snug">
                             Works like a Coding Agent: your chosen <strong>Main Control Model</strong> focuses purely on exam problem design &amp; verified math derivations, while lightweight <strong>Sub-Agents</strong> handle translations, web search digests, and image OCR to cut token costs and prevent truncation:
                           </p>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-code text-[10px]">
-                            <div className="space-y-1">
-                              <span className="font-bold text-[#BE185D] block">TRANSLATION MODEL</span>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="min-w-0">
+                              <FieldLabel htmlFor="translation-model-select" className="!text-xs !mb-1.5">
+                                Translation model
+                              </FieldLabel>
                               <CustomSelect
                                 id="translation-model-select"
                                 value={translationModel}
@@ -3379,8 +3384,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 options={SUB_AGENT_TEXT_OPTIONS}
                               />
                             </div>
-                            <div className="space-y-1">
-                              <span className="font-bold text-[#B45309] block">RESEARCH MODEL</span>
+                            <div className="min-w-0">
+                              <FieldLabel htmlFor="research-model-select" className="!text-xs !mb-1.5">
+                                Research model
+                              </FieldLabel>
                               <CustomSelect
                                 id="research-model-select"
                                 value={researchModel}
@@ -3388,8 +3395,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 options={SUB_AGENT_TEXT_OPTIONS}
                               />
                             </div>
-                            <div className="space-y-1">
-                              <span className="font-bold text-[#15803D] block">VISION / OCR MODEL</span>
+                            <div className="min-w-0">
+                              <FieldLabel htmlFor="vision-model-select" className="!text-xs !mb-1.5">
+                                Vision / OCR model
+                              </FieldLabel>
                               <CustomSelect
                                 id="vision-model-select"
                                 value={visionModel}
@@ -3399,37 +3408,37 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             </div>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-code text-[11px]">
-                            <div className="p-2 bg-white border border-[#D4D4D8]">
+                            <div className="p-2.5 bg-white border border-[#D4D4D8] min-w-0">
                               <span className="text-[10px] text-[#BE185D] font-bold block">
-                                1. MAIN CONTROL AGENT
+                                1. Main control agent
                               </span>
-                              <span className="font-bold text-[#18181B] truncate block">
-                                {normalizeOpenRouterModelId(selectedModel)}
+                              <span className="font-bold text-[#18181B] break-words block">
+                                {subAgentShortName(selectedModel)}
                               </span>
                               <span className="text-[10px] text-[#52525B] block">
-                                Exam Stems &amp; 3-Step Math
+                                Exam stems &amp; 3-step math
                               </span>
                             </div>
-                            <div className="p-2 bg-white border border-[#D4D4D8]">
+                            <div className="p-2.5 bg-white border border-[#D4D4D8] min-w-0">
                               <span className="text-[10px] text-[#15803D] font-bold block">
-                                2. TRANSLATION SUB-AGENT
+                                2. Translation sub-agent
                               </span>
-                              <span className="font-bold text-[#18181B] truncate block">
-                                {translationModel}
+                              <span className="font-bold text-[#18181B] break-words block">
+                                {subAgentShortName(translationModel)}
                               </span>
                               <span className="text-[10px] text-[#52525B] block">
-                                Burmese / Multilingual i18n
+                                Burmese / multilingual i18n
                               </span>
                             </div>
-                            <div className="p-2 bg-white border border-[#D4D4D8]">
+                            <div className="p-2.5 bg-white border border-[#D4D4D8] min-w-0">
                               <span className="text-[10px] text-[#B45309] font-bold block">
-                                3. RESEARCH &amp; OCR AGENT
+                                3. Research &amp; OCR agent
                               </span>
-                              <span className="font-bold text-[#18181B] truncate block">
-                                {researchModel} / {visionModel}
+                              <span className="font-bold text-[#18181B] break-words block">
+                                {subAgentShortName(researchModel)} / {subAgentShortName(visionModel)}
                               </span>
                               <span className="text-[10px] text-[#52525B] block">
-                                Past Papers &amp; Vision OCR
+                                Past papers &amp; vision OCR
                               </span>
                             </div>
                           </div>

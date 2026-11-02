@@ -140,7 +140,7 @@ function normalizeTranslationsMap(rawTranslations: any): QuestionRecord['transla
     const opts = extractRawOptionsList(tr.options ?? tr.choices);
     const steps = Array.isArray(tr.steps)
       ? tr.steps.map((s: any, idx: number) => ({
-          title: extractCleanText(s?.title ?? s?.stepTitle) || `အဆင့် ${idx + 1}`,
+          title: extractCleanText(s?.title ?? s?.stepTitle) || `Step ${idx + 1}`,
           explanation: extractCleanText(s?.explanation ?? s?.desc ?? s?.text ?? s)
         }))
       : undefined;
