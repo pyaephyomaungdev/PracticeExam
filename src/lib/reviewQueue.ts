@@ -1,13 +1,18 @@
 /**
- * Spaced-repetition review queue.
+ * Spaced-repetition review queue (SM-2).
  *
- * Questions the student answers wrongly enter a Leitner-style queue and resurface in a
- * practice drill after 1, then 3, then 7 days; passing the last box graduates the question.
+ * Questions the student answers wrongly enter the queue and resurface at expanding
+ * SuperMemo-2 intervals: one day after the miss, then six days, then each interval
+ * multiplied by the question's personal ease factor. A miss drops the ease and resets the
+ * interval to one day; a pass raises it. Once the next interval would exceed
+ * REVIEW_GRADUATION_INTERVAL_DAYS the question has clearly stuck and graduates — it leaves
+ * the queue for good.
+ *
  * The scheduling math is pure so the rules can be replayed over exam history (the Dexie
  * v3 upgrade seeds the queue that way) and tested without a browser.
  *
  * The scheduler is deliberately question-shaped but not question-exclusive: flashcards
- * (localStorage decks) can adopt the same boxes later by carrying their own ids.
+ * (localStorage decks) can adopt the same schedule later by carrying their own ids.
  */
 
 import type {
@@ -27,11 +32,26 @@ import { isQuestionHealthy } from './questionQuality';
 
 export const DAY_MS = 86_400_000;
 
-/** Leitner intervals in days: box N is retried after REVIEW_INTERVAL_DAYS[N - 1] days. */
-export const REVIEW_INTERVAL_DAYS = [1, 3, 7] as const;
+/** Initial SM-2 ease factor; each miss subtracts SM2_EASE_PENALTY, each pass adds SM2_EASE_BONUS. */
+export const SM2_INITIAL_EASE = 2.5;
+export const SM2_MIN_EASE = 1.3;
+export const SM2_MAX_EASE = 3.0;
+export const SM2_EASE_BONUS = 0.1;
+export const SM2_EASE_PENALTY = 0.2;
+
+/** Fixed early intervals (days) before multiplication by ease kicks in (repetitions 1 and 2). */
+export const SM2_SHORT_TERM_INTERVAL_DAYS = [1, 6] as const;
+
+/** A next interval beyond this many days means the question has stuck — it graduates. */
+export const REVIEW_GRADUATION_INTERVAL_DAYS = 90;
+
+/** Intervals of the retired Leitner boxes (v3 schema), kept for the v4 record migration. */
+export const LEGACY_LEITNER_INTERVAL_DAYS = [1, 3, 7] as const;
 
 /** Upper bound on questions served in a single review drill. */
 export const REVIEW_DRILL_DEFAULT_COUNT = 10;
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function reviewItemId(bankId: string, questionId: string): string {
   return `${bankId}:${questionId}`;
@@ -39,10 +59,12 @@ export function reviewItemId(bankId: string, questionId: string): string {
 
 /**
  * What one graded attempt does to a queue entry.
- * - Wrong (re)enters at box 1, due tomorrow.
- * - Correct advances one box — but only if the question is already queued; correct answers
- *   never *create* entries, mistakes are what earn a retry.
- * - Correct from the last box graduates: returns null (remove from the queue).
+ * - Wrong (re)enters at a one-day interval, resets repetitions, and drops the ease factor.
+ * - Correct advances the SM-2 schedule (1 day → 6 days → interval × ease) — but only if the
+ *   question is already queued; correct answers never *create* entries, mistakes are what
+ *   earn a retry.
+ * - A next interval beyond REVIEW_GRADUATION_INTERVAL_DAYS graduates: returns null (remove
+ *   from the queue — the student has demonstrably mastered the question).
  */
 export function applyReviewResult(
   existing: ReviewItemRecord | undefined,
@@ -50,28 +72,82 @@ export function applyReviewResult(
   now: number,
   ref: { bankId: string; questionId: string }
 ): ReviewItemRecord | null {
+  // Tolerate legacy/foreign records missing SM-2 fields (e.g. written by a stale tab).
+  const prevEase =
+    typeof existing?.ease === 'number' && existing.ease > 0 ? existing.ease : SM2_INITIAL_EASE;
+  const prevInterval =
+    typeof existing?.intervalDays === 'number' && existing.intervalDays > 0
+      ? existing.intervalDays
+      : 1;
+  const prevRepetitions =
+    typeof existing?.repetitions === 'number' && existing.repetitions >= 0
+      ? existing.repetitions
+      : 0;
+
   if (correct) {
     if (!existing) return null;
-    const nextBox = existing.box + 1;
-    if (nextBox > REVIEW_INTERVAL_DAYS.length) return null;
+    const ease = Math.min(SM2_MAX_EASE, Math.max(SM2_MIN_EASE, round2(prevEase + SM2_EASE_BONUS)));
+    const repetitions = prevRepetitions + 1;
+    const intervalDays =
+      repetitions <= SM2_SHORT_TERM_INTERVAL_DAYS.length
+        ? SM2_SHORT_TERM_INTERVAL_DAYS[repetitions - 1]
+        : Math.round(prevInterval * ease);
+    if (intervalDays > REVIEW_GRADUATION_INTERVAL_DAYS) return null;
     return {
       ...existing,
-      box: nextBox,
-      dueAt: now + REVIEW_INTERVAL_DAYS[nextBox - 1] * DAY_MS,
+      ease,
+      intervalDays,
+      repetitions,
+      dueAt: now + intervalDays * DAY_MS,
       lastResult: 'correct',
       lastAttemptedAt: now
     };
   }
-  const box = 1;
+  const ease = Math.max(SM2_MIN_EASE, round2(prevEase - SM2_EASE_PENALTY));
   return {
     id: reviewItemId(ref.bankId, ref.questionId),
     bankId: ref.bankId,
     questionId: ref.questionId,
-    box,
-    dueAt: now + REVIEW_INTERVAL_DAYS[box - 1] * DAY_MS,
+    ease,
+    intervalDays: 1,
+    repetitions: 0,
+    dueAt: now + DAY_MS,
     lastResult: 'wrong',
     lastAttemptedAt: now,
     createdAt: existing?.createdAt ?? now
+  };
+}
+
+/** A v3 Leitner record: box 1–3 retried after the fixed 1/3/7-day intervals. */
+export interface LegacyLeitnerReviewItem
+  extends Omit<ReviewItemRecord, 'ease' | 'intervalDays' | 'repetitions'> {
+  box: number;
+}
+
+/**
+ * Converts a v3 Leitner record (box 1–3 at fixed 1/3/7-day intervals) to the SM-2 shape,
+ * preserving the due date: the Leitner position reads naturally as repetitions = box − 1.
+ * Records already carrying SM-2 fields pass through untouched.
+ */
+export function migrateLeitnerReviewItem(
+  raw: ReviewItemRecord | LegacyLeitnerReviewItem
+): ReviewItemRecord {
+  const box =
+    'box' in raw && typeof raw.box === 'number' && raw.box >= 1
+      ? Math.min(3, Math.floor(raw.box))
+      : 0;
+  if (box === 0) return raw as ReviewItemRecord;
+  return {
+    id: raw.id,
+    bankId: raw.bankId,
+    questionId: raw.questionId,
+    ease: SM2_INITIAL_EASE,
+    intervalDays: LEGACY_LEITNER_INTERVAL_DAYS[box - 1],
+    repetitions: box - 1,
+    dueAt: raw.dueAt,
+    lastResult: raw.lastResult,
+    lastAttemptedAt: raw.lastAttemptedAt,
+    createdAt: raw.createdAt
   };
 }
 

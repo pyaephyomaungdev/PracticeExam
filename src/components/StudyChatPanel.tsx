@@ -46,6 +46,7 @@ import { parseUploadedFile } from '../lib/documentParser';
 import { STUDENT_SPEAKER, TUTOR_SPEAKER } from '../lib/tutorIdentity';
 import { GraduationCap } from 'lucide-react';
 import { parseChatVisuals } from '../lib/chatVisuals';
+import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
 import { AttachButton, AttachmentChips, DropHint } from './ChatAttachments';
 import { cn } from '../lib/utils';
 import {
@@ -1432,6 +1433,16 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 bookmarked: Boolean(q.stats?.bookmarked)
               }
             });
+            // Any missed checkpoint answer earns the target question a spaced-repetition
+            // retry; a clean pass only advances an entry that already exists. Deliberately
+            // outside the stats write above — queue slips are advisory, stats are not.
+            try {
+              await updateReviewQueueAfterExam(bankId, [
+                { questionId: targetQuestionId, isCorrect: wrongCount === 0 }
+              ]);
+            } catch {
+              /* queue updates are advisory */
+            }
             window.dispatchEvent(new Event('study-chat-mastery-updated'));
           }
         }
@@ -1439,7 +1450,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         /* ignore IndexedDB write errors */
       }
     },
-    [item?.questionId, bankQuestions, persist]
+    [item?.questionId, bankQuestions, persist, bankId]
   );
 
   /**

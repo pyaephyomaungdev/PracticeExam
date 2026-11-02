@@ -166,7 +166,9 @@ describe('pickTodaySuggestion', () => {
           id: `${bank.id}:q1`,
           bankId: bank.id,
           questionId: 'q1',
-          box: 1,
+          ease: 2.3,
+          intervalDays: 1,
+          repetitions: 0,
           dueAt: now - DAY,
           lastResult: 'wrong',
           createdAt: now
@@ -188,7 +190,9 @@ describe('pickTodaySuggestion', () => {
           id: `${bank.id}:q1`,
           bankId: bank.id,
           questionId: 'q1',
-          box: 1,
+          ease: 2.3,
+          intervalDays: 1,
+          repetitions: 0,
           dueAt: now - DAY,
           lastResult: 'wrong',
           createdAt: now

@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import { seedReviewItemsFromSessions } from '../lib/reviewQueue';
+import { migrateLeitnerReviewItem, seedReviewItemsFromSessions } from '../lib/reviewQueue';
 
 export type QuestionType =
   | 'mcq_single'
@@ -57,7 +57,8 @@ export type ToolId =
   | 'unit_dimension_checker'
   | 'anki_deck_exporter'
   | 'memory_mnemonic'
-  | 'exam_strategy';
+  | 'exam_strategy'
+  | 'review_drill';
 
 export interface QuestionSourceReference {
   title: string;
@@ -322,19 +323,44 @@ export type SelectionStrategy =
   | 'bookmarked'
   | 'review';
 
-/** A question scheduled for spaced-repetition retry. Lives until the student passes the last box. */
+/** A question scheduled for spaced-repetition retry (SM-2). Leaves the queue once mastered. */
 export interface ReviewItemRecord {
   /** `${bankId}:${questionId}` — one queue entry per question. */
   id: string;
   bankId: string;
   questionId: string;
-  /** Leitner box; box N is retried after REVIEW_INTERVAL_DAYS[N-1] days. */
-  box: number;
+  /** SM-2 ease factor; starts at 2.5, drops on misses, rises on passes (clamped 1.3–3.0). */
+  ease: number;
+  /** Last scheduled interval in days; the next interval multiplies this by ease. */
+  intervalDays: number;
+  /** Consecutive correct answers since the last miss. */
+  repetitions: number;
   /** Earliest timestamp the question should be drilled again. */
   dueAt: number;
   lastResult: 'correct' | 'wrong' | null;
   lastAttemptedAt?: number;
   createdAt: number;
+}
+
+/** One recurring misconception the tutor should keep in mind for this student. */
+export interface MisconceptionEntry {
+  topic: string;
+  note: string;
+  /** The question the misconception was observed on, when known. */
+  questionId?: string;
+  updatedAt: number;
+}
+
+/** Per-bank persistent learner profile injected into tutor chats (cross-thread memory). */
+export interface LearnerMemoryRecord {
+  /** Primary key — one memory record per question bank. */
+  bankId: string;
+  misconceptions: MisconceptionEntry[];
+  /** AI-condensed rolling summary; raw entries past `condensedCount` are pending condensation. */
+  summary?: string;
+  /** How many of `misconceptions` are already folded into `summary`. */
+  condensedCount?: number;
+  updatedAt: number;
 }
 
 export interface ExamSessionRecord {
@@ -385,6 +411,7 @@ export class PracticeExamDB extends Dexie {
   settings!: Table<AppSettings, string>;
   cryptoKeys!: Table<StoredCryptoKeyRecord, string>;
   reviewItems!: Table<ReviewItemRecord, string>;
+  learnerMemory!: Table<LearnerMemoryRecord, string>;
 
   constructor() {
     super('PracticeExamBookletDB');
@@ -419,6 +446,23 @@ export class PracticeExamDB extends Dexie {
         if (seeds.length > 0) {
           await tx.table('reviewItems').bulkPut(seeds);
         }
+      });
+    this.version(4)
+      .stores({
+        questionBanks: 'id, code, title, subject, createdAt, updatedAt',
+        questions: 'id, bankId, serialCode, type, topic, difficulty, createdAt',
+        examSessions: 'id, bankId, status, startedAt, completedAt',
+        settings: 'id',
+        cryptoKeys: 'id',
+        reviewItems: 'id, bankId, questionId, dueAt',
+        learnerMemory: 'bankId'
+      })
+      .upgrade(async (tx) => {
+        // Convert Leitner box records written under v3 to the SM-2 shape, preserving each
+        // entry's due date. Records already carrying SM-2 fields pass through untouched.
+        const review = await tx.table('reviewItems').toArray();
+        const migrated = review.map(migrateLeitnerReviewItem);
+        if (migrated.length > 0) await tx.table('reviewItems').bulkPut(migrated);
       });
   }
 }

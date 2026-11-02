@@ -158,6 +158,16 @@ export const TOOL_REGISTRY: ToolCatalogEntry[] = [
     kind: 'export'
   },
   {
+    id: 'review_drill',
+    name: 'SM-2 Spaced Repetition Review Drill',
+    badge: 'EXAM-READY RESURFACING',
+    category: 'pedagogy_intuition',
+    description:
+      'Questions you miss enter a local SM-2 spaced-repetition queue: they resurface tomorrow, then at expanding intervals tuned to your ease factor, until they graduate as exam-ready. Scheduling runs entirely in your browser — no prompt cost.',
+    defaultEnabled: true,
+    kind: 'export'
+  },
+  {
     id: 'memory_mnemonic',
     name: 'Memory Mnemonic Hooks',
     badge: 'ACRONYMS & RHYMES',
@@ -254,6 +264,9 @@ export function autoRecommendTools(params: {
   // Anki export is free at compile time (it is a client-side export of the finished bank),
   // so it costs the student nothing to keep available.
   active.add('anki_deck_exporter');
+
+  // Same for the local spaced-repetition drill: pure client-side scheduling, zero prompt cost.
+  active.add('review_drill');
 
   return Array.from(active);
 }

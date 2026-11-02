@@ -9,7 +9,7 @@ import {
 } from '../db/database';
 import {
   REVIEW_DRILL_DEFAULT_COUNT,
-  REVIEW_INTERVAL_DAYS,
+  REVIEW_GRADUATION_INTERVAL_DAYS,
   buildDrillItems,
   dueReviewItems,
   groupDueByTopic
@@ -124,9 +124,9 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
             <div className="p-3 bg-[#F4F4F6] border border-[#D4D4D8]">
               <p className="text-sm font-bold text-[#18181B]">Nothing due for review.</p>
               <p className="text-sm text-[#52525B] mt-1.5 leading-relaxed">
-                Questions you miss come back after {REVIEW_INTERVAL_DAYS.join(', ')} days.
-                Clear one at each return and it leaves the queue for good. Take an exam and
-                anything you miss will be waiting here.
+                Questions you miss come back tomorrow, then at expanding intervals tuned to how
+                well you know them (SM-2 spacing). Take an exam and anything you miss will be
+                waiting here.
               </p>
             </div>
           </div>
@@ -152,8 +152,9 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
                 </div>
               )}
               <p className="font-mono-code text-[11px] text-[#52525B]">
-                Most overdue first. Answer one correctly at 1, 3 and 7 days and it graduates
-                out of the queue; miss it and it restarts at day 1.
+                Most overdue first. Each correct answer pushes the next retry further out;
+                miss it and it comes back tomorrow. Once the spacing passes{' '}
+                {REVIEW_GRADUATION_INTERVAL_DAYS} days it graduates out of the queue.
               </p>
             </div>
 
