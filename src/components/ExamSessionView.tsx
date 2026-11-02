@@ -32,6 +32,7 @@ import {
 } from '../db/database';
 import { formatMasteryForPrompt, summarizeMastery } from '../lib/mastery';
 import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
+import { condenseLearnerMemory, updateLearnerMemoryAfterExam } from '../lib/learnerMemory';
 
 import {
   buildRenderedTranslations,
@@ -858,6 +859,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     // the stats + session save. On failure the paper stays open: the banner tells the
     // student to retry, and the submit lock is released so they can.
     let completedRecord: ExamSessionRecord | null = null;
+    let questionsForMemory: Map<string, QuestionRecord> | null = null;
     try {
       await db.transaction(
         'rw',
@@ -867,6 +869,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         async () => {
           const questionIds = gradedItems.map((it) => it.questionId);
           const questions = await db.questions.bulkGet(questionIds);
+          questionsForMemory = new Map(
+            questions.filter((q): q is QuestionRecord => q !== null).map((q) => [q.id, q])
+          );
           const updated = questions
             .map((q, i) => {
               if (!q) return null;
@@ -907,6 +912,21 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         }
       );
       if (completedRecord) onSessionCompleted(completedRecord);
+
+      // Learner memory is advisory and must never block or fail the submission: record the
+      // misconceptions behind this attempt, then opportunistically condense when enough
+      // unsummarised entries have piled up (no-op without a key or below the threshold).
+      if (questionsForMemory) {
+        void updateLearnerMemoryAfterExam(session.bankId, gradedItems, questionsForMemory);
+      }
+      void (async () => {
+        try {
+          const apiKey = await getDecryptedOpenRouterApiKey();
+          if (apiKey) await condenseLearnerMemory(session.bankId, apiKey);
+        } catch {
+          /* condensation is best-effort */
+        }
+      })();
     } catch (err) {
       console.error(err);
       setFinalizeError(

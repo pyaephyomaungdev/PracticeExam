@@ -13,6 +13,10 @@ import {
   runStandaloneTranslateEndpoint
 } from './tools/orchestrator';
 import { generateChatTitle, runStudyChat, sanitizeStudyChatRequest, streamStudyChat } from './tools/studyChat';
+import {
+  condenseLearnerMemory,
+  sanitizeCondenseMemoryRequest
+} from './tools/learnerMemory';
 import { runStudyForge, sanitizeForgeRequest } from './tools/studyForge';
 import {
   generateHostSecret,
@@ -662,6 +666,38 @@ app.post('/api/study-chat/title', async (c) => {
     return c.json(result ?? { title: null });
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Could not name the conversation', 500);
+    return c.json({ error }, status);
+  }
+});
+
+// Learner Memory: folds accumulated misconception entries into one compact tutor summary.
+// Runs on the student's own key — it is a chat-adjacent spend, and the entries are per-student.
+app.post('/api/learner-memory/condense', async (c) => {
+  try {
+    const limited = await checkRateLimit(c, 'learner-memory', {
+      max: 30,
+      windowMs: HOUR_MS,
+      shared: false
+    });
+    if (limited) return limited;
+
+    const userKey = c.req.header('X-OpenRouter-Key')?.trim();
+    if (!userKey) {
+      throw new HttpError(403, 'Condensing learner memory needs your own OpenRouter API key.');
+    }
+
+    const body = sanitizeCondenseMemoryRequest(
+      await readJsonBody<unknown>(c, MAX_SMALL_BODY_BYTES)
+    );
+    const chosenModel = normalizeOpenRouterModelId(body.model || DEFAULT_MODEL);
+    const result = await condenseLearnerMemory({
+      apiKey: userKey,
+      chosenModel,
+      request: body
+    });
+    return c.json(result);
+  } catch (err: unknown) {
+    const { error, status } = failure(err, 'Could not condense learner memory', 500);
     return c.json({ error }, status);
   }
 });

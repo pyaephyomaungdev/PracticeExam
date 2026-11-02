@@ -100,6 +100,38 @@ describe('buildStudyChatSystemPrompt', () => {
     expect(prompt).toContain('1820');
   });
 
+  it('injects the learner memory block when provided', () => {
+    const prompt = buildStudyChatSystemPrompt({
+      bankTitle: 'Bank',
+      displayLanguage: 'en',
+      learnerMemory: {
+        summary: 'Recurring sign errors in quadratics.',
+        recentNotes: ['Quadratics: forgets the negative root']
+      }
+    });
+    expect(prompt).toContain('<learner_memory>');
+    expect(prompt).toContain('Recurring sign errors in quadratics.');
+    expect(prompt).toContain('- Quadratics: forgets the negative root');
+    expect(prompt).toContain('never to shame');
+  });
+
+  it('omits the learner memory block entirely when absent or empty', () => {
+    const without = buildStudyChatSystemPrompt({ bankTitle: 'Bank', displayLanguage: 'en' });
+    expect(without).not.toContain('<learner_memory>');
+    const empty = buildStudyChatSystemPrompt({
+      bankTitle: 'Bank',
+      displayLanguage: 'en',
+      learnerMemory: { recentNotes: [] }
+    });
+    expect(empty).not.toContain('<learner_memory>');
+  });
+
+  it('requires a mandatory pe:followups block closing every reply', () => {
+    const prompt = buildStudyChatSystemPrompt({ bankTitle: 'Bank', displayLanguage: 'en' });
+    expect(prompt).toContain('pe:followups');
+    expect(prompt).toContain('end of EVERY reply');
+  });
+
   it('states when there is no current question', () => {
     const prompt = buildStudyChatSystemPrompt({ bankTitle: 'Bank', displayLanguage: 'en' });
     expect(prompt).toContain('none — the student is asking about the bank in general');

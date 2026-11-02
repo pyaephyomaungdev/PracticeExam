@@ -19,6 +19,7 @@ import {
 } from './tools/orchestrator';
 import { generateChatTitle, runStudyChat, streamStudyChat } from './tools/studyChat';
 import { runStudyForge } from './tools/studyForge';
+import { condenseLearnerMemory } from './tools/learnerMemory';
 import {
   HttpError,
   MAX_CHAT_BODY_BYTES,
@@ -46,12 +47,18 @@ vi.mock('./tools/studyForge', async (importOriginal) => ({
   runStudyForge: vi.fn()
 }));
 
+vi.mock('./tools/learnerMemory', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./tools/learnerMemory')>()),
+  condenseLearnerMemory: vi.fn()
+}));
+
 const mockGenerate = vi.mocked(runOrchestratedQuestionGeneration);
 const mockTranslate = vi.mocked(runStandaloneTranslateEndpoint);
 const mockRunChat = vi.mocked(runStudyChat);
 const mockStreamChat = vi.mocked(streamStudyChat);
 const mockForge = vi.mocked(runStudyForge);
 const mockTitle = vi.mocked(generateChatTitle);
+const mockCondenseMemory = vi.mocked(condenseLearnerMemory);
 
 const SHARED_ENV: Env = {
   OPENROUTER_API_KEY: 'sk-shared-proxy-key',
@@ -533,5 +540,47 @@ describe('POST /api/study-chat?stream=1 — SSE shape', () => {
     expect(await res.json()).toEqual({
       error: 'That model is not available right now. Pick a different one from the Model menu.'
     });
+  });
+});
+
+describe('POST /api/learner-memory/condense', () => {
+  const validBody = { entries: [{ topic: 'Quadratics', note: 'Forgets the negative root' }] };
+
+  it('refuses without a client key and never reaches the model call', async () => {
+    const res = await post('/api/learner-memory/condense', { body: validBody });
+    expect(res.status).toBe(403);
+    expect(mockCondenseMemory).not.toHaveBeenCalled();
+  });
+
+  it('validates the body before the model call (400 on no usable entries)', async () => {
+    const res = await post('/api/learner-memory/condense', {
+      body: { entries: [{ topic: '', note: '' }] },
+      headers: { 'X-OpenRouter-Key': CLIENT_KEY }
+    });
+    expect(res.status).toBe(400);
+    expect(mockCondenseMemory).not.toHaveBeenCalled();
+  });
+
+  it('condenses on the client key and returns the summary', async () => {
+    mockCondenseMemory.mockResolvedValueOnce({
+      summary: 'Recurring sign errors.',
+      modelUsed: 'google/gemini-2.5-flash-lite',
+      costUsd: 0.001
+    });
+    const res = await post('/api/learner-memory/condense', {
+      body: { ...validBody, previousSummary: 'Old summary.', model: 'google/gemini-2.5-flash-lite' },
+      headers: { 'X-OpenRouter-Key': CLIENT_KEY }
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      summary: 'Recurring sign errors.',
+      modelUsed: 'google/gemini-2.5-flash-lite',
+      costUsd: 0.001
+    });
+    const call = mockCondenseMemory.mock.calls[0][0];
+    expect(call.apiKey).toBe(CLIENT_KEY);
+    expect(call.request.entries).toEqual(validBody.entries);
+    expect(call.request.previousSummary).toBe('Old summary.');
+    expect(call.chosenModel).toBe('google/gemini-2.5-flash-lite');
   });
 });

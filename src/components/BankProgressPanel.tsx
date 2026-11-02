@@ -11,6 +11,7 @@ import {
 } from '../lib/progress';
 import { summarizeMastery } from '../lib/mastery';
 import { dueReviewItems } from '../lib/reviewQueue';
+import { LearnerMemoryCard } from './LearnerMemoryCard';
 
 interface BankProgressPanelProps {
   bank: QuestionBankRecord;
@@ -73,6 +74,7 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
   const [now] = React.useState(() => Date.now());
   const reviewItems = useLiveQuery(() => db.reviewItems.toArray(), [], []);
   const dueCount = dueReviewItems(reviewItems, now, bank.id).length;
+  const memoryRecord = useLiveQuery(() => db.learnerMemory.get(bank.id), [bank.id]);
 
   const history = useMemo(() => buildScoreHistory(sessions), [sessions]);
   const readiness = useMemo(() => computeReadiness(sessions), [sessions]);
@@ -81,7 +83,9 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
   const countdown = bank.examDate !== undefined ? examCountdown(bank.examDate, now) : null;
 
   // Nothing factual to show yet — do not dress an empty state as a dashboard.
-  if (history.length === 0 && countdown === null && dueCount === 0) return null;
+  const hasMemory =
+    Boolean(memoryRecord?.summary) || (memoryRecord?.misconceptions.length ?? 0) > 0;
+  if (history.length === 0 && countdown === null && dueCount === 0 && !hasMemory) return null;
 
   const topTopics = [...mastery.topics]
     .sort((a, b) => b.total - a.total)
@@ -150,6 +154,8 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
             </button>
           </div>
         )}
+
+        {hasMemory && <LearnerMemoryCard bank={bank} />}
 
         {topTopics.length > 0 && (
           <div className="space-y-2">

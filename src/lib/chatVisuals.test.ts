@@ -402,3 +402,48 @@ describe('repairLooseJson — guardrail for malformed pe: blocks', () => {
     expect(text).not.toContain('pe:checkpoint');
   });
 });
+
+describe('followup chips', () => {
+  it('parses a followups block into trimmed suggestions and strips it from the text', () => {
+    const md = [
+      'Explanation paragraph.',
+      '',
+      '```pe:followups',
+      '{"suggestions":["Why does this work?","Show a harder example",""]}',
+      '```'
+    ].join('\n');
+    const { text, visuals } = parseChatVisuals(md);
+    expect(visuals).toHaveLength(1);
+    expect(visuals[0]).toEqual({
+      kind: 'followups',
+      suggestions: ['Why does this work?', 'Show a harder example']
+    });
+    expect(text).not.toContain('pe:followups');
+  });
+
+  it('accepts a bare suggestions array', () => {
+    const md = '```pe:followups\n["Question A","Question B"]\n```';
+    const { visuals } = parseChatVisuals(md);
+    expect(visuals[0]).toEqual({ kind: 'followups', suggestions: ['Question A', 'Question B'] });
+  });
+
+  it('caps suggestions at four and deduplicates', () => {
+    const md = [
+      '```pe:followups',
+      '{"suggestions":["a","a","b","c","d","e"]}',
+      '```'
+    ].join('\n');
+    const { visuals } = parseChatVisuals(md);
+    expect(visuals[0]).toEqual({ kind: 'followups', suggestions: ['a', 'b', 'c', 'd'] });
+  });
+
+  it('leaves an empty or malformed block as plain text', () => {
+    const empty = '```pe:followups\n{"suggestions":[]}\n```';
+    expect(parseChatVisuals(empty).visuals).toHaveLength(0);
+    expect(parseChatVisuals(empty).text).toContain('pe:followups');
+
+    const broken = '```pe:followups\nnot json at all\n```';
+    expect(parseChatVisuals(broken).visuals).toHaveLength(0);
+    expect(parseChatVisuals(broken).text).toContain('pe:followups');
+  });
+});

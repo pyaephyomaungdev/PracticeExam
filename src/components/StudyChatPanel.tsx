@@ -18,6 +18,7 @@ import {
   FileText,
   Coins,
   ArrowRight,
+  ArrowUpRight,
   Bookmark
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -47,6 +48,7 @@ import { STUDENT_SPEAKER, TUTOR_SPEAKER } from '../lib/tutorIdentity';
 import { GraduationCap } from 'lucide-react';
 import { parseChatVisuals } from '../lib/chatVisuals';
 import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
+import { buildLearnerMemoryContext } from '../lib/learnerMemory';
 import { AttachButton, AttachmentChips, DropHint } from './ChatAttachments';
 import { cn } from '../lib/utils';
 import {
@@ -372,6 +374,30 @@ const MessageEntry: React.FC<{
                 );
               }
 
+              if (visual.kind === 'followups') {
+                // Tappable next-step chips under the reply. Disabled mid-stream so a click
+                // can't race the reply that is still forming.
+                return (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {visual.suggestions.map((suggestion) => (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        disabled={isStreaming}
+                        onClick={() => {
+                          if (isStreaming) return;
+                          void onAsk(suggestion);
+                        }}
+                        className="px-2.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] disabled:opacity-50 font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-all text-left"
+                      >
+                        <ArrowUpRight className="w-3 h-3 shrink-0 text-[#BE185D]" />
+                        <span>{suggestion}</span>
+                      </button>
+                    ))}
+                  </div>
+                );
+              }
+
               if (visual.kind === 'checkpoint') {
                 return (
                   <ChatCheckpoint
@@ -582,6 +608,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   });
   const [showSpendCapMenu, setShowSpendCapMenu] = useState(false);
   const currentBank = useLiveQuery(() => db.questionBanks.get(bankId), [bankId]);
+  // Cross-thread learner memory: past misconceptions from every exam and checkpoint.
+  const learnerMemoryRecord = useLiveQuery(() => db.learnerMemory.get(bankId), [bankId]);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollViewportRef = useRef<HTMLDivElement>(null);
@@ -1038,6 +1066,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   const buildContext = useCallback(() => {
     const localized = item ? localizeItem(item, displayLanguage) : null;
     const conversationSummary = buildRollingSummary(messages, REPLAY_TURNS);
+    const memory = buildLearnerMemoryContext(learnerMemoryRecord);
     return {
       bankTitle,
       subject,
@@ -1047,6 +1076,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       masterySummary,
       studentFamiliarity: currentBank?.studentFamiliarity,
       studentHobby: currentBank?.studentHobby,
+      ...(memory.summary || memory.recentNotes.length > 0 ? { learnerMemory: memory } : {}),
       ...(conversationSummary ? { conversationSummary } : {}),
       currentQuestion:
         localized && item
@@ -1071,7 +1101,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           }
           : undefined
     };
-  }, [item, displayLanguage, bankTitle, subject, topics, recentWrongTopics, masterySummary, answerRevealed, messages, currentBank]);
+  }, [item, displayLanguage, bankTitle, subject, topics, recentWrongTopics, masterySummary, answerRevealed, messages, currentBank, learnerMemoryRecord]);
 
 
   /**

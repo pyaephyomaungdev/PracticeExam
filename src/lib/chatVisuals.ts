@@ -47,7 +47,8 @@ export type ChatVisual =
   | { kind: 'hints'; hints: SocraticHintsSpec }
   | { kind: 'eli5'; spec: Eli5IntuitionSpec }
   | { kind: 'formulas'; formulas: FormulaSheetItem[] }
-  | { kind: 'code_runner'; spec: CodeRunnerSpec };
+  | { kind: 'code_runner'; spec: CodeRunnerSpec }
+  | { kind: 'followups'; suggestions: string[] };
 
 export interface ParsedChatContent {
   /** Markdown with the visual blocks removed. */
@@ -56,7 +57,7 @@ export interface ParsedChatContent {
 }
 
 const VISUAL_FENCE =
-  /```pe:(playground|diagram|flashcards|checkpoint|hints|eli5|formulas|code_runner)\s*\n([\s\S]*?)```/g;
+  /```pe:(playground|diagram|flashcards|checkpoint|hints|eli5|formulas|code_runner|followups)\s*\n([\s\S]*?)```/g;
 
 const num = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -295,6 +296,24 @@ function parseCodeRunner(raw: unknown): CodeRunnerSpec | null {
 }
 
 /**
+ * Follow-up chips the student can tap to keep the conversation going.
+ *
+ * Accepted as a bare array too, since models sometimes skip the wrapper object. Two to four
+ * suggestions: one chip is no choice at all, more than four is a menu the student won't read.
+ */
+const MAX_FOLLOWUPS = 4;
+
+function parseFollowups(raw: unknown): string[] | null {
+  const o = raw as Record<string, unknown>;
+  const list = Array.isArray(o?.suggestions) ? o.suggestions : Array.isArray(raw) ? raw : [];
+  const suggestions = list
+    .map((s: unknown) => text(s, 140))
+    .filter((s: string) => Boolean(s));
+  const unique = Array.from(new Set(suggestions));
+  return unique.length >= 1 ? unique.slice(0, MAX_FOLLOWUPS) : null;
+}
+
+/**
  * Splits a tutor reply into Markdown text and structured visuals.
  *
  * Invalid blocks are removed from the text only when they parse successfully — otherwise the raw
@@ -437,6 +456,12 @@ function parseChatVisualsUncached(markdown: string): ParsedChatContent {
       const spec = parseCodeRunner(parsed);
       if (spec) {
         visuals.push({ kind: 'code_runner', spec });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'followups') {
+      const suggestions = parseFollowups(parsed);
+      if (suggestions) {
+        visuals.push({ kind: 'followups', suggestions });
         replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
       }
     }

@@ -66,6 +66,15 @@ export interface StudyChatContext {
   studentFamiliarity?: 'beginner' | 'intermediate' | 'advanced';
   /** Student's favorite hobby or passion, used for tailored analogies when stuck */
   studentHobby?: string;
+  /**
+   * Persistent cross-thread learner memory for this bank: an AI-condensed misconception
+   * summary plus the most recent raw notes. Lets the tutor recall past mistakes from every
+   * earlier session, not just this conversation.
+   */
+  learnerMemory?: {
+    summary?: string;
+    recentNotes?: string[];
+  };
 }
 
 export interface StudyChatRequest {
@@ -84,6 +93,10 @@ export const LIMITS = {
   maxMasteryChars: 1600,
   /** Bounded rolling summary of older turns beyond the live replay window. */
   maxSummaryChars: 2000,
+  /** Persistent learner memory: condensed summary plus a handful of recent raw notes. */
+  maxMemorySummaryChars: 1200,
+  maxMemoryNotes: 8,
+  maxMemoryNoteChars: 240,
   /**
    * Images per user message. A worksheet photo plus a diagram plus a screenshot of the graph is
    * already three; six is generous without letting one message become a whole photo album.
@@ -217,6 +230,17 @@ export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
         ? rawCtx.studentFamiliarity
         : undefined,
     studentHobby: sanitizeHobby(rawCtx.studentHobby),
+    learnerMemory: (() => {
+      const rawMem =
+        rawCtx.learnerMemory && typeof rawCtx.learnerMemory === 'object'
+          ? (rawCtx.learnerMemory as Record<string, unknown>)
+          : null;
+      if (!rawMem) return undefined;
+      const summary = str(rawMem.summary, LIMITS.maxMemorySummaryChars) || undefined;
+      const recentNotes = strArray(rawMem.recentNotes, LIMITS.maxMemoryNotes, LIMITS.maxMemoryNoteChars);
+      if (!summary && recentNotes.length === 0) return undefined;
+      return { summary, recentNotes };
+    })(),
     currentQuestion: rawQ
       ? {
           serialCode: str(rawQ.serialCode, 40) || undefined,
@@ -374,6 +398,18 @@ export function buildStudyChatSystemPrompt(
         .join('\n')
     : '<current_question>none — the student is asking about the bank in general</current_question>';
 
+  const memoryBlock = (() => {
+    const mem = context.learnerMemory;
+    if (!mem) return '';
+    const lines: string[] = [];
+    if (mem.summary) lines.push(mem.summary);
+    if (mem.recentNotes && mem.recentNotes.length > 0) {
+      lines.push('Recent observations:', ...mem.recentNotes.map((n) => `- ${n}`));
+    }
+    if (lines.length === 0) return '';
+    return `<learner_memory>\n${lines.join('\n')}\n</learner_memory>`;
+  })();
+
   const bankBlock = [
     `<bank title="${context.bankTitle}"${context.subject ? ` subject="${context.subject}"` : ''}>`,
     context.topics && context.topics.length > 0
@@ -385,6 +421,7 @@ export function buildStudyChatSystemPrompt(
     context.masterySummary
       ? `<student_performance>\n${context.masterySummary}\n</student_performance>`
       : '',
+    memoryBlock,
     context.conversationSummary
       ? `<earlier_conversation_summary>\n${context.conversationSummary}\n</earlier_conversation_summary>`
       : '',
@@ -432,6 +469,7 @@ ${studentProfileBlock ? `${studentProfileBlock}\n\n` : ''}${questionBlock}
 ## How to teach
 1. **Diagnose first.** If the student's question is vague, work out what they are actually stuck on and answer that. If they show a wrong attempt, name the exact step that breaks before correcting it.
 2. **Use their performance data.** If a block tagged "student_performance" is present at the top of this prompt, it is real attempt history from their own bank — cite it directly ("you are at 40% on Functions, 0/3 on Composition"). Never guess their weak topics when the data is there.
+   - If a block tagged "learner_memory" is present, those are misconceptions this student has actually shown in past sessions. Proactively guard against them: when a topic touches a known trap, warn them before they fall in, and when they make the same mistake again, connect it ("this is the same sign error from Tuesday — let's fix it once and for all"). Treat it as private context: use it to help, never to shame.
 3. **Build from the concrete.** Introduce a formula only after the intuition. Use a small numeric example, then generalise.
 4. **One idea per paragraph.** Short paragraphs. Bold the key term or result. Students skim.
 5. **Show the reasoning, not just the outcome.** State the principle, then the substitution, then the result. Label each step.
@@ -493,8 +531,14 @@ ${'```'}pe:code_runner
 {"language":"python","code":"def solve(n):\n    return n * (n + 1) // 2","explanation":"Closed-form Gauss sum avoids loop overhead.","timeComplexity":"O(1)","spaceComplexity":"O(1)","testCases":[{"input":"solve(10)","output":"55"}]}
 ${'```'}
 
+Follow-up suggestions (REQUIRED at the very end of EVERY reply — the app shows them as tappable chips):
+${'```'}pe:followups
+{"suggestions":["Why does the vertex formula work?","Give me one harder practice question","How do I spot this trap in the exam?"]}
+${'```'}
+
 Rules for visuals:
 - At most two per answer, and only when the student is learning a shape, a graph, or a parameter — not for plain definitions.
+- The pe:followups block is exempt from that limit and mandatory: close every reply with 2–4 short follow-up prompts the student might naturally ask next. Write them in the student's language, keep each under 12 words, and make them genuinely useful next steps (a deeper why, a practice request, an exam-angle) — not generic filler like "Tell me more".
 - \`graphExpression\` and \`outputFormula\` must be plain arithmetic in the variable \`x\` (and the slider keys), using \`* / + - ^\` and functions like \`sqrt()\`, \`sin()\`, \`exp()\`. No LaTeX, no prose.
 - Add \`xDomain\` and \`yDomain\` (each \`[min, max]\`) whenever the curve has negative x values or a known range (parabola vertex, sine waves, roots); without them the graph only shows x from 0 upward. Keep the domains tight around the interesting part.
 - Never put a visual inside a table or a bullet list.
