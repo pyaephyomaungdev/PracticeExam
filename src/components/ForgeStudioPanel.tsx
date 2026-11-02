@@ -5,6 +5,7 @@ import {
   FileText,
   Layers,
   BarChart3,
+  BookOpen,
   Download,
   AlertCircle,
   Settings as SettingsIcon,
@@ -67,6 +68,12 @@ const KINDS: Array<{
     label: 'Infographic',
     blurb: 'Key numbers and short sections laid out as a one-pager.',
     icon: BarChart3
+  },
+  {
+    id: 'lesson',
+    label: 'Interactive Lesson',
+    blurb: 'A guided lesson with embedded quizzes — answers update your real progress.',
+    icon: BookOpen
   }
 ];
 
@@ -116,6 +123,18 @@ export function artifactToMarkdown(artifact: ForgeArtifact): string {
         ...artifact.stats.map((s) => `- **${s.label}:** ${s.value}${s.detail ? ` — ${s.detail}` : ''}`),
         '',
         ...artifact.sections.flatMap((s) => [`## ${s.heading}`, s.body, ''])
+      ].join('\n');
+    case 'lesson':
+      return [
+        `# ${artifact.title}`,
+        '',
+        ...artifact.sections.flatMap((sec) => [
+          `## ${sec.title}`,
+          '',
+          // The pe:quiz fences ride along so the exported Markdown keeps its practice blocks.
+          sec.markdown,
+          ''
+        ])
       ].join('\n');
     default:
       return '';
@@ -188,6 +207,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
             questions: usableQuestions.slice(0, 40).map((q) => ({
               topic: q.topic,
               difficulty: q.difficulty,
+              serialCode: q.serialCode,
               questionText: q.questionText,
               correctAnswer: q.correctAnswer,
               formula: q.steps?.find((s) => s.formula)?.formula,
@@ -422,7 +442,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
                 {artifact.kind.replace('_', ' ')}
               </span>
             </div>
-            <ForgeArtifactView artifact={artifact} />
+            <ForgeArtifactView artifact={artifact} bankId={bankId} bankQuestions={usableQuestions} />
           </div>
         )}
       </div>

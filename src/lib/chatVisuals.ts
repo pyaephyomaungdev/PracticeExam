@@ -41,6 +41,17 @@ export interface CheckpointQuestion {
   explanation?: string;
 }
 
+/** One question inside a lesson's pe:quiz block. */
+export interface LessonQuizQuestion {
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation?: string;
+  /** Serial code in the bank — lets answers update real question stats + the SM-2 queue. */
+  serialCode?: string;
+  topic?: string;
+}
+
 export type ChatVisual =
   | { kind: 'playground'; spec: InteractivePlaygroundSpec }
   | { kind: 'diagram'; spec: DiagramSpec }
@@ -51,6 +62,7 @@ export type ChatVisual =
   | { kind: 'formulas'; formulas: FormulaSheetItem[] }
   | { kind: 'code_runner'; spec: CodeRunnerSpec }
   | { kind: 'steps'; spec: StepDiagramSpec }
+  | { kind: 'quiz'; title: string; questions: LessonQuizQuestion[] }
   | { kind: 'followups'; suggestions: string[] };
 
 export interface ParsedChatContent {
@@ -60,7 +72,7 @@ export interface ParsedChatContent {
 }
 
 const VISUAL_FENCE =
-  /```pe:(playground|diagram|flashcards|checkpoint|hints|eli5|formulas|code_runner|steps|followups)\s*\n([\s\S]*?)```/g;
+  /```pe:(playground|diagram|flashcards|checkpoint|hints|eli5|formulas|code_runner|steps|quiz|followups)\s*\n([\s\S]*?)```/g;
 
 const num = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -358,6 +370,48 @@ function parseSteps(raw: unknown): StepDiagramSpec | null {
 }
 
 /**
+ * Lesson quiz: like a checkpoint but lesson-shaped — serial codes tie answers to real bank
+ * questions so reading a lesson feeds the same stats and spaced-repetition queue as exams.
+ */
+const MAX_QUIZ_QUESTIONS = 8;
+
+function parseLessonQuiz(raw: unknown): { title: string; questions: LessonQuizQuestion[] } | null {
+  const o = raw as Record<string, unknown>;
+  const list = Array.isArray(o?.questions) ? o.questions : [];
+  const questions: LessonQuizQuestion[] = [];
+
+  for (const entry of list.slice(0, MAX_QUIZ_QUESTIONS)) {
+    const q = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+    const prompt = text(q.prompt, 400);
+    const options = Array.isArray(q.options)
+      ? (q.options as unknown[]).map((v) => text(v, 200)).filter(Boolean).slice(0, 6)
+      : [];
+    const correctRaw = q.correctIndex;
+    const correctIndex =
+      typeof correctRaw === 'number' && Number.isInteger(correctRaw)
+        ? correctRaw
+        : Number(correctRaw);
+
+    if (!prompt || options.length < 2) continue;
+    if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex >= options.length) {
+      continue;
+    }
+
+    questions.push({
+      prompt,
+      options,
+      correctIndex,
+      explanation: text(q.explanation, 600) || undefined,
+      serialCode: text(q.serialCode, 40) || undefined,
+      topic: text(q.topic, 80) || undefined
+    });
+  }
+
+  if (questions.length === 0) return null;
+  return { title: text(o?.title, 120) || 'Check yourself', questions };
+}
+
+/**
  * Follow-up chips the student can tap to keep the conversation going.
  *
  * Accepted as a bare array too, since models sometimes skip the wrapper object. Two to four
@@ -524,6 +578,12 @@ function parseChatVisualsUncached(markdown: string): ParsedChatContent {
       const spec = parseSteps(parsed);
       if (spec) {
         visuals.push({ kind: 'steps', spec });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'quiz') {
+      const quiz = parseLessonQuiz(parsed);
+      if (quiz) {
+        visuals.push({ kind: 'quiz', title: quiz.title, questions: quiz.questions });
         replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
       }
     } else if (type === 'followups') {

@@ -4,6 +4,7 @@ import type {
   ForgeArtifact,
   FlashcardArtifact,
   InfographicArtifact,
+  LessonArtifact,
   MindMapArtifact,
   ReportArtifact,
   SlideDeckArtifact
@@ -11,6 +12,14 @@ import type {
 import { MathText } from './MathText';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { db, type QuestionRecord } from '../db/database';
+import { parseChatVisuals, splitByVisualMarkers, type ChatVisual } from '../lib/chatVisuals';
+import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
+import { LessonQuiz } from '../tools/lessonQuiz';
+import { StepDiagramCard } from '../tools/stepDiagram';
+import { Eli5IntuitionCard } from '../tools/eli5Intuition';
+import { FormulaCheatSheetPanel } from '../tools/formulaCheatSheet';
+import { QuestionDiagram } from '../tools/diagramGenerator';
 
 /**
  * Renders a Study Forge artefact.
@@ -253,10 +262,152 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
 );
 
 /* -------------------------------------------------------------------------- */
+/* Interactive lesson                                                         */
+/* -------------------------------------------------------------------------- */
+
+/** The visuals a lesson supports, mapped to their widgets. Unknown kinds render nothing. */
+const LessonVisual: React.FC<{
+  visual: ChatVisual;
+  bankId: string;
+  questions: QuestionRecord[];
+}> = ({ visual, bankId, questions }) => {
+  switch (visual.kind) {
+    case 'quiz':
+      return (
+        <LessonQuiz
+          title={visual.title}
+          questions={visual.questions}
+          onAnswered={(q, correct) => {
+            void recordLessonAnswer(bankId, q.serialCode, correct, questions);
+          }}
+        />
+      );
+    case 'eli5':
+      return <Eli5IntuitionCard spec={visual.spec} />;
+    case 'steps':
+      return <StepDiagramCard spec={visual.spec} />;
+    case 'diagram':
+      return <QuestionDiagram spec={visual.spec} />;
+    case 'formulas':
+      return <FormulaCheatSheetPanel formulas={visual.formulas} defaultOpen />;
+    default:
+      return null;
+  }
+};
+
+/**
+ * Writes one lesson quiz answer into the same progress machinery as exams: per-question
+ * stats plus the SM-2 review queue, keyed through the quiz item's serialCode. Answers to
+ * questions the model invented (no serialCode, or one that no longer exists) stay honest
+ * by simply not pretending to count.
+ */
+async function recordLessonAnswer(
+  bankId: string,
+  serialCode: string | undefined,
+  correct: boolean,
+  questions: QuestionRecord[]
+): Promise<void> {
+  if (!serialCode) return;
+  const question = questions.find((q) => q.serialCode === serialCode);
+  if (!question) return;
+  try {
+    const stats = question.stats ?? {
+      timesSeen: 0,
+      timesCorrect: 0,
+      timesWrong: 0,
+      bookmarked: false
+    };
+    await db.questions.put({
+      ...question,
+      stats: {
+        timesSeen: stats.timesSeen + 1,
+        timesCorrect: stats.timesCorrect + (correct ? 1 : 0),
+        timesWrong: stats.timesWrong + (correct ? 0 : 1),
+        lastAttemptedAt: Date.now(),
+        bookmarked: stats.bookmarked
+      }
+    });
+    await updateReviewQueueAfterExam(bankId, [{ questionId: question.id, isCorrect: correct }]);
+    window.dispatchEvent(new Event('study-chat-mastery-updated'));
+  } catch {
+    /* lesson progress is advisory — never break the reader over a storage failure */
+  }
+}
+
+export const LessonView: React.FC<{
+  artifact: LessonArtifact;
+  bankId: string;
+  questions: QuestionRecord[];
+}> = ({ artifact, bankId, questions }) => {
+  const sections = useMemo(
+    () =>
+      artifact.sections.map((section) => ({
+        title: section.title,
+        parsed: parseChatVisuals(section.markdown)
+      })),
+    [artifact]
+  );
+
+  return (
+    <div className="space-y-3">
+      {sections.length > 1 && (
+        <div className="flex flex-wrap gap-1.5 border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white p-2.5">
+          {sections.map((section, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() =>
+                document.getElementById(`lesson-section-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+              className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#18181B] cursor-pointer transition-colors"
+            >
+              {i + 1}. {section.title}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {sections.map((section, i) => (
+        <section
+          key={i}
+          id={`lesson-section-${i}`}
+          className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white p-4 sm:p-5 space-y-3 scroll-mt-4"
+        >
+          <h3 className="font-serif-exam text-base font-bold text-[#18181B] border-b border-[#D4D4D8] pb-1.5">
+            {i + 1}. <MathText text={section.title} />
+          </h3>
+          {splitByVisualMarkers(section.parsed.text).map((part, pi) =>
+            part.type === 'text' ? (
+              <ChatMarkdown
+                key={pi}
+                text={part.value}
+                className="text-sm text-[#18181B]"
+              />
+            ) : (
+              <LessonVisual
+                key={pi}
+                visual={section.parsed.visuals[part.index]}
+                bankId={bankId}
+                questions={questions}
+              />
+            )
+          )}
+        </section>
+      ))}
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
 /* Dispatcher                                                                 */
 /* -------------------------------------------------------------------------- */
 
-export const ForgeArtifactView: React.FC<{ artifact: ForgeArtifact }> = ({ artifact }) => {
+export const ForgeArtifactView: React.FC<{
+  artifact: ForgeArtifact;
+  /** Context for interactive lessons: real questions back the pe:quiz serialCodes. */
+  bankId?: string;
+  bankQuestions?: QuestionRecord[];
+}> = ({ artifact, bankId, bankQuestions }) => {
   switch (artifact.kind) {
     case 'slide_deck':
       return <SlideDeckView artifact={artifact} />;
@@ -272,6 +423,13 @@ export const ForgeArtifactView: React.FC<{ artifact: ForgeArtifact }> = ({ artif
       return <InfographicView artifact={artifact} />;
     case 'important_notes':
       return <InfographicView artifact={{ ...artifact, kind: 'infographic' }} />;
+    case 'lesson':
+      return bankId && bankQuestions ? (
+        <LessonView artifact={artifact} bankId={bankId} questions={bankQuestions} />
+      ) : (
+        // Without bank context the lesson still reads — the quizzes just can't score.
+        <LessonView artifact={artifact} bankId="" questions={[]} />
+      );
     default:
       return null;
   }

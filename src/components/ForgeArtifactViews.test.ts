@@ -22,8 +22,11 @@ describe('ForgeArtifactView dispatch coverage', () => {
   });
 
   it('does not rely on default-to-null for any real kind', () => {
-    // `default: return null` is fine as a safety net, but every FORGE_KIND must be handled above it.
-    const defaultIdx = rendererSource.indexOf('default:');
+    // `default: return null` is fine as a safety net, but every FORGE_KIND must be handled by
+    // the dispatcher's switch. The dispatcher is the LAST switch in the file (the lesson
+    // section renderer has its own earlier switch with its own default), so anchor on the
+    // final `default:` occurrence.
+    const defaultIdx = rendererSource.lastIndexOf('default:');
     expect(defaultIdx).toBeGreaterThan(-1);
     for (const kind of FORGE_KINDS) {
       const caseIdx = rendererSource.indexOf(`case '${kind}':`);

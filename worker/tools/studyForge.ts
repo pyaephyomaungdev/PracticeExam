@@ -1,12 +1,13 @@
 /**
  * Study Forge: turn an existing question bank into other study artefacts.
  *
- * Five artefacts, each with its own strict JSON contract:
+ * Artefacts, each with its own strict JSON contract:
  *  - slide_deck   → a deck outline (title + bullets) that prints cleanly
  *  - mind_map     → a node/edge graph
  *  - report       → long-form markdown with headings
  *  - flashcards   → front/back pairs (also feeds the Anki export)
  *  - infographic  → ordered stat/section blocks with no free-form HTML
+ *  - lesson       → an interactive lesson: sections of markdown with embedded pe:quiz blocks
  *
  * The model never returns HTML or SVG: every artefact is structured data rendered by our own
  * components, so a malformed or hostile response cannot inject markup into the page.
@@ -23,7 +24,8 @@ export type ForgeKind =
   | 'flashcards'
   | 'infographic'
   | 'study_guide'
-  | 'important_notes';
+  | 'important_notes'
+  | 'lesson';
 
 export const FORGE_KINDS: ForgeKind[] = [
   'slide_deck',
@@ -32,7 +34,8 @@ export const FORGE_KINDS: ForgeKind[] = [
   'flashcards',
   'infographic',
   'study_guide',
-  'important_notes'
+  'important_notes',
+  'lesson'
 ];
 
 export interface ForgeSourceQuestion {
@@ -44,6 +47,8 @@ export interface ForgeSourceQuestion {
   eli5?: string;
   commonTrap?: string;
   formula?: string;
+  /** Serial code in the bank, so lesson quizzes can reference the real question. */
+  serialCode?: string;
 }
 
 export interface ForgeRequest {
@@ -139,7 +144,8 @@ export function sanitizeForgeRequest(raw: unknown): ForgeRequest {
         : undefined,
       eli5: s(item.eli5, 800) || undefined,
       commonTrap: s(item.commonTrap, 600) || undefined,
-      formula: s(item.formula, 400) || undefined
+      formula: s(item.formula, 400) || undefined,
+      serialCode: s(item.serialCode, 40) || undefined
     });
   }
 
@@ -226,12 +232,27 @@ export interface InfographicArtifact {
   sections: InfographicSection[];
 }
 
+export interface LessonSection {
+  title: string;
+  /**
+   * Markdown (with LaTeX) that may embed `pe:quiz` / `pe:eli5` / `pe:steps` fenced blocks.
+   * The client parses those into live widgets; everything else renders as text.
+   */
+  markdown: string;
+}
+export interface LessonArtifact {
+  kind: 'lesson';
+  title: string;
+  sections: LessonSection[];
+}
+
 export type ForgeArtifact =
   | SlideDeckArtifact
   | MindMapArtifact
   | ReportArtifact
   | FlashcardArtifact
   | InfographicArtifact
+  | LessonArtifact
   | ImportantNotesArtifact;
 
 /** Same block shape as an infographic, but a different artefact kind for rendering/export. */
@@ -273,7 +294,18 @@ const KIND_SPEC: Record<ForgeKind, string> = {
   important_notes: `Return {"title": string, "stats": [{"label": string, "value": string, "detail": string}], "sections": [{"heading": string, "body": string}]}
 - A one-page "must not forget" sheet. "stats" holds 3 to 5 key formulas or constants (value = the LaTeX formula).
 - "sections" holds 4 to 8 short warnings: the exact mistakes that lose marks on this material.
-- Keep each "body" under 35 words. Use LaTeX for mathematics.`
+- Keep each "body" under 35 words. Use LaTeX for mathematics.`,
+  lesson: `Return {"title": string, "sections": [{"title": string, "markdown": string}]}
+- An interactive lesson that teaches the material step by step: 3 to 8 sections, each 150 to 350 words.
+- Each section's "markdown" is plain Markdown (short paragraphs, "- " bullets, numbered steps) with LaTeX mathematics.
+- INTERLEAVE PRACTICE: end most sections with a pe:quiz fenced block that the app renders as an interactive quiz:
+  \`\`\`pe:quiz
+  {"title":"Check yourself","questions":[{"prompt":"...","options":["...","...","..."],"correctIndex":0,"explanation":"why this is right","serialCode":"Q-01","topic":"..."}]}
+  \`\`\`
+  - 1 to 4 questions per quiz. "correctIndex" is the 0-based position of the right option.
+  - Copy "serialCode" from the source question list whenever the item tests that question's skill — the app uses it to update the student's real progress stats and spaced-repetition queue. Omit it for brand-new synthesis questions.
+- You may also embed one pe:eli5 or pe:steps block per section where an intuition or a step-by-step derivation genuinely helps.
+- No HTML tags anywhere.`
 };
 
 export function buildForgeSystemPrompt(req: ForgeRequest): string {
@@ -305,7 +337,8 @@ export function buildForgeUserPrompt(req: ForgeRequest): string {
         q.eli5 ? `\n   Intuition: ${q.eli5}` : '',
         q.commonTrap ? `\n   Common trap: ${q.commonTrap}` : ''
       ].join('');
-      return `${i + 1}. [${q.topic}${q.difficulty ? ` · ${q.difficulty}` : ''}] ${q.questionText}${ans}${steps}${extra}`;
+      const serial = q.serialCode ? ` · ${q.serialCode}` : '';
+      return `${i + 1}. [${q.topic}${q.difficulty ? ` · ${q.difficulty}` : ''}${serial}] ${q.questionText}${ans}${steps}${extra}`;
     })
     .join('\n\n');
 
@@ -400,6 +433,25 @@ export function validateForgeArtifact(kind: ForgeKind, raw: unknown): ForgeArtif
       throw new HttpError(502, `The ${kind === 'report' ? 'report' : 'study guide'} came back empty.`);
     }
     return { kind, title, markdown };
+  }
+
+  if (kind === 'lesson') {
+    const sections = (Array.isArray(r.sections) ? r.sections : [])
+      .slice(0, 12)
+      .map((sec: any) => ({
+        title: asString(sec?.title, 160),
+        markdown: asString(sec?.markdown, 24_000)
+      }))
+      .filter((sec) => sec.markdown.length >= 40);
+    if (sections.length === 0) {
+      throw new HttpError(502, 'The lesson came back without any readable sections.');
+    }
+    // A section the model left unnamed still reads fine — number it rather than drop it.
+    return {
+      kind,
+      title,
+      sections: sections.map((sec, i) => ({ ...sec, title: sec.title || `Section ${i + 1}` }))
+    };
   }
 
   if (kind === 'flashcards') {

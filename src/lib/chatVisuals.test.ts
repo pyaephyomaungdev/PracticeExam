@@ -498,3 +498,52 @@ describe('step walkthrough (pe:steps)', () => {
     expect(spec.edges).toEqual([{ from: 'a', to: 'b', label: 'fetch' }]);
   });
 });
+
+describe('lesson quiz (pe:quiz)', () => {
+  it('parses quiz questions with serial codes and strips the block', () => {
+    const md = [
+      '```pe:quiz',
+      '{"title":"Check yourself","questions":[{"prompt":"Solve $x^2=9$","options":["±3","3 only","9"],"correctIndex":0,"explanation":"Both roots.","serialCode":"Q-01","topic":"Quadratics"}]}',
+      '```'
+    ].join('\n');
+    const { text, visuals } = parseChatVisuals(md);
+    expect(visuals).toHaveLength(1);
+    expect(visuals[0]).toEqual({
+      kind: 'quiz',
+      title: 'Check yourself',
+      questions: [
+        {
+          prompt: 'Solve $x^2=9$',
+          options: ['±3', '3 only', '9'],
+          correctIndex: 0,
+          explanation: 'Both roots.',
+          serialCode: 'Q-01',
+          topic: 'Quadratics'
+        }
+      ]
+    });
+    expect(text).not.toContain('pe:quiz');
+  });
+
+  it('drops questions with out-of-range correctIndex and keeps the rest', () => {
+    const md = [
+      '```pe:quiz',
+      '{"questions":[',
+      '{"prompt":"Good","options":["a","b"],"correctIndex":1},',
+      '{"prompt":"Bad","options":["a","b"],"correctIndex":5},',
+      '{"prompt":"NoOptions","options":[],"correctIndex":0}',
+      ']}',
+      '```'
+    ].join('\n');
+    const { visuals } = parseChatVisuals(md);
+    const quiz = visuals[0] as { questions: Array<{ prompt: string }> };
+    expect(quiz.questions.map((q) => q.prompt)).toEqual(['Good']);
+  });
+
+  it('leaves a quiz with no usable questions as plain text', () => {
+    const md = '```pe:quiz\n{"questions":[]}\n```';
+    const { text, visuals } = parseChatVisuals(md);
+    expect(visuals).toHaveLength(0);
+    expect(text).toContain('pe:quiz');
+  });
+});

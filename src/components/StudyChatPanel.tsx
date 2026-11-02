@@ -422,6 +422,10 @@ const MessageEntry: React.FC<{
                   />
                 );
               }
+              if (visual.kind !== 'flashcards') {
+                // Lesson-only visuals (pe:quiz) have no chat rendering; drop them quietly.
+                return null;
+              }
               return (
                 <ChatFlashcards
                   cards={visual.cards}

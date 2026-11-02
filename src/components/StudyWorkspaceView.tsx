@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  GraduationCap,
   Shuffle,
   RotateCcw,
   Download,
@@ -479,10 +480,12 @@ const MAKE_KINDS: Array<{ kind: ForgeKind; label: string; button: string; hint: 
   { kind: 'slide_deck', label: 'Slide Deck', button: 'Generate slides', hint: 'Add questions to this bank to generate a slide deck.' },
   { kind: 'mind_map', label: 'Mind Map', button: 'Generate mind map', hint: 'Add questions to this bank to generate a mind map.' },
   { kind: 'report', label: 'Report', button: 'Generate report', hint: 'Add questions to this bank to generate a report.' },
-  { kind: 'infographic', label: 'Infographic', button: 'Generate infographic', hint: 'Add questions to this bank to generate an infographic.' }
+  { kind: 'infographic', label: 'Infographic', button: 'Generate infographic', hint: 'Add questions to this bank to generate an infographic.' },
+  { kind: 'lesson', label: 'Interactive Lesson', button: 'Generate lesson', hint: 'Add questions to this bank to generate an interactive lesson with embedded quizzes.' }
 ];
 
 const MAKE_KIND_ICONS: Record<ForgeKind, React.ComponentType<{ className?: string }>> = {
+  lesson: GraduationCap,
   study_guide: BookOpen,
   important_notes: StickyNote,
   slide_deck: Presentation,
@@ -628,6 +631,7 @@ const GeneratedPane: React.FC<{
               questions: usable.slice(0, 40).map((q) => ({
                 topic: q.topic,
                 difficulty: q.difficulty,
+                serialCode: q.serialCode,
                 questionText: q.questionText,
                 correctAnswer: q.correctAnswer,
                 formula: q.steps?.find((s) => s.formula)?.formula,
@@ -829,7 +833,9 @@ const GeneratedPane: React.FC<{
               </div>
             )}
 
-            {!loading && artifact && <ForgeArtifactView artifact={artifact} />}
+            {!loading && artifact && (
+              <ForgeArtifactView artifact={artifact} bankId={bankId} bankQuestions={questions} />
+            )}
           </div>
         </ScrollArea>
       </div>

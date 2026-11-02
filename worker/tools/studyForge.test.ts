@@ -233,3 +233,66 @@ describe('validateForgeArtifact', () => {
     }
   });
 });
+
+describe('lesson artefacts', () => {
+  const QUIZ_FENCE = [
+    'Read this carefully.',
+    '```pe:quiz',
+    '{"title":"Check","questions":[{"prompt":"P?","options":["a","b"],"correctIndex":0,"serialCode":"Q-01"}]}',
+    '```'
+  ].join('\n');
+
+  it('validates a lesson with sections and numbers unnamed ones', () => {
+    const art = validateForgeArtifact('lesson', {
+      title: 'Quadratics lesson',
+      sections: [
+        { title: 'Standard form', markdown: QUIZ_FENCE },
+        { markdown: 'A body-only section that carries enough prose to stand alone in the reader.' }
+      ]
+    });
+    expect(art.kind).toBe('lesson');
+    if (art.kind === 'lesson') {
+      expect(art.sections).toHaveLength(2);
+      expect(art.sections[0].title).toBe('Standard form');
+      expect(art.sections[1].title).toBe('Section 2');
+      expect(art.sections[0].markdown).toContain('pe:quiz');
+    }
+  });
+
+  it('rejects a lesson with no readable sections', () => {
+    expect(() => validateForgeArtifact('lesson', { sections: [{ title: 'x', markdown: 'tiny' }] })).toThrow(
+      HttpError
+    );
+    expect(() => validateForgeArtifact('lesson', { sections: [] })).toThrow(HttpError);
+  });
+
+  it('strips unsafe tags from lesson markdown while keeping pe: fences', () => {
+    const art = validateForgeArtifact('lesson', {
+      title: 'Safe',
+      sections: [
+        {
+          markdown:
+            'Intro <script>alert(1)</script> body text that is long enough to survive validation without any trouble at all.',
+          title: 'S'
+        }
+      ]
+    });
+    if (art.kind === 'lesson') {
+      expect(art.sections[0].markdown).not.toContain('<script>');
+      expect(art.sections[0].markdown).toContain('body text');
+    }
+  });
+
+  it('carries serial codes into the forge request and user prompt', () => {
+    const req = sanitizeForgeRequest({
+      kind: 'lesson',
+      bankTitle: 'Bank',
+      outputLanguage: 'en',
+      questions: [{ serialCode: 'Q-07', topic: 'T', questionText: 'What is 2+2?' }]
+    });
+    expect(req.questions[0].serialCode).toBe('Q-07');
+    const userPrompt = buildForgeUserPrompt(req);
+    expect(userPrompt).toContain('Q-07');
+    expect(buildForgeSystemPrompt(req)).toContain('pe:quiz');
+  });
+});

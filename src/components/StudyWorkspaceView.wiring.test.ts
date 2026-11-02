@@ -32,16 +32,17 @@ function extractPickerKinds(): string[] {
 describe('Study Make pane → artefact kind mapping', () => {
   const kinds = extractPickerKinds();
 
-  it('offers the six generative kinds exactly once each', () => {
+  it('offers the generative kinds exactly once each', () => {
     // `flashcards` is also a ForgeKind, but flashcards are the local Flashcards tool — the
-    // picker intentionally offers the six AI-generated kinds only.
+    // picker intentionally offers the AI-generated kinds only.
     const GENERATIVE: Record<string, true> = {
       study_guide: true,
       important_notes: true,
       slide_deck: true,
       mind_map: true,
       report: true,
-      infographic: true
+      infographic: true,
+      lesson: true
     };
     expect(kinds.length).toBe(Object.keys(GENERATIVE).length);
     for (const kind of Object.keys(GENERATIVE)) {
