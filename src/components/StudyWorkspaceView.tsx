@@ -1154,7 +1154,40 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
               aria-label="Study tools"
               className="hidden lg:flex flex-col w-[var(--study-rail)] shrink-0 bg-[#F4F4F6] border-r border-[#18181B] min-h-0"
             >
-              <ScrollArea className={tool === 'tutor' ? 'shrink-0 max-h-[42%]' : 'flex-1 min-h-0'}>
+              {tool === 'tutor' ? (
+                // Tutor is open: the tools collapse to one-line rows that always fit, so there is
+                // no nested scroll area and the conversation list gets the rest of the rail.
+                <div className="shrink-0 p-2.5 space-y-2.5 border-b border-[#D4D4D8]">
+                  {grouped.map(({ group, tools }) => (
+                    <div key={group} className="space-y-1">
+                      <div className="px-1 font-mono-code text-[11px] font-bold text-[#3F3F46] uppercase tracking-wider">
+                        {GROUP_LABEL[group]}
+                      </div>
+                      {tools.map((t) => {
+                        const Icon = t.icon;
+                        const active = tool === t.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => openTool(t.id)}
+                            aria-current={active ? 'true' : undefined}
+                            title={t.blurb}
+                            className={`w-full h-9 px-2 border flex items-center gap-2 text-left cursor-pointer transition-colors ${active
+                              ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]'
+                              : 'bg-white border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
+                              }`}
+                          >
+                            <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#BE185D]' : 'text-[#18181B]'}`} />
+                            <span className="font-mono-code text-xs font-bold truncate">{t.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+              <ScrollArea className="flex-1 min-h-0">
                 <div className="p-3 space-y-4">
                   {grouped.map(({ group, tools }) => (
                     <div key={group} className="space-y-1.5">
@@ -1207,6 +1240,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   ))}
                 </div>
               </ScrollArea>
+              )}
 
               {tool === 'tutor' ? (
                 <div className="flex-1 min-h-0 border-t-2 border-[#18181B]">
