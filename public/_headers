@@ -5,9 +5,24 @@
 # KaTeX inline style attributes.
 # External origins verified in use (grep index.html): Google Fonts stylesheets
 # (fonts.googleapis.com) and KaTeX CSS from jsDelivr (cdn.jsdelivr.net) -> style-src;
-# Google Font binaries (fonts.gstatic.com) -> font-src. Extend further only with evidence.
+# Google Font binaries (fonts.gstatic.com) and the KaTeX font binaries that
+# katex.min.css loads relative to itself from jsDelivr (cdn.jsdelivr.net) -> font-src.
+# Extend further only with evidence.
 /*
-  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# The HTML shell must revalidate on every load so a redeploy is picked up
+# immediately instead of stale tabs referencing chunks that no longer exist.
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+# A cached service worker delays its own update, which delays every other fix.
+/sw.js
+  Cache-Control: max-age=0, no-cache
+
+# Vite emits content-hashed filenames, so build output is immutable.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

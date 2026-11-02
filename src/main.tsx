@@ -4,6 +4,10 @@ import { BrowserRouter } from 'react-router-dom';
 import './index.css';
 import App from './App.tsx';
 import { registerServiceWorker } from './lib/serviceWorker';
+import { installStaleBuildRecovery } from './lib/staleBuildRecovery';
+
+// Repairs tabs left running an old build after a redeploy.
+installStaleBuildRecovery();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

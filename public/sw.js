@@ -12,7 +12,7 @@
  * Bump CACHE_VERSION whenever the caching strategy changes; old caches are dropped on activate.
  */
 
-const CACHE_VERSION = 'practiceexam-v1';
+const CACHE_VERSION = 'practiceexam-v2';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 
@@ -60,7 +60,11 @@ self.addEventListener('fetch', (event) => {
         (cached) =>
           cached ||
           fetch(request).then((response) => {
-            if (response.ok) {
+            // A stale deploy makes Pages answer a missing chunk with the SPA shell
+            // (200, text/html). Caching that would poison the asset cache with HTML;
+            // the client-side stale-build recovery reloads into the fresh build instead.
+            const contentType = response.headers.get('content-type') ?? '';
+            if (response.ok && !contentType.includes('text/html')) {
               const copy = response.clone();
               caches.open(ASSET_CACHE).then((cache) => cache.put(request, copy));
             }
