@@ -14,8 +14,8 @@ import { MathText } from '../components/MathText';
 const StepFlowCanvas = lazy(() => import('./stepFlowCanvas'));
 
 const CanvasFallback: React.FC = () => (
-  <div className="h-[320px] sm:h-[380px] bg-white border border-[#D4D4D8] flex items-center justify-center">
-    <span className="font-mono-code text-xs text-[#52525B]">Loading canvas…</span>
+  <div className="h-[320px] sm:h-[380px] bg-sheet border border-hairline flex items-center justify-center">
+    <span className="font-mono-code text-xs text-muted">Loading canvas…</span>
   </div>
 );
 
@@ -25,15 +25,15 @@ export const StepDiagramCard: React.FC<{ spec: StepDiagramSpec }> = ({ spec }) =
   const revealedCount = spec.mode === 'graph' ? spec.steps.length : Math.min(revealed, spec.steps.length);
 
   return (
-    <figure className="p-3.5 bg-[#F4F4F6] border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] space-y-2.5">
+    <figure className="p-3.5 bg-booklet border-2 border-ink shadow-[3px_3px_0px_#18181B] space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <figcaption className="text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 flex-wrap min-w-0">
-          <span className="font-mono-code uppercase tracking-wider text-xs text-[#52525B]">
+        <figcaption className="text-xs font-bold text-ink inline-flex items-center gap-1.5 flex-wrap min-w-0">
+          <span className="font-mono-code uppercase tracking-wider text-xs text-muted">
             {spec.mode === 'graph' ? 'DIAGRAM:' : 'WALKTHROUGH:'}
           </span>
           <MathText text={spec.title} />
         </figcaption>
-        <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#B45309] font-bold shrink-0">
+        <span className="font-mono-code text-caption px-1.5 py-0.5 bg-sheet border border-hairline text-amber font-bold shrink-0">
           {spec.steps.length} STEP{spec.steps.length === 1 ? '' : 'S'}
         </span>
       </div>
@@ -48,20 +48,20 @@ export const StepDiagramCard: React.FC<{ spec: StepDiagramSpec }> = ({ spec }) =
             <button
               type="button"
               onClick={() => setRevealed((n) => Math.min(n + 1, spec.steps.length))}
-              className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all"
+              className="px-3 py-1.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-sheet font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ChevronDown className="w-3.5 h-3.5" />
               Reveal step {revealedCount + 1} of {spec.steps.length}
             </button>
           ) : (
-            <span className="font-mono-code text-xs font-bold text-[#15803D] inline-flex items-center gap-1.5">
+            <span className="font-mono-code text-xs font-bold text-emerald inline-flex items-center gap-1.5">
               <Eye className="w-3.5 h-3.5" /> Full walkthrough revealed
             </span>
           )}
           <button
             type="button"
             onClick={() => setRevealed(spec.steps.length)}
-            className="px-2.5 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] font-mono-code text-xs font-bold text-[#18181B] hover:bg-[#FDF2F8] inline-flex items-center gap-1.5 cursor-pointer transition-all"
+            className="px-2.5 py-1.5 bg-sheet border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-ink hover:bg-magenta-tint inline-flex items-center gap-1.5 cursor-pointer"
           >
             <ChevronRight className="w-3.5 h-3.5" /> Reveal all
           </button>
@@ -69,11 +69,11 @@ export const StepDiagramCard: React.FC<{ spec: StepDiagramSpec }> = ({ spec }) =
             type="button"
             onClick={() => setRevealed(1)}
             aria-label="Restart the walkthrough"
-            className="px-2.5 py-1.5 bg-white border border-[#D4D4D8] font-mono-code text-xs font-bold text-[#52525B] hover:border-[#18181B] hover:text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all"
+            className="px-2.5 py-1.5 bg-sheet border border-hairline font-mono-code text-xs font-bold text-muted hover:border-ink hover:text-ink inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
-          <span className="font-mono-code text-[11px] text-[#52525B]">
+          <span className="font-mono-code text-caption text-muted">
             Try each step yourself before revealing the next one.
           </span>
         </div>

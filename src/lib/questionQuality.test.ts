@@ -278,3 +278,76 @@ describe('questionQuality audit and normalization engine', () => {
     });
   });
 });
+
+describe('grading integrity (improve round 2, plan 014)', () => {
+  describe('mcq_multi correct answers', () => {
+    it('flags a stale option label as fatal', () => {
+      const q: any = {
+        questionText: 'Select all prime numbers.',
+        type: 'mcq_multi',
+        options: ['2', '3', '4', '5'],
+        correctAnswer: ['2', '7'] // 7 is not among the options
+      };
+      const result = validateQuestionRecord(q);
+      expect(result.healthy).toBe(false);
+      expect(
+        result.issues.some(
+          (i) =>
+            i.includes('Multi-select correct answer') &&
+            i.includes('does not match any of the provided options')
+        )
+      ).toBe(true);
+      expect(isQuestionHealthy(q)).toBe(false);
+    });
+
+    it('accepts a fully matched multi-select answer', () => {
+      const q: any = {
+        questionText: 'Select all prime numbers.',
+        type: 'mcq_multi',
+        options: ['2', '3', '4', '5'],
+        correctAnswer: ['2', '5']
+      };
+      const result = validateQuestionRecord(q);
+      expect(
+        result.issues.filter((i) => i.includes('Multi-select correct answer'))
+      ).toEqual([]);
+      expect(result.healthy).toBe(true);
+    });
+  });
+
+  describe('parametric formula sample evaluation', () => {
+    const baseSpec = {
+      variables: {
+        m: { min: 1, max: 10, step: 1 },
+        n: { min: 1, max: 10, step: 1 }
+      }
+    };
+
+    it('flags a syntactically valid formula whose sample evaluation is NaN', () => {
+      const q: any = {
+        questionText: 'Compute sqrt(m - n - 1).',
+        type: 'parametric',
+        parametricSpec: { ...baseSpec, answerFormula: 'sqrt(m - n - 1)' }
+      };
+      const result = validateQuestionRecord(q);
+      expect(result.healthy).toBe(false);
+      expect(
+        result.issues.some((i) => i.includes('evaluates to NaN at sample variable values'))
+      ).toBe(true);
+      expect(isQuestionHealthy(q)).toBe(false);
+    });
+
+    it('accepts a formula that evaluates finitely at sample values', () => {
+      const q: any = {
+        questionText: 'Compute m * n.',
+        type: 'parametric',
+        parametricSpec: { ...baseSpec, answerFormula: 'm * n' }
+      };
+      const result = validateQuestionRecord(q);
+      expect(
+        result.issues.filter((i) => i.includes('NaN'))
+      ).toEqual([]);
+      expect(result.healthy).toBe(true);
+    });
+  });
+});

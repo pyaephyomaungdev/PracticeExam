@@ -63,6 +63,8 @@ export type ChatVisual =
   | { kind: 'code_runner'; spec: CodeRunnerSpec }
   | { kind: 'steps'; spec: StepDiagramSpec }
   | { kind: 'quiz'; title: string; questions: LessonQuizQuestion[] }
+  | { kind: 'html'; title: string; html: string }
+  | { kind: 'embed'; title: string; url: string }
   | { kind: 'followups'; suggestions: string[] };
 
 export interface ParsedChatContent {
@@ -72,7 +74,7 @@ export interface ParsedChatContent {
 }
 
 const VISUAL_FENCE =
-  /```pe:(playground|diagram|flashcards|checkpoint|hints|eli5|formulas|code_runner|steps|quiz|followups)\s*\n([\s\S]*?)```/g;
+  /```pe:(playground|diagram|flashcards|checkpoint|hints|eli5|formulas|code_runner|steps|quiz|html|embed|followups)\s*\n([\s\S]*?)```/g;
 
 const num = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -412,6 +414,45 @@ function parseLessonQuiz(raw: unknown): { title: string; questions: LessonQuizQu
 }
 
 /**
+ * Self-contained HTML artifact (ChatGPT-canvas style): the model writes a complete HTML
+ * document — inline CSS and JS allowed — that renders in a sandboxed iframe. The renderer
+ * injects a CSP that blocks ALL network access, so the artifact stays interactive without
+ * becoming a fetch/scouting vector.
+ */
+const MAX_HTML_CHARS = 24_000;
+
+function parseHtmlArtifact(raw: unknown): { title: string; html: string } | null {
+  const o = raw as Record<string, unknown>;
+  if (!o || typeof o !== 'object') return null;
+  const html = typeof o.html === 'string' ? o.html.slice(0, MAX_HTML_CHARS).trim() : '';
+  if (!html) return null;
+  return { title: text(o.title, 120) || 'Interactive HTML', html };
+}
+
+/**
+ * External interactive embed (H5P.com apps, GeoGebra applets, YouTube lessons). HTTPS-only:
+ * the iframe is sandboxed and an insecure or scripted URL is rejected rather than rendered.
+ */
+const MAX_EMBED_URL_CHARS = 2000;
+
+export function isSafeEmbedUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function parseEmbedArtifact(raw: unknown): { title: string; url: string } | null {
+  const o = raw as Record<string, unknown>;
+  if (!o || typeof o !== 'object') return null;
+  const url = text(o.url, MAX_EMBED_URL_CHARS);
+  if (!url || !isSafeEmbedUrl(url)) return null;
+  return { title: text(o.title, 120) || 'Interactive embed', url };
+}
+
+/**
  * Follow-up chips the student can tap to keep the conversation going.
  *
  * Accepted as a bare array too, since models sometimes skip the wrapper object. Two to four
@@ -584,6 +625,18 @@ function parseChatVisualsUncached(markdown: string): ParsedChatContent {
       const quiz = parseLessonQuiz(parsed);
       if (quiz) {
         visuals.push({ kind: 'quiz', title: quiz.title, questions: quiz.questions });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'html') {
+      const artifact = parseHtmlArtifact(parsed);
+      if (artifact) {
+        visuals.push({ kind: 'html', ...artifact });
+        replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
+      }
+    } else if (type === 'embed') {
+      const artifact = parseEmbedArtifact(parsed);
+      if (artifact) {
+        visuals.push({ kind: 'embed', ...artifact });
         replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
       }
     } else if (type === 'followups') {

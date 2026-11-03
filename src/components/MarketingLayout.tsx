@@ -61,7 +61,7 @@ function MobileMenu({
   );
 
   const linkClass =
-    'block w-full text-left py-3.5 font-serif-exam text-[2rem] leading-tight font-bold text-white hover:text-[#F472B6] transition-colors';
+    'block w-full text-left py-3.5 font-serif-exam text-3xl leading-tight font-bold text-white hover:text-magenta-bright transition-colors';
 
   return (
     <div
@@ -71,7 +71,7 @@ function MobileMenu({
       aria-label="Menu"
       aria-hidden={!open}
       className={cn(
-        'md:hidden fixed inset-0 z-50 bg-[#18181B] text-white flex flex-col overflow-y-auto overscroll-contain',
+        'md:hidden fixed inset-0 z-50 bg-ink text-white flex flex-col overflow-y-auto overscroll-contain',
         'pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
         'transition-[opacity,visibility] duration-300 ease-out motion-reduce:transition-none',
         open ? 'opacity-100 visible' : 'opacity-0 invisible pointer-events-none'
@@ -118,7 +118,7 @@ function MobileMenu({
               to="/features"
               onClick={onClose}
               aria-current={currentPath === '/features' ? 'page' : undefined}
-              className={cn(linkClass, currentPath === '/features' && 'text-[#F472B6]')}
+              className={cn(linkClass, currentPath === '/features' && 'text-magenta-bright')}
             >
               Features
             </Link>
@@ -129,11 +129,11 @@ function MobileMenu({
           <Link
             to="/app"
             onClick={onClose}
-            className="w-full h-14 bg-[#BE185D] hover:bg-[#9D174D] text-white text-base font-bold border border-white/30 shadow-[3px_3px_0px_#000000] inline-flex items-center justify-center gap-2 transition-colors"
+            className="w-full h-14 bg-magenta hover:bg-magenta-deep text-white text-base font-bold border border-white/30 shadow-[3px_3px_0px_#000000] inline-flex items-center justify-center gap-2 transition-colors"
           >
             Open app <ArrowRight className="w-5 h-5" aria-hidden />
           </Link>
-          <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#A1A1AA]">
+          <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-border">
             <Link to="/privacy" onClick={onClose} className="min-h-11 inline-flex items-center hover:text-white">
               Privacy Policy
             </Link>
@@ -164,10 +164,10 @@ function MarketingHeader({
   };
 
   const linkClass =
-    'text-sm py-1 border-b-2 border-transparent text-[#E4E4E7] hover:text-white transition-colors cursor-pointer';
+    'text-sm py-1 border-b-2 border-transparent text-panel hover:text-white transition-colors cursor-pointer';
 
   return (
-    <header className="shrink-0 relative bg-[#18181B] text-white border-b border-[#3F3F46] z-30 pt-[env(safe-area-inset-top)]">
+    <header className="shrink-0 relative bg-ink text-white border-b border-pencil z-30 pt-[env(safe-area-inset-top)]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
         <Link
           to="/"
@@ -192,7 +192,7 @@ function MarketingHeader({
             to="/features"
             aria-current={location.pathname === '/features' ? 'page' : undefined}
             className={`${linkClass} ${
-              location.pathname === '/features' ? '!text-white !border-[#F472B6]' : ''
+              location.pathname === '/features' ? '!text-white !border-magenta-bright' : ''
             }`}
           >
             Features
@@ -202,7 +202,7 @@ function MarketingHeader({
         <div className="flex items-center gap-2 shrink-0">
           <Link
             to="/app"
-            className="h-10 md:h-9 px-3.5 md:px-4 bg-[#BE185D] hover:bg-[#9D174D] text-white text-sm font-bold border border-white/30 shadow-[2px_2px_0px_#000000] inline-flex items-center gap-1.5 transition-colors"
+            className="h-10 md:h-9 px-3.5 md:px-4 bg-magenta hover:bg-magenta-deep text-white text-sm font-bold border border-white/30 shadow-tack inline-flex items-center gap-1.5 transition-colors"
           >
             Open app <ArrowRight className="w-4 h-4" />
           </Link>
@@ -212,7 +212,7 @@ function MarketingHeader({
             aria-expanded={menuOpen}
             aria-controls="marketing-mobile-menu"
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-            className="md:hidden h-10 w-10 inline-flex items-center justify-center border border-[#52525B] bg-[#27272A] text-white cursor-pointer"
+            className="md:hidden h-10 w-10 inline-flex items-center justify-center border border-muted bg-ink-raised text-white cursor-pointer"
           >
             {menuOpen ? <X className="w-5 h-5" aria-hidden /> : <Menu className="w-5 h-5" aria-hidden />}
           </button>
@@ -245,7 +245,7 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-[#F4F4F6] text-[#18181B]">
+    <div className="fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-booklet text-ink">
       <MarketingHeader menuOpen={menuOpen} onToggleMenu={() => setMenuOpen((v) => !v)} />
       <MobileMenu
         open={menuOpen}

@@ -13,6 +13,7 @@ import { MathText } from './MathText';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { db, type QuestionRecord } from '../db/database';
+import { recordLessonAnswer } from '../lib/lessonProgress';
 import { parseChatVisuals, splitByVisualMarkers, type ChatVisual } from '../lib/chatVisuals';
 import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
 import { LessonQuiz } from '../tools/lessonQuiz';
@@ -35,25 +36,25 @@ import { QuestionDiagram } from '../tools/diagramGenerator';
 export const SlideDeckView: React.FC<{ artifact: SlideDeckArtifact }> = ({ artifact }) => (
   <div className="space-y-3">
     {artifact.slides.map((slide, idx) => (
-      <div key={idx} className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
-        <div className="px-3 py-2 bg-[#E4E4E7] border-b border-[#18181B] flex items-center justify-between gap-2">
-          <span className="font-mono-code text-[11px] font-bold text-[#52525B]">
+      <div key={idx} className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white">
+        <div className="px-3 py-2 bg-panel border-b border-ink flex items-center justify-between gap-2">
+          <span className="font-mono-code text-caption font-bold text-muted">
             SLIDE {idx + 1}
           </span>
-          <span className="font-serif-exam text-sm font-bold text-[#18181B] truncate">
+          <span className="font-serif-exam text-sm font-bold text-ink truncate">
             {slide.title}
           </span>
         </div>
         <div className="px-3 py-2.5 space-y-1.5">
-          <ul className="space-y-1 pl-4 list-disc marker:text-[#BE185D]">
+          <ul className="space-y-1 pl-4 list-disc marker:text-magenta">
             {slide.bullets.map((b, i) => (
-              <li key={i} className="text-xs text-[#18181B] leading-relaxed">
+              <li key={i} className="text-xs text-ink leading-relaxed">
                 <ChatMarkdown text={b} compact />
               </li>
             ))}
           </ul>
           {slide.notes && (
-            <p className="pt-1.5 border-t border-[#E4E4E7] text-xs text-[#52525B] italic leading-relaxed">
+            <p className="pt-1.5 border-t border-panel text-xs text-muted italic leading-relaxed">
               <ChatMarkdown text={slide.notes} compact />
             </p>
           )}
@@ -80,20 +81,20 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
 
   if (layout.nodes.length === 0) {
     return (
-      <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white p-6 text-sm text-[#52525B]">
+      <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-6 text-sm text-muted">
         This mind map has no nodes.
       </div>
     );
   }
 
   return (
-    <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
-      <div className="px-3 py-2 border-b border-[#D4D4D8] bg-[#F4F4F6] font-mono-code text-[11px] text-[#52525B] flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white">
+      <div className="px-3 py-2 border-b border-hairline bg-booklet font-mono-code text-caption text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
         <span>{layout.nodes.length} nodes</span>
         <span aria-hidden="true">·</span>
         <span>scroll to explore</span>
       </div>
-      <ScrollArea className="max-h-[min(70vh,640px)] bg-[#FCFCFD]" viewportClassName="max-h-[min(70vh,640px)] p-2">
+      <ScrollArea className="max-h-[min(70vh,640px)] bg-sheet" viewportClassName="max-h-[min(70vh,640px)] p-2">
         <svg
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           /*
@@ -112,7 +113,7 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
               key={`e-${i}`}
               d={e.path}
               fill="none"
-              stroke="#A1A1AA"
+              className="stroke-border"
               strokeWidth={1.5}
             />
           ))}
@@ -138,8 +139,8 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
                   y={top}
                   width={n.width}
                   height={n.height}
-                  fill={isRoot ? '#BE185D' : isBranch ? '#FDF2F8' : '#FFFFFF'}
-                  stroke={isRoot ? '#BE185D' : isBranch ? '#BE185D' : '#D4D4D8'}
+                  fill={isRoot ? 'var(--omr-magenta)' : isBranch ? 'var(--omr-magenta-tint)' : 'var(--surface-sheet)'}
+                  stroke={isRoot ? 'var(--omr-magenta)' : isBranch ? 'var(--omr-magenta)' : 'var(--rule-hairline)'}
                   strokeWidth={1}
                 />
                 {n.lines.map((line, li) => (
@@ -150,7 +151,7 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
                     textAnchor="middle"
                     fontSize={fontSize}
                     fontWeight={isRoot || isBranch ? 700 : 400}
-                    fill={isRoot ? '#FFFFFF' : '#18181B'}
+                    fill={isRoot ? 'var(--surface-sheet)' : 'var(--ink-primary)'}
                     fontFamily="Atkinson Hyperlegible, sans-serif"
                   >
                     {line}
@@ -182,10 +183,10 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
  * code, links, nesting and math consistently across the whole app.
  */
 export const ReportView: React.FC<{ artifact: ReportArtifact }> = ({ artifact }) => (
-  <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white p-4 sm:p-5">
+  <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-4 sm:p-5">
     <ChatMarkdown
       text={artifact.markdown}
-      className="text-sm text-[#18181B] [&_h1]:border-b [&_h1]:border-[#D4D4D8] [&_h1]:pb-1"
+      className="text-sm text-ink [&_h1]:border-b [&_h1]:border-hairline [&_h1]:pb-1"
     />
   </div>
 );
@@ -197,19 +198,19 @@ export const ReportView: React.FC<{ artifact: ReportArtifact }> = ({ artifact })
 export const FlashcardsView: React.FC<{ artifact: FlashcardArtifact }> = ({ artifact }) => (
   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
     {artifact.cards.map((card, i) => (
-      <div key={i} className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white flex flex-col">
-        <div className="px-3 py-2 border-b border-[#D4D4D8] bg-[#F4F4F6] space-y-1">
+      <div key={i} className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white flex flex-col">
+        <div className="px-3 py-2 border-b border-hairline bg-booklet space-y-1">
           {card.topic && (
-            <span className="font-mono-code text-[11px] font-bold text-[#BE185D] uppercase">
+            <span className="font-mono-code text-caption font-bold text-magenta uppercase">
               {card.topic}
             </span>
           )}
-          <div className="text-xs font-semibold text-[#18181B] leading-snug">
+          <div className="text-xs font-semibold text-ink leading-snug">
             <ChatMarkdown text={card.front} compact />
           </div>
         </div>
         <div className="px-3 py-2 flex-1">
-          <div className="text-xs text-[#3F3F46] leading-relaxed">
+          <div className="text-xs text-pencil leading-relaxed">
             <ChatMarkdown text={card.back} compact />
           </div>
         </div>
@@ -227,15 +228,15 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
     {artifact.stats.length > 0 && (
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         {artifact.stats.map((stat, i) => (
-          <div key={i} className="border-2 border-[#BE185D] shadow-[3px_3px_0px_#BE185D] bg-[#FDF2F8] p-3 space-y-1">
-            <div className="font-mono-code text-[11px] font-bold text-[#9D174D] uppercase leading-tight">
+          <div key={i} className="border-2 border-magenta shadow-[3px_3px_0px_#BE185D] bg-magenta-tint p-3 space-y-1">
+            <div className="font-mono-code text-caption font-bold text-magenta-deep uppercase leading-tight">
               {stat.label}
             </div>
-            <div className="font-serif-exam text-lg font-bold text-[#18181B] leading-tight break-words">
+            <div className="font-serif-exam text-lg font-bold text-ink leading-tight break-words">
               <MathText text={stat.value} />
             </div>
             {stat.detail && (
-              <div className="text-xs text-[#52525B] leading-snug">
+              <div className="text-xs text-muted leading-snug">
                 <ChatMarkdown text={stat.detail} compact />
               </div>
             )}
@@ -247,11 +248,11 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
     {artifact.sections.length > 0 && (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {artifact.sections.map((sec, i) => (
-          <div key={i} className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white p-3 space-y-1">
-            <div className="font-serif-exam text-sm font-bold text-[#18181B]">
+          <div key={i} className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-3 space-y-1">
+            <div className="font-serif-exam text-sm font-bold text-ink">
               <ChatMarkdown text={sec.heading} compact />
             </div>
-            <div className="text-xs text-[#3F3F46] leading-relaxed">
+            <div className="text-xs text-pencil leading-relaxed">
               <ChatMarkdown text={sec.body} compact />
             </div>
           </div>
@@ -295,44 +296,6 @@ const LessonVisual: React.FC<{
   }
 };
 
-/**
- * Writes one lesson quiz answer into the same progress machinery as exams: per-question
- * stats plus the SM-2 review queue, keyed through the quiz item's serialCode. Answers to
- * questions the model invented (no serialCode, or one that no longer exists) stay honest
- * by simply not pretending to count.
- */
-async function recordLessonAnswer(
-  bankId: string,
-  serialCode: string | undefined,
-  correct: boolean,
-  questions: QuestionRecord[]
-): Promise<void> {
-  if (!serialCode) return;
-  const question = questions.find((q) => q.serialCode === serialCode);
-  if (!question) return;
-  try {
-    const stats = question.stats ?? {
-      timesSeen: 0,
-      timesCorrect: 0,
-      timesWrong: 0,
-      bookmarked: false
-    };
-    await db.questions.put({
-      ...question,
-      stats: {
-        timesSeen: stats.timesSeen + 1,
-        timesCorrect: stats.timesCorrect + (correct ? 1 : 0),
-        timesWrong: stats.timesWrong + (correct ? 0 : 1),
-        lastAttemptedAt: Date.now(),
-        bookmarked: stats.bookmarked
-      }
-    });
-    await updateReviewQueueAfterExam(bankId, [{ questionId: question.id, isCorrect: correct }]);
-    window.dispatchEvent(new Event('study-chat-mastery-updated'));
-  } catch {
-    /* lesson progress is advisory — never break the reader over a storage failure */
-  }
-}
 
 export const LessonView: React.FC<{
   artifact: LessonArtifact;
@@ -351,7 +314,7 @@ export const LessonView: React.FC<{
   return (
     <div className="space-y-3">
       {sections.length > 1 && (
-        <div className="flex flex-wrap gap-1.5 border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white p-2.5">
+        <div className="flex flex-wrap gap-1.5 border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-2.5">
           {sections.map((section, i) => (
             <button
               key={i}
@@ -359,7 +322,7 @@ export const LessonView: React.FC<{
               onClick={() =>
                 document.getElementById(`lesson-section-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }
-              className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#18181B] cursor-pointer transition-colors"
+              className="px-2 py-1 bg-white border border-hairline hover:border-ink font-mono-code text-caption font-bold text-ink cursor-pointer transition-colors"
             >
               {i + 1}. {section.title}
             </button>
@@ -371,9 +334,9 @@ export const LessonView: React.FC<{
         <section
           key={i}
           id={`lesson-section-${i}`}
-          className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white p-4 sm:p-5 space-y-3 scroll-mt-4"
+          className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-4 sm:p-5 space-y-3 scroll-mt-4"
         >
-          <h3 className="font-serif-exam text-base font-bold text-[#18181B] border-b border-[#D4D4D8] pb-1.5">
+          <h3 className="font-serif-exam text-base font-bold text-ink border-b border-hairline pb-1.5">
             {i + 1}. <MathText text={section.title} />
           </h3>
           {splitByVisualMarkers(section.parsed.text).map((part, pi) =>
@@ -381,7 +344,7 @@ export const LessonView: React.FC<{
               <ChatMarkdown
                 key={pi}
                 text={part.value}
-                className="text-sm text-[#18181B]"
+                className="text-sm text-ink"
               />
             ) : (
               <LessonVisual

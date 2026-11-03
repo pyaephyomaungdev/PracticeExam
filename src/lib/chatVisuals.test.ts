@@ -547,3 +547,43 @@ describe('lesson quiz (pe:quiz)', () => {
     expect(text).toContain('pe:quiz');
   });
 });
+
+describe('html artifact (pe:html)', () => {
+  it('parses a complete HTML document and strips the block', () => {
+    const md = [
+      '```pe:html',
+      '{"title":"Projectile lab","html":"<!DOCTYPE html><html><head><style>p{}</style></head><body><canvas></canvas><script>let x=1;</script></body></html>"}',
+      '```'
+    ].join('\n');
+    const { text, visuals } = parseChatVisuals(md);
+    expect(visuals).toHaveLength(1);
+    expect(visuals[0].kind).toBe('html');
+    const artifact = visuals[0] as { title: string; html: string };
+    expect(artifact.title).toBe('Projectile lab');
+    expect(artifact.html).toContain('<canvas>');
+    expect(text).not.toContain('pe:html');
+  });
+
+  it('rejects an empty document and caps oversized ones', () => {
+    expect(parseChatVisuals('```pe:html\n{"html":""}\n```').visuals).toHaveLength(0);
+    const huge = '```pe:html\n{"html":"' + 'x'.repeat(30000) + '"}\n```';
+    const parsed = parseChatVisuals(huge);
+    const artifact = parsed.visuals[0] as { html: string } | undefined;
+    if (artifact) expect(artifact.html.length).toBeLessThanOrEqual(24000);
+  });
+});
+
+describe('embed artifact (pe:embed)', () => {
+  it('accepts a public HTTPS embed URL', () => {
+    const md = '```pe:embed\n{"title":"H5P drag words","url":"https://h5p.com/app/12345678"}\n```';
+    const { visuals, text } = parseChatVisuals(md);
+    expect(visuals[0]).toEqual({ kind: 'embed', title: 'H5P drag words', url: 'https://h5p.com/app/12345678' });
+    expect(text).not.toContain('pe:embed');
+  });
+
+  it('rejects non-HTTPS and non-URL values instead of rendering them', () => {
+    expect(parseChatVisuals('```pe:embed\n{"url":"http://insecure.example"}\n```').visuals).toHaveLength(0);
+    expect(parseChatVisuals('```pe:embed\n{"url":"javascript:alert(1)"}\n```').visuals).toHaveLength(0);
+    expect(parseChatVisuals('```pe:embed\n{"url":"not a url"}\n```').visuals).toHaveLength(0);
+  });
+});

@@ -137,3 +137,43 @@ describe('system prompt language rule', () => {
     expect(prompt).toContain('formal, polite Burmese');
   });
 });
+
+describe('parseOpenRouterStreamLine — tool calls', () => {
+  it('extracts tool_call deltas, ids, names and argument chunks', () => {
+    const first = parseOpenRouterStreamLine(
+      'data: ' + JSON.stringify({
+        choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_9', function: { name: 'calculator', arguments: '{"expr' } }] } }]
+      })
+    );
+    expect(first?.toolDeltas).toEqual([
+      { index: 0, id: 'call_9', name: 'calculator', argsChunk: '{"expr' }
+    ]);
+
+    const second = parseOpenRouterStreamLine(
+      'data: ' + JSON.stringify({
+        choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'ession":"2+2"}' } }] } }]
+      })
+    );
+    expect(second?.toolDeltas).toEqual([
+      { index: 0, id: undefined, name: undefined, argsChunk: 'ession":"2+2"}' }
+    ]);
+  });
+
+  it('flags the tool_calls finish reason', () => {
+    const parsed = parseOpenRouterStreamLine(
+      'data: ' + JSON.stringify({
+        choices: [{ delta: {}, finish_reason: 'tool_calls' }]
+      })
+    );
+    expect(parsed?.done).toBe(true);
+    expect(parsed?.finishReason).toBe('tool_calls');
+  });
+
+  it('returns null toolDeltas on plain text deltas', () => {
+    const parsed = parseOpenRouterStreamLine(
+      'data: ' + JSON.stringify({ choices: [{ delta: { content: 'hello' } }] })
+    );
+    expect(parsed?.delta).toBe('hello');
+    expect(parsed?.toolDeltas).toBeUndefined();
+  });
+});

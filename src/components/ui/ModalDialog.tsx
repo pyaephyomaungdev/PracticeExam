@@ -67,28 +67,28 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby={resolvedTitleId}
-      className="fixed inset-0 m-0 z-50 bg-[#18181B]/60 flex items-center justify-center p-4 overscroll-contain"
+      className="fixed inset-0 m-0 z-50 bg-ink/60 flex items-center justify-center p-4 overscroll-contain"
       onClick={onClose}
     >
       <div
         ref={panelRef}
         tabIndex={-1}
         className={cn(
-          'w-full overflow-hidden bg-white border-2 border-[#18181B] text-[#18181B] shadow-[4px_4px_0px_#18181B] focus:outline-none',
+          'w-full overflow-hidden bg-white border-2 border-ink text-ink shadow-lift focus:outline-none',
           MAX_WIDTH_CLASSES[maxWidth],
           panelClassName
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        <ScrollArea className="max-h-[90vh]">
+        <div className="flex flex-col max-h-[90dvh]">
         {!hideHeader && (
-          <div className="px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+          <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               {icon && (
                 <span
                   className={cn(
                     'w-6 h-6 text-white flex items-center justify-center shrink-0',
-                    variant === 'danger' ? 'bg-[#B91C1C]' : 'bg-[#BE185D]'
+                    variant === 'danger' ? 'bg-crimson' : 'bg-magenta'
                   )}
                   aria-hidden="true"
                 >
@@ -107,25 +107,28 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
               onClick={onClose}
               aria-label="Close modal"
               title="Close"
-              className="text-[#E4E4E7] hover:text-white cursor-pointer shrink-0"
+              className="text-panel hover:text-white cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         )}
 
-        {hideHeader ? (
-          children
-        ) : (
-          <div className={cn('p-5 space-y-3.5', bodyClassName)}>{children}</div>
-        )}
+        {/* Only the body scrolls: the footer (Save / Cancel) stays in view on short phone screens. */}
+        <ScrollArea className="flex-1 min-h-0">
+          {hideHeader ? (
+            children
+          ) : (
+            <div className={cn('p-5 space-y-3.5', bodyClassName)}>{children}</div>
+          )}
+        </ScrollArea>
 
         {footer && (
-          <div className="px-5 py-3.5 bg-[#E4E4E7] border-t border-[#D4D4D8] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+          <div className="shrink-0 px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
             {footer}
           </div>
         )}
-        </ScrollArea>
+        </div>
       </div>
     </div>
   );

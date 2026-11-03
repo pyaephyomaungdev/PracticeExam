@@ -10,8 +10,7 @@ import {
   KeyRound,
   Home,
   Link2,
-  Power,
-  RefreshCw
+  Power
 } from 'lucide-react';
 import {
   isValidRoomCode,
@@ -20,7 +19,7 @@ import {
   type RoomSummary
 } from '../../worker/tools/studyRoom';
 import { safeFetchJson } from '../lib/utils';
-import { Button, waitMinLoadingDuration } from './ui';
+import { Button, Spinner, waitMinLoadingDuration } from './ui';
 import { ScrollArea } from './ui/scroll-area';
 
 export interface JoinedRoom {
@@ -506,11 +505,11 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
   /* ---------------------------------------------------------------- */
   if (createdRoom && mode === 'host') {
     return (
-      <div className="bg-white text-[#18181B]">
-        <div className="px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+      <div className="bg-sheet text-ink">
+        <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span
-              className="w-6 h-6 bg-[#15803D] text-white flex items-center justify-center shrink-0"
+              className="w-6 h-6 bg-emerald text-sheet flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -523,7 +522,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="text-[#E4E4E7] hover:text-white cursor-pointer"
+            className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-panel hover:text-sheet cursor-pointer"
             title="Close dialog"
           >
             <X className="w-4 h-4" />
@@ -531,11 +530,11 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         </div>
 
         {shareableBank && (
-          <div className="grid grid-cols-2 border-b border-[#D4D4D8] bg-[#F4F4F6] font-mono-code text-xs font-bold">
+          <div className="grid grid-cols-2 border-b border-hairline bg-booklet font-mono-code text-xs font-bold">
             <button
               type="button"
               onClick={() => setMode('host')}
-              className="py-2.5 px-3 bg-white text-[#BE185D] border-b-2 border-[#BE185D] cursor-pointer"
+              className="py-2.5 px-3 bg-sheet text-magenta border-b-2 border-magenta cursor-pointer"
             >
               HOSTING ({createdRoom.code})
             </button>
@@ -545,7 +544,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
                 setError(null);
                 setMode('join');
               }}
-              className="py-2.5 px-3 text-[#52525B] hover:text-[#18181B] cursor-pointer"
+              className="py-2.5 px-3 text-muted hover:text-ink cursor-pointer"
             >
               JOIN ANOTHER ROOM
             </button>
@@ -553,15 +552,15 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         )}
 
         <div className="p-5 space-y-4">
-          <div className="p-4 bg-[#FDF2F8] border-2 border-[#BE185D] shadow-[3px_3px_0px_#18181B] text-center space-y-2">
-            <div className="font-mono-code text-xs font-bold text-[#9D174D] uppercase tracking-wider inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
+          <div className="p-4 bg-magenta-tint border-2 border-magenta shadow-[3px_3px_0px_#18181B] text-center space-y-2">
+            <div className="font-mono-code text-xs font-bold text-magenta-deep uppercase tracking-wider inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald" />
               6-CHARACTER ROOM CODE
             </div>
             <button
               type="button"
               onClick={() => void copyCode()}
-              className="font-mono-code text-3xl sm:text-4xl font-bold tracking-[0.3em] text-[#BE185D] hover:text-[#9D174D] cursor-pointer block mx-auto"
+              className="font-mono-code text-3xl sm:text-4xl font-bold tracking-[0.3em] text-magenta hover:text-magenta-deep cursor-pointer block mx-auto"
               title="Copy room code"
             >
               {createdRoom.code}
@@ -570,11 +569,11 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void copyCode()}
-                className="px-3 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all"
+                className="px-3 py-1.5 bg-sheet border border-ink shadow-tack press-tack hover:bg-booklet font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer"
               >
                 {copiedCode ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-[#15803D]" /> Code copied
+                    <Check className="w-3.5 h-3.5 text-emerald" /> Code copied
                   </>
                 ) : (
                   <>
@@ -585,11 +584,11 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void copyInviteLink()}
-                className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#BE185D] font-mono-code text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-all"
+                className="px-3 py-1.5 bg-ink hover:bg-pencil border border-ink shadow-[2px_2px_0px_#BE185D] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#BE185D] font-mono-code text-xs font-bold text-sheet inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
               >
                 {copiedLink ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-[#4ADE80]" /> Link copied
+                    <Check className="w-3.5 h-3.5 text-emerald-bright" /> Link copied
                   </>
                 ) : (
                   <>
@@ -600,26 +599,26 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
             </div>
           </div>
 
-          <div className="p-3 bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] space-y-1.5 font-mono-code text-xs">
+          <div className="p-3 bg-booklet border border-ink shadow-tack space-y-1.5 font-mono-code text-xs">
             <div className="flex justify-between gap-2">
-              <span className="text-[#52525B]">Bank</span>
-              <span className="text-[#18181B] font-bold truncate text-right">
+              <span className="text-muted">Bank</span>
+              <span className="text-ink font-bold truncate text-right">
                 {createdRoom.bankTitle}
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-[#52525B]">Questions</span>
-              <span className="text-[#18181B] font-bold">{createdRoom.questionCount}</span>
+              <span className="text-muted">Questions</span>
+              <span className="text-ink font-bold">{createdRoom.questionCount}</span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-[#52525B]">Password</span>
-              <span className="text-[#18181B] font-bold">
+              <span className="text-muted">Password</span>
+              <span className="text-ink font-bold">
                 {createdRoom.hasPassword ? 'Required' : 'None (open code)'}
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-[#52525B]">Closes at</span>
-              <span className="text-[#18181B] font-bold">
+              <span className="text-muted">Closes at</span>
+              <span className="text-ink font-bold">
                 {new Date(createdRoom.expiresAt).toLocaleTimeString([], {
                   hour: '2-digit',
                   minute: '2-digit'
@@ -629,30 +628,30 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
           </div>
 
           {/* Live Classmates Joined Roster */}
-          <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
-            <div className="px-3 py-2 bg-[#F4F4F6] border-b border-[#18181B] flex items-center justify-between font-mono-code text-xs">
-              <span className="font-bold text-[#18181B] inline-flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-[#BE185D]" />
+          <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-sheet">
+            <div className="px-3 py-2 bg-booklet border-b border-ink flex items-center justify-between font-mono-code text-xs">
+              <span className="font-bold text-ink inline-flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-magenta" />
                 PARTICIPANTS ({membersList.length}/{ROOM_LIMITS.maxMembers})
               </span>
-              <span className="text-[11px] text-[#15803D] inline-flex items-center gap-1">
-                <RefreshCw className="w-3 h-3 animate-spin" /> Live sync
+              <span className="text-caption text-emerald inline-flex items-center gap-1">
+                <Spinner className="w-3 h-3" /> Live sync
               </span>
             </div>
             <ScrollArea className="max-h-36">
-              <ul className="divide-y divide-[#E4E4E7] font-mono-code text-xs">
+              <ul className="divide-y divide-panel font-mono-code text-xs">
                 {membersList.map((m, idx) => {
                   const isHostMember =
                     idx === 0 || m.name.toLowerCase() === createdRoom.hostName.toLowerCase();
                   return (
                     <li key={m.id || idx} className="px-3 py-2 flex items-center justify-between gap-2">
-                      <span className="font-bold text-[#18181B] truncate">{m.name}</span>
+                      <span className="font-bold text-ink truncate">{m.name}</span>
                       {isHostMember ? (
-                        <span className="text-[11px] px-1.5 py-0.5 bg-[#18181B] text-white font-bold">
+                        <span className="text-caption px-1.5 py-0.5 bg-ink text-sheet font-bold">
                           HOST
                         </span>
                       ) : (
-                        <span className="text-[11px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                        <span className="text-caption px-1.5 py-0.5 bg-emerald-tint border border-emerald text-emerald font-bold">
                           JOINED
                         </span>
                       )}
@@ -663,18 +662,18 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
             </ScrollArea>
           </div>
 
-          <p className="text-xs text-[#52525B] leading-relaxed">
+          <p className="text-xs text-muted leading-relaxed">
             Share the 6-character code or invite link with classmates. Closing this dialog keeps
             the room open in the background.
           </p>
         </div>
 
-        <div className="px-5 py-3.5 bg-[#E4E4E7] border-t border-[#D4D4D8] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+        <div className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
           <button
             type="button"
             disabled={closingRoom}
             onClick={() => void handleCloseHostedRoom()}
-            className="px-4 py-2 bg-white border border-[#B91C1C] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FEF2F2] disabled:opacity-50 font-mono-code text-xs font-bold text-[#B91C1C] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+            className="px-4 py-2 bg-sheet border border-crimson shadow-tack press-tack hover:bg-crimson-tint disabled:opacity-50 font-mono-code text-xs font-bold text-crimson inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Power className="w-3.5 h-3.5" />
             {closingRoom ? 'Closing…' : 'Close room'}
@@ -682,7 +681,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold text-white cursor-pointer transition-all"
+            className="px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-sheet cursor-pointer"
           >
             Keep open &amp; return
           </button>
@@ -695,11 +694,11 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
   /* Create / join form                                                */
   /* ---------------------------------------------------------------- */
   return (
-    <div className="bg-white text-[#18181B]">
-      <div className="px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+    <div className="bg-sheet text-ink">
+      <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <span
-            className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+            className="w-6 h-6 bg-magenta text-sheet flex items-center justify-center shrink-0"
             aria-hidden="true"
           >
             {mode === 'host' ? (
@@ -716,7 +715,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close modal"
-          className="text-[#E4E4E7] hover:text-white cursor-pointer"
+          className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-panel hover:text-sheet cursor-pointer"
           title="Close"
         >
           <X className="w-4 h-4" />
@@ -724,7 +723,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       </div>
 
       {shareableBank && (
-        <div className="grid grid-cols-2 border-b border-[#D4D4D8] bg-[#F4F4F6] font-mono-code text-xs font-bold">
+        <div className="grid grid-cols-2 border-b border-hairline bg-booklet font-mono-code text-xs font-bold">
           <button
             type="button"
             onClick={() => {
@@ -733,8 +732,8 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
             }}
             className={`py-2.5 px-3 cursor-pointer transition-colors ${
               mode === 'host'
-                ? 'bg-white text-[#BE185D] border-b-2 border-[#BE185D]'
-                : 'text-[#52525B] hover:text-[#18181B]'
+                ? 'bg-sheet text-magenta border-b-2 border-magenta'
+                : 'text-muted hover:text-ink'
             }`}
           >
             HOST THIS BANK
@@ -747,8 +746,8 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
             }}
             className={`py-2.5 px-3 cursor-pointer transition-colors ${
               mode === 'join'
-                ? 'bg-white text-[#BE185D] border-b-2 border-[#BE185D]'
-                : 'text-[#52525B] hover:text-[#18181B]'
+                ? 'bg-sheet text-magenta border-b-2 border-magenta'
+                : 'text-muted hover:text-ink'
             }`}
           >
             JOIN A ROOM
@@ -758,28 +757,30 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
 
       <div className="p-5 space-y-3.5">
         {mode === 'host' && shareableBank && (
-          <div className="p-3 bg-[#F4F4F6] border border-[#D4D4D8] font-mono-code text-xs">
-            <span className="text-[#52525B]">Sharing: </span>
-            <strong className="text-[#18181B]">{shareableBank.title}</strong>
-            <span className="text-[#52525B]"> · {shareableBank.questionCount} questions</span>
+          <div className="p-3 bg-booklet border border-hairline font-mono-code text-xs">
+            <span className="text-muted">Sharing: </span>
+            <strong className="text-ink">{shareableBank.title}</strong>
+            <span className="text-muted"> · {shareableBank.questionCount} questions</span>
           </div>
         )}
 
         <div>
-          <label className="block text-xs font-bold text-[#18181B] mb-1">Your name</label>
+          <label htmlFor="room-your-name" className="block text-xs font-bold text-ink mb-1">Your name</label>
           <input
+            id="room-your-name"
             type="text"
             value={name}
             onChange={(e) => persistName(e.target.value.slice(0, ROOM_LIMITS.maxNameChars))}
             placeholder="e.g. Aung"
-            className="w-full px-3 py-2 bg-white border border-[#18181B] text-sm text-[#18181B]"
+            className="w-full px-3 py-2 bg-sheet border border-ink text-sm text-ink"
           />
         </div>
 
         {mode === 'join' && (
           <div>
-            <label className="block text-xs font-bold text-[#18181B] mb-1">Room code</label>
+            <label htmlFor="room-code" className="block text-xs font-bold text-ink mb-1">Room code</label>
             <input
+              id="room-code"
               type="text"
               value={code}
               onChange={(e) =>
@@ -788,7 +789,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
               placeholder="ABC234"
               maxLength={6}
               autoCapitalize="characters"
-              className="w-full px-3 py-2 bg-white border border-[#18181B] font-mono-code text-lg font-bold tracking-[0.25em] text-[#18181B] uppercase"
+              className="w-full px-3 py-2 bg-sheet border border-ink font-mono-code text-lg font-bold tracking-[0.25em] text-ink uppercase"
             />
           </div>
         )}
@@ -800,10 +801,10 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
                 type="checkbox"
                 checked={protectRoom}
                 onChange={(e) => setProtectRoom(e.target.checked)}
-                className="w-3.5 h-3.5 accent-[#BE185D]"
+                className="w-3.5 h-3.5 accent-magenta"
               />
-              <span className="text-xs text-[#18181B] flex items-center gap-1">
-                <KeyRound className="w-3 h-3 text-[#52525B]" />
+              <span className="text-xs text-ink flex items-center gap-1">
+                <KeyRound className="w-3 h-3 text-muted" />
                 Require a password to join
               </span>
             </label>
@@ -813,42 +814,44 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
                 value={password}
                 onChange={(e) => setPassword(e.target.value.slice(0, ROOM_LIMITS.maxPasswordChars))}
                 placeholder="Room password"
-                className="w-full px-3 py-2 bg-white border border-[#18181B] text-sm text-[#18181B]"
+                aria-label="Room password"
+                className="w-full px-3 py-2 bg-sheet border border-ink text-sm text-ink"
               />
             )}
           </div>
         ) : (
           <div>
-            <label className="block text-xs font-bold text-[#18181B] mb-1">
-              Password <span className="font-normal text-[#52525B]">(only if the host set one)</span>
+            <label htmlFor="room-password" className="block text-xs font-bold text-ink mb-1">
+              Password <span className="font-normal text-muted">(only if the host set one)</span>
             </label>
             <input
+              id="room-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value.slice(0, ROOM_LIMITS.maxPasswordChars))}
-              className="w-full px-3 py-2 bg-white border border-[#18181B] text-sm text-[#18181B]"
+              className="w-full px-3 py-2 bg-sheet border border-ink text-sm text-ink"
             />
           </div>
         )}
 
         {error && (
-          <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#18181B] flex items-start gap-1.5 leading-relaxed">
-            <AlertCircle className="w-3.5 h-3.5 text-[#B91C1C] shrink-0 mt-0.5" />
+          <div className="p-2.5 bg-crimson-tint border border-crimson text-xs text-ink flex items-start gap-1.5 leading-relaxed">
+            <AlertCircle className="w-3.5 h-3.5 text-crimson shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
 
-        <p className="text-xs text-[#52525B] leading-relaxed">
+        <p className="text-xs text-muted leading-relaxed">
           Rooms are temporary and hold only a copy of the questions — never your API key or
           answers. A room closes automatically after six hours, or when the host closes it.
         </p>
       </div>
 
-      <div className="px-5 py-3.5 bg-[#E4E4E7] border-t border-[#D4D4D8] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+      <div className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
         <Button
           variant="secondary"
           onClick={onClose}
-          className="hover:bg-[#F4F4F6]"
+          className="hover:bg-booklet"
         >
           Cancel
         </Button>

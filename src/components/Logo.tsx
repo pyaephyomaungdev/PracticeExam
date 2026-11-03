@@ -31,18 +31,18 @@ export function Logo({ size = 28, animated = false, className = '' }: LogoProps)
       aria-label="Practice Exam"
       className={`logo-mark ${modeClass} shrink-0 overflow-hidden ${className}`.trim()}
     >
-      <rect width="32" height="32" fill="#BE185D" />
+      <rect width="32" height="32" className="fill-magenta" />
       {/* Bottom oval disc — drops first and forms the foundation */}
       <g className="logo-block logo-block--bottom">
-        <ellipse cx="16" cy="24" rx="9" ry="3.2" fill="none" stroke="#fff" strokeWidth="1.8" />
+        <ellipse cx="16" cy="24" rx="9" ry="3.2" fill="none" className="stroke-sheet" strokeWidth="1.8" />
       </g>
       {/* Middle solid oval disc — drops second and locks into the core */}
       <g className="logo-block logo-block--middle">
-        <ellipse cx="16" cy="16" rx="9" ry="3.2" fill="#fff" stroke="#fff" strokeWidth="1.8" />
+        <ellipse cx="16" cy="16" rx="9" ry="3.2" className="fill-sheet stroke-sheet" strokeWidth="1.8" />
       </g>
       {/* Top oval disc — drops third to crown the stack */}
       <g className="logo-block logo-block--top">
-        <ellipse cx="16" cy="8" rx="9" ry="3.2" fill="none" stroke="#fff" strokeWidth="1.8" />
+        <ellipse cx="16" cy="8" rx="9" ry="3.2" fill="none" className="stroke-sheet" strokeWidth="1.8" />
       </g>
     </svg>
   );
@@ -69,7 +69,7 @@ export const LogoLoader: React.FC<LogoLoaderProps> = ({
   className = ''
 }) => {
   const wrapperClass = fullscreen
-    ? 'fixed inset-0 z-40 flex flex-col items-center justify-center gap-3.5 bg-[#F4F4F6] px-4 text-center'
+    ? 'fixed inset-0 z-40 flex flex-col items-center justify-center gap-3.5 bg-booklet px-4 text-center'
     : 'flex flex-col items-center justify-center gap-3 py-8 px-4 text-center';
 
   return (
@@ -79,20 +79,20 @@ export const LogoLoader: React.FC<LogoLoaderProps> = ({
       aria-live="polite"
       aria-label={label}
     >
-      <div className="p-1.5 bg-white border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B]">
+      <div className="p-1.5 bg-white border-2 border-ink shadow-[3px_3px_0px_#18181B]">
         <Logo size={size} animated />
       </div>
       <div className="space-y-1">
-        <span className="block font-mono-code text-xs font-bold uppercase tracking-[0.2em] text-[#18181B]">
+        <span className="block font-mono-code text-xs font-bold uppercase tracking-[0.2em] text-ink">
           {label}
         </span>
         {sublabel && (
-          <span className="block font-mono-code text-xs text-[#52525B] max-w-xs">
+          <span className="block font-mono-code text-xs text-muted max-w-xs">
             {sublabel}
           </span>
         )}
       </div>
-      <span className="block w-24 h-0.5 bg-[#BE185D] animate-pulse" aria-hidden="true" />
+      <span className="block w-24 h-0.5 bg-magenta animate-pulse" aria-hidden="true" />
       <span className="sr-only">{label}…</span>
     </div>
   );

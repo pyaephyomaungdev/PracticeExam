@@ -43,22 +43,22 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     if (!error) return this.props.children;
 
     return (
-      <div className="min-h-dvh bg-[#F4F4F6] p-6 sm:p-10 flex items-start justify-center">
-        <div className="w-full max-w-2xl border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
-          <div className="px-4 sm:px-6 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center gap-2.5">
+      <div className="min-h-dvh bg-booklet p-6 sm:p-10 flex items-start justify-center">
+        <div className="w-full max-w-2xl border-2 border-ink shadow-lift bg-white">
+          <div className="px-4 sm:px-6 py-3.5 bg-ink text-booklet flex items-center gap-2.5">
             <span
-              className="w-6 h-6 bg-[#B91C1C] text-white flex items-center justify-center shrink-0"
+              className="w-6 h-6 bg-crimson text-white flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
               <AlertTriangle className="w-3.5 h-3.5" />
             </span>
-            <h1 className="font-serif-exam text-base sm:text-lg font-bold text-[#F4F4F6]">
+            <h1 className="font-serif-exam text-base sm:text-lg font-bold text-booklet">
               {this.props.title || 'Something went wrong while rendering this screen'}
             </h1>
           </div>
 
           <div className="p-4 sm:p-6 space-y-4">
-            <p className="text-sm text-[#18181B] leading-relaxed">
+            <p className="text-sm text-ink leading-relaxed">
               {this.props.description ||
                 'Your answers and banks are saved in this browser, so nothing you entered is lost. Reloading this page should bring you back to where you were.'}
             </p>
@@ -67,24 +67,24 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               <button
                 type="button"
                 onClick={this.handleReload}
-                className="px-4 py-2 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold cursor-pointer transition-colors"
+                className="px-4 py-2 bg-ink hover:bg-pencil border border-ink shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold cursor-pointer transition-colors"
               >
                 Reload this page
               </button>
               <button
                 type="button"
                 onClick={this.handleBack}
-                className="px-4 py-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] cursor-pointer transition-colors"
+                className="px-4 py-2 bg-white border border-ink shadow-tack hover:bg-booklet font-mono-code text-xs font-bold text-ink cursor-pointer transition-colors"
               >
                 Back to my banks
               </button>
             </div>
 
-            <details className="border border-[#D4D4D8] bg-[#F4F4F6] p-3">
-              <summary className="font-mono-code text-xs font-bold text-[#3F3F46] cursor-pointer">
+            <details className="border border-hairline bg-booklet p-3">
+              <summary className="font-mono-code text-xs font-bold text-pencil cursor-pointer">
                 Technical detail
               </summary>
-              <pre className="mt-2 whitespace-pre-wrap break-words font-mono-code text-xs text-[#52525B]">
+              <pre className="mt-2 whitespace-pre-wrap break-words font-mono-code text-xs text-muted">
                 {error.message}
               </pre>
             </details>

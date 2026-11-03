@@ -18,6 +18,10 @@ export interface ActionMenuItem {
 export interface ActionMenuProps {
   items: ActionMenuItem[];
   label?: string;
+  /** Accessible name for the trigger when it has no visible label, e.g. "Actions for MATH 1201". */
+  triggerLabel?: string;
+  /** Extra classes for the trigger, e.g. a 44px hit area on touch screens. */
+  triggerClassName?: string;
   contextPos?: ContextMenuPosition | null;
   onCloseContext?: () => void;
 }
@@ -25,6 +29,8 @@ export interface ActionMenuProps {
 export const ActionMenu: React.FC<ActionMenuProps> = ({
   items,
   label,
+  triggerLabel = 'Actions',
+  triggerClassName = '',
   contextPos,
   onCloseContext
 }) => {
@@ -48,9 +54,10 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
         size="sm"
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        title="Actions"
+        title={triggerLabel}
+        aria-label={triggerLabel}
         leftIcon={<MoreVertical className="w-4 h-4" />}
-        className="px-2.5 py-1.5 gap-1"
+        className={`px-2.5 py-1.5 gap-1 min-h-11 min-w-11 justify-center ${triggerClassName}`}
         onClick={(e) => {
           e.stopPropagation();
           if (isContextOpen) {
@@ -70,7 +77,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
         contextPos={contextPos}
         menuWidth={208}
         menuHeight={Math.max(120, items.length * 42)}
-        className="w-52 divide-y divide-[#D4D4D8]"
+        className="w-52 divide-y divide-hairline"
       >
         {items.map((item) => (
           <button
@@ -83,8 +90,8 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
             }}
             className={`w-full text-left px-3.5 py-2.5 text-xs font-bold flex items-start gap-2 cursor-pointer transition-colors ${
               item.variant === 'danger'
-                ? 'text-[#B91C1C] hover:bg-[#FEF2F2]'
-                : 'text-[#18181B] hover:bg-[#FDF2F8]'
+                ? 'text-crimson hover:bg-crimson-tint'
+                : 'text-ink hover:bg-magenta-tint'
             }`}
           >
             <div className="flex shrink-0 items-center gap-2">{item.icon}</div>

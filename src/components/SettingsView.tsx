@@ -19,10 +19,12 @@ import {
 } from '../db/database';
 import {
   Button,
+  ConfirmModal,
   CustomSelect,
   LogoLoader,
   MIN_LOGO_LOAD_MS,
   ModelPicker,
+  Spinner,
   useMinLoadingDuration
 } from './ui';
 
@@ -45,14 +47,14 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [isRequestingPersistence, setIsRequestingPersistence] = useState(false);
   const [persistenceFeedback, setPersistenceFeedback] = useState<{
     type: 'success' | 'info' | 'error';
-    title: string;
-    description: string;
+    text: string;
   } | null>(null);
   const [storageEstimate, setStorageEstimate] = useState<{
     usageMb: number;
     quotaGb: number;
   } | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [clearKeyOpen, setClearKeyOpen] = useState(false);
 
   useEffect(() => {
     getOrCreateSettings().then(setSettings);
@@ -88,9 +90,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
       setPersistenceFeedback({
         type: 'info',
-        title: 'Browser Not Supported',
-        description:
-          'Your browser does not support the Storage Persistence API. Data is safely stored in standard offline IndexedDB.'
+        text: 'This browser does not support storage persistence. Data is still saved in this browser.'
       });
       return;
     }
@@ -99,21 +99,17 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     try {
       const granted = await navigator.storage.persist();
       setIsPersisted(granted);
-      if (granted) {
-        setPersistenceFeedback({
-          type: 'success',
-          title: 'Persistent Storage Granted!',
-          description:
-            'Browser eviction protection is now active. Your question banks and exam history will not be cleared by the browser or operating system.'
-        });
-      } else {
-        setPersistenceFeedback({
-          type: 'info',
-          title: 'Standard Best-Effort Storage Active',
-          description:
-            'Your browser is in standard Best-Effort storage mode. All questions are safely stored in IndexedDB. (Tip: Bookmarking this page in Chrome or Safari allows the browser to automatically grant full persistence).'
-        });
-      }
+      setPersistenceFeedback(
+        granted
+          ? {
+              type: 'success',
+              text: 'Your banks are protected from browser eviction.'
+            }
+          : {
+              type: 'info',
+              text: 'Best-effort storage. Bookmarking this page helps the browser grant full persistence.'
+            }
+      );
       if (navigator.storage.estimate) {
         const est = await navigator.storage.estimate();
         if (est.usage !== undefined && est.quota !== undefined) {
@@ -126,8 +122,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     } catch (err: any) {
       setPersistenceFeedback({
         type: 'error',
-        title: 'Storage Check Error',
-        description: err?.message || 'Unable to request storage persistence.'
+        text: err?.message || 'Unable to request storage persistence.'
       });
     } finally {
       setIsRequestingPersistence(false);
@@ -162,7 +157,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   };
 
   if (!settings) return null;
-  const field = 'w-full px-3 py-2.5 bg-white border border-[#18181B]';
+  const field = 'w-full px-3 py-2.5 bg-sheet border border-ink';
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -184,6 +179,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   };
 
   const handleClearKey = async () => {
+    setClearKeyOpen(false);
     const updated: AppSettings = {
       ...settings,
       encryptedOpenRouterKey: null
@@ -208,11 +204,11 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         Back
       </Button>
 
-      <div className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B]">
-        <div className="px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+      <div className="bg-sheet border-2 border-ink shadow-lift">
+        <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span
-              className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+              className="w-6 h-6 bg-magenta text-sheet flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
               <Lock className="w-3.5 h-3.5" />
@@ -231,29 +227,29 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
             {settings.encryptedOpenRouterKey && (
               <>
-                <div className="p-3.5 bg-white border border-[#18181B] flex flex-wrap items-center justify-between gap-3">
+                <div className="p-3.5 bg-sheet border border-ink flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <ShieldCheck className="w-4 h-4 text-[#15803D] shrink-0" />
+                    <ShieldCheck className="w-4 h-4 text-emerald shrink-0" />
                     <div className="min-w-0">
-                      <div className="font-mono-code text-xs font-bold text-[#18181B] truncate">
+                      <div className="font-mono-code text-xs font-bold text-ink truncate">
                         Stored Key: {settings.encryptedOpenRouterKey.maskedPreview}
                       </div>
-                      <div className="font-mono-code text-[11px] text-[#52525B]">
+                      <div className="font-mono-code text-caption text-muted">
                         Encrypted in IndexedDB
                       </div>
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={handleClearKey}
-                    className="px-2.5 py-1 bg-[#FEF2F2] border border-[#B91C1C] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-[#B91C1C] font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-all"
+                    onClick={() => setClearKeyOpen(true)}
+                    className="px-2.5 py-1 bg-crimson-tint border border-crimson shadow-tack press-tack text-crimson font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Remove
                   </button>
                 </div>
                 {keyStatus === 'unreadable' && (
-                  <div className="p-3 bg-[#FFFBEB] border border-[#B45309] text-[#B45309] text-xs font-bold leading-relaxed flex items-start gap-1.5">
+                  <div className="p-3 bg-amber-tint border border-amber text-amber text-xs font-bold leading-relaxed flex items-start gap-1.5">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     <span>
                       This saved key could not be decrypted on this device — re-enter it below to
@@ -277,29 +273,23 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               }
               className={field}
             />
-            <p className="text-xs text-[#52525B] leading-relaxed flex items-start gap-1">
+            <p className="text-xs text-muted leading-relaxed flex items-start gap-1">
               <Lock className="w-3 h-3 shrink-0 my-1" />
-              Protected with a non-extractable 256-bit WebCrypto (`AES-GCM`) key before saving to IndexedDB—plaintext is never stored on disk. Leave empty to use the shared proxy.
+              Optional — leave empty to use the shared proxy. Keys are encrypted before they are
+              saved to this browser.
             </p>
           </div>
 
           <div>
-            <label className="block text-sm font-bold mb-2">
-              Default OpenRouter AI model
-            </label>
+            <label className="block text-sm font-bold mb-2">AI model</label>
             <ModelPicker
               value={settings.preferredModel}
               onChange={(val) => setSettings({ ...settings, preferredModel: val })}
             />
-            <p className="text-xs text-[#52525B] mt-2">
-              Search across 450+ OpenRouter models, pick a Free ($0.00) model, or type any custom OpenRouter model ID.
-            </p>
           </div>
 
           <div>
-            <label className="block text-sm font-bold mb-2">
-              Default language for questions
-            </label>
+            <label htmlFor="lang" className="block text-sm font-bold mb-2">Question language</label>
             <CustomSelect
               id="lang"
               value={settings.defaultOutputLanguage}
@@ -322,50 +312,45 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
 
           {/* Storage Persistence & Full Backup Section */}
-          <div className="pt-4 border-t border-[#D4D4D8] space-y-4">
+          <div className="pt-4 border-t border-hairline space-y-4">
             <div>
-              <h2 className="text-sm font-bold text-[#18181B] mb-1">
-                Data Backup & Offline Storage
-              </h2>
-              <p className="text-xs text-[#52525B]">
-                All questions, formulas, and history are stored 100% offline in your browser's IndexedDB.
-              </p>
+              <h2 className="text-sm font-bold text-ink mb-1">Data</h2>
             </div>
 
-            <div className="p-4 bg-white border border-[#18181B] space-y-3">
+            <div className="p-4 bg-sheet border border-ink space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                <span className="font-mono-code text-xs font-bold text-ink">
                   Storage Persistence:
                 </span>
                 {isPersisted ? (
-                  <span className="font-mono-code text-xs text-[#15803D] font-bold inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#F0FDF4] border border-[#15803D]">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
-                    PERSISTENT (Protected)
+                  <span className="font-mono-code text-xs text-emerald font-bold inline-flex items-center gap-1.5 px-2 py-0.5 bg-emerald-tint border border-emerald">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald" />
+                    PERSISTENT
                   </span>
                 ) : (
                   <button
                     type="button"
                     disabled={isRequestingPersistence}
                     onClick={handleRequestPersistence}
-                    className="px-2.5 py-1 bg-[#F4F4F6] hover:bg-[#E4E4E7] disabled:opacity-50 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 transition-all"
+                    className="px-2.5 py-1 bg-booklet hover:bg-panel disabled:opacity-50 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
                   >
                     {isRequestingPersistence ? (
                       <>
-                        <span className="inline-block w-3 h-3 border-2 border-t-transparent border-[#18181B] rounded-full animate-spin" />
+                        <Spinner className="w-3 h-3 text-ink" />
                         Checking browser...
                       </>
                     ) : (
-                      'Request Persistent Storage'
+                      'Enable persistence'
                     )}
                   </button>
                 )}
               </div>
 
               {storageEstimate && (
-                <div className="flex items-start gap-1.5 text-xs font-mono-code text-[#52525B]">
-                  <HardDrive className="w-3.5 h-3.5 text-[#52525B]" />
+                <div className="flex items-start gap-1.5 text-xs font-mono-code text-muted">
+                  <HardDrive className="w-3.5 h-3.5 text-muted" />
                   <span>
-                    Storage Usage: <strong>{storageEstimate.usageMb} MB</strong> used of ~{storageEstimate.quotaGb} GB available
+                    <strong>{storageEstimate.usageMb} MB</strong> used of ~{storageEstimate.quotaGb} GB
                   </span>
                 </div>
               )}
@@ -373,34 +358,25 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               {persistenceFeedback && (
                 <div
                   className={`p-2.5 border text-xs flex items-start gap-2 ${persistenceFeedback.type === 'success'
-                    ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
+                    ? 'bg-emerald-tint border-emerald text-emerald'
                     : persistenceFeedback.type === 'error'
-                      ? 'bg-[#FEF2F2] border-[#DC2626] text-[#991B1B]'
-                      : 'bg-[#F4F4F6] border-[#71717A] text-[#27272A]'
+                      ? 'bg-crimson-tint border-crimson text-crimson-deep'
+                      : 'bg-booklet border-muted text-ink-raised'
                     }`}
                 >
                   {persistenceFeedback.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#15803D]" />
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald" />
                   ) : persistenceFeedback.type === 'error' ? (
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#DC2626]" />
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-crimson" />
                   ) : (
-                    <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#52525B]" />
+                    <Info className="w-4 h-4 shrink-0 mt-0.5 text-muted" />
                   )}
-                  <div className="space-y-0.5">
-                    <span className="font-bold">{persistenceFeedback.title}</span>
-                    <p className="text-xs leading-relaxed opacity-90">
-                      {persistenceFeedback.description}
-                    </p>
-                  </div>
+                  <span className="leading-relaxed">{persistenceFeedback.text}</span>
                 </div>
               )}
 
-              <p className="text-xs text-[#52525B]">
-                Persistent storage protects your question banks from being evicted by the operating system when device disk space runs low.
-              </p>
-
-              <div className="pt-2 border-t border-[#D4D4D8] flex items-center justify-between">
-                <span className="font-mono-code text-xs text-[#52525B]">
+              <div className="pt-2 border-t border-hairline flex items-center justify-between">
+                <span className="font-mono-code text-xs text-muted">
                   Full Archive
                 </span>
                 <Button
@@ -410,7 +386,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   loadingText="Exporting..."
                   leftIcon={<Download className="w-3.5 h-3.5" />}
                   onClick={handleBackupAllBanks}
-                  className="px-3.5 py-1.5 hover:bg-[#3F3F46] text-white"
+                  className="px-3.5 py-1.5 hover:bg-pencil text-sheet"
                 >
                   Back up all banks
                 </Button>
@@ -419,10 +395,10 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
         </div>
 
-        <div className="px-5 py-3.5 bg-[#E4E4E7] border-t border-[#D4D4D8] flex flex-wrap items-center justify-between gap-3">
+        <div className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-wrap items-center justify-between gap-3">
           <div>
             {saved && (
-              <span className="font-mono-code text-xs text-[#15803D] font-bold inline-flex items-center gap-1.5">
+              <span className="font-mono-code text-xs text-emerald font-bold inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4" />
                 Saved
               </span>
@@ -432,7 +408,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             <Button
               variant="secondary"
               onClick={onBack}
-              className="hover:bg-[#F4F4F6]"
+              className="hover:bg-booklet"
             >
               Cancel
             </Button>
@@ -442,6 +418,16 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
         </div>
       </div>
+      <ConfirmModal
+        open={clearKeyOpen}
+        title="Remove your OpenRouter key?"
+        description="AI features will stop working on this device until you add a key again. Your question banks are not affected."
+        confirmLabel="Remove key"
+        cancelLabel="Keep key"
+        variant="danger"
+        onConfirm={() => void handleClearKey()}
+        onCancel={() => setClearKeyOpen(false)}
+      />
     </form>
   );
 };

@@ -24,7 +24,7 @@ import {
   parseNumericAnswer,
   resolveCorrectAnswerToOption
 } from './answerMatching';
-import { expressionVariables, isValidExpressionSyntax } from './safeMath';
+import { expressionVariables, isValidExpressionSyntax, tryEvaluateExpression } from './safeMath';
 
 export interface QuestionValidationResult {
   valid: boolean;
@@ -638,6 +638,20 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
     }
     if (!Array.isArray(q.correctAnswer) || q.correctAnswer.length === 0) {
       issues.push('Multi-select item must have at least one correct answer selected.');
+    } else {
+      // Same contract as mcq_single: every correct-answer token must resolve to a
+      // provided option, or exact-set grading can never mark anything correct.
+      const unmatched = (q.correctAnswer as string[]).filter(
+        (ans) =>
+          !q.options.some(
+            (opt) => normalizeOptionText(String(opt)) === normalizeOptionText(String(ans))
+          )
+      );
+      if (unmatched.length > 0) {
+        issues.push(
+          `Multi-select correct answer "${unmatched.join('", "')}" does not match any of the provided options.`
+        );
+      }
     }
   } else if (q.type === 'true_false') {
     if (!['True', 'False'].includes(String(q.correctAnswer))) {
@@ -649,6 +663,7 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
       issues.push(`Numerical correct answer "${q.correctAnswer}" cannot be parsed as a valid finite number.`);
     }
   } else if (q.type === 'parametric') {
+    const varEntries = Object.entries(q.parametricSpec?.variables || {});
     if (!q.parametricSpec) {
       issues.push('Parametric question is missing parametricSpec.');
     } else {
@@ -671,9 +686,27 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
         } catch (err: any) {
           issues.push(`Failed to analyze formula variables: ${err?.message || 'syntax error'}.`);
         }
+
+        // A formula can be syntactically valid, use only declared variables, and
+        // still produce NaN at legal variable values (domain error, e.g. sqrt of
+        // a negative). evaluateFormula silently maps failure to 0, which would
+        // become the graded correct answer — catch it at validation time.
+        try {
+          const sampleVars: Record<string, number> = {};
+          for (const [varName, range] of varEntries) {
+            const step = range.step > 0 ? range.step : 1;
+            const midStep = Math.floor((range.max - range.min) / (2 * step)) * step;
+            sampleVars[varName] = Math.min(range.min + midStep, range.max);
+          }
+          const sampled = tryEvaluateExpression(spec.answerFormula, sampleVars);
+          if (sampled === null || !Number.isFinite(sampled)) {
+            issues.push('Parametric formula evaluates to NaN at sample variable values.');
+          }
+        } catch (err: any) {
+          issues.push(`Failed to evaluate formula at sample values: ${err?.message || 'error'}.`);
+        }
       }
 
-      const varEntries = Object.entries(spec.variables || {});
       if (varEntries.length === 0) {
         issues.push('Parametric question defines no variable ranges.');
       }
@@ -698,6 +731,8 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
       i.includes('invalid mathematical syntax') ||
       i.includes('missing parametricSpec') ||
       i.includes('Parametric formula is missing') ||
+      i.includes('evaluates to NaN at sample variable values') ||
+      i.includes('Failed to evaluate formula at sample values') ||
       i.includes('Question prompt is empty') ||
       i.includes('corrupted [object Object]') ||
       i.includes('must have at least 2 options') ||

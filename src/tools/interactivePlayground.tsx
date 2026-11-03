@@ -215,12 +215,12 @@ export const InteractivePlaygroundCanvas: React.FC<
   };
 
   return (
-    <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
+    <div className="border-2 border-ink shadow-lift bg-sheet">
       {/* Header Bar */}
-      <div className="px-4 py-2.5 bg-[#18181B] text-[#F4F4F6] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-4 py-2.5 bg-ink text-booklet flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span
-            className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+            className="w-6 h-6 bg-magenta text-sheet flex items-center justify-center shrink-0"
             aria-hidden="true"
           >
             <Sliders className="w-3.5 h-3.5" />
@@ -231,13 +231,13 @@ export const InteractivePlaygroundCanvas: React.FC<
         </div>
         <div className="flex items-center gap-2">
           {/* View mode toggle between Curve and Bar Comparison */}
-          <div className="inline-flex items-center border border-white/20 bg-[#27272A] p-0.5">
+          <div className="inline-flex items-center border border-sheet/20 bg-ink-raised p-0.5">
             <button
               type="button"
               onClick={() => setActiveVisualMode('function_curve')}
-              className={`px-2 py-0.5 font-mono-code text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${activeVisualMode === 'function_curve'
-                  ? 'bg-[#BE185D] text-white shadow-[1px_1px_0px_#000]'
-                  : 'text-[#A1A1AA] hover:text-white'
+              className={`px-2 py-0.5 font-mono-code text-caption font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${activeVisualMode === 'function_curve'
+                  ? 'bg-magenta text-sheet shadow-press'
+                  : 'text-border hover:text-sheet'
                 }`}
             >
               <TrendingUp className="w-3 h-3" />
@@ -246,9 +246,9 @@ export const InteractivePlaygroundCanvas: React.FC<
             <button
               type="button"
               onClick={() => setActiveVisualMode('bar_comparison')}
-              className={`px-2 py-0.5 font-mono-code text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${activeVisualMode === 'bar_comparison'
-                  ? 'bg-[#BE185D] text-white shadow-[1px_1px_0px_#000]'
-                  : 'text-[#A1A1AA] hover:text-white'
+              className={`px-2 py-0.5 font-mono-code text-caption font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${activeVisualMode === 'bar_comparison'
+                  ? 'bg-magenta text-sheet shadow-press'
+                  : 'text-border hover:text-sheet'
                 }`}
             >
               <BarChart3 className="w-3 h-3" />
@@ -261,7 +261,7 @@ export const InteractivePlaygroundCanvas: React.FC<
               setValues(buildDefaultMap());
               setHoverX(null);
             }}
-            className="px-2.5 py-1 bg-[#3F3F46] hover:bg-[#52525B] border border-white/25 shadow-[2px_2px_0px_#000000] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+            className="px-2.5 py-1 bg-pencil hover:bg-muted border border-sheet/25 shadow-tack text-sheet font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
           >
             <RotateCcw className="w-3 h-3" />
             Reset Sliders
@@ -271,19 +271,19 @@ export const InteractivePlaygroundCanvas: React.FC<
 
       <div className="p-4 space-y-4">
         {/* KaTeX Parsed Description */}
-        <div className="text-xs text-[#3F3F46] leading-relaxed border-l-2 border-[#BE185D] pl-3 py-0.5">
+        <div className="text-xs text-pencil leading-relaxed border-l-2 border-magenta pl-3 py-0.5">
           <MathText text={spec.description} />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           {/* Left: Parameter Sliders */}
-          <div className="lg:col-span-5 flex flex-col justify-between space-y-3 bg-[#F4F4F6] p-3.5 border border-[#D4D4D8]">
+          <div className="lg:col-span-5 flex flex-col justify-between space-y-3 bg-booklet p-3.5 border border-hairline">
             <div className="space-y-3">
-              <div className="flex items-center justify-between border-b border-[#D4D4D8] pb-1.5">
-                <span className="font-mono-code text-xs font-bold text-[#18181B] uppercase tracking-wider">
+              <div className="flex items-center justify-between border-b border-hairline pb-1.5">
+                <span className="font-mono-code text-xs font-bold text-ink uppercase tracking-wider">
                   Controls
                 </span>
-                <span className="font-mono-code text-[11px] text-[#52525B]">
+                <span className="font-mono-code text-caption text-muted">
                   Real-time 60fps
                 </span>
               </div>
@@ -291,15 +291,15 @@ export const InteractivePlaygroundCanvas: React.FC<
               {spec.sliders.map((slider) => {
                 const currentVal = values[slider.key] ?? slider.defaultValue;
                 return (
-                  <div key={slider.key} className="space-y-1.5 bg-white p-2.5 border border-[#E4E4E7]">
+                  <div key={slider.key} className="space-y-1.5 bg-sheet p-2.5 border border-panel">
                     <div className="flex items-center justify-between font-mono-code text-xs">
                       <label
                         htmlFor={`playground-slider-${slider.key}`}
-                        className="font-bold text-[#18181B]"
+                        className="font-bold text-ink"
                       >
                         {slider.label.replace(/\bParaneter\b/gi, 'Parameter')}
                       </label>
-                      <span className="px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] font-bold tabular-nums">
+                      <span className="px-2 py-0.5 bg-magenta-tint border border-magenta text-magenta font-bold tabular-nums">
                         {currentVal}
                         {slider.unit ? ` ${slider.unit}` : ''}
                       </span>
@@ -313,7 +313,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                           const next = Math.max(slider.min, Number((currentVal - slider.step).toFixed(4)));
                           setValues((prev) => ({ ...prev, [slider.key]: next }));
                         }}
-                        className="p-1 border border-[#D4D4D8] hover:bg-[#F4F4F6] cursor-pointer text-[#18181B]"
+                        className="p-1 border border-hairline hover:bg-booklet cursor-pointer text-ink"
                       >
                         <Minus className="w-3 h-3" />
                       </button>
@@ -329,7 +329,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                           const next = Number(e.target.value);
                           setValues((prev) => ({ ...prev, [slider.key]: next }));
                         }}
-                        className="flex-1 accent-[#BE185D] cursor-pointer"
+                        className="flex-1 accent-magenta cursor-pointer"
                       />
 
                       <button
@@ -339,13 +339,13 @@ export const InteractivePlaygroundCanvas: React.FC<
                           const next = Math.min(slider.max, Number((currentVal + slider.step).toFixed(4)));
                           setValues((prev) => ({ ...prev, [slider.key]: next }));
                         }}
-                        className="p-1 border border-[#D4D4D8] hover:bg-[#F4F4F6] cursor-pointer text-[#18181B]"
+                        className="p-1 border border-hairline hover:bg-booklet cursor-pointer text-ink"
                       >
                         <Plus className="w-3 h-3" />
                       </button>
                     </div>
 
-                    <div className="flex justify-between font-mono-code text-[11px] text-[#52525B] tabular-nums">
+                    <div className="flex justify-between font-mono-code text-caption text-muted tabular-nums">
                       <span>min: {slider.min}</span>
                       <span>max: {slider.max}</span>
                     </div>
@@ -355,19 +355,19 @@ export const InteractivePlaygroundCanvas: React.FC<
             </div>
 
             {/* Live Computed Output Card */}
-            <div className="pt-3 border-t border-[#D4D4D8] space-y-1.5">
+            <div className="pt-3 border-t border-hairline space-y-1.5">
               <div className="flex items-center justify-between font-mono-code">
-                <span className="text-xs font-bold text-[#3F3F46]">
+                <span className="text-xs font-bold text-pencil">
                   {spec.outputLabel}:
                 </span>
-                <span className="text-sm font-bold px-3 py-1 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] tabular-nums">
+                <span className="text-sm font-bold px-3 py-1 bg-magenta-tint border border-magenta text-magenta tabular-nums">
                   {formattedResult} {spec.outputUnit || ''}
                 </span>
               </div>
               {computedResult !== null && Number.isFinite(computedResult) && (
-                <div className="font-mono-code text-[11px] text-[#52525B] bg-white px-2 py-1 border border-[#E4E4E7] flex items-center justify-between">
+                <div className="font-mono-code text-caption text-muted bg-sheet px-2 py-1 border border-panel flex items-center justify-between">
                   <span>Critical Value Point</span>
-                  <span className="font-bold text-[#B45309]">x* = {formattedResult}</span>
+                  <span className="font-bold text-amber">x* = {formattedResult}</span>
                 </div>
               )}
             </div>
@@ -380,7 +380,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                 <svg
                   ref={svgRef}
                   viewBox={`0 0 ${width} ${height}`}
-                  className="w-full h-auto bg-white border border-[#18181B] cursor-crosshair select-none"
+                  className="w-full h-auto bg-sheet border border-ink cursor-crosshair select-none"
                   role="img"
                   aria-label="Interactive simulation curve"
                   onPointerMove={handleSvgPointer}
@@ -396,7 +396,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                         y1={padT + plotH * f}
                         x2={padL + plotW}
                         y2={padT + plotH * f}
-                        stroke="#E4E4E7"
+                        className="stroke-panel"
                         strokeDasharray="3 3"
                       />
                       <line
@@ -404,7 +404,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                         y1={padT}
                         x2={padL + plotW * f}
                         y2={padT + plotH}
-                        stroke="#E4E4E7"
+                        className="stroke-panel"
                         strokeDasharray="3 3"
                       />
                     </React.Fragment>
@@ -417,7 +417,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                       y1={zeroY}
                       x2={padL + plotW}
                       y2={zeroY}
-                      stroke="#18181B"
+                      className="stroke-ink"
                       strokeWidth={1.5}
                     />
                   )}
@@ -428,7 +428,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                     y1={padT}
                     x2={zeroX}
                     y2={padT + plotH}
-                    stroke="#18181B"
+                    className="stroke-ink"
                     strokeWidth={1.5}
                   />
 
@@ -437,7 +437,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                     <polyline
                       key={idx}
                       fill="none"
-                      stroke="#BE185D"
+                      className="stroke-magenta"
                       strokeWidth={2.5}
                       points={pts}
                     />
@@ -451,7 +451,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                         y1={zeroY !== null ? zeroY : padT + plotH}
                         x2={toSvgX(activeX)}
                         y2={toSvgY(activeY)}
-                        stroke="#B45309"
+                        className="stroke-amber"
                         strokeDasharray="3 2"
                         strokeWidth={1.2}
                       />
@@ -459,14 +459,13 @@ export const InteractivePlaygroundCanvas: React.FC<
                         cx={toSvgX(activeX)}
                         cy={toSvgY(activeY)}
                         r={5}
-                        fill="#B45309"
-                        stroke="#FFFFFF"
+                        className="fill-amber stroke-sheet"
                         strokeWidth={1.5}
                       />
                       <text
                         x={Math.min(toSvgX(activeX) + 8, width - 120)}
                         y={Math.max(toSvgY(activeY) - 8, padT + 12)}
-                        fill="#18181B"
+                        className="fill-ink"
                         fontSize="10"
                         fontFamily="JetBrains Mono, monospace"
                         fontWeight="700"
@@ -493,7 +492,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                         cy={toSvgY(hoverY)}
                         r={4}
                         fill="#0D9488"
-                        stroke="#FFFFFF"
+                        className="stroke-sheet"
                         strokeWidth={1.5}
                       />
                     </g>
@@ -504,7 +503,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                     x={padL - 6}
                     y={padT + 8}
                     textAnchor="end"
-                    fill="#52525B"
+                    className="fill-muted"
                     fontSize="9"
                     fontFamily="JetBrains Mono, monospace"
                   >
@@ -514,7 +513,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                     x={padL - 6}
                     y={padT + plotH}
                     textAnchor="end"
-                    fill="#52525B"
+                    className="fill-muted"
                     fontSize="9"
                     fontFamily="JetBrains Mono, monospace"
                   >
@@ -523,7 +522,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                   <text
                     x={padL}
                     y={height - 10}
-                    fill="#52525B"
+                    className="fill-muted"
                     fontSize="9"
                     fontFamily="JetBrains Mono, monospace"
                   >
@@ -533,7 +532,7 @@ export const InteractivePlaygroundCanvas: React.FC<
                     x={padL + plotW}
                     y={height - 10}
                     textAnchor="end"
-                    fill="#52525B"
+                    className="fill-muted"
                     fontSize="9"
                     fontFamily="JetBrains Mono, monospace"
                   >
@@ -543,20 +542,20 @@ export const InteractivePlaygroundCanvas: React.FC<
 
                 {/* Hover Live Coordinates Badge */}
                 {hoverX !== null && hoverY !== null && Number.isFinite(hoverY) && (
-                  <div className="absolute top-2 right-2 bg-[#18181B] text-white px-2 py-0.5 font-mono-code text-[11px] font-bold border border-white/20 tabular-nums pointer-events-none">
+                  <div className="absolute top-2 right-2 bg-ink text-sheet px-2 py-0.5 font-mono-code text-caption font-bold border border-sheet/20 tabular-nums pointer-events-none">
                     x: {hoverX.toFixed(2)} | y: {hoverY.toFixed(2)}
                   </div>
                 )}
               </div>
             ) : (
               /* Bar Comparison Mode View */
-              <div className="w-full h-full min-h-[210px] p-3.5 bg-white border border-[#18181B] flex flex-col justify-between space-y-3">
-                <div className="flex items-center justify-between border-b border-[#E4E4E7] pb-1.5 font-mono-code text-xs text-[#52525B]">
-                  <span className="font-bold text-[#18181B] flex items-center gap-1.5">
-                    <BarChart3 className="w-3.5 h-3.5 text-[#BE185D]" />
+              <div className="w-full h-full min-h-[210px] p-3.5 bg-sheet border border-ink flex flex-col justify-between space-y-3">
+                <div className="flex items-center justify-between border-b border-panel pb-1.5 font-mono-code text-xs text-muted">
+                  <span className="font-bold text-ink flex items-center gap-1.5">
+                    <BarChart3 className="w-3.5 h-3.5 text-magenta" />
                     Comparative Parameter Impact
                   </span>
-                  <span className="text-[11px] text-[#52525B]">Values vs Max</span>
+                  <span className="text-caption text-muted">Values vs Max</span>
                 </div>
 
                 <div className="space-y-2.5 py-1">
@@ -567,14 +566,14 @@ export const InteractivePlaygroundCanvas: React.FC<
                     return (
                       <div key={s.key} className="space-y-1">
                         <div className="flex items-center justify-between font-mono-code text-xs">
-                          <span className="text-[#3F3F46]">{s.label} ({s.key})</span>
-                          <span className="font-bold text-[#18181B] tabular-nums">
+                          <span className="text-pencil">{s.label} ({s.key})</span>
+                          <span className="font-bold text-ink tabular-nums">
                             {val} {s.unit || ''}
                           </span>
                         </div>
-                        <div className="w-full h-3 bg-[#F4F4F6] border border-[#D4D4D8] overflow-hidden">
+                        <div className="w-full h-3 bg-booklet border border-hairline overflow-hidden">
                           <div
-                            className="h-full bg-[#0D9488] transition-all duration-150"
+                            className="h-full bg-[#0D9488] transition-[width] duration-150"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -583,16 +582,16 @@ export const InteractivePlaygroundCanvas: React.FC<
                   })}
 
                   {/* Output Result Bar */}
-                  <div className="pt-2 border-t border-[#E4E4E7] space-y-1">
+                  <div className="pt-2 border-t border-panel space-y-1">
                     <div className="flex items-center justify-between font-mono-code text-xs">
-                      <span className="font-bold text-[#BE185D]">{spec.outputLabel} (Output)</span>
-                      <span className="font-bold text-[#BE185D] tabular-nums">
+                      <span className="font-bold text-magenta">{spec.outputLabel} (Output)</span>
+                      <span className="font-bold text-magenta tabular-nums">
                         {formattedResult} {spec.outputUnit || ''}
                       </span>
                     </div>
-                    <div className="w-full h-4 bg-[#FDF2F8] border border-[#BE185D] overflow-hidden">
+                    <div className="w-full h-4 bg-magenta-tint border border-magenta overflow-hidden">
                       <div
-                        className="h-full bg-[#BE185D] transition-all duration-150"
+                        className="h-full bg-magenta transition-[width] duration-150"
                         style={{
                           width: `${barOutputPct}%`
                         }}
@@ -601,19 +600,19 @@ export const InteractivePlaygroundCanvas: React.FC<
                   </div>
                 </div>
 
-                <div className="text-[11px] font-mono-code text-[#52525B] text-right">
+                <div className="text-caption font-mono-code text-muted text-right">
                   Formula: {spec.outputFormula}
                 </div>
               </div>
             )}
 
             {/* Bottom Curve Indicator & Tip */}
-            <div className="w-full flex flex-wrap items-center justify-between gap-1 font-mono-code text-xs px-1 text-[#52525B]">
+            <div className="w-full flex flex-wrap items-center justify-between gap-1 font-mono-code text-xs px-1 text-muted">
               <span className="inline-flex items-center gap-1.5 truncate max-w-[280px]">
-                <span className="w-3 h-0.5 bg-[#BE185D] inline-block shrink-0" />
+                <span className="w-3 h-0.5 bg-magenta inline-block shrink-0" />
                 <span className="truncate">f(x) = {formatMathForSvg(graphExpr)}</span>
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] text-[#52525B]">
+              <span className="inline-flex items-center gap-1 text-caption text-muted">
                 <Crosshair className="w-3 h-3 text-[#0D9488]" />
                 {hasDirectDragKey ? 'Hover coordinates • Drag graph to change x' : 'Hover graph to inspect coordinates'}
               </span>

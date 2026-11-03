@@ -4,8 +4,11 @@ description: Local-first final exam preparation platform with optical answer she
 colors:
   omr-magenta: "#BE185D"
   omr-magenta-deep: "#9D174D"
+  omr-magenta-bright: "#F472B6"
   omr-magenta-tint: "#FDF2F8"
+  omr-magenta-tint-deep: "#FCE7F3"
   graphite-ink: "#18181B"
+  graphite-ink-raised: "#27272A"
   pencil-slate: "#3F3F46"
   muted-graphite: "#52525B"
   booklet-paper: "#F4F4F6"
@@ -13,10 +16,15 @@ colors:
   panel-gray: "#E4E4E7"
   hairline-rule: "#D4D4D8"
   grading-emerald: "#15803D"
+  grading-emerald-deep: "#166534"
+  grading-emerald-bright: "#4ADE80"
   grading-emerald-tint: "#F0FDF4"
   grading-crimson: "#B91C1C"
+  grading-crimson-deep: "#991B1B"
+  grading-crimson-bright: "#F87171"
   grading-crimson-tint: "#FEF2F2"
   parametric-amber: "#B45309"
+  parametric-amber-deep: "#92400E"
   parametric-amber-tint: "#FFFBEB"
 typography:
   display:
@@ -49,6 +57,10 @@ typography:
     fontSize: "10px"
     fontWeight: 700
     lineHeight: 1.2
+  myanmar-script:
+    fontFamily: "Noto Sans Myanmar, Padauk, Pyidaungsu, Myanmar Text"
+  export-code:
+    fontFamily: "Menlo, monospace"
 rounded:
   none: "0px"
   scrollbar: "3px"
@@ -112,7 +124,7 @@ The palette pairs high-contrast examination inks with archival neutral paper sur
 
 ### Named Rules
 **The Structural Ink Border Rule.** Primary workspace modules are framed with crisp `1px solid #18181B` borders and subdivided internally with `1px solid #D4D4D8` hairlines, never soft drop shadows.
-**The Semantic Stamp Rule.** Emerald, Crimson, and Amber appear only where they encode grading truth, item flags, or parametric variable mutation.
+**The Semantic Stamp Rule.** Emerald, Crimson, and Amber appear only where they encode grading truth, item flags, parametric variable mutation, or an **attention band** — the established amber-tint strip (`#FFFBEB` ground, amber border/lead icon, amber-deep action) used app-wide for setup-or-action-required notices (adding an API key, revising weak topics, unanswered questions). Amber never marks neutral or informational states.
 
 ## Typography
 
@@ -121,6 +133,8 @@ The palette pairs high-contrast examination inks with archival neutral paper sur
 **Serial Code, Timer & Variable Font:** `JetBrains Mono` (with `tabular-nums` enforced)
 
 **Character:** Scholarly and authoritative on exam prompts, effortlessly scannable on bilingual English/Myanmar explanations, and mathematically exact on timers and variable pills.
+
+**Myanmar script (first-class):** Every font stack chains `Noto Sans Myanmar` → `Padauk` (`@font-face` in `index.css`) so Myanmar glyphs never clip or fall back to system serif. Exported documents (exam paper PDF, slides) additionally declare `Noto Sans Myanmar` for body script and `Menlo` for serial/code blocks — export-context declarations, not UI fonts.
 
 ### Hierarchy
 - **Display / Exam Prompt** (`600-700`, `1.125rem–1.25rem`, `1.5` line-height): Used for question stems and section titles, capped at `70ch` measure for optimal reading speed during timed exams.
@@ -140,7 +154,7 @@ The palette pairs high-contrast examination inks with archival neutral paper sur
 **Fixed Header & Body-Only Scroll with Contextual Morph.**
 - `html, body, #root` are locked to `height: 100%; overflow: hidden` so the document window never renders a scrollbar over the top `<header>`.
 - The top `<header>` (`shrink-0 h-14`) stays permanently fixed at the top, while the body container (`flex-1 overflow-y-auto`) scrolls independently underneath it.
-- When the user scrolls down past a page's inline back button (`scrollTop > 44`), the left slot of the fixed header smoothly transitions (`transition-all duration-300 ease-out`) from `[Logo] Practice Exam` to `[← Back Button] | [Page or Form Title]`.
+- When the user scrolls down past a page's inline back button (`scrollTop > 44`), the left slot of the fixed header smoothly transitions (`transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none`) from `[Logo] Practice Exam` to `[← Back Button] | [Page or Form Title]`.
 
 **Answer-sheet rail is resizable and hideable (desktop) & collapsible sticky drawer (mobile).** Default `360px`, minimum `340px`, maximum `520px` (so bubbles, numeric slots and the Submit button never break). A `6px` drag handle sits between the sheet and the rail (hover turns Magenta; double-click resets to 360). A "Hide sheet / Show sheet" button in the sheet's top bar collapses the rail; while hidden, the countdown timer moves into that top bar so time is never lost. Width and hidden state persist in `localStorage` (`exam-rail-width`, `exam-rail-hidden`). On mobile (`<1024px`), a sticky top exam bar displays the live countdown timer, an `Answer Sheet (answered/total)` toggle button, and an `Exit` button so students can jump to any question or submit without scrolling past the question stem.
 
@@ -160,10 +174,25 @@ The interface uses a 12-column hairline-ruled split workspace (`max-w-7xl` cente
 
 ## Elevation & Depth
 
-This system is intentionally flat and structural (`0px` blur shadows). Depth and hierarchy are communicated through contrast between the `#18181B` top header, `#E4E4E7` module subheaders, `#FFFFFF` active sheets, and `#FDF2F8` active row highlights.
+Depth is tactile and structural: the world's chosen system is the zero-blur offset ink shadow, not diffuse blur. Buttons and chips rest on the `2px` **tack** shadow and swap to the `1px` **press** shadow while held (the `press-tack` utility); cards and sheets rest on the `4px` **lift** shadow; hero sheets may use the `6px` **slab** shadow. A `3px` offset appears on emphasized CTAs and status cards — part of the ramp in practice. Diffuse drop shadows, glassmorphism, and colored halos remain banned.
+
+**Status stamp shadows.** Selected/correct/incorrect/warning emphasis may carry its offset shadow in the stamp's own ink (`magenta` selected, `emerald` verified, `crimson` wrong, `amber` warning) instead of graphite — the offset stays hard and zero-blur.
 
 ### Named Rules
-**The Flat-Sheet Rule.** Never apply diffuse drop shadows or glassmorphism to exam sheets; boundaries are defined strictly by `1px` ink and hairline rules.
+**The Flat-Sheet Rule.** Never apply diffuse drop shadows or glassmorphism to exam sheets; boundaries are defined by `1px`/`2px` ink and hairline rules, plus the offset ink shadows above.
+**The One-Elevation Rule.** Declare one elevation per element — never a border *and* a lift shadow on the same nested plane unless the border is the sheet's structural frame.
+
+### Tokens (`src/index.css`)
+Colors and type are consumed only through Tailwind token utilities bridged in `@theme inline` — never raw hex:
+- Ink: `ink` `#18181B`, `ink-raised` `#27272A` (hover on dark), `pencil` `#3F3F46`, `muted` `#52525B`
+- Surfaces: `booklet` `#F4F4F6`, `sheet` `#FFFFFF`, `panel` `#E4E4E7`, `hairline` `#D4D4D8`
+- Magenta: `magenta` `#BE185D`, `magenta-deep` `#9D174D`, `magenta-bright` `#F472B6` (on-dark readable step), `magenta-tint` `#FDF2F8`, `magenta-tint-deep` `#FCE7F3` (hover on tint)
+- Emerald: `emerald` `#15803D`, `emerald-deep` `#166534` (hover), `emerald-bright` `#4ADE80` (on-dark), `emerald-tint` `#F0FDF4`; Crimson: `crimson` `#B91C1C`, `crimson-deep` `#991B1B`, `crimson-bright` `#F87171` (on-dark), `crimson-tint` `#FEF2F2`
+- Amber: `amber` `#B45309`, `amber-deep` `#92400E`, `amber-tint` `#FFFBEB`
+- Elevation: `shadow-press` `shadow-tack` `shadow-lift` `shadow-slab` + the `press-tack` press-feedback utility
+- Type steps below Tailwind's `text-xs` (12px): `text-caption` (11px, mono), `text-micro` (10px, mono)
+
+**Declared exceptions (artifact contexts, not UI chrome):** `lib/codeHighlight.ts` (syntax-highlight theme), `tools/ankiExporter.ts` (exported Anki HTML), `lib/paperExport.ts`, `lib/slideExport.ts`, `qtiExporter.ts` (exported documents), terminal/console panels (the compiler CLI output in Generator Studio, the sandbox terminal in `tools/`) may use colors outside the palette for code/data accents. Otherwise, in-app UI never uses raw hex.
 
 ## Shapes
 
@@ -180,6 +209,14 @@ All structural containers, inputs, and buttons use crisp `0px` square corners (`
 - **Shape:** Crisp rectangular (`0px` radius).
 - **Primary:** Scantron Optical Magenta (`#BE185D`) background with white bold text, shifting to `#9D174D` on hover.
 - **Secondary / Utility:** White (`#FFFFFF`) or Panel Gray (`#E4E4E7`) background with a `1px solid #18181B` border and `#18181B` monospace label.
+- **Component:** Use `ui/Button` (variants: primary, secondary, danger, warning, dark, ghost; sizes xs–lg; `tactile` press feedback). Hand-rolled button class strings are drift.
+
+### Dark Header Bar & EmptyNote (`EmptyNote.tsx`)
+- **Dark header bar convention:** every module header is `bg-ink` with white/booklet content, `px-5 py-3.5`, a leading icon + serif title on the left, and a right slot for badges/actions. This replaces the 16 hand-typed padding combos the codebase drifted into; compact strips inside rails/toolbars keep their tighter padding by exception.
+- **EmptyNote:** Canonical muted empty-state line ("No attempts yet.") in `text-sm muted` graphite.
+
+### Spinner (`src/components/ui/Spinner.tsx`)
+- Shared inline busy indicator (ink stamp spinning, `currentColor`). Buttons may also use `ui/Button loading` (animated logo). Page-level loads use `LogoLoader`. Inline spinners are never hand-rolled.
 
 ### Optical Answer Sheet (OMR) Navigator
 - **Character:** Persistent right-hand Scantron rail displaying all exam items in a compact scrollable ledger.
@@ -200,6 +237,7 @@ All structural containers, inputs, and buttons use crisp `0px` square corners (`
 ## Do's and Don'ts
 
 ### Do:
+- **Do** consume color, elevation, and the sub-12px type steps only through the token utilities bridged in `src/index.css` (`@theme inline`): `text-ink`, `bg-sheet`, `border-hairline`, `shadow-lift`, `text-caption`, `press-tack`, and so on. A raw hex in a class string is drift — extend the system instead.
 - **Do** render every mathematical expression and step-by-step formula through KaTeX and display step-by-step derivations for both correct and incorrect answers.
 - **Do** keep all Question Banks, Parametric Templates, and Exam Sessions stored locally in IndexedDB (`Dexie.js`) with one-click `.json` Export/Import.
 

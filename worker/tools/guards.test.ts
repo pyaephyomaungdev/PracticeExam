@@ -211,6 +211,22 @@ describe('rate limiting', () => {
     expect(res?.status).toBe(429);
     expect(keys).toEqual(['bound:203.0.113.9', 'bound:203.0.113.9']);
   });
+
+  it('the in-memory hourly caps bind even when the RATE_LIMITER binding passes (plan 016 layering)', async () => {
+    const env = {
+      RATE_LIMITER: {
+        limit: async (_opts: { key: string }) => ({ success: true })
+      }
+    };
+    const c = ctx({ 'CF-Connecting-IP': '203.0.113.10' }, env);
+    const opts = { max: 2, windowMs: 60_000 };
+    // Binding is a no-op pass; the bucket cap (2/hour) must still reject call 3.
+    expect(await checkRateLimit(c, 'layered', opts)).toBeNull();
+    expect(await checkRateLimit(c, 'layered', opts)).toBeNull();
+    const res = await checkRateLimit(c, 'layered', opts);
+    expect(res).not.toBeNull();
+    expect(res!.status).toBe(429);
+  });
 });
 
 describe('isOriginAllowed', () => {

@@ -11,11 +11,24 @@
 import { salvageJson } from './jsonSalvage';
 import { callOpenRouterJson } from './openrouterJson';
 import { HttpError } from './guards';
+import {
+  buildChatToolsPromptAddendum,
+  CHAT_TOOLS,
+  sanitizeChatToolCalls,
+  type ChatToolCall
+} from './chatTools';
 import { LANGUAGE_NAMES } from './studyForge';
 
 export interface StudyChatMessage {
-  role: 'user' | 'assistant';
+  role: 'user' | 'assistant' | 'tool';
   content: string;
+  /**
+   * Tool calls the assistant made on this turn (role 'assistant'). The client executes them
+   * and posts back 'tool' messages carrying the results.
+   */
+  toolCalls?: ChatToolCall[];
+  /** For role 'tool': which assistant call this result answers. */
+  toolCallId?: string;
   /**
    * Images attached to this message, already validated and size-capped.
    *
@@ -81,6 +94,8 @@ export interface StudyChatRequest {
   messages: StudyChatMessage[];
   context: StudyChatContext;
   model?: string;
+  /** When true, the function tools are offered to the model (capability-gated by the client). */
+  tools?: boolean;
 }
 
 export const LIMITS = {
@@ -197,14 +212,35 @@ export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
   for (const m of rawMessages.slice(-LIMITS.maxMessages)) {
     if (!m || typeof m !== 'object') continue;
     const msg = m as Record<string, unknown>;
+
+    // Tool results come back as role 'tool' bound to the assistant call that requested them.
+    if (msg.role === 'tool') {
+      const toolCallId = str(msg.toolCallId, 120);
+      const content = str(msg.content, LIMITS.maxMessageChars);
+      if (!toolCallId || !content) continue;
+      messages.push({ role: 'tool', toolCallId, content });
+      continue;
+    }
+
     const role = msg.role === 'assistant' ? 'assistant' : msg.role === 'user' ? 'user' : null;
     const content = str(msg.content, LIMITS.maxMessageChars).trim();
-    if (!role || !content) continue;
+    if (!role) continue;
+    if (role === 'user' && !content) continue;
 
     // Images are a user-only affordance: an "assistant" message carrying them is either a bug or
     // an attempt to smuggle extra vision tokens into the prompt, so they are dropped.
     const images = role === 'user' ? sanitizeImages(msg.images) : [];
-    messages.push(images.length > 0 ? { role, content, images } : { role, content });
+
+    // An assistant turn may carry the tool calls it made (replayed during the tool round-trip).
+    const toolCalls = role === 'assistant' ? sanitizeChatToolCalls(msg.toolCalls) : [];
+    if (role === 'assistant' && !content && toolCalls.length === 0) continue;
+
+    messages.push({
+      role,
+      content,
+      ...(images.length > 0 ? { images } : {}),
+      ...(toolCalls.length > 0 ? { toolCalls } : {})
+    });
   }
   if (messages.length === 0) {
     throw new HttpError(400, 'At least one non-empty message is required.');
@@ -268,7 +304,8 @@ export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
   return {
     messages,
     context,
-    model: str(b.model, 120) || undefined
+    model: str(b.model, 120) || undefined,
+    tools: b.tools === true ? true : undefined
   };
 }
 
@@ -542,6 +579,18 @@ ${'```'}pe:followups
 {"suggestions":["Why does the vertex formula work?","Give me one harder practice question","How do I spot this trap in the exam?"]}
 ${'```'}
 
+Interactive HTML artifact (best when the student asks for a demo, a mini-simulation, or a visual game that teaches something — e.g. projectile motion playground, fraction visualiser):
+${'```'}pe:html
+{"title":"Projectile motion lab","html":"<!DOCTYPE html><html><head><style>...</style></head><body>...<script>...</script></body></html>"}
+${'```'}
+Rules for pe:html: the document must be COMPLETE and self-contained (inline <style> and <script> only). It renders in a sandboxed frame with all network access blocked — never reference external files, CDNs, fonts, or images. Keep it under ~300 lines and make the interaction obvious (sliders, buttons, canvas).
+
+External interactive embed (best when a specific public interactive already exists — an H5P.com app, a GeoGebra applet, a YouTube lesson):
+${'```'}pe:embed
+{"title":"H5P: Drag-the-words","url":"https://h5p.com/app/12345678"}
+${'```'}
+Rules for pe:embed: only real, public HTTPS embed URLs you are confident exist — the app shows them in a sandboxed frame. Never invent IDs or use search-page links.
+
 Rules for visuals:
 - At most two per answer, and only when the student is learning a shape, a graph, or a parameter — not for plain definitions. A pe:steps walkthrough counts as one of the two.
 - Prefer pe:steps over pe:diagram when the value is in the SEQUENCE of reasoning (derivations, algorithms, multi-stage processes); prefer pe:diagram for a single shape or curve.
@@ -654,9 +703,28 @@ Rules:
  * shape that carries pixels.
  */
 export function toOpenRouterMessage(m: StudyChatMessage): {
-  role: 'user' | 'assistant';
-  content: string | Array<Record<string, unknown>>;
+  role: 'user' | 'assistant' | 'tool';
+  content: string | Array<Record<string, unknown>> | null;
+  tool_calls?: Array<Record<string, unknown>>;
+  tool_call_id?: string;
 } {
+  if (m.role === 'tool') {
+    return { role: 'tool', content: m.content, tool_call_id: m.toolCallId };
+  }
+
+  if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
+    // An assistant turn that requested tools: text (often empty) + the calls themselves.
+    return {
+      role: 'assistant',
+      content: m.content || null,
+      tool_calls: m.toolCalls.map((call) => ({
+        id: call.id,
+        type: 'function',
+        function: { name: call.name, arguments: call.argsJson }
+      }))
+    };
+  }
+
   if (!m.images || m.images.length === 0) {
     return { role: m.role, content: m.content };
   }
@@ -680,7 +748,7 @@ export async function runStudyChat(params: {
   body: StudyChatRequest;
   ownKey?: string;
   chosenModel: string;
-}): Promise<{ reply: string; modelUsed: string; costUsd: number; truncated?: boolean }> {
+}): Promise<{ reply: string; modelUsed: string; costUsd: number; truncated?: boolean; toolCalls?: ChatToolCall[] }> {
   const { body, ownKey, chosenModel } = params;
   if (!ownKey) {
     throw new HttpError(
@@ -689,7 +757,9 @@ export async function runStudyChat(params: {
     );
   }
 
-  const systemPrompt = buildStudyChatSystemPrompt(body.context, lastUserMessage(body.messages));
+  const systemPrompt =
+    buildStudyChatSystemPrompt(body.context, lastUserMessage(body.messages)) +
+    (body.tools === true ? buildChatToolsPromptAddendum() : '');
 
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
@@ -707,7 +777,8 @@ export async function runStudyChat(params: {
       ],
       temperature: 0.3,
       max_tokens: 3200,
-      usage: { include: true }
+      usage: { include: true },
+      ...(body.tools === true ? { tools: CHAT_TOOLS, tool_choice: 'auto' } : {})
     }),
     signal: AbortSignal.timeout(120_000)
   });
@@ -742,14 +813,19 @@ export async function runStudyChat(params: {
   }
 
   const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string }; finish_reason?: string | null }>;
+    choices?: Array<{ message?: { content?: string; tool_calls?: unknown }; finish_reason?: string | null }>;
     model?: string;
     usage?: { cost?: number };
   };
 
+  const toolCalls = sanitizeChatToolCalls(data.choices?.[0]?.message?.tool_calls);
   const reply = (data.choices?.[0]?.message?.content || '').trim();
-  if (!reply) {
+  if (!reply && toolCalls.length === 0) {
     throw new HttpError(502, 'The tutor model returned an empty reply. Try again.');
+  }
+  if (!reply && toolCalls.length > 0) {
+    // Non-stream clients get the calls back to execute and re-request.
+    return { reply: '', modelUsed: data.model || chosenModel, costUsd: Number(data.usage?.cost) || 0, toolCalls };
   }
 
   const truncated = data.choices?.[0]?.finish_reason === 'length';
@@ -769,6 +845,7 @@ export async function runStudyChat(params: {
 export type ChatStreamEvent =
   | { type: 'delta'; text: string }
   | { type: 'done'; modelUsed: string; costUsd: number; truncated?: boolean }
+  | { type: 'tool_calls'; calls: ChatToolCall[]; modelUsed: string }
   | { type: 'error'; message: string };
 
 /**
@@ -779,6 +856,7 @@ export type ChatStreamEvent =
  */
 export function parseOpenRouterStreamLine(line: string): {
   delta?: string;
+  toolDeltas?: Array<{ index: number; id?: string; name?: string; argsChunk?: string }>;
   done?: boolean;
   finishReason?: string;
   truncated?: boolean;
@@ -797,8 +875,22 @@ export function parseOpenRouterStreamLine(line: string): {
     const rawFinish = json?.choices?.[0]?.finish_reason;
     const finishReason =
       typeof rawFinish === 'string' && rawFinish.trim().length > 0 ? rawFinish.trim() : undefined;
+    // Tool-call deltas arrive as chunks keyed by index; the stream loop reassembles them.
+    const rawToolDeltas = json?.choices?.[0]?.delta?.tool_calls;
+    const toolDeltas = Array.isArray(rawToolDeltas)
+      ? (rawToolDeltas as Array<Record<string, unknown>>).map((tc) => {
+        const fn = (tc.function && typeof tc.function === 'object' ? tc.function : {}) as Record<string, unknown>;
+        return {
+          index: typeof tc.index === 'number' ? tc.index : 0,
+          id: typeof tc.id === 'string' ? tc.id : undefined,
+          name: typeof fn.name === 'string' ? fn.name : undefined,
+          argsChunk: typeof fn.arguments === 'string' ? fn.arguments : undefined
+        };
+      })
+      : undefined;
     return {
       delta: typeof delta === 'string' && delta ? delta : undefined,
+      toolDeltas,
       model: typeof json?.model === 'string' ? json.model : undefined,
       cost: typeof json?.usage?.cost === 'number' ? json.usage.cost : undefined,
       done: finishReason ? true : undefined,
@@ -829,7 +921,10 @@ export async function streamStudyChat(params: {
     );
   }
 
-  const systemPrompt = buildStudyChatSystemPrompt(body.context, lastUserMessage(body.messages));
+  const toolMode = body.tools === true;
+  const systemPrompt =
+    buildStudyChatSystemPrompt(body.context, lastUserMessage(body.messages)) +
+    (toolMode ? buildChatToolsPromptAddendum() : '');
 
   // Time out only the connection/first-byte phase; the stream itself may legitimately run long.
   const connectController = new AbortController();
@@ -852,7 +947,8 @@ export async function streamStudyChat(params: {
         ...body.messages.map(toOpenRouterMessage)
       ],
       temperature: 0.3,
-      max_tokens: 3200
+      max_tokens: 3200,
+      ...(toolMode ? { tools: CHAT_TOOLS, tool_choice: 'auto' } : {})
     }),
     signal: connectController.signal
   }).finally(() => clearTimeout(connectTimer));
@@ -902,6 +998,9 @@ export async function streamStudyChat(params: {
       let costUsd = 0;
       let sawAnyText = false;
       let truncated = false;
+      // Tool-call deltas arrive fragmented and out of order; reassemble by index.
+      const toolAcc = new Map<number, { id?: string; name?: string; args: string }>();
+      let sawToolCalls = false;
 
       try {
         for (;;) {
@@ -922,6 +1021,29 @@ export async function streamStudyChat(params: {
             if (parsed.delta) {
               if (parsed.delta.trim().length > 0) sawAnyText = true;
               emit({ type: 'delta', text: parsed.delta });
+            }
+            if (parsed.toolDeltas) {
+              for (const chunk of parsed.toolDeltas) {
+                sawToolCalls = true;
+                const entry = toolAcc.get(chunk.index) ?? { args: '' };
+                if (chunk.id) entry.id = chunk.id;
+                if (chunk.name) entry.name = chunk.name;
+                if (chunk.argsChunk) entry.args += chunk.argsChunk;
+                toolAcc.set(chunk.index, entry);
+              }
+            }
+            // finish_reason === 'tool_calls' means the model wants the client to run the tools
+            // and come back — the stream ends with a tool_calls frame instead of done.
+            if (parsed.finishReason === 'tool_calls' && sawToolCalls) {
+              const calls = sanitizeChatToolCalls(
+                Array.from(toolAcc.values()).map((e) => ({
+                  id: e.id,
+                  function: { name: e.name, arguments: e.args }
+                }))
+              );
+              emit({ type: 'tool_calls', calls, modelUsed });
+              controller.close();
+              return;
             }
           }
         }

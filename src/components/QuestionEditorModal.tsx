@@ -11,8 +11,14 @@ import {
 import { normalizeQuestionRecord, validateQuestionRecord } from '../lib/questionQuality';
 import { parseNumericAnswer } from '../lib/answerMatching';
 import { MathText } from './MathText';
-import { Button, ModalDialog } from './ui';
+import { Button, ConfirmModal, ModalDialog } from './ui';
 import { CustomSelect } from './ui/CustomSelect';
+import {
+  multiCorrectAnswers,
+  percentToTolerance,
+  singleCorrectAnswer
+} from '../lib/questionEditorDraft';
+import { enumLabel } from '../lib/labels';
 
 interface QuestionEditorModalProps {
   open: boolean;
@@ -89,12 +95,22 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [issues, setIssues] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  /**
+   * Snapshot of the form as it was loaded. `'pending'` marks "loaded, baseline not yet captured";
+   * the capture effect below runs after React has applied the loaded values.
+   */
+  const [baseline, setBaseline] = useState<string | null>(null);
 
   // Re-seed the form each time the modal opens for a different question.
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setBaseline(null);
+      return;
+    }
     setFormError(null);
     setIssues([]);
+    setBaseline('pending');
     if (!question) {
       setType('mcq_single');
       setTopic('');
@@ -143,6 +159,21 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
     [question, existingSerials]
   );
 
+  const snapshot = JSON.stringify({
+    type, topic, difficulty, questionText, options, correctSingle, correctMulti,
+    correctTrueFalse, numericAnswer, tolerancePercent, numericUnit, numericDecimals, steps
+  });
+  useEffect(() => {
+    if (open && baseline === 'pending') setBaseline(snapshot);
+  }, [open, baseline, snapshot]);
+  const isDirty = baseline !== null && baseline !== 'pending' && baseline !== snapshot;
+
+  /** Escape, backdrop and the close button all come through here, so unsaved edits are protected. */
+  const requestClose = () => {
+    if (isDirty && !isParametric) setDiscardOpen(true);
+    else onClose();
+  };
+
   if (!open) return null;
 
   const buildDraft = (): QuestionRecord => {
@@ -168,14 +199,14 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
     let decimals: number | undefined;
 
     if (type === 'mcq_single') {
-      correctAnswer = trimmedOptions[correctSingle] ?? '';
+      correctAnswer = singleCorrectAnswer(options, correctSingle);
     } else if (type === 'mcq_multi') {
-      correctAnswer = correctMulti.map((i) => trimmedOptions[i]).filter(Boolean);
+      correctAnswer = multiCorrectAnswers(options, correctMulti);
     } else if (type === 'true_false') {
       correctAnswer = correctTrueFalse;
     } else {
       correctAnswer = numericAnswer.trim();
-      tolerance = tolerancePercent;
+      tolerance = percentToTolerance(tolerancePercent);
       unit = numericUnit.trim() || undefined;
       decimals = numericDecimals.trim() === '' ? undefined : Number(numericDecimals);
     }
@@ -213,7 +244,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
       setFormError('A multiple-choice question needs at least two non-empty options.');
       return;
     }
-    if (type === 'mcq_single' && !(draft.options as string[])[correctSingle]?.trim()) {
+    if (type === 'mcq_single' && !draft.correctAnswer) {
       setFormError('Pick which option is correct.');
       return;
     }
@@ -248,7 +279,13 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
 
     setSaving(true);
     try {
-      await db.questions.put(normalized);
+      // Editing text/options must never touch attempt stats: take the FRESH
+      // persisted stats (an exam can finalize while this modal is open) instead
+      // of whatever snapshot the form was seeded with.
+      await db.transaction('rw', db.questions, async () => {
+        const fresh = await db.questions.get(normalized.id);
+        await db.questions.put({ ...normalized, stats: fresh?.stats ?? normalized.stats });
+      });
       onSaved(normalized, isNew);
       onClose();
     } finally {
@@ -256,13 +293,14 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
     }
   };
 
-  const field = 'w-full px-3 py-2 bg-white border border-[#18181B] text-sm text-[#18181B]';
-  const fieldLabel = 'block font-mono-code text-xs font-bold text-[#18181B] mb-1';
+  const field = 'w-full px-3 py-2 bg-white border border-ink text-sm text-ink';
+  const fieldLabel = 'block font-mono-code text-xs font-bold text-ink mb-1';
 
   return (
+    <>
     <ModalDialog
       open={open}
-      onClose={onClose}
+      onClose={requestClose}
       title={
         isParametric
           ? `Parametric template [${question?.serialCode ?? ''}]`
@@ -274,12 +312,12 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
       maxWidth="xl"
       footer={
         isParametric ? (
-          <Button variant="secondary" onClick={onClose} className="hover:bg-[#F4F4F6]">
+          <Button variant="secondary" onClick={requestClose} className="hover:bg-booklet">
             Close
           </Button>
         ) : (
           <>
-            <Button variant="secondary" onClick={onClose} className="hover:bg-[#F4F4F6]">
+            <Button variant="secondary" onClick={requestClose} className="hover:bg-booklet">
               Cancel
             </Button>
             <Button variant="primary" onClick={handleSave} loading={saving}>
@@ -290,7 +328,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
       }
     >
       {(formError || issues.length > 0) && (
-        <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] text-xs font-semibold text-[#B91C1C] space-y-1">
+        <div className="p-2.5 bg-crimson-tint border border-crimson text-xs font-semibold text-crimson space-y-1">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{formError}</span>
@@ -307,19 +345,19 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
 
       {isParametric ? (
         <div className="space-y-3">
-          <div className="p-3 bg-[#FFFBEB] border border-[#B45309] text-xs text-[#18181B] leading-relaxed">
+          <div className="p-3 bg-amber-tint border border-amber text-xs text-ink leading-relaxed">
             <strong>Parametric templates are compiler-managed.</strong> Their numbers are
             regenerated from the variable ranges and the answer formula is executed by the
             math engine, so hand-editing them silently breaks grading. To change the
             mathematics, recompile the bank or edit the template through the compiler.
           </div>
-          <div className="p-3 bg-[#F4F4F6] border border-[#D4D4D8] space-y-2">
+          <div className="p-3 bg-booklet border border-hairline space-y-2">
             <MathText text={question?.questionText ?? ''} />
             {question?.parametricSpec && (
-              <dl className="font-mono-code text-[11px] text-[#52525B] space-y-1">
+              <dl className="font-mono-code text-caption text-muted space-y-1">
                 {Object.entries(question.parametricSpec.variables).map(([name, range]) => (
                   <div key={name}>
-                    <dt className="inline font-bold text-[#18181B]">{name}</dt>
+                    <dt className="inline font-bold text-ink">{name}</dt>
                     <dd className="inline">
                       : {range.min}–{range.max} step {range.step}
                       {range.unit ? ` ${range.unit}` : ''}
@@ -327,7 +365,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                   </div>
                 ))}
                 <div>
-                  <dt className="inline font-bold text-[#18181B]">answer</dt>
+                  <dt className="inline font-bold text-ink">answer</dt>
                   <dd className="inline"> = {question.parametricSpec.answerFormula}</dd>
                 </div>
               </dl>
@@ -349,10 +387,10 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                         setType(t.value);
                         setFormError(null);
                       }}
-                      className={`px-2 py-1.5 font-mono-code text-[11px] border transition-colors cursor-pointer ${
+                      className={`min-h-6 inline-flex items-center justify-center px-2 py-1.5 font-mono-code text-caption border transition-colors cursor-pointer ${
                         type === t.value
-                          ? 'bg-[#18181B] text-white border-[#18181B] font-bold'
-                          : 'bg-white text-[#18181B] border-[#D4D4D8] hover:border-[#18181B]'
+                          ? 'bg-ink text-white border-ink font-bold'
+                          : 'bg-white text-ink border-hairline hover:border-ink'
                       }`}
                     >
                       {t.label}
@@ -360,8 +398,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                   ))}
                 </div>
               ) : (
-                <p className="px-3 py-2 bg-[#F4F4F6] border border-[#D4D4D8] font-mono-code text-xs font-bold text-[#52525B]">
-                  {EDITABLE_TYPES.find((t) => t.value === type)?.label ?? type.replace('_', ' ')}
+                <p className="px-3 py-2 bg-booklet border border-hairline font-mono-code text-xs font-bold text-muted">
+                  {EDITABLE_TYPES.find((t) => t.value === type)?.label ?? enumLabel(type)}
                   <span className="block font-normal mt-0.5">Type is fixed while editing.</span>
                 </p>
               )}
@@ -375,6 +413,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                 type="text"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
+                aria-label="Topic"
                 placeholder="e.g. Kinematics — Graphs"
                 className={field}
               />
@@ -392,8 +431,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
 
           <div>
             <label htmlFor="q-editor-text" className={fieldLabel}>
-              Question prompt <span className="text-[#B91C1C]">*</span>{' '}
-              <span className="font-normal text-[#52525B]">(LaTeX in $…$ is rendered)</span>
+              Question prompt <span className="text-crimson">*</span>{' '}
+              <span className="font-normal text-muted">(LaTeX in $…$ is rendered)</span>
             </label>
             <textarea
               id="q-editor-text"
@@ -403,11 +442,12 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                 setQuestionText(e.target.value);
                 if (formError && e.target.value.trim()) setFormError(null);
               }}
+              aria-label="Question prompt"
               placeholder="e.g. A car accelerates from rest at $2\,m/s^2$ for $5\,s$. What distance does it cover?"
               className={`${field} resize-y`}
             />
             {questionText.trim() && (
-              <div className="mt-2 p-2.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
+              <div className="mt-2 p-2.5 bg-booklet border border-hairline text-sm">
                 <MathText text={questionText} />
               </div>
             )}
@@ -418,7 +458,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
               <div className="flex items-center justify-between">
                 <span className={fieldLabel}>
                   Options{' '}
-                  <span className="font-normal text-[#52525B]">
+                  <span className="font-normal text-muted">
                     (tick the correct{' '}
                     {type === 'mcq_single' ? 'one' : 'one or more'})
                   </span>
@@ -426,7 +466,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setOptions((prev) => [...prev, ''])}
-                  className="text-xs font-bold text-[#BE185D] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <PlusCircle className="w-3.5 h-3.5" /> Add option
                 </button>
@@ -448,9 +488,9 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                           );
                       }}
                       aria-label={`Option ${String.fromCharCode(65 + i)} is correct`}
-                      className="w-4 h-4 accent-[#BE185D] cursor-pointer shrink-0"
+                      className="w-4 h-4 accent-magenta cursor-pointer shrink-0"
                     />
-                    <span className="w-5 font-mono-code text-xs font-bold text-[#52525B] text-right shrink-0">
+                    <span className="w-5 font-mono-code text-xs font-bold text-muted text-right shrink-0">
                       {String.fromCharCode(65 + i)}.
                     </span>
                     <input
@@ -460,7 +500,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                         const val = e.target.value;
                         setOptions((prev) => prev.map((o, idx) => (idx === i ? val : o)));
                       }}
-                      className="flex-1 px-3 py-1.5 bg-white border border-[#D4D4D8] text-xs text-[#18181B]"
+                      aria-label={`Option ${String.fromCharCode(65 + i)} text`}
+                      className="flex-1 px-3 py-1.5 bg-white border border-hairline text-xs text-ink"
                     />
                     {options.length > 2 && (
                       <button
@@ -474,7 +515,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                             );
                         }}
                         aria-label={`Remove option ${String.fromCharCode(65 + i)}`}
-                        className="p-1 text-[#52525B] hover:text-[#B91C1C] cursor-pointer shrink-0"
+                        className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -496,8 +537,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                     onClick={() => setCorrectTrueFalse(v)}
                     className={`px-3 py-2 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${
                       correctTrueFalse === v
-                        ? 'bg-[#18181B] text-white border-[#18181B]'
-                        : 'bg-white text-[#18181B] border-[#D4D4D8] hover:border-[#18181B]'
+                        ? 'bg-ink text-white border-ink'
+                        : 'bg-white text-ink border-hairline hover:border-ink'
                     }`}
                   >
                     {v}
@@ -511,13 +552,14 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="col-span-2 sm:col-span-1">
                 <label htmlFor="q-editor-answer" className={fieldLabel}>
-                  Correct answer <span className="text-[#B91C1C]">*</span>
+                  Correct answer <span className="text-crimson">*</span>
                 </label>
                 <input
                   id="q-editor-answer"
                   type="text"
                   value={numericAnswer}
                   onChange={(e) => setNumericAnswer(e.target.value)}
+                  aria-label="Correct numerical answer"
                   placeholder="e.g. 9.8"
                   className={`${field} font-mono-code font-bold`}
                 />
@@ -545,6 +587,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                   type="text"
                   value={numericUnit}
                   onChange={(e) => setNumericUnit(e.target.value)}
+                  aria-label="Unit"
                   placeholder="e.g. m/s^2"
                   className={`${field} font-mono-code`}
                 />
@@ -569,23 +612,23 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className={fieldLabel}>
-                Worked solution <span className="text-[#B91C1C]">*</span>{' '}
-                <span className="font-normal text-[#52525B]">
+                Worked solution <span className="text-crimson">*</span>{' '}
+                <span className="font-normal text-muted">
                   (every question must show the work)
                 </span>
               </span>
               <button
                 type="button"
                 onClick={() => setSteps((prev) => [...prev, emptyStep()])}
-                className="text-xs font-bold text-[#BE185D] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                className="text-xs font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
                 <PlusCircle className="w-3.5 h-3.5" /> Add step
               </button>
             </div>
             {steps.map((step, i) => (
-              <div key={i} className="p-2.5 bg-[#F4F4F6] border border-[#D4D4D8] space-y-1.5">
+              <div key={i} className="p-2.5 bg-booklet border border-hairline space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono-code text-[11px] font-bold text-[#52525B] shrink-0">
+                  <span className="font-mono-code text-caption font-bold text-muted shrink-0">
                     STEP {i + 1}
                   </span>
                   <input
@@ -596,15 +639,16 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                         prev.map((s, idx) => (idx === i ? { ...s, title: e.target.value } : s))
                       )
                     }
+                    aria-label={`Step ${i + 1} title`}
                     placeholder="Step title (e.g. Apply the kinematic equation)"
-                    className="flex-1 px-2 py-1 bg-white border border-[#D4D4D8] text-xs font-semibold text-[#18181B]"
+                    className="flex-1 px-2 py-1 bg-white border border-hairline text-xs font-semibold text-ink"
                   />
                   {steps.length > 1 && (
                     <button
                       type="button"
                       onClick={() => setSteps((prev) => prev.filter((_, idx) => idx !== i))}
                       aria-label={`Remove step ${i + 1}`}
-                      className="p-1 text-[#52525B] hover:text-[#B91C1C] cursor-pointer shrink-0"
+                      className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -618,8 +662,9 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                       prev.map((s, idx) => (idx === i ? { ...s, formula: e.target.value } : s))
                     )
                   }
+                  aria-label={`Step ${i + 1} formula`}
                   placeholder="Formula (LaTeX, optional) — e.g. v = u + at"
-                  className="w-full px-2 py-1 bg-white border border-[#D4D4D8] font-mono-code text-xs text-[#18181B]"
+                  className="w-full px-2 py-1 bg-white border border-hairline font-mono-code text-xs text-ink"
                 />
                 <textarea
                   rows={2}
@@ -629,18 +674,33 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                       prev.map((s, idx) => (idx === i ? { ...s, explanation: e.target.value } : s))
                     )
                   }
+                  aria-label={`Step ${i + 1} explanation`}
                   placeholder="Explain this step in words…"
-                  className="w-full px-2 py-1 bg-white border border-[#D4D4D8] text-xs text-[#18181B] resize-y"
+                  className="w-full px-2 py-1 bg-white border border-hairline text-xs text-ink resize-y"
                 />
               </div>
             ))}
           </div>
 
-          <p className="font-mono-code text-[11px] text-[#52525B]">
+          <p className="font-mono-code text-caption text-muted">
             Serial {serialPreview} · saved into [{bank.code}] {bank.title}
           </p>
         </div>
       )}
     </ModalDialog>
+    <ConfirmModal
+      open={discardOpen}
+      title="Discard your changes?"
+      description="This question has unsaved edits. Discarding closes the editor and the changes are lost."
+      confirmLabel="Discard changes"
+      cancelLabel="Keep editing"
+      variant="danger"
+      onConfirm={() => {
+        setDiscardOpen(false);
+        onClose();
+      }}
+      onCancel={() => setDiscardOpen(false)}
+    />
+    </>
   );
 };

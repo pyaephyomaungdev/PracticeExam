@@ -221,9 +221,11 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
 
     for (const [varName, range] of Object.entries(spec.variables)) {
       const step = range.step > 0 ? range.step : 1;
-      const totalSteps = Math.max(Math.round((range.max - range.min) / step), 1);
+      // Floor (not round) so a non-integral step count can never sample past
+      // the declared max; the 1e-9 guards float error on exact multiples.
+      const totalSteps = Math.max(Math.floor((range.max - range.min) / step + 1e-9), 1);
       const randomStep = Math.floor(Math.random() * (totalSteps + 1));
-      const rawVal = range.min + randomStep * step;
+      const rawVal = Math.min(range.min + randomStep * step, range.max);
       const decimals = step < 1 ? (String(step).split('.')[1]?.length || 2) : 0;
       mutatedVars[varName] = Number(rawVal.toFixed(decimals));
     }

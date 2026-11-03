@@ -4,7 +4,7 @@ import { isParameterRejection } from './openrouterJson';
 /** Upper bound for a single non-streaming OpenRouter call. */
 export const OPENROUTER_TIMEOUT_MS = 120_000;
 
-export const DEFAULT_SUB_AGENT_MODEL = 'google/gemini-2.5-flash-lite';
+export const DEFAULT_SUB_AGENT_MODEL = 'deepseek/deepseek-v4.1-flash';
 
 const TEXT_ONLY_MODEL_PATTERNS = [
   'deepseek/',

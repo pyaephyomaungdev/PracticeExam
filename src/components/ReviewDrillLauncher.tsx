@@ -9,9 +9,9 @@ import {
 } from '../db/database';
 import {
   REVIEW_DRILL_DEFAULT_COUNT,
-  REVIEW_GRADUATION_INTERVAL_DAYS,
   buildDrillItems,
   dueReviewItems,
+  playableDrillQuestions,
   groupDueByTopic
 } from '../lib/reviewQueue';
 import { LogoLoader } from './ui';
@@ -37,6 +37,7 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
   const [questions, setQuestions] = useState<QuestionRecord[] | undefined>(undefined);
   const [count, setCount] = useState(REVIEW_DRILL_DEFAULT_COUNT);
   const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
 
   const reviewItems = useLiveQuery(
@@ -53,17 +54,26 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
     () => dueReviewItems(reviewItems, now, bank.id),
     [reviewItems, now, bank.id]
   );
+  /** Due items that can actu be drilled. Reported or unhealthy questions are skipped by the builder. */
+  const playable = useMemo(
+    () => (questions ? playableDrillQuestions(questions, reviewItems, now) : []),
+    [questions, reviewItems, now]
+  );
   const dueTopics = useMemo(
     () => (questions ? groupDueByTopic(due, questions, now) : []),
     [due, questions, now]
   );
 
   const startDrill = async () => {
-    if (!questions || due.length === 0 || starting) return;
+    if (!questions || playable.length === 0 || starting) return;
     setStarting(true);
     try {
       const items = buildDrillItems(questions, reviewItems, now, count);
-      if (items.length === 0) return;
+      if (items.length === 0) {
+        setStartError('None of these questions can be drilled right now.');
+        return;
+      }
+      setStartError(null);
       const session: ExamSessionRecord = {
         id: `exam-${Date.now()}`,
         bankId: bank.id,
@@ -89,7 +99,7 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
     return <LogoLoader label="Preparing review drill" />;
   }
 
-  const field = 'w-full px-3 py-2.5 bg-white border border-[#18181B]';
+  const field = 'w-full px-3 py-2.5 bg-white border border-ink';
   const label = 'block text-sm font-bold mb-2';
 
   return (
@@ -97,98 +107,99 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
       <button
         type="button"
         onClick={onBack}
-        className="px-3 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold text-[#18181B] hover:bg-[#FDF2F8] inline-flex items-center gap-1.5 cursor-pointer transition-all"
+        className="px-3 py-1.5 bg-white border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-ink hover:bg-magenta-tint inline-flex items-center gap-1.5 cursor-pointer"
       >
         <ArrowLeft className="w-3.5 h-3.5" /> Back
       </button>
 
-      <div className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B]">
-        <div className="px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+      <div className="bg-white border-2 border-ink shadow-lift">
+        <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <span
-              className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+              className="w-6 h-6 bg-magenta text-white flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
               <RefreshCw className="w-3.5 h-3.5" />
             </span>
             <h1 className="font-serif-exam text-base sm:text-lg font-bold">Review drill</h1>
           </div>
-          <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-[#BE185D] text-white shrink-0">
+          <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-magenta text-white shrink-0">
             {bank.code}
           </span>
         </div>
 
         {due.length === 0 ? (
           <div className="p-5 space-y-3">
-            <p className="text-sm font-semibold text-[#3F3F46] break-words">{bank.title}</p>
-            <div className="p-3 bg-[#F4F4F6] border border-[#D4D4D8]">
-              <p className="text-sm font-bold text-[#18181B]">Nothing due for review.</p>
-              <p className="text-sm text-[#52525B] mt-1.5 leading-relaxed">
-                Questions you miss come back tomorrow, then at expanding intervals tuned to how
-                well you know them (SM-2 spacing). Take an exam and anything you miss will be
-                waiting here.
+            <p className="text-sm font-semibold text-pencil break-words">{bank.title}</p>
+            <div className="p-3 bg-booklet border border-hairline">
+              <p className="text-sm font-bold text-ink">Nothing due for review.</p>
+              <p className="text-sm text-muted mt-1.5">
+                Take an exam — anything you miss will be waiting here.
               </p>
             </div>
           </div>
         ) : (
           <div className="p-5 space-y-5">
-            <p className="text-sm font-semibold text-[#3F3F46] break-words">{bank.title}</p>
+            <p className="text-sm font-semibold text-pencil break-words">{bank.title}</p>
 
-            <div className="p-3 bg-[#FDF2F8] border border-[#BE185D]/40 space-y-2">
-              <div className="font-mono-code text-[11px] font-bold text-[#9D174D] uppercase">
-                {due.length} question{due.length === 1 ? '' : 's'} due for retry
+            {playable.length === 0 && (
+              <div role="status" className="p-3 bg-amber-tint border border-amber text-sm text-amber-deep leading-relaxed">
+                Due questions are reported or broken — fix them in the bank first.
+              </div>
+            )}
+            {startError && (
+              <div role="alert" className="p-3 bg-crimson-tint border border-crimson text-sm text-crimson">
+                {startError}
+              </div>
+            )}
+
+            <div className="p-3 bg-magenta-tint border border-magenta/40 space-y-2">
+              <div className="font-mono-code text-caption font-bold text-magenta-deep uppercase">
+                {playable.length} question{playable.length === 1 ? '' : 's'} ready to drill
+                {due.length > playable.length ? ` (${due.length - playable.length} skipped)` : ''}
               </div>
               {dueTopics.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   {dueTopics.map(({ topic, count: topicCount }) => (
                     <span
                       key={topic}
-                      className="inline-flex items-center gap-1 font-mono-code text-[11px] px-2 py-0.5 bg-white border border-[#BE185D] text-[#18181B] font-bold"
+                      className="inline-flex items-center gap-1 font-mono-code text-caption px-2 py-0.5 bg-white border border-magenta text-ink font-bold"
                     >
                       {topic}
-                      <span className="text-[#9D174D]">×{topicCount}</span>
+                      <span className="text-magenta-deep">×{topicCount}</span>
                     </span>
                   ))}
                 </div>
               )}
-              <p className="font-mono-code text-[11px] text-[#52525B]">
-                Most overdue first. Each correct answer pushes the next retry further out;
-                miss it and it comes back tomorrow. Once the spacing passes{' '}
-                {REVIEW_GRADUATION_INTERVAL_DAYS} days it graduates out of the queue.
-              </p>
             </div>
 
             <div>
               <label htmlFor="drill-count" className={label}>
-                Questions in this drill
+                Questions
               </label>
               <input
                 id="drill-count"
                 type="number"
                 min={1}
-                max={due.length}
-                value={Math.min(count, due.length)}
-                onChange={(e) =>
-                  setCount(Math.min(Math.max(1, Number(e.target.value)), due.length))
-                }
+                max={Math.max(playable.length, 1)}
+                value={count}
+                onChange={(e) => setCount(Number(e.target.value))}
+                onBlur={() => setCount(Math.min(Math.max(1, count || 1), Math.max(playable.length, 1)))}
                 className={field}
               />
-              <p className="font-mono-code text-xs text-[#52525B] mt-1.5">
-                Practice mode — no timer, worked solutions shown as you go.
-              </p>
             </div>
           </div>
         )}
 
-        <div className="px-5 py-3.5 bg-[#E4E4E7] border-t border-[#D4D4D8] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+        <div className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={startDrill}
-            disabled={due.length === 0 || starting}
-            className="px-5 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] disabled:opacity-50 font-mono-code text-xs font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer transition-all"
+            disabled={playable.length === 0 || starting}
+            className="px-5 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] disabled:opacity-50 font-mono-code text-xs font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            {due.length === 0 ? 'Nothing to drill' : 'Start drill'}
+            {playable.length === 0 ? 'Nothing to drill' : 'Start drill'}
           </button>
         </div>
       </div>

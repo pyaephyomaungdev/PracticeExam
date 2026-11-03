@@ -97,7 +97,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={handleTriggerKeyDown}
-        className={`bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] text-left items-center gap-2 cursor-pointer transition-all ${
+        className={`bg-white border border-ink shadow-tack hover:bg-magenta-tint text-left items-center gap-2 cursor-pointer transition-colors ${
           size === 'sm'
             ? 'h-8 px-2.5 py-1 inline-flex w-auto max-w-[260px]'
             : 'w-full px-3.5 py-2.5 flex justify-between'
@@ -105,20 +105,20 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       >
         <div className={`min-w-0 flex items-center gap-1.5 ${size === 'sm' ? '' : 'flex-1'}`}>
           <span
-            className={`font-semibold text-[#18181B] truncate ${
+            className={`font-semibold text-ink truncate ${
               size === 'sm' ? 'font-mono-code text-xs font-bold' : 'text-sm'
             }`}
           >
             {selected?.label || value}
           </span>
           {selected?.badge && (
-            <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#FDF2F8] border border-[#18181B] text-[#BE185D] font-bold shrink-0">
+            <span className="font-mono-code text-caption px-1.5 py-0.5 bg-magenta-tint border border-ink text-magenta font-bold shrink-0">
               {selected.badge}
             </span>
           )}
         </div>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-[#18181B] shrink-0 transition-transform ${
+          className={`w-3.5 h-3.5 text-ink shrink-0 transition-transform ${
             open ? 'rotate-180' : ''
           }`}
         />
@@ -134,7 +134,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
           <ul
             role="listbox"
             aria-label={selected?.label || 'Options'}
-            className="divide-y divide-[#D4D4D8]"
+            className="divide-y divide-hairline"
           >
             {options.map((opt, optIdx) => {
               const isSelected = opt.value === value;
@@ -149,7 +149,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                     className={`w-full text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       size === 'sm' ? 'px-3 py-2' : 'px-3.5 py-2.5'
                     } ${
-                      isSelected ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
+                      isSelected ? 'bg-magenta-tint' : 'hover:bg-booklet'
                     }`}
                   >
                     <div className="min-w-0 flex-1">
@@ -159,26 +159,26 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                             size === 'sm' ? 'text-xs' : 'text-sm'
                           } ${
                             isSelected
-                              ? 'font-bold text-[#BE185D]'
-                              : 'font-semibold text-[#18181B]'
+                              ? 'font-bold text-magenta'
+                              : 'font-semibold text-ink'
                           }`}
                         >
                           {opt.label}
                         </span>
                         {opt.badge && (
-                          <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#E4E4E7] border border-[#D4D4D8] text-[#3F3F46] shrink-0 tabular-nums">
+                          <span className="font-mono-code text-caption px-1.5 py-0.5 bg-panel border border-hairline text-pencil shrink-0 tabular-nums">
                             {opt.badge}
                           </span>
                         )}
                       </div>
                       {opt.description && (
-                        <p className="text-xs text-[#52525B] mt-0.5">
+                        <p className="text-xs text-muted mt-0.5">
                           {opt.description}
                         </p>
                       )}
                     </div>
                     {isSelected && (
-                      <Check className="w-4 h-4 text-[#BE185D] shrink-0" />
+                      <Check className="w-4 h-4 text-magenta shrink-0" />
                     )}
                   </button>
                 </li>

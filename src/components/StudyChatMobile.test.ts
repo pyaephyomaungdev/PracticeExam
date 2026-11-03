@@ -56,7 +56,7 @@ describe('mobile conversation drawer', () => {
   it('a scrim closes it on tap', () => {
     const drawerStart = workspace.indexOf('id="mobile-threads-drawer"');
     const drawer = workspace.slice(drawerStart);
-    expect(drawer).toContain('bg-[#18181B]/45');
+    expect(drawer).toContain('bg-ink/45');
   });
 
   it('Escape closes it', () => {

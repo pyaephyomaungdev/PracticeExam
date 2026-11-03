@@ -28,10 +28,16 @@ export interface ScorePoint {
   strategy: string;
 }
 
-/** Completed attempts, oldest first — the shape the sparkline and readiness math consume. */
+/**
+ * Completed mock attempts, oldest first — the shape the sparkline and readiness math consume.
+ *
+ * Review drills are built only from questions the student already missed, so their scores are
+ * structurally lower and would read as "Slipping" even while the student is improving. They are
+ * excluded here; they still appear in the attempt list elsewhere.
+ */
 export function buildScoreHistory(sessions: ExamSessionRecord[]): ScorePoint[] {
   return sessions
-    .filter((s) => s.status === 'completed')
+    .filter((s) => s.status === 'completed' && s.selectionStrategy !== 'review')
     .sort((a, b) => (a.completedAt ?? a.startedAt) - (b.completedAt ?? b.startedAt))
     .map((s) => ({
       sessionId: s.id,

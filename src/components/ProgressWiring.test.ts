@@ -21,8 +21,10 @@ describe('BankView wiring', () => {
   });
 
   it('offers the mock paper print in the Bank Actions menu', () => {
-    expect(source).toContain("'Print mock paper (PDF via print)'");
-    expect(source).toContain('openMockPaperPrint(currentBank, items)');
+    expect(source).toContain("'Print mock paper'");
+    expect(source).toContain('openMockPaperPrint(currentBank, items, { includeMarkingScheme: includeAnswers })');
+    // The marking scheme is opt-in: printing goes through a confirm step with a checkbox.
+    expect(source).toContain('setPrintDialogOpen(true)');
   });
 
   it('hosts the full question editor with an add-new entry point', () => {
@@ -62,12 +64,33 @@ describe('progress surface wiring', () => {
   it('surfaces the suggestion card and progress link on the home page', () => {
     const source = read('src/components/HomeView.tsx');
     expect(source).toContain('<TodaySuggestionCard />');
-    expect(source).toContain('Progress &amp; readiness');
     expect(source).toContain('onOpenProgress');
   });
 
   it('drives drill navigation from the progress view through topic-scoped setup', () => {
     const app = read('src/App.tsx');
     expect(app).toContain('setup?topics=${encodeURIComponent(topic)}');
+  });
+});
+
+describe('full-page chat wiring', () => {
+  it('registers the fullscreen chat route', () => {
+    const app = read('src/App.tsx');
+    expect(app).toContain('path="/banks/:bankId/chat"');
+    expect(app).toContain('ChatFullscreenRoute');
+  });
+
+  it('mounts the rail + panel shell that syncs over the thread events', () => {
+    const source = read('src/components/ChatFullscreenView.tsx');
+    expect(source).toContain('<StudyChatThreadsRail');
+    expect(source).toContain('<StudyChatPanel');
+    expect(source).toContain('variant="fullscreen"');
+    expect(source).toContain('study-chat-mastery-updated');
+  });
+
+  it('offers the switch from the study workspace tutor pane', () => {
+    const source = read('src/components/StudyWorkspaceView.tsx');
+    expect(source).toContain('`/banks/${bank.id}/chat`');
+    expect(source).toContain('Full chat');
   });
 });

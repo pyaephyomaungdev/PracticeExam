@@ -10,7 +10,7 @@ const sections: LegalSection[] = [
         <LegalP>
           By using Practice Exam you agree to these terms. If you do not agree, please do not use the
           app. These terms work together with the{' '}
-          <Link to="/privacy" className="text-[#BE185D] underline underline-offset-2">
+          <Link to="/privacy" className="text-magenta underline underline-offset-2">
             Privacy Policy
           </Link>
           .

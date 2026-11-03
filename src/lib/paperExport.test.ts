@@ -44,7 +44,7 @@ function paper(questions: QuestionRecord[], options?: Parameters<typeof buildMoc
 
 describe('buildMockPaperHtml', () => {
   it('builds a booklet header, numbered items and a marking scheme', () => {
-    const { items, html } = paper([makeQuestion(), makeQuestion({ id: 'q2', serialCode: 'Q2', questionText: 'Give the magnitude in newtons.', options: [], correctAnswer: '10', type: 'numerical', unit: 'N' })]);
+    const { items, html } = paper([makeQuestion(), makeQuestion({ id: 'q2', serialCode: 'Q2', questionText: 'Give the magnitude in newtons.', options: [], correctAnswer: '10', type: 'numerical', unit: 'N' })], { includeMarkingScheme: true });
     expect(html).toContain('PRACTICE EXAMINATION');
     expect(html).toContain('Physics &lt;Final&gt; Revision');
     expect(html).toContain('TOTAL MARKS: 2');
@@ -99,5 +99,14 @@ describe('buildMockPaperHtml', () => {
       timeLimitMin: 45
     });
     expect(timed).toContain('45 min');
+  });
+});
+
+describe('marking scheme default', () => {
+  it('omits the answers unless explicitly requested', () => {
+    const withAnswers = paper([makeQuestion()], { includeMarkingScheme: true }).html;
+    const studentCopy = paper([makeQuestion()]).html;
+    expect(withAnswers).toContain('Marking Scheme');
+    expect(studentCopy).not.toContain('Marking Scheme');
   });
 });

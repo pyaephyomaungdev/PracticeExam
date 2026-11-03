@@ -74,10 +74,10 @@ function rollVariables(previous: Variables[]): Variables {
 function Bubble({ letter, filled }: { letter: string; filled: boolean }) {
   return (
     <span
-      className={`w-6 h-4 rounded-full border font-mono-code text-[11px] font-bold flex items-center justify-center transition-colors ${
+      className={`w-6 h-4 rounded-full border font-mono-code text-caption font-bold flex items-center justify-center transition-colors ${
         filled
-          ? 'bg-[#BE185D] border-[#BE185D] text-white'
-          : 'bg-white border-[#3F3F46]/60 text-[#3F3F46]'
+          ? 'bg-magenta border-magenta text-white'
+          : 'bg-white border-pencil/60 text-pencil'
       }`}
     >
       {letter}
@@ -132,32 +132,32 @@ export function SampleSheet() {
   return (
     <section
       aria-label="Interactive sample question"
-      className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] text-left grid lg:grid-cols-[minmax(0,1fr)_19rem]"
+      className="bg-white border-2 border-ink shadow-lift text-left grid lg:grid-cols-[minmax(0,1fr)_19rem]"
     >
       {/* Question sheet */}
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 sm:px-5 py-3 bg-[#18181B] text-[#F4F4F6] border-b border-[#18181B]">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 sm:px-5 py-3 bg-ink text-booklet border-b border-ink">
           <div className="flex items-center gap-2.5 min-w-0">
             <span
-              className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+              className="w-6 h-6 bg-magenta text-white flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
               <FileText className="w-3.5 h-3.5" />
             </span>
-            <span className="h-5 inline-flex items-center px-2 bg-[#BE185D] text-white font-mono-code text-[11px] font-bold">
+            <span className="h-5 inline-flex items-center px-2 bg-magenta text-white font-mono-code text-caption font-bold">
               SAMPLE
             </span>
             <span className="font-serif-exam font-bold truncate">Series circuits</span>
           </div>
-          <span className="font-mono-code text-xs text-[#E4E4E7]">
+          <span className="font-mono-code text-xs text-panel">
             Demo question · Nothing is saved
           </span>
         </div>
 
-        <div className="px-4 sm:px-5 py-2.5 bg-[#FFFBEB] border-b border-[#B45309] flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="px-4 sm:px-5 py-2.5 bg-amber-tint border-b border-amber flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div
             key={attemptIndex}
-            className="roll-in flex flex-wrap items-center gap-x-4 gap-y-1 font-mono-code text-xs font-bold text-[#B45309]"
+            className="roll-in flex flex-wrap items-center gap-x-4 gap-y-1 font-mono-code text-xs font-bold text-amber"
           >
             <span>R1 = {vars.r1} Ω</span>
             <span>R2 = {vars.r2} Ω</span>
@@ -166,7 +166,7 @@ export function SampleSheet() {
           <button
             type="button"
             onClick={handleRoll}
-            className="h-8 px-3 bg-white hover:bg-[#FFFBEB] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold text-[#B45309] inline-flex items-center gap-1.5 cursor-pointer transition-all"
+            className="h-8 px-3 bg-sheet hover:bg-amber-tint border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-amber inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Roll new numbers
@@ -174,7 +174,7 @@ export function SampleSheet() {
         </div>
 
         <div className="px-4 sm:px-5 pt-5 pb-5 space-y-4">
-          <p className="font-serif-exam text-lg sm:text-xl leading-relaxed text-[#18181B]">
+          <p className="font-serif-exam text-lg sm:text-xl leading-relaxed text-ink">
             <MathText
               text={`A $${vars.r1}\\,\\Omega$ resistor and a $${vars.r2}\\,\\Omega$ resistor are connected in series across a $${fmt(
                 vs
@@ -198,26 +198,26 @@ export function SampleSheet() {
                     revealed ? 'cursor-default' : 'cursor-pointer'
                   } ${
                     showCorrect
-                      ? 'bg-[#F0FDF4] border-[#15803D]'
+                      ? 'bg-emerald-tint border-emerald'
                       : showWrong
-                      ? 'bg-[#FEF2F2] border-[#B91C1C]'
+                      ? 'bg-crimson-tint border-crimson'
                       : isPicked
-                      ? 'bg-[#FDF2F8] border-[#BE185D]'
+                      ? 'bg-magenta-tint border-magenta'
                       : revealed
-                      ? 'bg-[#F4F4F6] border-[#D4D4D8] opacity-70'
-                      : 'bg-[#F4F4F6] border-[#D4D4D8] hover:border-[#18181B]'
+                      ? 'bg-booklet border-hairline opacity-70'
+                      : 'bg-booklet border-hairline hover:border-ink'
                   }`}
                 >
                   <span
                     className={`w-8 h-6 rounded-full border-2 font-mono-code text-xs font-bold flex items-center justify-center shrink-0 transition-colors ${
                       isPicked
-                        ? 'bg-[#BE185D] border-[#BE185D] text-white'
-                        : 'bg-white border-[#3F3F46] text-[#3F3F46]'
+                        ? 'bg-magenta border-magenta text-white'
+                        : 'bg-white border-pencil text-pencil'
                     }`}
                   >
                     {LETTERS[idx]}
                   </span>
-                  <span className="text-[#18181B]">
+                  <span className="text-ink">
                     <MathText text={`$${fmt(choice.value)}\\,\\text{A}$`} />
                   </span>
                 </button>
@@ -236,13 +236,13 @@ export function SampleSheet() {
                 <div className="space-y-3 pt-1">
                   <div className="flex items-start gap-2">
                     {isCorrect ? (
-                      <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0" />
+                      <CheckCircle2 className="w-5 h-5 text-emerald shrink-0" />
                     ) : (
-                      <XCircle className="w-5 h-5 text-[#B91C1C] shrink-0" />
+                      <XCircle className="w-5 h-5 text-crimson shrink-0" />
                     )}
                     <p
                       className={`text-sm font-bold ${
-                        isCorrect ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                        isCorrect ? 'text-emerald' : 'text-crimson'
                       }`}
                     >
                       {isCorrect
@@ -250,17 +250,17 @@ export function SampleSheet() {
                         : `Not quite. ${WHY_WRONG[chosen.kind as Exclude<OptionKind, 'series'>]}`}
                     </p>
                   </div>
-                  <div className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5">
+                  <div className="p-3.5 bg-white border border-hairline space-y-1.5">
                     <p className="font-mono-code text-xs font-bold">Step 1. Add the resistances</p>
-                    <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm overflow-hidden">
+                    <div className="px-3 py-1.5 bg-booklet border border-hairline text-sm overflow-hidden">
                       <MathText
                         text={`$R_{eq} = R_1 + R_2 = ${vars.r1} + ${vars.r2} = ${req}\\,\\Omega$`}
                       />
                     </div>
                   </div>
-                  <div className="p-3.5 bg-white border border-[#D4D4D8] space-y-1.5">
+                  <div className="p-3.5 bg-white border border-hairline space-y-1.5">
                     <p className="font-mono-code text-xs font-bold">Step 2. Apply Ohm&apos;s law</p>
-                    <div className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm overflow-hidden">
+                    <div className="px-3 py-1.5 bg-booklet border border-hairline text-sm overflow-hidden">
                       <MathText
                         text={`$I = \\dfrac{V_s}{R_{eq}} = \\dfrac{${fmt(vs)}}{${req}} = ${fmt(
                           vars.amps
@@ -271,9 +271,9 @@ export function SampleSheet() {
                   <button
                     type="button"
                     onClick={handleRoll}
-                    className="h-9 px-4 bg-[#18181B] hover:bg-[#3F3F46] text-white font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors"
+                    className="h-9 px-4 bg-ink hover:bg-pencil text-white font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors"
                   >
-                    <RefreshCw className="w-3.5 h-3.5 text-[#F472B6]" />
+                    <RefreshCw className="w-3.5 h-3.5 text-magenta-bright" />
                     Try it again with new numbers
                   </button>
                 </div>
@@ -286,15 +286,15 @@ export function SampleSheet() {
       {/* Answer sheet rail */}
       <aside
         aria-label="Answer sheet"
-        className="border-t lg:border-t-0 lg:border-l border-[#18181B] bg-[#F4F4F6] flex flex-col"
+        className="border-t lg:border-t-0 lg:border-l border-ink bg-booklet flex flex-col"
       >
-        <div className="px-4 py-2.5 bg-[#E4E4E7] border-b border-[#D4D4D8] flex items-center justify-between">
+        <div className="px-4 py-2.5 bg-panel border-b border-hairline flex items-center justify-between">
           <span className="font-mono-code text-xs font-bold">
             Answer sheet ({selected !== null ? 1 : 0}/1)
           </span>
         </div>
-        <div className="px-4 py-3 bg-white border-b border-[#D4D4D8] flex items-center justify-between">
-          <span className="font-mono-code text-xs font-bold text-[#BE185D]">01.</span>
+        <div className="px-4 py-3 bg-white border-b border-hairline flex items-center justify-between">
+          <span className="font-mono-code text-xs font-bold text-magenta">01.</span>
           <div className="flex items-center gap-1.5" aria-hidden="true">
             {LETTERS.map((letter, idx) => (
               <Bubble key={letter} letter={letter} filled={selected === idx} />
@@ -302,10 +302,10 @@ export function SampleSheet() {
           </div>
         </div>
 
-        <div className="px-4 py-2.5 bg-[#E4E4E7] border-b border-[#D4D4D8]">
+        <div className="px-4 py-2.5 bg-panel border-b border-hairline">
           <p className="text-xs font-bold">Same question, every attempt</p>
         </div>
-        <ul className="bg-white divide-y divide-[#D4D4D8] border-b border-[#D4D4D8]" aria-label="Attempts so far">
+        <ul className="bg-white divide-y divide-hairline border-b border-hairline" aria-label="Attempts so far">
           {ledger.map(({ v, i }) => {
             const result = results[i];
             const current = i === attemptIndex;
@@ -313,24 +313,24 @@ export function SampleSheet() {
               <li
                 key={i}
                 className={`px-4 py-2.5 flex items-center justify-between gap-3 ${
-                  current ? 'bg-[#FDF2F8]' : ''
+                  current ? 'bg-magenta-tint' : ''
                 }`}
               >
                 <div className="min-w-0">
                   <p className="text-xs font-bold">
                     Attempt {i + 1}
-                    {current && <span className="ml-1.5 font-normal text-[#52525B]">now</span>}
+                    {current && <span className="ml-1.5 font-normal text-muted">now</span>}
                   </p>
-                  <p className="font-mono-code text-xs text-[#B45309] truncate">
+                  <p className="font-mono-code text-xs text-amber truncate">
                     {v.r1} Ω · {v.r2} Ω · {fmt(v.amps * (v.r1 + v.r2))} V
                   </p>
                 </div>
                 {result === 'correct' ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" aria-label="Correct" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald shrink-0" aria-label="Correct" />
                 ) : result === 'wrong' ? (
-                  <XCircle className="w-4 h-4 text-[#B91C1C] shrink-0" aria-label="Incorrect" />
+                  <XCircle className="w-4 h-4 text-crimson shrink-0" aria-label="Incorrect" />
                 ) : (
-                  <span className="w-4 text-center text-[#52525B]" aria-label="Not answered">
+                  <span className="w-4 text-center text-muted" aria-label="Not answered">
                     –
                   </span>
                 )}
@@ -338,13 +338,13 @@ export function SampleSheet() {
             );
           })}
         </ul>
-        <div className="px-4 py-2.5 bg-white border-b border-[#D4D4D8] font-mono-code text-xs font-semibold text-[#3F3F46]">
+        <div className="px-4 py-2.5 bg-white border-b border-hairline font-mono-code text-xs font-semibold text-pencil">
           {answeredCount === 0
             ? 'No attempts answered yet'
             : `${correctCount} of ${answeredCount} correct`}
         </div>
-        <div className="flex-1 px-4 py-4 text-sm text-[#3F3F46] leading-relaxed space-y-2">
-          <p className="font-bold text-[#18181B]">Try it</p>
+        <div className="flex-1 px-4 py-4 text-sm text-pencil leading-relaxed space-y-2">
+          <p className="font-bold text-ink">Try it</p>
           <p>Pick an answer to see the working. Then roll new numbers and answer the same question again.</p>
           <p>Every attempt gets a new set of values, so a repeat is a fresh problem.</p>
         </div>

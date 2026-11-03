@@ -23,9 +23,9 @@ export const LangToggle: React.FC<LangToggleProps> = ({ languages, className = '
     <div
       role="group"
       aria-label="Display language"
-      className={`inline-flex items-stretch border border-[#18181B] shadow-[2px_2px_0px_#18181B] bg-white font-mono-code text-xs font-bold ${className}`}
+      className={`inline-flex items-stretch border border-ink shadow-tack bg-white font-mono-code text-xs font-bold ${className}`}
     >
-      <span className="px-2 flex items-center bg-[#E4E4E7] border-r border-[#18181B] text-[#18181B]">
+      <span className="px-2 flex items-center bg-panel border-r border-ink text-ink">
         <Languages className="w-3.5 h-3.5" />
       </span>
       {options.map((code) => (
@@ -38,7 +38,7 @@ export const LangToggle: React.FC<LangToggleProps> = ({ languages, className = '
           // Myanmar glyphs carry tall ascenders/descenders — the old py-1 clipped "မြန်မာ"
           // mid-glyph, so this row gets extra leading and the labels never wrap.
           className={`px-2.5 py-1.5 min-h-[32px] leading-[1.8] whitespace-nowrap flex items-center justify-center cursor-pointer transition-colors ${
-            active === code ? 'bg-[#18181B] text-white' : 'bg-white text-[#18181B] hover:bg-[#FDF2F8]'
+            active === code ? 'bg-ink text-white' : 'bg-white text-ink hover:bg-magenta-tint'
           }`}
         >
           {code === 'both' ? 'Both' : languageLabel(code)}

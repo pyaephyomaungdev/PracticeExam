@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   GraduationCap,
+  Maximize2,
   Shuffle,
   RotateCcw,
   Download,
@@ -27,15 +28,19 @@ import {
   X
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import type { QuestionBankRecord, QuestionRecord } from '../db/database';
+import type { FlashcardRecord, QuestionBankRecord, QuestionRecord } from '../db/database';
 import { db, getDecryptedOpenRouterApiKey } from '../db/database';
+import { addBankCost } from '../lib/bankStats';
 import type { ForgeArtifact, ForgeKind } from '../../worker/tools/studyForge';
 import {
   buildLocalFlashcards,
   flashcardsToAnkiTsv,
   groupByTopic,
-  loadSavedChatFlashcards
+  type LocalFlashcard
 } from '../lib/flashcards';
+import { migrateLegacyChatFlashcards } from '../lib/flashcardSchedule';
+import { FlashcardReview } from './FlashcardReview';
+import { useLiveQuery } from 'dexie-react-hooks';
 
 import { loadArtifact, saveArtifact } from '../lib/artifactStore';
 import { formatMasteryForPrompt, summarizeMastery } from '../lib/mastery';
@@ -46,7 +51,7 @@ import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
 import { getDisplayLang } from '../lib/lang';
 import { ForgeArtifactView } from './ForgeArtifactViews';
 import { MathText } from './MathText';
-import { Button, CustomSelect, LogoLoader, ModelPicker, useAsyncLoading } from './ui';
+import { Button, CustomSelect, EmptyNote, LogoLoader, ModelPicker, useAsyncLoading } from './ui';
 import { StudyChatPanel } from './StudyChatPanel';
 import { StudyChatThreadsRail } from './StudyChatThreadsRail';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -111,13 +116,33 @@ const FlashcardsPane: React.FC<{
   bankTitle: string;
   bankId?: string;
 }> = ({ questions, bankTitle, bankId }) => {
-  const [savedChatCards, setSavedChatCards] = useState(() => loadSavedChatFlashcards(bankId));
+  // Chat-saved cards now live in Dexie with their own SM-2 schedule; the legacy localStorage
+  // deck is lifted once on mount so nothing a student saved is lost.
+  const savedChatRecords = useLiveQuery(
+    () => (bankId ? db.flashcards.where('bankId').equals(bankId).toArray() : Promise.resolve([] as FlashcardRecord[])),
+    [bankId],
+    []
+  );
   useEffect(() => {
-    setSavedChatCards(loadSavedChatFlashcards(bankId));
-    const onSaved = () => setSavedChatCards(loadSavedChatFlashcards(bankId));
-    window.addEventListener('study-chat-flashcards-saved', onSaved);
-    return () => window.removeEventListener('study-chat-flashcards-saved', onSaved);
+    if (bankId) void migrateLegacyChatFlashcards(bankId);
   }, [bankId]);
+  const savedChatCards = useMemo(
+    () =>
+      (savedChatRecords ?? [])
+        .filter((r) => r.source === 'chat')
+        .map(
+          (r): LocalFlashcard => ({
+            id: r.id,
+            topic: r.topic || 'Tutor Q',
+            front: r.front,
+            back: r.back,
+            kind: 'concept',
+            difficulty: 'Medium'
+          })
+        ),
+    [savedChatRecords]
+  );
+  const [showReview, setShowReview] = useState(false);
   const cards = useMemo(
     () => [...savedChatCards, ...buildLocalFlashcards(questions)],
     [savedChatCards, questions]
@@ -231,17 +256,14 @@ const FlashcardsPane: React.FC<{
 
   if (cards.length === 0) {
     return (
-      <div className="p-6 bg-[#F8F8FA] h-full flex items-center justify-center">
-        <div className="max-w-md w-full bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] p-6 text-center space-y-2">
-          <div className="w-10 h-10 mx-auto bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] flex items-center justify-center text-[#BE185D]">
+      <div className="p-6 bg-sheet h-full flex items-center justify-center">
+        <div className="max-w-md w-full bg-white border-2 border-ink shadow-lift p-6 text-center space-y-2">
+          <div className="w-10 h-10 mx-auto bg-magenta-tint border border-ink shadow-tack flex items-center justify-center text-magenta">
             <Layers className="w-5 h-5" />
           </div>
-          <div className="font-serif-exam font-bold text-base text-[#18181B]">
+          <div className="font-serif-exam font-bold text-base text-ink">
             No flashcards available yet
           </div>
-          <p className="text-xs text-[#52525B] leading-relaxed">
-            This bank has no questions that can be turned into flashcards yet.
-          </p>
         </div>
       </div>
     );
@@ -249,13 +271,37 @@ const FlashcardsPane: React.FC<{
 
   const progressPct = visible.length > 0 ? Math.round(((position + 1) / visible.length) * 100) : 0;
 
+  const dueNow = (savedChatRecords ?? []).filter((c) => c.dueAt <= Date.now()).length;
+
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#F8F8FA]">
+    <div className="h-full flex flex-col">
+      <div className="shrink-0 px-3 sm:px-5 pt-3 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setShowReview((v) => !v)}
+          className={`px-2.5 py-1.5 border font-mono-code text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+            showReview
+              ? 'bg-ink text-white border-ink'
+              : 'bg-white border-ink shadow-tack hover:bg-magenta-tint text-ink'
+          }`}
+        >
+          Review due cards
+          <span className={`px-1.5 py-0.5 text-micro font-bold ${dueNow > 0 ? 'bg-magenta text-white' : 'bg-booklet text-muted'}`}>
+            {dueNow}
+          </span>
+        </button>
+        <span className="font-mono-code text-caption text-muted">
+          SM-2 spaced repetition · again = tomorrow, good = further out
+        </span>
+      </div>
+      {showReview && <FlashcardReview records={savedChatRecords ?? []} />}
+      <div className={showReview ? 'hidden flex-1 min-h-0' : 'flex-1 min-h-0 flex flex-col'}>
+    <div className="flex flex-col h-full min-h-0 bg-sheet">
       {/* Toolbar — uses CustomSelect for topic filtering so topic names are never cut off */}
-      <div className="px-3 sm:px-6 py-2.5 border-b-2 border-[#18181B] shrink-0 bg-white">
+      <div className="px-3 sm:px-6 py-2.5 border-b-2 border-ink shrink-0 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
-            <span className="hidden sm:inline-flex items-center h-8 px-2.5 bg-[#18181B] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-[11px] font-bold uppercase tracking-wider shrink-0">
+            <span className="hidden sm:inline-flex items-center h-8 px-2.5 bg-ink border border-ink shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-caption font-bold uppercase tracking-wider shrink-0">
               Topic
             </span>
             <CustomSelect
@@ -280,7 +326,7 @@ const FlashcardsPane: React.FC<{
                   setFlipped(false);
                 }}
                 title="Show all topics"
-                className="h-8 px-2.5 bg-[#FDF2F8] hover:bg-[#FCE7F3] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-xs font-bold text-[#BE185D] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all"
+                className="h-8 px-2.5 bg-magenta-tint hover:bg-magenta-tint-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
               >
                 <X className="w-3.5 h-3.5" /> All
               </button>
@@ -293,9 +339,9 @@ const FlashcardsPane: React.FC<{
               onClick={shuffle}
               aria-label="Shuffle cards"
               title="Shuffle cards"
-              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
+              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
             >
-              <Shuffle className="w-3.5 h-3.5 text-[#BE185D]" />
+              <Shuffle className="w-3.5 h-3.5 text-magenta" />
               <span className="hidden sm:inline">Shuffle</span>
             </button>
             <button
@@ -303,9 +349,9 @@ const FlashcardsPane: React.FC<{
               onClick={reset}
               aria-label="Reset progress"
               title="Reset progress"
-              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
+              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-[#52525B]" />
+              <RotateCcw className="w-3.5 h-3.5 text-muted" />
               <span className="hidden sm:inline">Reset</span>
             </button>
             <button
@@ -318,9 +364,9 @@ const FlashcardsPane: React.FC<{
               }
               aria-label="Export flashcards to Anki"
               title="Export flashcards to Anki"
-              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-all"
+              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 text-[#15803D]" />
+              <Download className="w-3.5 h-3.5 text-emerald" />
               <span className="hidden sm:inline">Anki</span>
             </button>
           </div>
@@ -335,21 +381,21 @@ const FlashcardsPane: React.FC<{
               {/* Card metadata & progress bar */}
               <div className="w-full max-w-xl space-y-2 shrink-0">
                 <div className="flex items-center justify-between gap-2 font-mono-code text-xs">
-                  <span className="px-2.5 py-1 bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#BE185D] font-bold uppercase truncate max-w-[60%]">
+                  <span className="px-2.5 py-1 bg-magenta-tint border border-ink shadow-tack text-magenta font-bold uppercase truncate max-w-[60%]">
                     {current.topic}
                   </span>
                   <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#18181B] font-bold tabular-nums">
+                    <span className="px-2 py-0.5 bg-white border border-ink shadow-tack text-ink font-bold tabular-nums">
                       {position + 1} / {visible.length}
                     </span>
-                    <span className="px-2 py-0.5 bg-[#DCFCE7] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#15803D] font-bold tabular-nums">
+                    <span className="px-2 py-0.5 bg-emerald-tint border border-ink shadow-tack text-emerald font-bold tabular-nums">
                       ✓ {known.size}
                     </span>
                   </div>
                 </div>
-                <div className="w-full h-2 bg-white border border-[#18181B] overflow-hidden">
+                <div className="w-full h-2 bg-white border border-ink overflow-hidden">
                   <div
-                    className="h-full bg-[#BE185D] transition-all duration-300"
+                    className="h-full bg-magenta transition-[width] duration-300"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
@@ -368,64 +414,64 @@ const FlashcardsPane: React.FC<{
                     }
                   }}
                   aria-label={flipped ? 'Show the prompt again' : 'Flip to reveal the answer'}
-                  className="relative block w-full h-[min(52vh,350px)] min-h-[240px] cursor-pointer text-left [transform-style:preserve-3d] transition-transform duration-500 ease-out motion-reduce:transition-none outline-none"
+                  className="relative block w-full h-[min(52vh,350px)] min-h-[240px] cursor-pointer text-left [transform-style:preserve-3d] transition-transform duration-500 ease-out motion-reduce:transition-none"
                   style={{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}
                 >
                   {/* Front — prompt */}
                   <div
-                    className="absolute inset-0 bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] flex flex-col [backface-visibility:hidden] overflow-hidden"
+                    className="absolute inset-0 bg-white border-2 border-ink shadow-lift flex flex-col [backface-visibility:hidden] overflow-hidden"
                     aria-hidden={flipped}
                   >
-                    <div className="px-5 py-2.5 bg-[#F4F4F6] border-b-2 border-[#18181B] flex items-center justify-between gap-2 shrink-0">
+                    <div className="px-5 py-2.5 bg-booklet border-b-2 border-ink flex items-center justify-between gap-2 shrink-0">
                       <div className="flex items-center gap-2">
-                        <span className="w-5 h-5 bg-[#BE185D] border border-[#18181B] text-white flex items-center justify-center">
+                        <span className="w-5 h-5 bg-magenta border border-ink text-white flex items-center justify-center">
                           <Layers className="w-3 h-3" />
                         </span>
-                        <span className="font-mono-code text-[11px] font-bold text-[#18181B] tracking-wider uppercase">
+                        <span className="font-mono-code text-caption font-bold text-ink tracking-wider uppercase">
                           {current.kind === 'answer' ? 'RECALL THE ANSWER' : 'RECALL THE REASONING'}
                         </span>
                       </div>
-                      <span className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[11px] font-bold text-[#BE185D] inline-flex items-center gap-1">
+                      <span className="px-2 py-0.5 bg-white border border-ink font-mono-code text-caption font-bold text-magenta inline-flex items-center gap-1">
                         <Rotate3d className="w-3 h-3" /> FLIP
                       </span>
                     </div>
 
                     <ScrollArea className="flex-1 min-h-0 px-5 sm:px-7 py-4">
-                      <div className="font-serif-exam text-base sm:text-base leading-relaxed text-[#18181B]">
+                      <div className="font-serif-exam text-base sm:text-base leading-relaxed text-ink">
                         <MathText text={current.front} />
                       </div>
                     </ScrollArea>
 
-                    <div className="px-5 py-2.5 bg-[#FAFAFA] border-t border-[#D4D4D8] flex items-center justify-between font-mono-code text-[11px] text-[#52525B] shrink-0">
-                      <span>Tap card or press <kbd className="px-1.5 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]">Space</kbd> to flip</span>
-                      <span className="hidden sm:inline">Use <kbd className="px-1 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]">←</kbd> <kbd className="px-1 py-0.5 bg-white border border-[#18181B] font-bold text-[#18181B]">→</kbd> keys</span>
+                    <div className="px-5 py-2.5 bg-sheet border-t border-hairline flex items-center justify-between font-mono-code text-caption text-muted shrink-0">
+                      <span>Tap card or press <kbd className="px-1.5 py-0.5 bg-white border border-ink font-bold text-ink">Space</kbd> to flip</span>
+                      <span className="hidden sm:inline">Use <kbd className="px-1 py-0.5 bg-white border border-ink font-bold text-ink">←</kbd> <kbd className="px-1 py-0.5 bg-white border border-ink font-bold text-ink">→</kbd> keys</span>
                     </div>
                   </div>
 
                   {/* Back — answer */}
                   <div
-                    className="absolute inset-0 bg-[#F0FDF4] border-2 border-[#18181B] shadow-[4px_4px_0px_#15803D] flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)] overflow-hidden"
+                    className="absolute inset-0 bg-emerald-tint border-2 border-ink shadow-[4px_4px_0px_#15803D] flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)] overflow-hidden"
                     aria-hidden={!flipped}
                   >
-                    <div className="px-5 py-2.5 bg-[#DCFCE7] border-b-2 border-[#18181B] flex items-center justify-between gap-2 shrink-0">
-                      <div className="flex items-center gap-2 font-mono-code text-[11px] font-bold text-[#15803D] uppercase tracking-wider">
-                        <span className="w-5 h-5 bg-[#15803D] border border-[#18181B] text-white flex items-center justify-center">
+                    <div className="px-5 py-2.5 bg-emerald-tint border-b-2 border-ink flex items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-2 font-mono-code text-caption font-bold text-emerald uppercase tracking-wider">
+                        <span className="w-5 h-5 bg-emerald border border-ink text-white flex items-center justify-center">
                           <Check className="w-3 h-3" />
                         </span>
                         VERIFIED ANSWER
                       </div>
-                      <span className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[11px] font-bold text-[#15803D] inline-flex items-center gap-1">
+                      <span className="px-2 py-0.5 bg-white border border-ink font-mono-code text-caption font-bold text-emerald inline-flex items-center gap-1">
                         <Rotate3d className="w-3 h-3" /> QUESTION
                       </span>
                     </div>
 
                     <ScrollArea className="flex-1 min-h-0 px-5 sm:px-7 py-4">
-                      <div className="text-sm sm:text-base leading-relaxed text-[#18181B]">
+                      <div className="text-sm sm:text-base leading-relaxed text-ink">
                         <MathText text={current.back} />
                       </div>
                     </ScrollArea>
 
-                    <div className="px-5 py-2.5 bg-[#DCFCE7]/60 border-t border-[#15803D]/30 font-mono-code text-[11px] text-[#15803D] font-semibold shrink-0">
+                    <div className="px-5 py-2.5 bg-emerald-tint/60 border-t border-emerald/30 font-mono-code text-caption text-emerald font-semibold shrink-0">
                       Did you recall this accurately? Mark it below to track your session progress.
                     </div>
                   </div>
@@ -438,7 +484,7 @@ const FlashcardsPane: React.FC<{
                   type="button"
                   onClick={() => goTo(position - 1)}
                   aria-label="Previous card"
-                  className="h-11 lg:h-10 px-4 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer shrink-0 transition-all"
+                  className="h-11 lg:h-10 px-4 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span className="hidden sm:inline">Back</span>
@@ -447,7 +493,7 @@ const FlashcardsPane: React.FC<{
                 <button
                   type="button"
                   onClick={markKnown}
-                  className="flex-1 h-11 lg:h-10 px-4 bg-[#15803D] hover:bg-[#166534] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                  className="flex-1 h-11 lg:h-10 px-4 bg-emerald hover:bg-emerald-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Check className="w-4 h-4" /> I knew this
                 </button>
@@ -456,7 +502,7 @@ const FlashcardsPane: React.FC<{
                   type="button"
                   onClick={() => goTo(position + 1)}
                   aria-label="Next card"
-                  className="h-11 lg:h-10 px-4 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-all"
+                  className="h-11 lg:h-10 px-4 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
                   <span className="hidden sm:inline">Next</span>
                   <ChevronRight className="w-4 h-4" />
@@ -466,6 +512,8 @@ const FlashcardsPane: React.FC<{
           )}
         </div>
       </ScrollArea>
+      </div>
+      </div>
     </div>
   );
 };
@@ -512,8 +560,8 @@ const MakePane: React.FC<{
   const current = MAKE_KINDS.find((k) => k.kind === kind) ?? MAKE_KINDS[0];
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#F8F8FA]">
-      <div className="shrink-0 px-3 sm:px-6 py-2.5 border-b-2 border-[#18181B] bg-white">
+    <div className="flex flex-col h-full min-h-0 bg-sheet">
+      <div className="shrink-0 px-3 sm:px-6 py-2.5 border-b-2 border-ink bg-white">
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="What to make">
           {MAKE_KINDS.map(({ kind: k, label }) => {
             const active = kind === k;
@@ -525,14 +573,14 @@ const MakePane: React.FC<{
                 role="tab"
                 aria-selected={active}
                 onClick={() => setKind(k)}
-                className={`shrink-0 h-9 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${active
-                  ? 'bg-[#18181B] text-white'
-                  : 'bg-white text-[#18181B] hover:bg-[#FDF2F8] hover:text-[#BE185D]'
+                className={`shrink-0 h-9 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer ${active
+                  ? 'bg-ink text-white'
+                  : 'bg-white text-ink hover:bg-magenta-tint hover:text-magenta'
                   }`}
               >
-                <KindIcon className={`w-3.5 h-3.5 ${active ? 'text-[#F472B6]' : 'text-[#BE185D]'}`} />
+                <KindIcon className={`w-3.5 h-3.5 ${active ? 'text-magenta-bright' : 'text-magenta'}`} />
                 {label}
-                {artifacts[k] && <Check className={`w-3 h-3 ${active ? 'text-[#4ADE80]' : 'text-[#15803D]'}`} aria-label="Saved" />}
+                {artifacts[k] && <Check className={`w-3 h-3 ${active ? 'text-emerald-bright' : 'text-emerald'}`} aria-label="Saved" />}
               </button>
             );
           })}
@@ -576,6 +624,7 @@ const GeneratedPane: React.FC<{
   artifact,
   onArtifact
 }) => {
+  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
     const navigate = useNavigate();
     const [repairNotice, setRepairNotice] = useState<string | null>(null);
     const { isLoading: loading, runWithLoading } = useAsyncLoading();
@@ -644,14 +693,7 @@ const GeneratedPane: React.FC<{
           if (!ok || !data?.artifact) throw new Error(err || 'The model returned nothing usable.');
 
           if (data.costUsd && data.costUsd > 0) {
-            const bank = await db.questionBanks.get(bankId);
-            if (bank) {
-              await db.questionBanks.put({
-                ...bank,
-                actualCostUsd: (bank.actualCostUsd || 0) + data.costUsd,
-                updatedAt: Date.now()
-              });
-            }
+            await addBankCost(bankId, data.costUsd);
           }
 
           await waitMinDelay();
@@ -674,12 +716,12 @@ const GeneratedPane: React.FC<{
 
     if (usable.length === 0) {
       return (
-        <div className="p-6 bg-[#F8F8FA] h-full flex items-center justify-center">
-          <div className="max-w-md w-full bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] p-6 text-center space-y-2">
-            <div className="w-10 h-10 mx-auto bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] flex items-center justify-center text-[#BE185D]">
+        <div className="p-6 bg-sheet h-full flex items-center justify-center">
+          <div className="max-w-md w-full bg-white border-2 border-ink shadow-lift p-6 text-center space-y-2">
+            <div className="w-10 h-10 mx-auto bg-magenta-tint border border-ink shadow-tack flex items-center justify-center text-magenta">
               <Wand2 className="w-5 h-5" />
             </div>
-            <p className="text-xs text-[#52525B] leading-relaxed">{emptyHint}</p>
+            <EmptyNote className="text-xs leading-relaxed">{emptyHint}</EmptyNote>
           </div>
         </div>
       );
@@ -689,8 +731,8 @@ const GeneratedPane: React.FC<{
     const kindLabel = MAKE_KINDS.find((k) => k.kind === kind)?.label ?? 'Study Material';
 
     return (
-      <div className="flex flex-col h-full min-h-0 bg-[#F8F8FA]">
-        <div className="px-4 sm:px-6 py-3 border-b border-[#D4D4D8] flex flex-wrap items-center gap-2 shrink-0 bg-white justify-between">
+      <div className="flex flex-col h-full min-h-0 bg-sheet">
+        <div className="px-4 sm:px-6 py-3 border-b border-hairline flex flex-wrap items-center gap-2 shrink-0 bg-white justify-between">
           <div>
             <ModelPicker value={model} onChange={(id) => setModel(id)} variant="compact" bordered />
           </div>
@@ -744,9 +786,11 @@ const GeneratedPane: React.FC<{
                   size="xs"
                   leftIcon={<Download className="w-3 h-3" />}
                   onClick={() => {
-                    if (!openSlideDeckPrint(artifact)) {
-                      window.alert('Allow pop-ups for this site to save the deck as PDF.');
-                    }
+                    setPdfNotice(
+                      openSlideDeckPrint(artifact)
+                        ? null
+                        : 'Pop-ups are blocked. Allow pop-ups for this site, then try PDF again.'
+                    );
                   }}
                   className="px-2.5 py-2"
                 >
@@ -755,21 +799,26 @@ const GeneratedPane: React.FC<{
               </>
             )}
           </div>
+          {pdfNotice && (
+            <p role="alert" className="px-4 sm:px-5 pb-2.5 text-xs font-semibold text-crimson">
+              {pdfNotice}
+            </p>
+          )}
         </div>
 
         <ScrollArea className="flex-1 min-h-0">
           <div className="p-4 sm:p-6 space-y-4">
             {hasKey === false && (
-              <div className="p-3.5 bg-[#FFFBEB] border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] flex items-start gap-2.5">
-                <span className="w-6 h-6 bg-[#B45309] border border-[#18181B] text-white flex items-center justify-center shrink-0">
+              <div className="p-3.5 bg-amber-tint border-2 border-ink shadow-[3px_3px_0px_#18181B] flex items-start gap-2.5">
+                <span className="w-6 h-6 bg-amber border border-ink text-white flex items-center justify-center shrink-0">
                   <AlertCircle className="w-3.5 h-3.5" />
                 </span>
-                <div className="text-xs text-[#18181B] leading-relaxed">
+                <div className="text-xs text-ink leading-relaxed">
                   Generated material uses your own OpenRouter key.{' '}
                   <button
                     type="button"
                     onClick={() => navigate('/settings')}
-                    className="underline font-bold text-[#B45309] cursor-pointer inline-flex items-center gap-1"
+                    className="underline font-bold text-amber cursor-pointer inline-flex items-center gap-1"
                   >
                     <SettingsIcon className="w-3 h-3" /> Add a key
                   </button>
@@ -778,8 +827,8 @@ const GeneratedPane: React.FC<{
             )}
 
             {error && (
-              <div className="p-3.5 bg-[#FEF2F2] border-2 border-[#18181B] shadow-[3px_3px_0px_#B91C1C] text-xs text-[#18181B] leading-relaxed flex items-start gap-2.5">
-                <span className="w-6 h-6 bg-[#B91C1C] border border-[#18181B] text-white flex items-center justify-center shrink-0">
+              <div className="p-3.5 bg-crimson-tint border-2 border-ink shadow-[3px_3px_0px_#B91C1C] text-xs text-ink leading-relaxed flex items-start gap-2.5">
+                <span className="w-6 h-6 bg-crimson border border-ink text-white flex items-center justify-center shrink-0">
                   <AlertCircle className="w-3.5 h-3.5" />
                 </span>
                 <span>{error}</span>
@@ -787,20 +836,19 @@ const GeneratedPane: React.FC<{
             )}
 
             {!artifact && !loading && !error && (
-              <div className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] p-6 max-w-xl">
+              <div className="bg-white border-2 border-ink shadow-lift p-6 max-w-xl">
                 <div className="flex items-start gap-3">
-                  <span className="w-9 h-9 bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-[#BE185D] flex items-center justify-center shrink-0">
+                  <span className="w-9 h-9 bg-magenta-tint border border-ink shadow-tack text-magenta flex items-center justify-center shrink-0">
                     <KindIcon className="w-4 h-4" />
                   </span>
                   <div className="space-y-1.5 min-w-0">
-                    <div className="font-serif-exam font-bold text-base text-[#18181B]">
+                    <div className="font-serif-exam font-bold text-base text-ink">
                       {kindLabel}
                     </div>
-                    <p className="text-xs text-[#52525B] leading-relaxed">
-                      Generates a grounded {kindLabel.toLowerCase()} directly from the{' '}
-                      <strong className="text-[#18181B]">{usable.length} questions</strong> in this
-                      bank. You only spend tokens when you press Generate, and the result is saved
-                      locally in this browser.
+                    <p className="text-xs text-muted leading-relaxed">
+                      Generated from the{' '}
+                      <strong className="text-ink">{usable.length} questions</strong> in this
+                      bank.
                     </p>
                   </div>
                 </div>
@@ -808,25 +856,24 @@ const GeneratedPane: React.FC<{
             )}
 
             {loading && (
-              <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
+              <div className="border-2 border-ink shadow-lift bg-white">
                 <LogoLoader
                   size={40}
                   label={`Forging ${MAKE_KINDS.find((k) => k.kind === kind)?.label ?? 'material'}`}
-                  sublabel="Synthesizing grounded study material from your question bank…"
                 />
               </div>
             )}
 
             {repairNotice && (
-              <div className="p-3 bg-[#FFFBEB] border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] text-xs text-[#18181B] leading-relaxed flex items-start justify-between gap-2">
+              <div className="p-3 bg-amber-tint border-2 border-ink shadow-[3px_3px_0px_#18181B] text-xs text-ink leading-relaxed flex items-start justify-between gap-2">
                 <span className="flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+                  <AlertCircle className="w-4 h-4 text-amber shrink-0 mt-0.5" />
                   <span>{repairNotice}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setRepairNotice(null)}
-                  className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-white border border-[#18181B] shadow-[1px_1px_0px_#18181B] shrink-0 cursor-pointer"
+                  className="min-h-6 inline-flex items-center font-mono-code text-caption font-bold px-2 py-0.5 bg-white border border-ink shadow-press shrink-0 cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -936,6 +983,8 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
    * there was no way to see or switch conversations at all. This drawer is the mobile equivalent.
    */
   const [mobileThreadsOpen, setMobileThreadsOpen] = useState(false);
+  /** The drawer dialog element itself; it receives focus when the drawer opens. */
+  const mobileThreadsDrawerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     // The chat panel is the only place that knows which transcript is open, so it announces the
@@ -1015,6 +1064,33 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
     dragRef.current = null;
   };
 
+  /**
+   * Keyboard alternative to dragging the tools-rail handle: ArrowLeft/ArrowRight nudge the rail
+   * ±16px (right widens, matching the pointer drag direction), Home/End jump to the min/max.
+   * stopPropagation keeps the flashcards' global ←/→ card navigation from also firing while the
+   * handle has focus.
+   */
+  const handleRailKeyDown = (e: React.KeyboardEvent) => {
+    const clamp = (w: number) => Math.min(RAIL_MAX, Math.max(RAIL_MIN, w));
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      e.stopPropagation();
+      setRailWidth((w) => clamp(w - 16));
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      e.stopPropagation();
+      setRailWidth((w) => clamp(w + 16));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      e.stopPropagation();
+      setRailWidth(RAIL_MIN);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      e.stopPropagation();
+      setRailWidth(RAIL_MAX);
+    }
+  };
+
   const activeTool = TOOLS.find((t) => t.id === tool) ?? TOOLS[0];
   const [liveQuestions, setLiveQuestions] = useState<QuestionRecord[]>(questions);
   useEffect(() => {
@@ -1073,35 +1149,46 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
 
   useEffect(() => {
     if (!mobileThreadsOpen) return;
-    const drawer = document.getElementById('mobile-threads-drawer');
+    const drawer = mobileThreadsDrawerRef.current;
+    // The fixed overlay holds both the drawer and its scrim; the Tab trap must cover both,
+    // or a Tab from the last control slips out into the page behind the modal.
+    const overlay = drawer?.parentElement ?? null;
+    // Whatever was focused when the drawer opened is the trigger that opened it (the title
+    // bar's Chats button). Keep it so closing can hand focus back if it still exists.
+    const opener =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    drawer?.focus();
+
     const focusableSelector =
       'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const firstFocusable = drawer?.querySelector<HTMLElement>(focusableSelector);
-    firstFocusable?.focus();
 
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setMobileThreadsOpen(false);
         return;
       }
-      if (event.key === 'Tab' && drawer) {
+      if (event.key === 'Tab' && overlay) {
         const focusables = Array.from(
-          drawer.querySelectorAll<HTMLElement>(focusableSelector)
+          overlay.querySelectorAll<HTMLElement>(focusableSelector)
         ).filter((el) => el.offsetParent !== null);
         if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
+        const active = document.activeElement;
+        if (event.shiftKey && (active === first || active === drawer)) {
           event.preventDefault();
           last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
+        } else if (!event.shiftKey && (active === last || active === drawer)) {
           event.preventDefault();
           first.focus();
         }
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (opener && opener !== drawer && opener.isConnected) opener.focus();
+    };
   }, [mobileThreadsOpen]);
 
 
@@ -1115,24 +1202,24 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
       className="p-2 sm:p-3 lg:p-5 h-dvh flex flex-col"
       style={{ ['--study-rail' as string]: `${railWidth}px` }}
     >
-      <div className="flex-1 min-h-0 flex flex-col bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col bg-white border-2 border-ink shadow-lift overflow-hidden">
         {/* Title bar — the exam booklet's ink header, so both modes read as the same product. */}
-        <div className="shrink-0 bg-[#E4E4E7] border-b-2 border-[#18181B]">
+        <div className="shrink-0 bg-panel border-b-2 border-ink">
           <div className="px-4 sm:px-6 py-3 flex flex-col gap-2.5">
             {/* Row 1 — where am I, plus per-tool actions */}
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                <span className="w-8 h-8 bg-[#BE185D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white inline-flex items-center justify-center shrink-0">
+                <span className="w-8 h-8 bg-magenta border border-ink shadow-tack text-white inline-flex items-center justify-center shrink-0">
                   <ActiveHeaderIcon className="w-4 h-4" />
                 </span>
-                <span className="h-8 inline-flex items-center font-mono-code text-xs font-bold px-3 bg-[#18181B] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-[#F4F4F6] tabular-nums">
+                <span className="h-8 inline-flex items-center font-mono-code text-xs font-bold px-3 bg-ink border border-ink shadow-[2px_2px_0px_#BE185D] text-booklet tabular-nums">
                   STUDY
                 </span>
                 <div className="flex min-w-0 flex-col leading-tight pl-0.5">
-                  <span className="font-serif-exam font-bold text-base text-[#18181B] truncate">
+                  <span className="font-serif-exam font-bold text-base text-ink truncate">
                     {headerTitle}
                   </span>
-                  <span className="font-mono-code text-xs text-[#3F3F46] truncate">
+                  <span className="font-mono-code text-xs text-pencil truncate">
                     {bank.code} · {questions.length} questions · {topics.length} topics
                   </span>
                 </div>
@@ -1146,17 +1233,17 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                     aria-expanded={mobileThreadsOpen}
                     aria-controls="mobile-threads-drawer"
                     className={cn(
-                      'h-8 px-2.5 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] bg-white hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all',
+                      'h-8 px-2.5 border border-ink shadow-tack press-tack bg-white hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer',
                       railHidden ? '' : 'lg:hidden'
                     )}
                   >
-                    <MessagesSquare className="w-3.5 h-3.5 text-[#BE185D]" /> Chats
+                    <MessagesSquare className="w-3.5 h-3.5 text-magenta" /> Chats
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onBack}
-                  className="h-8 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all bg-white text-[#18181B] hover:bg-[#FDF2F8]"
+                  className="h-8 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer bg-white text-ink hover:bg-magenta-tint"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> Bank
                 </button>
@@ -1165,12 +1252,12 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   onClick={() => setRailHidden((h) => !h)}
                   title={railHidden ? 'Show study tools' : 'Hide study tools'}
                   aria-pressed={railHidden}
-                  className="hidden lg:inline-flex h-8 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all bg-white text-[#18181B] hover:bg-[#FDF2F8]"
+                  className="hidden lg:inline-flex h-8 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold items-center gap-1.5 whitespace-nowrap cursor-pointer bg-white text-ink hover:bg-magenta-tint"
                 >
                   {railHidden ? (
-                    <PanelLeftOpen className="w-3.5 h-3.5 text-[#BE185D]" />
+                    <PanelLeftOpen className="w-3.5 h-3.5 text-magenta" />
                   ) : (
-                    <PanelLeftClose className="w-3.5 h-3.5 text-[#52525B]" />
+                    <PanelLeftClose className="w-3.5 h-3.5 text-muted" />
                   )}
                   {railHidden ? 'Show tools' : 'Hide tools'}
                 </button>
@@ -1188,15 +1275,15 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
           {!railHidden && (
             <nav
               aria-label="Study tools"
-              className="hidden lg:flex flex-col w-[var(--study-rail)] shrink-0 bg-[#F4F4F6] border-r border-[#18181B] min-h-0"
+              className="hidden lg:flex flex-col w-[var(--study-rail)] shrink-0 bg-booklet border-r border-ink min-h-0"
             >
               {tool === 'tutor' ? (
                 // Tutor is open: the tools collapse to one-line rows that always fit, so there is
                 // no nested scroll area and the conversation list gets the rest of the rail.
-                <div className="shrink-0 p-2.5 space-y-2.5 border-b border-[#D4D4D8]">
+                <div className="shrink-0 p-2.5 space-y-2.5 border-b border-hairline">
                   {grouped.map(({ group, tools }) => (
                     <div key={group} className="space-y-1">
-                      <div className="px-1 font-mono-code text-[11px] font-bold text-[#3F3F46] uppercase tracking-wider">
+                      <div className="px-1 font-mono-code text-caption font-bold text-pencil uppercase tracking-wider">
                         {GROUP_LABEL[group]}
                       </div>
                       {tools.map((t) => {
@@ -1210,11 +1297,11 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                             aria-current={active ? 'true' : undefined}
                             title={t.blurb}
                             className={`w-full h-9 px-2 border flex items-center gap-2 text-left cursor-pointer transition-colors ${active
-                              ? 'bg-[#FDF2F8] border-[#BE185D] text-[#BE185D]'
-                              : 'bg-white border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
+                              ? 'bg-magenta-tint border-magenta text-magenta'
+                              : 'bg-white border-ink text-ink hover:bg-magenta-tint'
                               }`}
                           >
-                            <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#BE185D]' : 'text-[#18181B]'}`} />
+                            <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-magenta' : 'text-ink'}`} />
                             <span className="font-mono-code text-xs font-bold truncate">{t.label}</span>
                           </button>
                         );
@@ -1227,9 +1314,9 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                 <div className="p-3 space-y-4">
                   {grouped.map(({ group, tools }) => (
                     <div key={group} className="space-y-1.5">
-                      <div className="px-1 flex items-center gap-2 font-mono-code text-[11px] font-bold text-[#3F3F46] uppercase tracking-wider">
+                      <div className="px-1 flex items-center gap-2 font-mono-code text-caption font-bold text-pencil uppercase tracking-wider">
                         <span>{GROUP_LABEL[group]}</span>
-                        <span className="flex-1 h-px bg-[#D4D4D8]" aria-hidden="true" />
+                        <span className="flex-1 h-px bg-hairline" aria-hidden="true" />
                       </div>
                       <div className="space-y-2">
                         {tools.map((t) => {
@@ -1241,32 +1328,28 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                               type="button"
                               onClick={() => openTool(t.id)}
                               aria-current={active ? 'true' : undefined}
-                              className={`group w-full text-left border border-l-4 p-2.5 flex items-start gap-2.5 cursor-pointer transition-all ${active
-                                ? 'bg-[#FDF2F8] border-[#18181B] border-l-[#BE185D] shadow-[3px_3px_0px_#18181B]'
-                                : 'bg-white border-[#18181B] border-l-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] hover:border-l-[#BE185D]'
+                              title={t.blurb}
+                              className={`group w-full text-left border p-2.5 flex items-center gap-2.5 cursor-pointer transition-colors ${active
+                                ? 'bg-magenta-tint border-ink border-l-magenta shadow-[3px_3px_0px_#18181B]'
+                                : 'bg-white border-ink border-l-ink shadow-tack hover:bg-magenta-tint hover:border-l-magenta'
                                 }`}
                             >
                               <span
-                                className={`w-7 h-7 shrink-0 border border-[#18181B] flex items-center justify-center transition-colors ${active
-                                  ? 'bg-[#BE185D] text-white'
-                                  : 'bg-[#F4F4F6] text-[#18181B] group-hover:bg-[#BE185D] group-hover:text-white'
+                                className={`w-7 h-7 shrink-0 border border-ink flex items-center justify-center transition-colors ${active
+                                  ? 'bg-magenta text-white'
+                                  : 'bg-booklet text-ink group-hover:bg-magenta group-hover:text-white'
                                   }`}
                               >
                                 <Icon className="w-3.5 h-3.5" />
                               </span>
-                              <span className="min-w-0 flex-1">
-                                <span
-                                  className={`flex items-center justify-between gap-1 font-mono-code text-xs font-bold ${active ? 'text-[#BE185D]' : 'text-[#18181B]'
-                                    }`}
-                                >
-                                  <span className="truncate">{t.label}</span>
-                                  {active && (
-                                    <span className="w-2 h-2 bg-[#BE185D] border border-[#18181B] shrink-0" aria-hidden="true" />
-                                  )}
-                                </span>
-                                <span className="block text-xs text-[#3F3F46] leading-snug mt-0.5">
-                                  {t.blurb}
-                                </span>
+                              <span
+                                className={`flex-1 min-w-0 flex items-center justify-between gap-1 font-mono-code text-xs font-bold ${active ? 'text-magenta' : 'text-ink'
+                                  }`}
+                              >
+                                <span className="truncate">{t.label}</span>
+                                {active && (
+                                  <span className="w-2 h-2 bg-magenta border border-ink shrink-0" aria-hidden="true" />
+                                )}
                               </span>
                             </button>
                           );
@@ -1279,7 +1362,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
               )}
 
               {tool === 'tutor' ? (
-                <div className="flex-1 min-h-0 border-t-2 border-[#18181B]">
+                <div className="flex-1 min-h-0 border-t-2 border-ink">
                   <StudyChatThreadsRail
                     bankId={bank.id}
                     bankTitle={bank.title}
@@ -1288,23 +1371,23 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   />
                 </div>
               ) : (
-                <div className="p-3 border-t border-[#D4D4D8] shrink-0">
-                  <div className="bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] p-2.5 space-y-2">
-                    <div className="flex items-center justify-between font-mono-code text-[11px] font-bold">
-                      <span className="text-[#18181B] uppercase tracking-wider">Bank Progress</span>
-                      <span className="px-1.5 py-0.5 bg-[#FDF2F8] border border-[#18181B] text-[#BE185D] tabular-nums">
+                <div className="p-3 border-t border-hairline shrink-0">
+                  <div className="bg-white border border-ink shadow-tack p-2.5 space-y-2">
+                    <div className="flex items-center justify-between font-mono-code text-caption font-bold">
+                      <span className="text-ink uppercase tracking-wider">Bank Progress</span>
+                      <span className="px-1.5 py-0.5 bg-magenta-tint border border-ink text-magenta tabular-nums">
                         {accuracyPct !== null ? `${accuracyPct}% acc` : 'Not practised'}
                       </span>
                     </div>
-                    <div className="w-full h-1.5 bg-[#E4E4E7] border border-[#18181B] overflow-hidden">
+                    <div className="w-full h-1.5 bg-panel border border-ink overflow-hidden">
                       <div
-                        className="h-full bg-[#15803D] transition-all"
+                        className="h-full bg-emerald transition-[width]"
                         style={{
                           width: `${mastery.totals.questions > 0 ? Math.round((attemptedQuestions / mastery.totals.questions) * 100) : 0}%`
                         }}
                       />
                     </div>
-                    <div className="flex items-center justify-between font-mono-code text-[11px] text-[#52525B] tabular-nums">
+                    <div className="flex items-center justify-between font-mono-code text-caption text-muted tabular-nums">
                       <span>{attemptedQuestions}/{mastery.totals.questions} seen</span>
                       <span>{Object.keys(artifacts).length}/6 forged</span>
                     </div>
@@ -1319,20 +1402,26 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
             <div
               role="separator"
               aria-orientation="vertical"
-              title="Drag to resize · double-click to reset"
+              aria-label="Resize study tools"
+              aria-valuenow={railWidth}
+              aria-valuemin={RAIL_MIN}
+              aria-valuemax={RAIL_MAX}
+              tabIndex={0}
+              title="Drag to resize · double-click to reset · Arrow keys to resize, Home/End for min/max"
               onPointerDown={startDrag}
               onPointerMove={onDrag}
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
               onDoubleClick={() => setRailWidth(RAIL_DEFAULT)}
-              className="hidden lg:block w-1.5 shrink-0 cursor-col-resize bg-[#18181B] hover:bg-[#BE185D] transition-colors touch-none"
+              onKeyDown={handleRailKeyDown}
+              className="relative hidden lg:block w-1.5 shrink-0 cursor-col-resize bg-ink hover:bg-magenta transition-colors touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-['']"
             />
           )}
 
           {/* Right: the active view */}
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             {/* Mobile tool switcher — uses shadcn ScrollArea */}
-            <div className="lg:hidden shrink-0 px-2 py-2 border-b-2 border-[#18181B] bg-[#F4F4F6]">
+            <div className="lg:hidden shrink-0 px-2 py-2 border-b-2 border-ink bg-booklet">
               <ScrollArea className="w-full whitespace-nowrap">
                 <div className="flex gap-1.5 py-0.5 px-0.5">
                   {TOOLS.map((t) => {
@@ -1343,12 +1432,12 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                         key={t.id}
                         type="button"
                         onClick={() => setTool(t.id)}
-                        className={`shrink-0 h-10 px-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${active
-                          ? 'bg-[#18181B] text-white'
-                          : 'bg-white text-[#18181B] hover:bg-[#FDF2F8]'
+                        className={`shrink-0 h-10 px-3 border border-ink shadow-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${active
+                          ? 'bg-ink text-white'
+                          : 'bg-white text-ink hover:bg-magenta-tint'
                           }`}
                       >
-                        <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#F472B6]' : 'text-[#BE185D]'}`} /> {t.label}
+                        <Icon className={`w-3.5 h-3.5 ${active ? 'text-magenta-bright' : 'text-magenta'}`} /> {t.label}
                       </button>
                     );
                   })}
@@ -1375,6 +1464,21 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                 />
               )}
               {tool === 'tutor' && (
+                <div className="h-full flex flex-col">
+                  <div className="shrink-0 px-3 py-1.5 bg-white border-b border-hairline flex items-center justify-between gap-2">
+                    <span className="font-mono-code text-caption font-bold text-muted uppercase">
+                      Study chat
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/banks/${bank.id}/chat`)}
+                      title="Open the full-page chat"
+                      className="min-h-6 px-2 py-1 bg-white border border-ink shadow-tack press-tack font-mono-code text-caption font-bold text-ink hover:bg-magenta-tint inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Maximize2 className="w-3 h-3 text-magenta" /> Full chat
+                    </button>
+                  </div>
+                  <div className="flex-1 min-h-0">
                 <StudyChatPanel
                   item={null}
                   bankId={bank.id}
@@ -1398,6 +1502,8 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                     navigate(`/banks/${bank.id}/setup?${params.toString()}`);
                   }}
                 />
+                  </div>
+                </div>
               )}
             </div>
           </div>
@@ -1414,14 +1520,16 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
         <div className="lg:hidden fixed inset-0 z-40 flex">
           <div
             id="mobile-threads-drawer"
+            ref={mobileThreadsDrawerRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label="Conversations"
-            className="w-[85vw] max-w-[320px] h-full bg-[#F4F4F6] border-r-2 border-[#18181B] shadow-[4px_0px_0px_#18181B] flex flex-col min-h-0"
+            className="w-[85vw] max-w-[320px] h-full bg-booklet border-r-2 border-ink shadow-[4px_0px_0px_#18181B] flex flex-col min-h-0"
           >
-            <div className="shrink-0 h-11 px-3 flex items-center justify-between border-b-2 border-[#18181B] bg-[#18181B] text-white">
+            <div className="shrink-0 h-11 px-3 flex items-center justify-between border-b-2 border-ink bg-ink text-white">
               <span className="font-mono-code text-xs font-bold flex items-center gap-2">
-                <span className="w-5 h-5 bg-[#BE185D] border border-white/30 flex items-center justify-center">
+                <span className="w-5 h-5 bg-magenta border border-white/30 flex items-center justify-center">
                   <MessagesSquare className="w-3 h-3" />
                 </span>
                 Conversations
@@ -1430,7 +1538,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                 type="button"
                 onClick={() => setMobileThreadsOpen(false)}
                 aria-label="Close conversations"
-                className="h-7 w-7 border border-white/30 grid place-items-center text-white hover:bg-[#3F3F46] cursor-pointer"
+                className="h-7 w-7 border border-white/30 grid place-items-center text-white hover:bg-pencil cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1454,7 +1562,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
             type="button"
             aria-label="Close conversations"
             onClick={() => setMobileThreadsOpen(false)}
-            className="flex-1 bg-[#18181B]/45 cursor-pointer"
+            className="flex-1 bg-ink/45 cursor-pointer"
           />
         </div>
       )}

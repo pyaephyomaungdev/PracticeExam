@@ -18,7 +18,7 @@ export function SiteFooter() {
             <Logo size={22} />
             Practice Exam
           </Link>
-          <p className="text-sm text-[#52525B] max-w-[40ch]">
+          <p className="text-sm text-muted max-w-[40ch]">
             Practice exams built from your own notes. Your question banks stay in this browser.
           </p>
         </div>
@@ -27,15 +27,15 @@ export function SiteFooter() {
             <Link
               key={l.to}
               to={l.to}
-              className="min-h-11 sm:min-h-0 inline-flex items-center text-[#3F3F46] hover:text-[#BE185D] underline-offset-4 hover:underline"
+              className="min-h-11 sm:min-h-0 inline-flex items-center text-pencil hover:text-magenta underline-offset-4 hover:underline"
             >
               {l.label}
             </Link>
           ))}
         </nav>
       </div>
-      <div className="border-t border-[#18181B] bg-[#E4E4E7]">
-        <p className="max-w-6xl mx-auto px-4 sm:px-6 py-3 font-mono-code text-xs text-[#52525B]">
+      <div className="border-t border-ink bg-panel">
+        <p className="max-w-6xl mx-auto px-4 sm:px-6 py-3 font-mono-code text-xs text-muted">
           © {new Date().getFullYear()} Practice Exam
         </p>
       </div>

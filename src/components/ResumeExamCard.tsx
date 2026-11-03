@@ -58,24 +58,24 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
           return (
             <div
               key={session.id}
-              className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] text-left"
+              className="bg-white border-2 border-ink shadow-lift text-left"
             >
               {/* Amber, not crimson: an in-progress paper is pending work, not an error —
                   crimson stays reserved for deadline-critical and destructive states. */}
-              <div className="px-4 py-2 bg-[#FFFBEB] border-b border-[#B45309] flex items-center justify-between gap-2">
-                <span className="font-mono-code text-xs font-bold text-[#B45309] uppercase tracking-wide">
+              <div className="px-4 py-2 bg-amber-tint border-b border-amber flex items-center justify-between gap-2">
+                <span className="font-mono-code text-xs font-bold text-amber uppercase tracking-wide">
                   Paper in progress
                 </span>
-                <span className="font-mono-code text-xs font-bold text-[#B45309] tabular-nums uppercase">
+                <span className="font-mono-code text-xs font-bold text-amber tabular-nums uppercase">
                   {session.mode === 'timed' ? 'Timed' : 'Practice'}
                 </span>
               </div>
               <div className="px-4 py-3.5 space-y-3">
                 <div className="min-w-0">
-                  <div className="font-serif-exam font-bold text-sm sm:text-base text-[#18181B] truncate">
+                  <div className="font-serif-exam font-bold text-sm sm:text-base text-ink truncate">
                     {session.bankTitle}
                   </div>
-                  <div className="font-mono-code text-xs text-[#52525B] mt-0.5 tabular-nums">
+                  <div className="font-mono-code text-xs text-muted mt-0.5 tabular-nums">
                     Started {new Date(session.startedAt).toLocaleString()} · {answered}/
                     {session.items.length} answered
                     {remainingSec !== null && !expired && (
@@ -84,7 +84,7 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
                   </div>
                 </div>
                 <div
-                  className="h-0.5 bg-[#D4D4D8] relative overflow-hidden"
+                  className="h-0.5 bg-hairline relative overflow-hidden"
                   role="progressbar"
                   aria-valuenow={answered}
                   aria-valuemin={0}
@@ -92,7 +92,7 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
                   aria-label={`${answered} of ${session.items.length} answered`}
                 >
                   <div
-                    className="absolute inset-y-0 left-0 bg-[#BE185D] transition-[width] duration-300"
+                    className="absolute inset-y-0 left-0 bg-magenta transition-[width] duration-300"
                     style={{ width: `${(answered / Math.max(session.items.length, 1)) * 100}%` }}
                   />
                 </div>
@@ -100,7 +100,7 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
                   <button
                     type="button"
                     onClick={() => navigate(`/exams/${session.id}`)}
-                    className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer transition-all w-full sm:w-auto justify-center"
+                    className="px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer w-full sm:w-auto justify-center"
                   >
                     {expired ? <Clock className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                     {expired ? 'Grade & review paper' : 'Resume exam'}
@@ -108,15 +108,15 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
                   <button
                     type="button"
                     onClick={() => setDiscardTarget(session)}
-                    className="font-mono-code text-xs text-[#3F3F46] hover:text-[#B91C1C] underline underline-offset-2 inline-flex items-center gap-1 cursor-pointer"
+                    className="font-mono-code text-xs text-pencil hover:text-crimson underline underline-offset-2 inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" />
                     Discard paper
                   </button>
                 </div>
                 {expired && (
-                  <p className="font-mono-code text-xs text-[#B45309]">
-                    The countdown ran out while you were away — opening the paper now grades it as-is.
+                  <p className="font-mono-code text-xs text-amber">
+                    Time ran out — opening grades the paper as-is.
                   </p>
                 )}
               </div>

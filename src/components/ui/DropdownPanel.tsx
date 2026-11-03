@@ -44,7 +44,7 @@ export const DropdownPanel: React.FC<DropdownPanelProps> = ({
       style={contextStyle ? { ...contextStyle, ...style } : style}
       className={cn(
         contextPos ? 'z-50' : ALIGN_CLASSES[align],
-        'bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B]',
+        'bg-white border-2 border-ink shadow-lift',
         className
       )}
       onClick={(e) => {

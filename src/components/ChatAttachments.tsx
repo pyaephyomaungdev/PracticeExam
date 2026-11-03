@@ -20,25 +20,25 @@ export const AttachmentChips: React.FC<{
       {attachments.map((attachment) => (
         <li
           key={attachment.id}
-          className="group relative flex items-center gap-1.5 pl-1 pr-1.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] max-w-[220px]"
+          className="group relative flex items-center gap-1.5 pl-1 pr-1.5 py-1 bg-white border border-ink shadow-tack max-w-[220px]"
         >
           {attachment.kind === 'image' && attachment.dataUrl ? (
             <img
               src={attachment.dataUrl}
               alt=""
-              className="w-7 h-7 object-cover border border-[#D4D4D8] shrink-0"
+              className="w-7 h-7 object-cover border border-hairline shrink-0"
             />
           ) : (
-            <span className="w-7 h-7 grid place-items-center bg-white border border-[#D4D4D8] shrink-0">
-              <FileText className="w-3.5 h-3.5 text-[#52525B]" />
+            <span className="w-7 h-7 grid place-items-center bg-white border border-hairline shrink-0">
+              <FileText className="w-3.5 h-3.5 text-muted" />
             </span>
           )}
 
           <span className="min-w-0">
-            <span className="block font-mono-code text-[11px] font-bold text-[#18181B] truncate">
+            <span className="block font-mono-code text-caption font-bold text-ink truncate">
               {attachment.name}
             </span>
-            <span className="block font-mono-code text-[11px] text-[#52525B]">
+            <span className="block font-mono-code text-caption text-muted">
               {formatBytes(attachment.size)}
               {attachment.truncated ? ' · truncated' : ''}
             </span>
@@ -49,7 +49,7 @@ export const AttachmentChips: React.FC<{
             onClick={() => onRemove(attachment.id)}
             aria-label={`Remove ${attachment.name}`}
             title="Remove"
-            className="ml-auto p-0.5 text-[#52525B] hover:text-[#B91C1C] cursor-pointer shrink-0"
+            className="ml-auto p-0.5 text-muted hover:text-crimson cursor-pointer shrink-0"
           >
             <X className="w-3 h-3" />
           </button>
@@ -107,8 +107,8 @@ export const AttachButton: React.FC<{
         aria-label="Attach files"
         className={
           full
-            ? 'w-full h-7 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all'
-            : 'h-7 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-all shrink-0'
+            ? 'w-full h-7 px-2 bg-white border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] hover:bg-magenta-tint disabled:opacity-40 font-mono-code text-caption font-bold text-ink inline-flex items-center justify-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none'
+            : 'h-7 px-2 bg-white border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] hover:bg-magenta-tint disabled:opacity-40 text-ink inline-flex items-center gap-1 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0'
         }
       >
         <Paperclip className="w-3.5 h-3.5" />
@@ -127,13 +127,13 @@ export const AttachButton: React.FC<{
 export const DropHint: React.FC<{ active: boolean }> = ({ active }) => {
   if (!active) return null;
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-[#FDF2F8]/92 border-2 border-dashed border-[#BE185D]">
+    <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-magenta-tint/92 border-2 border-dashed border-magenta">
       <div className="text-center">
-        <ImageIcon className="w-5 h-5 text-[#BE185D] mx-auto mb-1" />
-        <div className="font-mono-code text-xs font-bold text-[#9D174D]">
+        <ImageIcon className="w-5 h-5 text-magenta mx-auto mb-1" />
+        <div className="font-mono-code text-xs font-bold text-magenta-deep">
           Drop to attach
         </div>
-        <div className="font-mono-code text-[11px] text-[#52525B]">
+        <div className="font-mono-code text-caption text-muted">
           Images, PDF, DOCX or text
         </div>
       </div>

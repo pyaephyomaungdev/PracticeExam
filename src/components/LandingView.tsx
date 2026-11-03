@@ -110,7 +110,7 @@ const FAQ = [
 const TRANSLATED_LANGUAGES = SUPPORTED_LANGUAGES.length;
 
 const primaryButton =
-  'w-full sm:w-auto px-6 py-3 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-all';
+  'w-full sm:w-auto px-6 py-3 bg-magenta hover:bg-magenta-deep border border-ink shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none';
 
 export function LandingView() {
   const navigate = useNavigate();
@@ -139,17 +139,17 @@ export function LandingView() {
   return (
     <main id="main">
       {/* First viewport: promise, action, proof */}
-      <section className="bg-[#F4F4F6]">
+      <section className="bg-booklet">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 sm:pt-16 pb-10 sm:pb-16">
           <div className="grid lg:grid-cols-12 gap-x-10 gap-y-7 items-end">
             <div className="lg:col-span-12 -mb-2 flex flex-wrap items-center gap-2 font-mono-code text-xs font-bold">
-              <span className="px-2.5 py-1 bg-[#18181B] text-white border border-[#18181B] shadow-[2px_2px_0px_#BE185D]">
+              <span className="px-2.5 py-1 bg-ink text-white border border-ink shadow-[2px_2px_0px_#BE185D]">
                 NO ACCOUNT
               </span>
-              <span className="px-2.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B]">
+              <span className="px-2.5 py-1 bg-white border border-ink shadow-tack">
                 RUNS IN YOUR BROWSER
               </span>
-              <span className="px-2.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B]">
+              <span className="px-2.5 py-1 bg-white border border-ink shadow-tack">
                 {TRANSLATED_LANGUAGES + 1} LANGUAGES
               </span>
             </div>
@@ -157,7 +157,7 @@ export function LandingView() {
               Your notes, turned into practice exams that never repeat.
             </h1>
             <div className="lg:col-span-4 space-y-5 lg:pb-2">
-              <p className="text-base sm:text-lg text-[#3F3F46] leading-relaxed">
+              <p className="text-base sm:text-lg text-pencil leading-relaxed">
                 Upload lecture notes, textbooks or past quizzes. AI writes your question bank once.
                 Every exam after that runs in your browser, with new numbers and the full working.
               </p>
@@ -172,7 +172,7 @@ export function LandingView() {
                 </button>
                 <Link
                   to="/app"
-                  className="w-full sm:w-auto lg:w-full px-5 py-3 bg-white hover:bg-[#FDF2F8] border border-[#18181B] shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-[#18181B] font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all"
+                  className="w-full sm:w-auto lg:w-full px-5 py-3 bg-white hover:bg-magenta-tint border border-ink shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-ink font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
                 >
                   Open the app
                 </Link>
@@ -182,16 +182,15 @@ export function LandingView() {
 
           <div className="mt-10 sm:mt-14">
             <SampleSheet />
-            <p className="mt-3 text-sm text-[#52525B]">
-              This is a live sample. Pick an answer, then roll new numbers and watch the sheet log
-              each attempt. No account, and your banks stay in this browser.
+            <p className="mt-3 text-sm text-muted">
+              Live sample — pick an answer, then roll new numbers.
             </p>
           </div>
         </div>
       </section>
 
       {/* Why it works */}
-      <section id="why" aria-labelledby="why-title" className="bg-white border-y border-[#18181B]">
+      <section id="why" aria-labelledby="why-title" className="bg-white border-y border-ink">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-24">
           <h2
             id="why-title"
@@ -199,12 +198,12 @@ export function LandingView() {
           >
             Built around how exam prep actually goes wrong.
           </h2>
-          <ol className="mt-10 sm:mt-14 border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-[#F4F4F6]/50 px-5 sm:px-8 divide-y divide-[#D4D4D8]">
+          <ol className="mt-10 sm:mt-14 border-2 border-ink shadow-lift bg-booklet/50 px-5 sm:px-8 divide-y divide-hairline">
             {BENEFITS.map((b, bi) => (
               <li key={b.title} className="grid md:grid-cols-12 gap-x-10 gap-y-2.5 py-7 sm:py-9">
                 <div className="md:col-span-5 flex items-start gap-3.5">
                   <span
-                    className="mt-1 w-8 h-8 bg-[#BE185D] text-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] flex items-center justify-center font-mono-code text-xs font-bold shrink-0"
+                    className="mt-1 w-8 h-8 bg-magenta text-white border border-ink shadow-tack flex items-center justify-center font-mono-code text-xs font-bold shrink-0"
                     aria-hidden="true"
                   >
                     {String(bi + 1).padStart(2, '0')}
@@ -213,7 +212,7 @@ export function LandingView() {
                     {b.title}
                   </h3>
                 </div>
-                <p className="md:col-span-7 text-base sm:text-lg text-[#3F3F46] leading-relaxed max-w-[58ch]">
+                <p className="md:col-span-7 text-base sm:text-lg text-pencil leading-relaxed max-w-[58ch]">
                   {b.body}
                 </p>
               </li>
@@ -221,9 +220,9 @@ export function LandingView() {
           </ol>
           <Link
             to="/features"
-            className="mt-8 px-5 py-2.5 bg-white hover:bg-[#FDF2F8] border border-[#18181B] shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] inline-flex items-center gap-2 font-bold text-[#18181B] transition-all"
+            className="mt-8 px-5 py-2.5 bg-white hover:bg-magenta-tint border border-ink shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-press inline-flex items-center gap-2 font-bold text-ink transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
           >
-            See every feature <ArrowRight className="w-4 h-4 text-[#BE185D]" />
+            See every feature <ArrowRight className="w-4 h-4 text-magenta" />
           </Link>
         </div>
       </section>
@@ -232,7 +231,7 @@ export function LandingView() {
       <section
         id="tutor-and-rooms"
         aria-labelledby="tutor-rooms-title"
-        className="bg-[#F4F4F6] border-b border-[#18181B]"
+        className="bg-booklet border-b border-ink"
       >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-24 space-y-10 sm:space-y-14">
           <div className="grid lg:grid-cols-12 gap-x-10 gap-y-4 items-end">
@@ -242,7 +241,7 @@ export function LandingView() {
             >
               Ask {TUTOR_NAME} when you get stuck. Share a Study Room with your class.
             </h2>
-            <p className="lg:col-span-5 text-base sm:text-lg text-[#3F3F46] leading-relaxed">
+            <p className="lg:col-span-5 text-base sm:text-lg text-pencil leading-relaxed">
               Study Mode gives you a personal AI tutor grounded in your exact question bank, and
               Study Rooms let one person compile a bank and share it with everyone on the same
               course in seconds.
@@ -251,11 +250,11 @@ export function LandingView() {
 
           <div className="grid lg:grid-cols-2 gap-6 sm:gap-8">
             {/* Card 1: Tutor Q (<article> root per modern-web-guidance card rules) */}
-            <article className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white flex flex-col justify-between">
-              <header className="px-5 sm:px-6 py-4 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+            <article className="border-2 border-ink shadow-lift bg-white flex flex-col justify-between">
+              <header className="px-5 sm:px-6 py-4 bg-ink text-booklet flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span
-                    className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+                    className="w-6 h-6 bg-magenta text-white flex items-center justify-center shrink-0"
                     aria-hidden="true"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
@@ -271,7 +270,7 @@ export function LandingView() {
                   <h3 className="font-serif-exam text-2xl sm:text-3xl font-bold leading-tight">
                     {TUTOR_NAME} knows your question bank and your weak topics.
                   </h3>
-                  <p className="text-[#3F3F46] text-sm sm:text-base leading-relaxed">
+                  <p className="text-pencil text-sm sm:text-base leading-relaxed">
                     Sitting inside Study Mode—alongside Flashcards, Study Guides, Important Notes,
                     Slide Decks, Mind Maps, Reports, and Infographics—{TUTOR_NAME} reads the
                     current question and your real topic-by-topic accuracy before answering.
@@ -279,25 +278,25 @@ export function LandingView() {
                 </div>
 
                 {/* Realistic Tutor Q Transcript Preview */}
-                <div className="border border-[#18181B] bg-[#F4F4F6] p-3.5 sm:p-4 space-y-3 text-xs">
+                <div className="border border-ink bg-booklet p-3.5 sm:p-4 space-y-3 text-xs">
                   <div className="space-y-1">
-                    <span className="font-mono-code text-[11px] font-bold text-[#52525B] block">
+                    <span className="font-mono-code text-caption font-bold text-muted block">
                       {STUDENT_SPEAKER}
                     </span>
-                    <div className="p-2.5 bg-white border border-[#D4D4D8] text-[#18181B]">
+                    <div className="p-2.5 bg-white border border-hairline text-ink">
                       <MathText text={'Why did I get $(f \\circ g)(x)$ wrong on this question?'} />
                     </div>
                   </div>
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-code text-[11px] font-bold text-[#BE185D]">
+                      <span className="font-mono-code text-caption font-bold text-magenta">
                         {TUTOR_SPEAKER}
                       </span>
-                      <span className="font-mono-code text-[11px] text-[#52525B]">
+                      <span className="font-mono-code text-caption text-muted">
                         Mastery: Function Composition (33%)
                       </span>
                     </div>
-                    <div className="p-3 bg-white border border-[#18181B] space-y-2.5 text-[#18181B] leading-relaxed">
+                    <div className="p-3 bg-white border border-ink space-y-2.5 text-ink leading-relaxed">
                       <p>
                         <MathText
                           text={
@@ -305,18 +304,18 @@ export function LandingView() {
                           }
                         />
                       </p>
-                      <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white overflow-hidden">
-                        <div className="relative px-2.5 py-2 bg-[#E4E4E7] border-b border-[#18181B] flex items-center justify-between gap-2">
+                      <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white overflow-hidden">
+                        <div className="relative px-2.5 py-2 bg-panel border-b border-ink flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="h-5 inline-flex items-center px-1.5 bg-[#18181B] text-[#F4F4F6] font-mono-code text-[11px] font-bold">
+                            <span className="h-5 inline-flex items-center px-1.5 bg-ink text-booklet font-mono-code text-caption font-bold">
                               ITEM 1 / 2
                             </span>
                             <span className="font-serif-exam text-xs font-bold truncate">Quick check</span>
                           </div>
-                          <span className="absolute left-0 bottom-0 h-0.5 w-1/2 bg-[#BE185D]" aria-hidden="true" />
+                          <span className="absolute left-0 bottom-0 h-0.5 w-1/2 bg-magenta" aria-hidden="true" />
                         </div>
                         <div className="p-2.5 space-y-2">
-                          <p className="font-serif-exam text-sm text-[#18181B]">
+                          <p className="font-serif-exam text-sm text-ink">
                             <MathText
                               text={
                                 'If $f(x) = 2x + 1$ and $g(x) = x^2$, what is $(f \\circ g)(3)$?'
@@ -332,14 +331,14 @@ export function LandingView() {
                               <div
                                 key={String(l)}
                                 className={`flex items-center gap-2 px-2 py-1 border ${ok
-                                  ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D] font-bold'
-                                  : 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
+                                  ? 'bg-emerald-tint border-emerald text-emerald font-bold'
+                                  : 'bg-booklet border-hairline text-muted'
                                   }`}
                               >
                                 <span
-                                  className={`w-6 h-4 rounded-full border-2 text-[11px] flex items-center justify-center ${ok
-                                    ? 'bg-[#15803D] border-[#15803D] text-white'
-                                    : 'bg-white border-[#3F3F46] text-[#3F3F46]'
+                                  className={`w-6 h-4 rounded-full border-2 text-caption flex items-center justify-center ${ok
+                                    ? 'bg-emerald border-emerald text-white'
+                                    : 'bg-white border-pencil text-pencil'
                                     }`}
                                 >
                                   {l}
@@ -354,9 +353,9 @@ export function LandingView() {
                   </div>
                 </div>
 
-                <ul className="space-y-2 text-sm text-[#3F3F46]">
+                <ul className="space-y-2 text-sm text-pencil">
                   <li className="flex items-start gap-2">
-                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">01</span>
+                    <span className="font-mono-code font-bold text-magenta shrink-0">01</span>
                     <span>
                       <strong>Live interactive widgets in chat:</strong> interactive parameter
                       sliders, function plots, flip-card flashcards, and multiple-choice
@@ -364,14 +363,14 @@ export function LandingView() {
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">02</span>
+                    <span className="font-mono-code font-bold text-magenta shrink-0">02</span>
                     <span>
                       <strong>Paste screenshots &amp; attach files:</strong> drop a photo of your
                       handwritten rough work or attach a PDF, Word, or Markdown worksheet.
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">03</span>
+                    <span className="font-mono-code font-bold text-magenta shrink-0">03</span>
                     <span>
                       <strong>Replies in the language you ask in:</strong> ask in Burmese (မြန်မာစာ),
                       English, or any supported language and {TUTOR_NAME} answers in the same script
@@ -381,13 +380,13 @@ export function LandingView() {
                 </ul>
               </div>
 
-              <footer className="px-5 sm:px-6 py-4 bg-[#F4F4F6] border-t border-[#D4D4D8] flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono-code text-xs text-[#52525B]">
+              <footer className="px-5 sm:px-6 py-4 bg-booklet border-t border-hairline flex flex-wrap items-center justify-between gap-3">
+                <span className="font-mono-code text-xs text-muted">
                   Uses your own OpenRouter key · Multi-thread history saved in browser
                 </span>
                 <Link
                   to="/app"
-                  className="font-mono-code text-xs font-bold text-[#BE185D] hover:text-[#9D174D] inline-flex items-center gap-1 underline underline-offset-4"
+                  className="font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep inline-flex items-center gap-1 underline underline-offset-4"
                 >
                   Open Study Mode <span className="sr-only">with {TUTOR_NAME}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -396,11 +395,11 @@ export function LandingView() {
             </article>
 
             {/* Card 2: Study Room (<article> root per modern-web-guidance card rules) */}
-            <article className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white flex flex-col justify-between">
-              <header className="px-5 sm:px-6 py-4 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+            <article className="border-2 border-ink shadow-lift bg-white flex flex-col justify-between">
+              <header className="px-5 sm:px-6 py-4 bg-ink text-booklet flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span
-                    className="w-6 h-6 bg-[#15803D] text-white flex items-center justify-center shrink-0"
+                    className="w-6 h-6 bg-emerald text-white flex items-center justify-center shrink-0"
                     aria-hidden="true"
                   >
                     <Users className="w-3.5 h-3.5" />
@@ -416,7 +415,7 @@ export function LandingView() {
                   <h3 className="font-serif-exam text-2xl sm:text-3xl font-bold leading-tight">
                     One person compiles the bank. The whole study group practises together.
                   </h3>
-                  <p className="text-[#3F3F46] text-sm sm:text-base leading-relaxed">
+                  <p className="text-pencil text-sm sm:text-base leading-relaxed">
                     Open a Study Room from any question bank to get a 6-character code and a
                     one-click invite link. Classmates join in their own browser without an account
                     and receive a full copy of the bank immediately.
@@ -424,54 +423,54 @@ export function LandingView() {
                 </div>
 
                 {/* Realistic Study Room Ticket Preview */}
-                <div className="border border-[#18181B] bg-[#F4F4F6] p-3.5 sm:p-4 space-y-3 text-xs">
-                  <div className="p-3 bg-[#FDF2F8] border-2 border-[#BE185D] flex flex-wrap items-center justify-between gap-3">
+                <div className="border border-ink bg-booklet p-3.5 sm:p-4 space-y-3 text-xs">
+                  <div className="p-3 bg-magenta-tint border-2 border-magenta flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <span className="font-mono-code text-[11px] font-bold text-[#9D174D] block">
+                      <span className="font-mono-code text-caption font-bold text-magenta-deep block">
                         STUDY ROOM OPEN · LIVE
                       </span>
-                      <span className="font-mono-code text-2xl sm:text-3xl font-bold tracking-[0.28em] text-[#BE185D]">
+                      <span className="font-mono-code text-2xl sm:text-3xl font-bold tracking-[0.28em] text-magenta">
                         K7M4P9
                       </span>
                     </div>
                     <div className="w-full text-right font-mono-code text-xs space-y-0.5">
-                      <div className="font-bold text-[#18181B]">CS-301 · 30 questions</div>
-                      <div className="text-[#52525B]">Closes automatically in 6h</div>
+                      <div className="font-bold text-ink">CS-301 · 30 questions</div>
+                      <div className="text-muted">Closes automatically in 6h</div>
                     </div>
                   </div>
 
-                  <div className="border border-[#D4D4D8] bg-white divide-y divide-[#E4E4E7] font-mono-code text-xs">
-                    <div className="px-3 py-1.5 bg-[#F4F4F6] flex items-center justify-between font-bold text-[#18181B]">
+                  <div className="border border-hairline bg-white divide-y divide-panel font-mono-code text-xs">
+                    <div className="px-3 py-1.5 bg-booklet flex items-center justify-between font-bold text-ink">
                       <span className="inline-flex items-center gap-1.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald" />
                         PARTICIPANTS (3/40)
                       </span>
-                      <span className="text-[11px] text-[#15803D]">Live sync</span>
+                      <span className="text-caption text-emerald">Live sync</span>
                     </div>
                     <div className="px-3 py-1.5 flex items-center justify-between">
-                      <span className="font-bold text-[#18181B]">Aung</span>
-                      <span className="text-[11px] px-1.5 py-0.5 bg-[#18181B] text-white font-bold">
+                      <span className="font-bold text-ink">Aung</span>
+                      <span className="text-caption px-1.5 py-0.5 bg-ink text-white font-bold">
                         HOST
                       </span>
                     </div>
                     <div className="px-3 py-1.5 flex items-center justify-between">
-                      <span className="font-bold text-[#18181B]">Su Myat</span>
-                      <span className="text-[11px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                      <span className="font-bold text-ink">Su Myat</span>
+                      <span className="text-caption px-1.5 py-0.5 bg-emerald-tint border border-emerald text-emerald font-bold">
                         JOINED
                       </span>
                     </div>
                     <div className="px-3 py-1.5 flex items-center justify-between">
-                      <span className="font-bold text-[#18181B]">Kyaw Zin</span>
-                      <span className="text-[11px] px-1.5 py-0.5 bg-[#F0FDF4] border border-[#15803D] text-[#15803D] font-bold">
+                      <span className="font-bold text-ink">Kyaw Zin</span>
+                      <span className="text-caption px-1.5 py-0.5 bg-emerald-tint border border-emerald text-emerald font-bold">
                         JOINED
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <ul className="space-y-2 text-sm text-[#3F3F46]">
+                <ul className="space-y-2 text-sm text-pencil">
                   <li className="flex items-start gap-2">
-                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">01</span>
+                    <span className="font-mono-code font-bold text-magenta shrink-0">01</span>
                     <span>
                       <strong>Unambiguous 6-character code &amp; invite link:</strong> drawn from a
                       32-character alphabet with no look-alike <code className="font-mono-code text-xs">0/O</code> or{' '}
@@ -480,7 +479,7 @@ export function LandingView() {
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">02</span>
+                    <span className="font-mono-code font-bold text-magenta shrink-0">02</span>
                     <span>
                       <strong>Independent copies &amp; zero key leakage:</strong> each student sits
                       their own timed exams, rolls fresh parametric numbers, and keeps their own
@@ -488,7 +487,7 @@ export function LandingView() {
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <span className="font-mono-code font-bold text-[#BE185D] shrink-0">03</span>
+                    <span className="font-mono-code font-bold text-magenta shrink-0">03</span>
                     <span>
                       <strong>Optional password &amp; host controls:</strong> protect a room with a
                       PBKDF2-SHA256 hashed password, watch classmates join live, and close the room
@@ -498,13 +497,13 @@ export function LandingView() {
                 </ul>
               </div>
 
-              <footer className="px-5 sm:px-6 py-4 bg-[#F4F4F6] border-t border-[#D4D4D8] flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono-code text-xs text-[#52525B]">
+              <footer className="px-5 sm:px-6 py-4 bg-booklet border-t border-hairline flex flex-wrap items-center justify-between gap-3">
+                <span className="font-mono-code text-xs text-muted">
                   Up to 40 students per room · Or export as .json anytime
                 </span>
                 <Link
                   to="/app"
-                  className="font-mono-code text-xs font-bold text-[#BE185D] hover:text-[#9D174D] inline-flex items-center gap-1 underline underline-offset-4"
+                  className="font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep inline-flex items-center gap-1 underline underline-offset-4"
                 >
                   Host or join a room <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
@@ -515,7 +514,7 @@ export function LandingView() {
       </section>
 
       {/* Study plan as a posted timetable */}
-      <section id="plan" aria-labelledby="plan-title" className="bg-[#F4F4F6]">
+      <section id="plan" aria-labelledby="plan-title" className="bg-booklet">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-24">
           <div className="grid lg:grid-cols-12 gap-x-10 gap-y-3 items-end">
             <h2
@@ -524,17 +523,17 @@ export function LandingView() {
             >
               One week before finals, planned.
             </h2>
-            <p className="lg:col-span-5 text-base sm:text-lg text-[#3F3F46] leading-relaxed">
+            <p className="lg:col-span-5 text-base sm:text-lg text-pencil leading-relaxed">
               A suggested timetable, not a rule. Today&apos;s row is marked so you can see where you
               would be.
             </p>
           </div>
 
-          <div className="mt-10 sm:mt-12 border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
-            <div className="px-4 sm:px-5 py-3 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+          <div className="mt-10 sm:mt-12 border-2 border-ink shadow-lift bg-white">
+            <div className="px-4 sm:px-5 py-3 bg-ink text-booklet flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span
-                  className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+                  className="w-6 h-6 bg-magenta text-white flex items-center justify-center shrink-0"
                   aria-hidden="true"
                 >
                   <Calendar className="w-3.5 h-3.5" />
@@ -543,42 +542,42 @@ export function LandingView() {
                   7-DAY REVISION TIMETABLE
                 </span>
               </div>
-              <span className="font-mono-code text-[11px] px-2 py-0.5 bg-[#BE185D] text-white font-bold">
+              <span className="font-mono-code text-caption px-2 py-0.5 bg-magenta text-white font-bold">
                 FINALS WEEK
               </span>
             </div>
             <div
-              className="hidden sm:grid grid-cols-[6rem_13rem_minmax(0,1fr)] bg-[#E4E4E7] border-b border-[#18181B] border-l-4 border-l-transparent font-mono-code text-xs font-bold uppercase tracking-wider"
+              className="hidden sm:grid grid-cols-[6rem_13rem_minmax(0,1fr)] bg-panel border-b border-ink border-l border-l-transparent font-mono-code text-xs font-bold uppercase tracking-wider"
               aria-hidden="true"
             >
               <span className="px-4 py-2.5">Day</span>
-              <span className="px-4 py-2.5 border-l border-[#18181B]">Paper</span>
-              <span className="px-4 py-2.5 border-l border-[#18181B]">What you do</span>
+              <span className="px-4 py-2.5 border-l border-ink">Paper</span>
+              <span className="px-4 py-2.5 border-l border-ink">What you do</span>
             </div>
-            <ul className="divide-y divide-[#D4D4D8]">
+            <ul className="divide-y divide-hairline">
               {plan.map((row) => {
                 const isToday = row.day === today;
                 return (
                   <li
                     key={row.short}
                     aria-current={isToday ? 'date' : undefined}
-                    className={`grid grid-cols-[4.5rem_minmax(0,1fr)] sm:grid-cols-[6rem_13rem_minmax(0,1fr)] border-l-4 transition-colors ${isToday
-                      ? 'bg-[#FDF2F8] border-l-[#BE185D]'
-                      : 'border-l-transparent hover:bg-[#F4F4F6]'
+                    className={`grid grid-cols-[4.5rem_minmax(0,1fr)] sm:grid-cols-[6rem_13rem_minmax(0,1fr)] border-l transition-colors ${isToday
+                      ? 'bg-magenta-tint border-l-magenta'
+                      : 'border-l-transparent hover:bg-booklet'
                       }`}
                   >
                     <div className="px-3 sm:px-4 py-4 sm:row-span-1 flex flex-col gap-1.5 items-start">
                       <span className="font-mono-code text-sm font-bold uppercase tracking-wide">{row.short}</span>
                       {isToday && (
-                        <span className="h-5 px-1.5 inline-flex items-center bg-[#BE185D] text-white font-mono-code text-[11px] font-bold">
+                        <span className="h-5 px-1.5 inline-flex items-center bg-magenta text-white font-mono-code text-caption font-bold">
                           TODAY
                         </span>
                       )}
                     </div>
-                    <p className="px-4 py-4 sm:border-l border-[#18181B] font-serif-exam font-bold text-lg leading-snug">
+                    <p className="px-4 py-4 sm:border-l border-ink font-serif-exam font-bold text-lg leading-snug">
                       {row.paper}
                     </p>
-                    <p className="col-span-2 sm:col-span-1 px-4 pb-4 sm:py-4 sm:border-l border-[#18181B] text-[#3F3F46] leading-relaxed">
+                    <p className="col-span-2 sm:col-span-1 px-4 pb-4 sm:py-4 sm:border-l border-ink text-pencil leading-relaxed">
                       {row.task}
                     </p>
                   </li>
@@ -592,13 +591,12 @@ export function LandingView() {
               <Plus className="w-4 h-4" />
               Start with Monday
             </button>
-            <p className="text-sm text-[#52525B]">One chapter is enough to begin. Add more later.</p>
           </div>
         </div>
       </section>
 
       {/* Languages */}
-      <section id="languages" aria-labelledby="lang-title" className="bg-white border-y border-[#18181B]">
+      <section id="languages" aria-labelledby="lang-title" className="bg-white border-y border-ink">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-24 grid lg:grid-cols-12 gap-x-12 gap-y-10 items-start">
           <div className="lg:col-span-5 space-y-5">
             <h2
@@ -607,18 +605,18 @@ export function LandingView() {
             >
               Learn it in the language you think in.
             </h2>
-            <p className="text-base sm:text-lg text-[#3F3F46] leading-relaxed max-w-[46ch]">
+            <p className="text-base sm:text-lg text-pencil leading-relaxed max-w-[46ch]">
               Questions, options and worked steps can be written in English plus{' '}
               {TRANSLATED_LANGUAGES} other languages, including Myanmar. Switch between them while
               you study, without regenerating anything.
             </p>
             <ul className="flex flex-wrap gap-1.5" aria-label="Supported languages">
-              <li className="px-2.5 py-1 bg-[#18181B] text-white text-sm font-bold">English</li>
+              <li className="px-2.5 py-1 bg-ink text-white text-sm font-bold">English</li>
               {SUPPORTED_LANGUAGES.map((l) => (
                 <li
                   key={l.code}
                   lang={l.code}
-                  className="px-2.5 py-1 bg-[#F4F4F6] border border-[#D4D4D8] text-sm"
+                  className="px-2.5 py-1 bg-booklet border border-hairline text-sm"
                 >
                   {l.native}
                 </li>
@@ -627,15 +625,12 @@ export function LandingView() {
           </div>
           <div className="lg:col-span-7">
             <LanguageDemo />
-            <p className="mt-3 text-sm text-[#52525B]">
-              A step from the sample bank that ships with the app. Try both tabs.
-            </p>
           </div>
         </div>
       </section>
 
       {/* Ownership */}
-      <section aria-labelledby="own-title" className="bg-[#18181B] text-[#F4F4F6]">
+      <section aria-labelledby="own-title" className="bg-ink text-booklet">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-24 grid lg:grid-cols-12 gap-x-12 gap-y-10">
           <div className="lg:col-span-7 space-y-5">
             <h2
@@ -644,31 +639,31 @@ export function LandingView() {
             >
               Your question bank lives in your browser.
             </h2>
-            <p className="text-lg text-[#E4E4E7] leading-relaxed max-w-[52ch]">
+            <p className="text-lg text-panel leading-relaxed max-w-[52ch]">
               There is no account and no server-side library of your material. When you generate
               questions, only what you chose to include is sent, through our proxy to OpenRouter.
             </p>
             <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold">
-              <Link to="/privacy" className="text-[#F9A8D4] hover:text-white underline underline-offset-4">
+              <Link to="/privacy" className="text-magenta-bright hover:text-white underline underline-offset-4">
                 Read the privacy policy
               </Link>
-              <Link to="/terms" className="text-[#F9A8D4] hover:text-white underline underline-offset-4">
+              <Link to="/terms" className="text-magenta-bright hover:text-white underline underline-offset-4">
                 Terms &amp; Conditions
               </Link>
             </p>
           </div>
           <div className="lg:col-span-5 grid sm:grid-cols-2 lg:grid-cols-1 gap-x-8 gap-y-5 text-sm self-end">
-            <div className="p-4 bg-[#27272A] border border-white/25 shadow-[4px_4px_0px_#BE185D] space-y-2">
+            <div className="p-4 bg-ink-raised border border-white/25 shadow-[4px_4px_0px_#BE185D] space-y-2">
               <h3 className="font-bold text-white text-base">Stays on your device</h3>
-              <ul className="space-y-1.5 text-[#E4E4E7] leading-snug">
+              <ul className="space-y-1.5 text-panel leading-snug">
                 <li>Question banks and exam history</li>
                 <li>Scratchpad notes and flags</li>
                 <li>Your API key, encrypted</li>
               </ul>
             </div>
-            <div className="p-4 bg-[#27272A] border border-white/25 shadow-[4px_4px_0px_#BE185D] space-y-2">
+            <div className="p-4 bg-ink-raised border border-white/25 shadow-[4px_4px_0px_#BE185D] space-y-2">
               <h3 className="font-bold text-white text-base">Sent only when you generate</h3>
-              <ul className="space-y-1.5 text-[#E4E4E7] leading-snug">
+              <ul className="space-y-1.5 text-panel leading-snug">
                 <li>The files and text you add</li>
                 <li>Your question-type choices</li>
                 <li>Never during practice or grading</li>
@@ -687,11 +682,11 @@ export function LandingView() {
           >
             Questions students ask first.
           </h2>
-          <div className="lg:col-span-8 border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
-            <div className="px-5 py-3 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+          <div className="lg:col-span-8 border-2 border-ink shadow-lift bg-white">
+            <div className="px-5 py-3 bg-ink text-booklet flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span
-                  className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+                  className="w-6 h-6 bg-magenta text-white flex items-center justify-center shrink-0"
                   aria-hidden="true"
                 >
                   <HelpCircle className="w-3.5 h-3.5" />
@@ -700,26 +695,26 @@ export function LandingView() {
                   FREQUENTLY ASKED QUESTIONS
                 </span>
               </div>
-              <span className="font-mono-code text-[11px] px-2 py-0.5 bg-[#3F3F46] text-[#E4E4E7] font-bold">
+              <span className="font-mono-code text-caption px-2 py-0.5 bg-pencil text-panel font-bold">
                 {FAQ.length} ANSWERS
               </span>
             </div>
-            <div className="px-5 sm:px-6 divide-y divide-[#D4D4D8]">
+            <div className="px-5 sm:px-6 divide-y divide-hairline">
               {FAQ.map((item) => (
                 <details key={item.q} className="group">
-                  <summary className="flex items-start justify-between gap-6 py-5 cursor-pointer list-none [&::-webkit-details-marker]:hidden hover:text-[#BE185D] transition-colors">
+                  <summary className="flex items-start justify-between gap-6 py-5 cursor-pointer list-none [&::-webkit-details-marker]:hidden hover:text-magenta transition-colors">
                     <span className="font-serif-exam text-lg sm:text-xl font-bold leading-snug">
                       {item.q}
                     </span>
                     <span
                       aria-hidden="true"
-                      className="shrink-0 mt-0.5 w-6 h-6 border border-[#18181B] shadow-[2px_2px_0px_#18181B] flex items-center justify-center font-mono-code text-sm font-bold text-[#18181B] group-open:bg-[#18181B] group-open:text-white"
+                      className="shrink-0 mt-0.5 w-6 h-6 border border-ink shadow-tack flex items-center justify-center font-mono-code text-sm font-bold text-ink group-open:bg-ink group-open:text-white"
                     >
                       <span className="group-open:hidden">+</span>
                       <span className="hidden group-open:inline">−</span>
                     </span>
                   </summary>
-                  <p className="pb-6 pr-12 text-[#3F3F46] leading-relaxed max-w-[62ch]">{item.a}</p>
+                  <p className="pb-6 pr-12 text-pencil leading-relaxed max-w-[62ch]">{item.a}</p>
                 </details>
               ))}
             </div>
@@ -728,7 +723,7 @@ export function LandingView() {
       </section>
 
       {/* Close */}
-      <section aria-labelledby="close-title" className="bg-[#BE185D] text-white">
+      <section aria-labelledby="close-title" className="bg-magenta text-white">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-24 grid lg:grid-cols-12 gap-x-10 gap-y-8 items-end">
           <h2
             id="close-title"
@@ -743,7 +738,7 @@ export function LandingView() {
             <button
               type="button"
               onClick={() => navigate('/create')}
-              className="w-full sm:w-auto px-6 py-3 bg-[#18181B] hover:bg-[#3F3F46] shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-all"
+              className="w-full sm:w-auto px-6 py-3 bg-ink hover:bg-pencil shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
             >
               <Plus className="w-4 h-4" />
               Create question bank

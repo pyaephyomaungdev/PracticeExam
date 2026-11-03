@@ -34,54 +34,87 @@ export function formatPrice(perMillion: number): string {
   return `$${trimTo(perMillion.toFixed(4), 2)}`;
 }
 
-export const DEFAULT_MODEL_ID = 'google/gemini-2.5-flash';
-export const DEFAULT_SUB_AGENT_MODEL_ID = 'google/gemini-2.5-flash-lite';
+export const DEFAULT_MODEL_ID = 'google/gemini-3.8-flash';
+export const DEFAULT_SUB_AGENT_MODEL_ID = 'deepseek/deepseek-v4.1-flash';
 
 // Bare minimum fallback ONLY used if user is completely offline before network response
 export const FALLBACK_MODELS: ModelPricingInfo[] = [
   {
+    id: 'google/gemini-3.8-flash',
+    name: 'Google: Gemini 3.8 Flash',
+    provider: 'Google',
+    costTier: '$0.83 in / $4.12 out',
+    inputPer1M: 0.83,
+    outputPer1M: 4.12,
+    contextLength: 1048576,
+    supportsVision: true,
+    recommended: true
+  },
+  {
+    id: 'deepseek/deepseek-v4.1-flash',
+    name: 'DeepSeek: V4.1 Flash',
+    provider: 'DeepSeek',
+    costTier: '$0.04 in / $0.50 out',
+    inputPer1M: 0.04,
+    outputPer1M: 0.5,
+    contextLength: 1048576,
+    supportsVision: true,
+    recommended: true
+  },
+  {
+    id: 'openai/gpt-6-luna',
+    name: 'OpenAI: GPT-6 Luna',
+    provider: 'OpenAI',
+    costTier: '$0.10 in / $0.50 out',
+    inputPer1M: 0.1,
+    outputPer1M: 0.5,
+    contextLength: 1050000,
+    supportsVision: true,
+    recommended: true
+  },
+  {
+    id: 'anthropic/claude-haiku-5.5',
+    name: 'Anthropic: Claude Haiku 5.5',
+    provider: 'Anthropic',
+    costTier: '$0.10 in / $0.50 out',
+    inputPer1M: 0.1,
+    outputPer1M: 0.5,
+    contextLength: 1000000,
+    supportsVision: true,
+    recommended: false
+  },
+  {
+    id: 'openai/gpt-6.1-terra',
+    name: 'OpenAI: GPT-6.1 Terra',
+    provider: 'OpenAI',
+    costTier: '$1.00 in / $5.00 out',
+    inputPer1M: 1.0,
+    outputPer1M: 5.0,
+    contextLength: 1050000,
+    supportsVision: true,
+    recommended: false
+  },
+  {
+    id: 'google/gemini-4-argon',
+    name: 'Google: Gemini 4 Argon',
+    provider: 'Google',
+    costTier: '$2.00 in / $10.00 out',
+    inputPer1M: 2.0,
+    outputPer1M: 10.0,
+    contextLength: 1048576,
+    supportsVision: true,
+    recommended: false
+  },
+  {
     id: 'google/gemini-2.5-flash',
-    name: 'Google: Gemini 2.5 Flash',
+    name: 'Google: Gemini 2.5 Flash (legacy)',
     provider: 'Google',
     costTier: '$0.30 in / $2.50 out',
     inputPer1M: 0.3,
     outputPer1M: 2.5,
     contextLength: 1048576,
     supportsVision: true,
-    recommended: true
-  },
-  {
-    id: 'google/gemini-2.5-flash-lite',
-    name: 'Google: Gemini 2.5 Flash Lite',
-    provider: 'Google',
-    costTier: '$0.10 in / $0.40 out',
-    inputPer1M: 0.1,
-    outputPer1M: 0.4,
-    contextLength: 1048576,
-    supportsVision: true,
-    recommended: true
-  },
-  {
-    id: 'deepseek/deepseek-chat',
-    name: 'DeepSeek: V3',
-    provider: 'DeepSeek',
-    costTier: '$0.14 in / $0.28 out',
-    inputPer1M: 0.14,
-    outputPer1M: 0.28,
-    contextLength: 65536,
-    supportsVision: false,
-    recommended: true
-  },
-  {
-    id: 'openai/gpt-4o-mini',
-    name: 'OpenAI: GPT-4o Mini',
-    provider: 'OpenAI',
-    costTier: '$0.15 in / $0.60 out',
-    inputPer1M: 0.15,
-    outputPer1M: 0.6,
-    contextLength: 128000,
-    supportsVision: true,
-    recommended: true
+    recommended: false
   }
 ];
 

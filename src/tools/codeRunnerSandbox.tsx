@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Terminal, Copy, Check, Clock, Database, ChevronRight } from 'lucide-react';
 import type { CodeRunnerSpec } from '../db/database';
 import { MathText } from '../components/MathText';
@@ -13,16 +13,31 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<'code' | 'testCases'>('code');
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(spec.code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const copyTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+
+  /** Only reports "Copied" once the clipboard write has actually succeeded. */
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(spec.code);
+      setCopyFailed(false);
+      setCopied(true);
+    } catch {
+      setCopyFailed(true);
+      setCopied(false);
+    }
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => {
+      setCopied(false);
+      setCopyFailed(false);
+    }, 2000);
   };
 
   return (
-    <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-[#FFFFFF] p-4 space-y-3">
+    <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-sheet p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-[#18181B]">
+        <div className="flex items-center gap-2 text-ink">
           <Terminal className="w-4 h-4 shrink-0" />
           <span className="font-mono-code text-xs font-bold uppercase tracking-wider">
             Reference Code Solution ({spec.language.toUpperCase()})
@@ -31,13 +46,13 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
 
         <div className="flex items-center gap-2">
           {spec.timeComplexity && (
-            <span className="inline-flex items-center gap-1 font-mono-code text-xs px-2 py-0.5 bg-white border border-[#18181B] text-[#18181B] font-bold">
+            <span className="inline-flex items-center gap-1 font-mono-code text-xs px-2 py-0.5 bg-sheet border border-ink text-ink font-bold">
               <Clock className="w-3 h-3" />
               Time: {spec.timeComplexity}
             </span>
           )}
           {spec.spaceComplexity && (
-            <span className="inline-flex items-center gap-1 font-mono-code text-xs px-2 py-0.5 bg-white border border-[#18181B] text-[#18181B] font-bold">
+            <span className="inline-flex items-center gap-1 font-mono-code text-xs px-2 py-0.5 bg-sheet border border-ink text-ink font-bold">
               <Database className="w-3 h-3" />
               Space: {spec.spaceComplexity}
             </span>
@@ -46,21 +61,21 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
       </div>
 
       {spec.explanation && (
-        <p className="text-xs sm:text-sm text-[#3F3F46] leading-relaxed">
+        <p className="text-xs sm:text-sm text-pencil leading-relaxed">
           <MathText text={spec.explanation} />
         </p>
       )}
 
       {/* Code vs Test Cases Tab bar */}
-      <div className="flex items-center justify-between border-b border-[#D4D4D8]">
+      <div className="flex items-center justify-between border-b border-hairline">
         <div className="flex gap-2">
           <button
             type="button"
             onClick={() => setActiveTab('code')}
             className={`px-3 py-1 font-mono-code text-xs font-bold border-b-2 cursor-pointer transition-colors ${
               activeTab === 'code'
-                ? 'border-[#18181B] text-[#18181B] bg-white'
-                : 'border-transparent text-[#52525B] hover:text-[#18181B]'
+                ? 'border-ink text-ink bg-sheet'
+                : 'border-transparent text-muted hover:text-ink'
             }`}
           >
             Verified Code
@@ -71,8 +86,8 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
               onClick={() => setActiveTab('testCases')}
               className={`px-3 py-1 font-mono-code text-xs font-bold border-b-2 cursor-pointer transition-colors ${
                 activeTab === 'testCases'
-                  ? 'border-[#18181B] text-[#18181B] bg-white'
-                  : 'border-transparent text-[#52525B] hover:text-[#18181B]'
+                  ? 'border-ink text-ink bg-sheet'
+                  : 'border-transparent text-muted hover:text-ink'
               }`}
             >
               Worked Examples ({spec.testCases.length})
@@ -83,19 +98,19 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
         {activeTab === 'code' && (
           <button
             type="button"
-            onClick={handleCopy}
-            className="inline-flex items-center gap-1 font-mono-code text-[11px] text-[#18181B] hover:underline cursor-pointer"
+            onClick={() => void handleCopy()}
+            className="inline-flex items-center gap-1 font-mono-code text-caption text-ink hover:underline cursor-pointer"
           >
-            {copied ? <Check className="w-3 h-3 text-[#15803D]" /> : <Copy className="w-3 h-3" />}
-            {copied ? 'Copied!' : 'Copy Code'}
+            {copied ? <Check className="w-3 h-3 text-emerald" /> : <Copy className="w-3 h-3" />}
+            {copyFailed ? 'Copy failed' : copied ? 'Copied!' : 'Copy Code'}
           </button>
         )}
       </div>
 
       {/* Tab content */}
       {activeTab === 'code' ? (
-        <ScrollArea className="w-full border border-[#18181B] bg-[#F4F4F6]">
-          <pre className="p-3 text-[#18181B] font-mono-code text-xs leading-relaxed">
+        <ScrollArea className="w-full border border-ink bg-booklet">
+          <pre className="p-3 text-ink font-mono-code text-xs leading-relaxed">
             <code>
               {tokenizeCode(spec.code, spec.language).map((token, idx) => (
                 <span key={idx} className={CODE_TOKEN_CLASS[token.type]}>
@@ -108,17 +123,17 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
       ) : (
         <div className="space-y-2">
           {spec.testCases?.map((tc, idx) => (
-            <div key={idx} className="p-2.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-xs space-y-1">
-              <div className="flex items-center gap-1 text-[#18181B] font-bold text-xs">
+            <div key={idx} className="p-2.5 bg-sheet border border-ink shadow-tack font-mono-code text-xs space-y-1">
+              <div className="flex items-center gap-1 text-ink font-bold text-xs">
                 <ChevronRight className="w-3 h-3" />
                 <span>Example {idx + 1}</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[#3F3F46] pl-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-pencil pl-4">
                 <div>
-                  <span className="text-[#52525B]">Input:</span> <code className="text-[#18181B] font-bold">{tc.input}</code>
+                  <span className="text-muted">Input:</span> <code className="text-ink font-bold">{tc.input}</code>
                 </div>
                 <div>
-                  <span className="text-[#52525B]">Expected:</span> <code className="text-[#15803D] font-bold">{tc.output}</code>
+                  <span className="text-muted">Expected:</span> <code className="text-emerald font-bold">{tc.output}</code>
                 </div>
               </div>
             </div>

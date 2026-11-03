@@ -213,7 +213,7 @@ const sections: LegalSection[] = [
       <LegalP>
         If the app starts handling data differently, we will update this page and the date at the
         top. See also the{' '}
-        <Link to="/terms" className="text-[#BE185D] underline underline-offset-2">
+        <Link to="/terms" className="text-magenta underline underline-offset-2">
           Terms &amp; Conditions
         </Link>
         .

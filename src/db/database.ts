@@ -383,6 +383,31 @@ export interface MisconceptionEntry {
   updatedAt: number;
 }
 
+/**
+ * A flashcard with its own SM-2 schedule. Chat-saved cards, bank-derived cards and manual
+ * entries share one table so "review my cards" has a single due queue; the scheduling fields
+ * mirror ReviewItemRecord so the same SM-2 math applies.
+ */
+export interface FlashcardRecord {
+  /** Deterministic: `fc-<hash of front+back>` — re-deriving a card never duplicates it. */
+  id: string;
+  bankId: string;
+  front: string;
+  back: string;
+  topic?: string;
+  source: 'chat' | 'bank' | 'manual';
+  /** The bank question this card was derived from, when known. */
+  questionId?: string;
+  /** SM-2 state — see ReviewItemRecord. */
+  ease: number;
+  intervalDays: number;
+  repetitions: number;
+  dueAt: number;
+  lastResult: 'correct' | 'wrong' | null;
+  lastAttemptedAt?: number;
+  createdAt: number;
+}
+
 /** Per-bank persistent learner profile injected into tutor chats (cross-thread memory). */
 export interface LearnerMemoryRecord {
   /** Primary key — one memory record per question bank. */
@@ -444,6 +469,7 @@ export class PracticeExamDB extends Dexie {
   cryptoKeys!: Table<StoredCryptoKeyRecord, string>;
   reviewItems!: Table<ReviewItemRecord, string>;
   learnerMemory!: Table<LearnerMemoryRecord, string>;
+  flashcards!: Table<FlashcardRecord, string>;
 
   constructor() {
     super('PracticeExamBookletDB');
@@ -496,6 +522,16 @@ export class PracticeExamDB extends Dexie {
         const migrated = review.map(migrateLeitnerReviewItem);
         if (migrated.length > 0) await tx.table('reviewItems').bulkPut(migrated);
       });
+    this.version(5).stores({
+      questionBanks: 'id, code, title, subject, createdAt, updatedAt',
+      questions: 'id, bankId, serialCode, type, topic, difficulty, createdAt',
+      examSessions: 'id, bankId, status, startedAt, completedAt',
+      settings: 'id',
+      cryptoKeys: 'id',
+      reviewItems: 'id, bankId, questionId, dueAt',
+      learnerMemory: 'bankId',
+      flashcards: 'id, bankId, dueAt'
+    });
   }
 }
 

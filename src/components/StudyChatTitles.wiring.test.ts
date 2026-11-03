@@ -56,10 +56,10 @@ describe('active conversation styling', () => {
 
   it('the active row is distinguished by more than one cue', () => {
     // Colour alone is not a signal: ring + filled icon + weight all change together.
-    expect(rail).toContain('ring-1 ring-[#BE185D]');
+    expect(rail).toContain('ring-1 ring-magenta');
     expect(rail).toMatch(/fill=\{isActive \? '#BE185D'/);
-    expect(rail).toContain("'font-bold text-[#18181B]'");
-    expect(rail).toMatch(/isActive\s*\n?\s*\?\s*'font-bold text-\[#18181B\]'/);
+    expect(rail).toContain("'font-bold text-ink'");
+    expect(rail).toMatch(/isActive\s*\n?\s*\?\s*'font-bold text-ink'/);
   });
 });
 
@@ -84,7 +84,7 @@ describe('AI-generated titles', () => {
 
 describe('message alignment', () => {
   it('student messages sit right and tutor messages sit left', () => {
-    expect(panel).toContain("ml-auto max-w-[85%] bg-[#FDF2F8]");
+    expect(panel).toContain("ml-auto max-w-[85%] bg-magenta-tint");
     expect(panel).toContain("mr-auto max-w-[92%]");
   });
 });
@@ -150,8 +150,9 @@ describe('added capabilities', () => {
   it('a student question can be edited and resent', () => {
     expect(panel).toContain('submitEdit');
     expect(panel).toContain('editingMessageId');
-    // Resending must rewind the transcript, or the old answer stays alongside the new one.
-    expect(panel).toMatch(/handleSend\(next, \{ history: messages\.slice\(0, index\) \}\)/);
+    // Resending rewinds the visible path to before the edited turn AND branches: the new turn
+    // becomes a sibling (branchParentId) so the old answer stays reachable via the arrows.
+    expect(panel).toMatch(/handleSend\(next, \{\s*history: messages\.slice\(0, index\),\s*branchParentId: messages\[index\]\.parentId\s*\}\)/);
   });
 
   it('a conversation can become a practice exam on its topics', () => {

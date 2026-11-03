@@ -144,7 +144,7 @@ export const GuidedPrompts: React.FC<{
 
   return (
     <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
-      <div className="flex items-center gap-1.5 font-mono-code text-[11px] font-bold text-[#52525B] uppercase">
+      <div className="flex items-center gap-1.5 font-mono-code text-caption font-bold text-muted uppercase">
         <HelpCircle className="w-3 h-3" />
         Not sure what to ask?
       </div>
@@ -158,7 +158,7 @@ export const GuidedPrompts: React.FC<{
               type="button"
               onClick={() => onAsk(p.prompt)}
               disabled={disabled}
-              className="w-full text-left px-2.5 py-2 bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-white font-mono-code text-xs font-bold text-[#9D174D] cursor-pointer transition-all disabled:opacity-50 flex items-start gap-2"
+              className="w-full text-left px-2.5 py-2 bg-magenta-tint border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] hover:bg-white font-mono-code text-xs font-bold text-magenta-deep cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none disabled:opacity-50 flex items-start gap-2"
             >
               <Icon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <span>{p.label}</span>
@@ -169,12 +169,12 @@ export const GuidedPrompts: React.FC<{
 
       {units.length > 0 && !compact && (
         <div className="pt-1">
-          <div className="font-mono-code text-[11px] text-[#52525B] mb-1">Units in this bank</div>
+          <div className="font-mono-code text-caption text-muted mb-1">Units in this bank</div>
           <div className="flex flex-wrap gap-1">
             {units.map((u) => (
               <span
                 key={u.unit}
-                className="font-mono-code text-[11px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#3F3F46]"
+                className="font-mono-code text-caption px-1.5 py-0.5 bg-white border border-hairline text-pencil"
                 title={u.topics.join(', ')}
               >
                 {u.unit} ({u.count})

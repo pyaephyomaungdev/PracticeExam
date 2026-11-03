@@ -13,6 +13,7 @@
 import katex from 'katex';
 import type { InstantiatedExamItem, QuestionBankRecord } from '../db/database';
 import { normalizeInlineMath, sanitizeFormula, wrapBareLatex } from './mathSanitize';
+import { enumLabel } from './labels';
 
 const MATH_SPLIT = /(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g;
 
@@ -58,7 +59,7 @@ function stepFormulaHtml(formula: string): string {
 export interface MockPaperOptions {
   /** Minutes printed as TIME ALLOWED; omitted prints a blank to hand-write. */
   timeLimitMin?: number;
-  /** Append the MARKING SCHEME section (answers + derivations). Default true. */
+  /** Append the MARKING SCHEME section (answers + derivations). Default false: a student copy must not show answers. */
   includeMarkingScheme?: boolean;
 }
 
@@ -85,7 +86,7 @@ function itemOptionsHtml(item: InstantiatedExamItem): string {
 
 function itemHtml(item: InstantiatedExamItem, index: number): string {
   return `<article class="item">
-    <p class="item-head">ITEM ${index + 1} · [${escapeHtml(item.serialCode)}] · ${escapeHtml(item.topic)} · ${escapeHtml(item.type.replace('_', ' '))}</p>
+    <p class="item-head">ITEM ${index + 1} · [${escapeHtml(item.serialCode)}] · ${escapeHtml(item.topic)} · ${escapeHtml(enumLabel(item.type))}</p>
     <div class="item-text">${renderMathToHtml(item.renderedQuestionText)}</div>
     ${itemOptionsHtml(item)}
   </article>`;
@@ -115,7 +116,7 @@ export function buildMockPaperHtml(
   items: InstantiatedExamItem[],
   options: MockPaperOptions = {}
 ): string {
-  const includeScheme = options.includeMarkingScheme ?? true;
+  const includeScheme = options.includeMarkingScheme ?? false;
   const timeCell =
     options.timeLimitMin !== undefined
       ? escapeHtml(String(options.timeLimitMin))
@@ -138,7 +139,7 @@ export function buildMockPaperHtml(
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Myanmar:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" crossorigin="anonymous" />
 <style>
   @page { size: A4 portrait; margin: 0.65in; }
   * { box-sizing: border-box; }

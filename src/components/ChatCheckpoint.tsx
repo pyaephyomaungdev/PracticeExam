@@ -104,20 +104,20 @@ export const ChatCheckpoint: React.FC<{
   };
 
   return (
-    <div className="my-2 border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white overflow-hidden">
+    <div className="my-2 border-2 border-ink shadow-lift bg-sheet overflow-hidden">
       {/* Booklet Subheader Bar — matches ExamSessionView */}
-      <div className="relative bg-[#E4E4E7] border-b border-[#18181B] px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="relative bg-panel border-b border-ink px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <span className="h-7 inline-flex items-center font-mono-code text-xs font-bold px-2.5 bg-[#18181B] text-[#F4F4F6] tabular-nums shrink-0">
+          <span className="h-7 inline-flex items-center font-mono-code text-xs font-bold px-2.5 bg-ink text-booklet tabular-nums shrink-0">
             ITEM {safeIndex + 1}
-            <span className="mx-1.5 text-[#52525B]">/</span>
+            <span className="mx-1.5 text-muted">/</span>
             {questions.length}
           </span>
           <div className="flex min-w-0 flex-col leading-tight">
-            <span className="font-serif-exam font-bold text-sm sm:text-base text-[#18181B] truncate">
+            <span className="font-serif-exam font-bold text-sm sm:text-base text-ink truncate">
               {title}
             </span>
-            <span className="font-mono-code text-[11px] text-[#52525B]">
+            <span className="font-mono-code text-caption text-muted">
               QUICK CHECK · {answeredCount} OF {questions.length} ANSWERED
               {savedResult && answeredCount === 0
                 ? ` · LAST SCORE: ${savedResult.correct}/${savedResult.total}`
@@ -139,15 +139,16 @@ export const ChatCheckpoint: React.FC<{
                   key={idx}
                   type="button"
                   onClick={() => setCurrentIndex(idx)}
+                  aria-label={`Jump to question ${idx + 1}`}
                   title={`Jump to question ${idx + 1}`}
                   className={`w-6 h-6 font-mono-code text-xs font-bold border transition-colors cursor-pointer flex items-center justify-center ${
                     isCurr
-                      ? 'bg-[#18181B] text-white border-[#18181B]'
+                      ? 'bg-ink text-sheet border-ink'
                       : isAns
                         ? isRight
-                          ? 'bg-[#F0FDF4] text-[#15803D] border-[#15803D]'
-                          : 'bg-[#FEF2F2] text-[#B91C1C] border-[#B91C1C]'
-                        : 'bg-white text-[#3F3F46] border-[#18181B] hover:bg-[#FDF2F8]'
+                          ? 'bg-emerald-tint text-emerald border-emerald'
+                          : 'bg-crimson-tint text-crimson border-crimson'
+                        : 'bg-sheet text-pencil border-ink hover:bg-magenta-tint'
                   }`}
                 >
                   {idx + 1}
@@ -159,7 +160,7 @@ export const ChatCheckpoint: React.FC<{
 
         {/* Bottom progress indicator line — matches ExamSessionView */}
         <div
-          className="absolute left-0 bottom-0 h-0.5 bg-[#BE185D] transition-[width] duration-300"
+          className="absolute left-0 bottom-0 h-0.5 bg-magenta transition-[width] duration-300"
           style={{
             width: `${((safeIndex + 1) / Math.max(questions.length, 1)) * 100}%`
           }}
@@ -168,8 +169,8 @@ export const ChatCheckpoint: React.FC<{
       </div>
 
       {/* Question Prompt & Scantron Option Rows — matches ExamSessionView */}
-      <div className="p-4 sm:p-6 space-y-4 bg-white">
-        <div className="font-serif-exam text-base sm:text-lg leading-relaxed text-[#18181B]">
+      <div className="p-4 sm:p-6 space-y-4 bg-sheet">
+        <div className="font-serif-exam text-base sm:text-lg leading-relaxed text-ink">
           <ChatMarkdown text={currentQ.prompt} compact />
         </div>
 
@@ -186,14 +187,14 @@ export const ChatCheckpoint: React.FC<{
                 key={oi}
                 className={`w-full border flex items-stretch transition-colors ${
                   showCorrect
-                    ? 'bg-[#F0FDF4] border-[#15803D]'
+                    ? 'bg-emerald-tint border-emerald'
                     : showWrong
-                      ? 'bg-[#FEF2F2] border-[#B91C1C]'
+                      ? 'bg-crimson-tint border-crimson'
                       : chosen
-                        ? 'bg-[#FDF2F8] border-[#BE185D]'
+                        ? 'bg-magenta-tint border-magenta'
                         : isRevealed
-                          ? 'bg-[#F4F4F6] border-[#D4D4D8] opacity-75'
-                          : 'bg-[#F4F4F6] border-[#D4D4D8] hover:border-[#18181B]'
+                          ? 'bg-booklet border-hairline opacity-75'
+                          : 'bg-booklet border-hairline hover:border-ink'
                 }`}
               >
                 <button
@@ -209,32 +210,32 @@ export const ChatCheckpoint: React.FC<{
                   <span
                     className={`w-8 h-6 rounded-full border-2 font-mono-code text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${
                       showCorrect
-                        ? 'bg-[#15803D] border-[#15803D] text-white'
+                        ? 'bg-emerald border-emerald text-sheet'
                         : showWrong
-                          ? 'bg-[#B91C1C] border-[#B91C1C] text-white'
+                          ? 'bg-crimson border-crimson text-sheet'
                           : chosen
-                            ? 'bg-[#BE185D] border-[#BE185D] text-white'
-                            : 'bg-white border-[#3F3F46] text-[#3F3F46]'
+                            ? 'bg-magenta border-magenta text-sheet'
+                            : 'bg-sheet border-pencil text-pencil'
                     }`}
                   >
                     {letter}
                   </span>
 
                   <span
-                    className={`flex-1 min-w-0 text-sm text-[#18181B] leading-snug ${
+                    className={`flex-1 min-w-0 text-sm text-ink leading-snug ${
                       isEliminated && !isRevealed ? 'line-through decoration-2' : ''
-                    } ${showCorrect ? 'font-semibold text-[#15803D]' : ''} ${
-                      showWrong ? 'text-[#B91C1C]' : ''
+                    } ${showCorrect ? 'font-semibold text-emerald' : ''} ${
+                      showWrong ? 'text-crimson' : ''
                     }`}
                   >
                     <ChatMarkdown text={option} compact />
                   </span>
 
                   {showCorrect && (
-                    <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-1" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald shrink-0 mt-1" />
                   )}
                   {showWrong && (
-                    <XCircle className="w-4 h-4 text-[#B91C1C] shrink-0 mt-1" />
+                    <XCircle className="w-4 h-4 text-crimson shrink-0 mt-1" />
                   )}
                 </button>
 
@@ -256,10 +257,10 @@ export const ChatCheckpoint: React.FC<{
                   }
                   className={`shrink-0 w-10 flex items-center justify-center border-l transition-colors ${
                     isRevealed
-                      ? 'border-[#D4D4D8] text-[#A1A1AA] cursor-not-allowed'
+                      ? 'border-hairline text-border cursor-not-allowed'
                       : isEliminated
-                        ? 'border-[#BE185D] text-[#BE185D] bg-[#FDF2F8] cursor-pointer'
-                        : 'border-[#D4D4D8] text-[#52525B] hover:text-[#BE185D] hover:bg-white cursor-pointer'
+                        ? 'border-magenta text-magenta bg-magenta-tint cursor-pointer'
+                        : 'border-hairline text-muted hover:text-magenta hover:bg-sheet cursor-pointer'
                   }`}
                 >
                   {isEliminated ? (
@@ -278,19 +279,19 @@ export const ChatCheckpoint: React.FC<{
           <div
             className={`p-3.5 border space-y-1.5 ${
               isCorrect
-                ? 'bg-[#F0FDF4] border-[#15803D]'
-                : 'bg-[#FEF2F2] border-[#B91C1C]'
+                ? 'bg-emerald-tint border-emerald'
+                : 'bg-crimson-tint border-crimson'
             }`}
           >
             <div className="flex items-center gap-2">
               {isCorrect ? (
-                <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-emerald shrink-0" />
               ) : (
-                <XCircle className="w-4 h-4 text-[#B91C1C] shrink-0" />
+                <XCircle className="w-4 h-4 text-crimson shrink-0" />
               )}
               <span
                 className={`font-mono-code text-xs font-bold ${
-                  isCorrect ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                  isCorrect ? 'text-emerald' : 'text-crimson'
                 }`}
               >
                 {isCorrect
@@ -302,7 +303,7 @@ export const ChatCheckpoint: React.FC<{
               </span>
             </div>
             {currentQ.explanation && (
-              <div className="text-xs sm:text-sm text-[#18181B] leading-relaxed pl-6">
+              <div className="text-xs sm:text-sm text-ink leading-relaxed pl-6">
                 <ChatMarkdown text={currentQ.explanation} compact />
               </div>
             )}
@@ -311,8 +312,8 @@ export const ChatCheckpoint: React.FC<{
 
         {/* Final Summary Banner when all questions are answered */}
         {allAnswered && (
-          <div className="p-3 bg-[#F4F4F6] border border-[#18181B] flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono-code text-xs font-bold text-[#18181B]">
+          <div className="p-3 bg-booklet border border-ink flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono-code text-xs font-bold text-ink">
               Score: {correctCount} / {questions.length} correct
               {correctCount === questions.length
                 ? ' — ready to move on'
@@ -322,7 +323,7 @@ export const ChatCheckpoint: React.FC<{
               <button
                 type="button"
                 onClick={reset}
-                className="px-2.5 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="px-2.5 py-1.5 bg-sheet border border-ink shadow-tack hover:bg-magenta-tint font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
                 Try again
@@ -339,7 +340,7 @@ export const ChatCheckpoint: React.FC<{
                         .map((q) => q.prompt)
                     })
                   }
-                  className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="px-3 py-1.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-sheet inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   Ask about the ones I missed <ArrowRight className="w-3.5 h-3.5" />
                 </button>
@@ -350,18 +351,18 @@ export const ChatCheckpoint: React.FC<{
       </div>
 
       {/* Bottom Booklet Pagination Bar — matches ExamSessionView */}
-      <div className="px-3.5 sm:px-5 py-3 bg-[#E4E4E7] border-t-2 border-[#18181B] flex items-center justify-between gap-2">
+      <div className="px-3.5 sm:px-5 py-3 bg-panel border-t-2 border-ink flex items-center justify-between gap-2">
         <button
           type="button"
           disabled={safeIndex === 0}
           onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-          className="px-3 py-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] disabled:opacity-40 disabled:hover:bg-white disabled:cursor-not-allowed font-mono-code text-xs font-bold text-[#18181B] flex items-center gap-1.5 cursor-pointer transition-colors"
+          className="px-3 py-2 bg-sheet border border-ink shadow-tack hover:bg-magenta-tint disabled:opacity-40 disabled:hover:bg-sheet disabled:cursor-not-allowed font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer transition-colors"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
           <span>Previous</span>
         </button>
 
-        <span className="font-mono-code text-xs font-semibold text-[#3F3F46] text-center">
+        <span className="font-mono-code text-xs font-semibold text-pencil text-center">
           {answeredCount} of {questions.length} answered
         </span>
 
@@ -371,7 +372,7 @@ export const ChatCheckpoint: React.FC<{
           onClick={() =>
             setCurrentIndex((i) => Math.min(questions.length - 1, i + 1))
           }
-          className="px-3 py-2 bg-[#18181B] hover:bg-[#3F3F46] text-white border border-[#18181B] shadow-[2px_2px_0px_#BE185D] disabled:opacity-40 disabled:hover:bg-[#18181B] disabled:cursor-not-allowed font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+          className="px-3 py-2 bg-ink hover:bg-pencil text-sheet border border-ink shadow-[2px_2px_0px_#BE185D] disabled:opacity-40 disabled:hover:bg-ink disabled:cursor-not-allowed font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
         >
           <span>Next</span>
           <ChevronRight className="w-3.5 h-3.5" />

@@ -9,11 +9,11 @@ export interface LegalSection {
 }
 
 export const LegalP: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <p className="text-[#3F3F46] leading-relaxed max-w-[68ch]">{children}</p>
+  <p className="text-pencil leading-relaxed max-w-[68ch]">{children}</p>
 );
 
 export const LegalList: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <ul className="list-disc pl-5 space-y-2 text-[#3F3F46] leading-relaxed max-w-[68ch] marker:text-[#BE185D]">
+  <ul className="list-disc pl-5 space-y-2 text-pencil leading-relaxed max-w-[68ch] marker:text-magenta">
     {children}
   </ul>
 );
@@ -51,7 +51,7 @@ export const LegalDocument: React.FC<LegalDocumentProps> = ({ title, intro, sect
               Questions about this document can be sent to{' '}
               <a
                 href={`mailto:${CONTACT_EMAIL}`}
-                className="text-[#BE185D] underline underline-offset-2"
+                className="text-magenta underline underline-offset-2"
               >
                 {CONTACT_EMAIL}
               </a>
@@ -94,17 +94,17 @@ export const LegalDocument: React.FC<LegalDocumentProps> = ({ title, intro, sect
 
   return (
     <PageShell title={title} intro={intro}>
-      <p className="font-mono-code text-xs text-[#52525B]">Last updated {LEGAL_UPDATED}</p>
+      <p className="font-mono-code text-xs text-muted">Last updated {LEGAL_UPDATED}</p>
 
       <div className="grid lg:grid-cols-[15rem_minmax(0,1fr)] gap-8 lg:gap-12 items-start">
         <nav
           aria-label={`${title} contents`}
-          className="lg:sticky lg:top-4 border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white"
+          className="lg:sticky lg:top-4 border-2 border-ink shadow-lift bg-white"
         >
-          <p className="px-4 py-2.5 bg-[#18181B] text-[#F4F4F6] border-b border-[#18181B] font-mono-code text-xs font-bold uppercase tracking-wider">
+          <p className="px-4 py-2.5 bg-ink text-booklet border-b border-ink font-mono-code text-xs font-bold uppercase tracking-wider">
             On this page
           </p>
-          <ul className="divide-y divide-[#D4D4D8]">
+          <ul className="divide-y divide-hairline">
             {all.map((s) => {
               const isActive = s.id === activeId;
               return (
@@ -118,14 +118,14 @@ export const LegalDocument: React.FC<LegalDocumentProps> = ({ title, intro, sect
                     }}
                     className={`w-full text-left px-4 py-2.5 text-sm flex items-start gap-2.5 transition-colors cursor-pointer ${
                       isActive
-                        ? 'bg-[#FDF2F8] text-[#BE185D] font-bold'
-                        : 'text-[#3F3F46] hover:text-[#18181B] hover:bg-[#F4F4F6]'
+                        ? 'bg-magenta-tint text-magenta font-bold'
+                        : 'text-pencil hover:text-ink hover:bg-booklet'
                     }`}
                   >
                     <span
                       aria-hidden="true"
                       className={`mt-[7px] w-1.5 h-1.5 shrink-0 ${
-                        isActive ? 'bg-[#BE185D]' : 'bg-transparent'
+                        isActive ? 'bg-magenta' : 'bg-transparent'
                       }`}
                     />
                     <span>{s.title}</span>
@@ -136,7 +136,7 @@ export const LegalDocument: React.FC<LegalDocumentProps> = ({ title, intro, sect
           </ul>
         </nav>
 
-        <div className="min-w-0 bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] px-5 sm:px-8 lg:px-10 divide-y divide-[#D4D4D8]">
+        <div className="min-w-0 bg-white border-2 border-ink shadow-lift px-5 sm:px-8 lg:px-10 divide-y divide-hairline">
           {all.map((s) => (
             <section
               key={s.id}

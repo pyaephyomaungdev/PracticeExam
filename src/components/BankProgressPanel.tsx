@@ -11,6 +11,7 @@ import {
 } from '../lib/progress';
 import { summarizeMastery } from '../lib/mastery';
 import { dueReviewItems } from '../lib/reviewQueue';
+import { EmptyNote } from './ui';
 import { LearnerMemoryCard } from './LearnerMemoryCard';
 
 interface BankProgressPanelProps {
@@ -24,11 +25,11 @@ interface BankProgressPanelProps {
 
 const TrendIcon: React.FC<{ dir: 'up' | 'down' | 'flat' }> = ({ dir }) =>
   dir === 'up' ? (
-    <TrendingUp className="w-3.5 h-3.5 text-[#15803D]" aria-label="improving" />
+    <TrendingUp className="w-3.5 h-3.5 text-emerald" aria-label="improving" />
   ) : dir === 'down' ? (
-    <TrendingDown className="w-3.5 h-3.5 text-[#B45309]" aria-label="slipping" />
+    <TrendingDown className="w-3.5 h-3.5 text-amber" aria-label="slipping" />
   ) : (
-    <Minus className="w-3.5 h-3.5 text-[#52525B]" aria-label="steady" />
+    <Minus className="w-3.5 h-3.5 text-muted" aria-label="steady" />
   );
 
 /** Inline SVG sparkline of score history — no chart dependency, prints well, dark-mode safe. */
@@ -48,9 +49,9 @@ export function ScoreSparkline({ points }: { points: ScorePoint[] }) {
       aria-label={`Score history across ${points.length} attempts`}
       preserveAspectRatio="none"
     >
-      <line x1="0" y1={y(0.5)} x2={w} y2={y(0.5)} stroke="#D4D4D8" strokeWidth="1" strokeDasharray="4 4" />
+      <line x1="0" y1={y(0.5)} x2={w} y2={y(0.5)} strokeWidth="1" strokeDasharray="4 4" className="stroke-hairline" />
       {points.length > 1 && (
-        <polyline points={line} fill="none" stroke="#BE185D" strokeWidth="2" strokeLinejoin="round" />
+        <polyline points={line} fill="none" strokeWidth="2" strokeLinejoin="round" className="stroke-magenta" />
       )}
       {points.map((p, i) => (
         <circle key={p.sessionId} cx={x(i)} cy={y(p.pct)} r="3" fill={i === points.length - 1 ? '#BE185D' : '#18181B'} />
@@ -97,15 +98,15 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
     .slice(0, 3);
 
   return (
-    <section aria-label="Progress and readiness" className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B]">
-      <div className="px-4 py-2 bg-[#18181B] border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono-code text-xs font-bold text-[#F4F4F6] uppercase tracking-wide">
+    <section aria-label="Progress and readiness" className="bg-white border-2 border-ink shadow-lift">
+      <div className="px-5 py-3.5 bg-ink border-b border-ink flex flex-wrap items-center justify-between gap-2">
+        <span className="font-mono-code text-xs font-bold text-booklet uppercase tracking-wide">
           Progress &amp; readiness
         </span>
         {countdown && countdown.state !== 'past' && (
           <span
             className={`font-mono-code text-xs font-bold px-2 py-0.5 inline-flex items-center gap-1 ${
-              countdown.state === 'today' ? 'bg-[#BE185D] text-white' : 'bg-white text-[#18181B] border border-[#18181B]'
+              countdown.state === 'today' ? 'bg-magenta text-white' : 'bg-white text-ink border border-ink'
             }`}
           >
             <CalendarClock className="w-3.5 h-3.5" />
@@ -118,11 +119,11 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
         {history.length > 0 ? (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono-code text-xs font-bold text-[#52525B] uppercase">
+              <span className="font-mono-code text-xs font-bold text-muted uppercase">
                 {readiness.attempts} attempt{readiness.attempts === 1 ? '' : 's'} · recent avg{' '}
                 {Math.round((readiness.recentAvgPct ?? 0) * 100)}%
               </span>
-              <span className="font-mono-code text-xs font-bold text-[#52525B] inline-flex items-center gap-1">
+              <span className="font-mono-code text-xs font-bold text-muted inline-flex items-center gap-1">
                 <TrendIcon dir={readiness.trend} />
                 {readiness.trend === 'up' ? 'Improving' : readiness.trend === 'down' ? 'Slipping' : 'Steady'}
                 {readiness.trendDeltaPct !== null &&
@@ -132,23 +133,18 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
             <ScoreSparkline points={history} />
           </div>
         ) : (
-          <p className="text-sm text-[#52525B]">
-            No attempts yet — sit a mock exam and your score history will appear here.
-          </p>
+          <EmptyNote>No attempts yet.</EmptyNote>
         )}
 
         {dueCount > 0 && (
-          <div className="p-3 bg-[#FDF2F8] border border-[#BE185D]/40 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-[#18181B] min-w-0">
-              <span className="font-mono-code font-bold text-[#BE185D] mr-2">REVIEW QUEUE</span>
-              <span>
-                {dueCount} question{dueCount === 1 ? '' : 's'} due for a retry drill.
-              </span>
-            </div>
+          <div className="p-3 bg-magenta-tint border border-magenta/40 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-mono-code font-bold text-magenta">
+              {dueCount} due for review
+            </span>
             <button
               type="button"
               onClick={onDrillReview}
-              className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all shrink-0"
+              className="min-h-11 sm:min-h-0 px-3 py-1.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <RefreshCw className="w-3.5 h-3.5" /> Start drill
             </button>
@@ -159,7 +155,7 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
 
         {topTopics.length > 0 && (
           <div className="space-y-2">
-            <span className="font-mono-code text-xs font-bold text-[#52525B] uppercase">
+            <span className="font-mono-code text-xs font-bold text-muted uppercase">
               Topic mastery
             </span>
             <div className="space-y-1.5">
@@ -167,18 +163,18 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
                 const pct = t.accuracy === null ? null : Math.round(t.accuracy * 100);
                 return (
                   <div key={t.topic} className="flex items-center gap-2.5 text-xs">
-                    <span className="w-40 sm:w-56 shrink-0 truncate font-semibold text-[#18181B]" title={t.topic}>
+                    <span className="w-40 sm:w-56 shrink-0 truncate font-semibold text-ink" title={t.topic}>
                       {t.topic}
                     </span>
-                    <div className="flex-1 h-2.5 bg-[#F4F4F6] border border-[#D4D4D8] relative overflow-hidden">
+                    <div className="flex-1 h-2.5 bg-booklet border border-hairline relative overflow-hidden">
                       {pct !== null && (
                         <div
-                          className={`absolute inset-y-0 left-0 ${pct < 50 ? 'bg-[#B45309]' : 'bg-[#15803D]'}`}
+                          className={`absolute inset-y-0 left-0 ${pct < 50 ? 'bg-amber' : 'bg-emerald'}`}
                           style={{ width: `${pct}%` }}
                         />
                       )}
                     </div>
-                    <span className="w-20 text-right font-mono-code text-[11px] text-[#52525B] tabular-nums shrink-0">
+                    <span className="w-20 text-right font-mono-code text-caption text-muted tabular-nums shrink-0">
                       {pct === null ? 'untried' : `${pct}% · ${t.correct}/${t.seen}`}
                     </span>
                   </div>
@@ -190,8 +186,8 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
 
         {drillableTopics.length > 0 && (
           <div className="space-y-2">
-            <span className="font-mono-code text-xs font-bold text-[#52525B] uppercase">
-              Drill a weak topic
+            <span className="font-mono-code text-xs font-bold text-muted uppercase">
+              Weak topics
             </span>
             <div className="flex flex-wrap gap-2">
               {drillableTopics.map((t) => (
@@ -199,10 +195,10 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
                   key={t.topic}
                   type="button"
                   onClick={() => onDrillTopic(t.topic)}
-                  className="px-2.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-[11px] font-bold text-[#18181B] hover:bg-[#FDF2F8] cursor-pointer transition-all inline-flex items-center gap-1.5"
+                  className="px-2.5 py-1 bg-white border border-ink shadow-tack press-tack font-mono-code text-caption font-bold text-ink hover:bg-magenta-tint cursor-pointer inline-flex items-center gap-1.5"
                 >
                   {t.topic}
-                  <span className="text-[#B45309]">{Math.round((t.accuracy ?? 0) * 100)}%</span>
+                  <span className="text-amber">{Math.round((t.accuracy ?? 0) * 100)}%</span>
                 </button>
               ))}
             </div>

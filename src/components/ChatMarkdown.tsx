@@ -24,7 +24,7 @@ const Inline: React.FC<{ text: string }> = React.memo(({ text }) => {
         switch (span.kind) {
           case 'bold':
             return (
-              <strong key={i} className="font-bold text-[#18181B]">
+              <strong key={i} className="font-bold text-ink">
                 <MathText text={span.text} preserveLang />
               </strong>
             );
@@ -38,7 +38,7 @@ const Inline: React.FC<{ text: string }> = React.memo(({ text }) => {
             return (
               <code
                 key={i}
-                className="font-mono-code text-[0.92em] px-1 py-0.5 bg-[#F4F4F6] border border-[#D4D4D8] text-[#9D174D]"
+                className="font-mono-code text-[0.92em] px-1 py-0.5 bg-booklet border border-hairline text-magenta-deep"
               >
                 {span.text}
               </code>
@@ -50,7 +50,7 @@ const Inline: React.FC<{ text: string }> = React.memo(({ text }) => {
                 href={span.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#BE185D] underline underline-offset-2"
+                className="text-magenta underline underline-offset-2"
               >
                 {span.text}
               </a>
@@ -115,7 +115,7 @@ const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = React.memo(
             return (
               <div
                 key={i}
-                className={`font-serif-exam font-bold text-[#18181B] ${size} ${
+                className={`font-serif-exam font-bold text-ink ${size} ${
                   block.level <= 2 && !compact ? 'pt-1' : ''
                 }`}
               >
@@ -125,7 +125,7 @@ const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = React.memo(
           }
           case 'list':
             return block.ordered ? (
-              <ol key={i} className="pl-5 list-decimal space-y-1 marker:text-[#BE185D] marker:font-bold">
+              <ol key={i} className="pl-5 list-decimal space-y-1 marker:text-magenta marker:font-bold">
                 {block.items.map((item, j) => (
                   <li key={j} className="leading-relaxed">
                     <Inline text={item} />
@@ -133,7 +133,7 @@ const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = React.memo(
                 ))}
               </ol>
             ) : (
-              <ul key={i} className="pl-4 list-disc space-y-1 marker:text-[#BE185D]">
+              <ul key={i} className="pl-4 list-disc space-y-1 marker:text-magenta">
                 {block.items.map((item, j) => (
                   <li key={j} className="leading-relaxed">
                     <Inline text={item} />
@@ -143,15 +143,15 @@ const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = React.memo(
             );
           case 'code':
             return (
-              <div key={i} className="border border-[#18181B] shadow-[2px_2px_0px_#18181B] bg-[#F4F4F6]">
-                <div className="flex items-center justify-between px-2.5 py-1 bg-[#E4E4E7] border-b border-[#18181B]">
-                  <span className="font-mono-code text-[11px] font-bold text-[#18181B] uppercase">
+              <div key={i} className="border border-ink shadow-tack bg-booklet">
+                <div className="flex items-center justify-between px-2.5 py-1 bg-panel border-b border-ink">
+                  <span className="font-mono-code text-caption font-bold text-ink uppercase">
                     {block.language || 'code'}
                   </span>
                   <CopyButton text={block.code} label="Copy" title="Copy this code" />
                 </div>
                 <ScrollArea className="w-full">
-                  <pre className="p-2.5 font-mono-code text-[11.5px] leading-relaxed">
+                  <pre className="p-2.5 font-mono-code text-caption leading-relaxed">
                     <code>{block.code}</code>
                   </pre>
                 </ScrollArea>
@@ -161,13 +161,13 @@ const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = React.memo(
             return (
               <blockquote
                 key={i}
-                className="border-l-2 border-[#BE185D] pl-2.5 py-0.5 text-[#3F3F46] italic"
+                className="border-l-2 border-magenta pl-2.5 py-0.5 text-pencil italic"
               >
                 <Inline text={block.text} />
               </blockquote>
             );
           case 'rule':
-            return <hr key={i} className="border-[#E4E4E7]" />;
+            return <hr key={i} className="border-panel" />;
           default:
             return (
               <p key={i} className="leading-relaxed whitespace-pre-line">

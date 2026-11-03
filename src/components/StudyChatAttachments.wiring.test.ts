@@ -23,7 +23,8 @@ describe('attachment send wiring', () => {
     // satisfy this check.
     const start = panel.indexOf('const handleSend = useCallback(');
     expect(start).toBeGreaterThan(-1);
-    const body = panel.slice(start, start + 12000);
+    // 16000: the tool-calling loop lives inside handleSend and pushes the deps array far back.
+    const body = panel.slice(start, start + 16000);
     const depsMatch = /\[\s*input,[\s\S]*?\n {4}\]\s*\n {2}\);/.exec(body);
     expect(depsMatch, 'no dependency array found for handleSend').toBeTruthy();
     expect(depsMatch![0]).toContain('attachments');
@@ -41,7 +42,8 @@ describe('attachment send wiring', () => {
 
   it('images are attached to the newest turn only', () => {
     expect(panel).toContain('attachImagesToLastUserTurn');
-    expect(panel).toContain('imageDataUrls(pending)');
+    // Tool rounds re-send without images: only the original turn (round 0) carries them.
+    expect(panel).toContain('imageDataUrls(round === 0 ? pending : [])');
   });
 });
 

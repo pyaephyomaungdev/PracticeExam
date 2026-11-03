@@ -17,6 +17,8 @@ import {
   condenseLearnerMemory,
   sanitizeCondenseMemoryRequest
 } from './tools/learnerMemory';
+import { searchOnlinePastExamSources } from './tools/webSearchTool';
+import { sanitizeChatWebSearch } from './tools/chatTools';
 import { runStudyForge, sanitizeForgeRequest } from './tools/studyForge';
 import {
   generateHostSecret,
@@ -60,14 +62,13 @@ export interface Env {
 }
 
 export const DEFAULT_ALLOWED_MODELS = [
+  'google/gemini-3.8-flash',
   'google/gemini-2.5-flash',
-  'google/gemini-2.5-flash-lite',
-  'deepseek/deepseek-chat',
-  'meta-llama/llama-3.3-70b-instruct',
-  'openai/gpt-4o-mini'
+  'deepseek/deepseek-v4.1-flash',
+  'openai/gpt-6-luna'
 ];
 
-const DEFAULT_MODEL = 'google/gemini-2.5-flash';
+const DEFAULT_MODEL = 'google/gemini-3.8-flash';
 const HOUR_MS = 3600_000;
 
 export const app = new Hono<{ Bindings: Env }>();
@@ -102,48 +103,114 @@ function failure(
 
 const CURATED_MODELS = [
   {
+    id: 'google/gemini-3.8-flash',
+    name: 'Gemini 3.8 Flash',
+    provider: 'Google',
+    costTier: '$0.83 in / $4.12 out',
+    inputPer1M: 0.83,
+    outputPer1M: 4.12,
+    supportsVision: true,
+    recommended: true,
+    description: 'The new default: fast derivations, native multimodal OCR, full tool-calling support.'
+  },
+  {
+    id: 'deepseek/deepseek-v4.1-flash',
+    name: 'DeepSeek V4.1 Flash',
+    provider: 'DeepSeek',
+    costTier: '$0.04 in / $0.50 out',
+    inputPer1M: 0.04,
+    outputPer1M: 0.5,
+    supportsVision: true,
+    recommended: true,
+    description: 'Best value by far — strong STEM reasoning and structured JSON at a fraction of a cent.'
+  },
+  {
+    id: 'openai/gpt-6-luna',
+    name: 'GPT-6 Luna',
+    provider: 'OpenAI',
+    costTier: '$0.10 in / $0.50 out',
+    inputPer1M: 0.1,
+    outputPer1M: 0.5,
+    supportsVision: true,
+    recommended: true,
+    description: 'OpenAI value tier: reliable structured JSON, vision, and tools for near-free.'
+  },
+  {
+    id: 'anthropic/claude-haiku-5.5',
+    name: 'Claude Haiku 5.5',
+    provider: 'Anthropic',
+    costTier: '$0.10 in / $0.50 out',
+    inputPer1M: 0.1,
+    outputPer1M: 0.5,
+    supportsVision: true,
+    recommended: false,
+    description: "Anthropic's fast tier — careful, well-structured explanations with tool support."
+  },
+  {
+    id: 'z-ai/glm-5.3-flashx',
+    name: 'GLM 5.3 FlashX',
+    provider: 'Z.AI',
+    costTier: '$0.37 in / $1.25 out',
+    inputPer1M: 0.37,
+    outputPer1M: 1.25,
+    supportsVision: true,
+    recommended: false,
+    description: 'Balanced reasoning quality with a one-million-token context window.'
+  },
+  {
+    id: 'openai/gpt-6.1-terra',
+    name: 'GPT-6.1 Terra',
+    provider: 'OpenAI',
+    costTier: '$1.00 in / $5.00 out',
+    inputPer1M: 1.0,
+    outputPer1M: 5.0,
+    supportsVision: true,
+    recommended: false,
+    description: 'Stronger step-by-step rigor for challenging derivations and verification work.'
+  },
+  {
+    id: 'google/gemini-4-argon',
+    name: 'Gemini 4 Argon',
+    provider: 'Google',
+    costTier: '$2.00 in / $10.00 out',
+    inputPer1M: 2.0,
+    outputPer1M: 10.0,
+    supportsVision: true,
+    recommended: false,
+    description: 'Flagship Gemini — the highest-quality derivations when cost is secondary.'
+  },
+  {
+    id: 'anthropic/claude-sonnet-5.5',
+    name: 'Claude Sonnet 5.5',
+    provider: 'Anthropic',
+    costTier: '$2.00 in / $10.00 out',
+    inputPer1M: 2.0,
+    outputPer1M: 10.0,
+    supportsVision: true,
+    recommended: false,
+    description: 'Excellent long-form tutoring quality and artifact-style structured output.'
+  },
+  {
+    id: 'x-ai/grok-4.7',
+    name: 'Grok 4.7',
+    provider: 'xAI',
+    costTier: '$2.00 in / $6.00 out',
+    inputPer1M: 2.0,
+    outputPer1M: 6.0,
+    supportsVision: true,
+    recommended: false,
+    description: 'Fast flagship-class reasoning with a 500k context window.'
+  },
+  {
     id: 'google/gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash',
+    name: 'Gemini 2.5 Flash (legacy)',
     provider: 'Google',
     costTier: '$0.30 in / $2.50 out',
     inputPer1M: 0.3,
     outputPer1M: 2.5,
     supportsVision: true,
-    recommended: true,
-    description: 'Strong math derivations with native multimodal OCR for quiz screenshots and PDFs.'
-  },
-  {
-    id: 'deepseek/deepseek-chat',
-    name: 'DeepSeek V3',
-    provider: 'DeepSeek',
-    costTier: '$0.14 in / $0.28 out',
-    inputPer1M: 0.14,
-    outputPer1M: 0.28,
-    supportsVision: false,
-    recommended: true,
-    description: 'Exceptional STEM, math formula, and parametric step-by-step derivation reasoning.'
-  },
-  {
-    id: 'meta-llama/llama-3.3-70b-instruct',
-    name: 'Llama 3.3 70B Instruct',
-    provider: 'Meta',
-    costTier: '$0.12 in / $0.30 out',
-    inputPer1M: 0.12,
-    outputPer1M: 0.3,
-    supportsVision: false,
     recommended: false,
-    description: 'High-accuracy conceptual MCQ and structured JSON generation.'
-  },
-  {
-    id: 'openai/gpt-4o-mini',
-    name: 'GPT-4o Mini',
-    provider: 'OpenAI',
-    costTier: '$0.15 in / $0.60 out',
-    inputPer1M: 0.15,
-    outputPer1M: 0.6,
-    supportsVision: true,
-    recommended: false,
-    description: 'Reliable structured JSON and multimodal question generation.'
+    description: 'The previous default, kept for saved preferences and continuity.'
   }
 ];
 
@@ -666,6 +733,32 @@ app.post('/api/study-chat/title', async (c) => {
     return c.json(result ?? { title: null });
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Could not name the conversation', 500);
+    return c.json({ error }, status);
+  }
+});
+
+// Chat tool: web search backing the tutor's web_search tool call. Public academic APIs only
+// (GitHub / StackExchange / Wikipedia) — no key, aggressively rate-limited.
+app.post('/api/chat-tool/search', async (c) => {
+  try {
+    const limited = await checkRateLimit(c, 'chat-tool-search', {
+      max: 60,
+      windowMs: HOUR_MS,
+      shared: false
+    });
+    if (limited) return limited;
+
+    const query = sanitizeChatWebSearch(await readJsonBody<unknown>(c, MAX_SMALL_BODY_BYTES));
+    const sources = await searchOnlinePastExamSources('', '', '', query);
+    return c.json({
+      results: sources.slice(0, 6).map((src) => ({
+        title: src.title,
+        url: src.url,
+        ...(src.snippet ? { snippet: src.snippet.slice(0, 300) } : {})
+      }))
+    });
+  } catch (err: unknown) {
+    const { error, status } = failure(err, 'Chat web search failed', 500);
     return c.json({ error }, status);
   }
 });

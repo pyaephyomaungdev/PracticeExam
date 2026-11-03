@@ -249,7 +249,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
     return (
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full max-w-[480px] h-auto bg-white border border-[#D4D4D8]"
+        className="w-full max-w-[480px] h-auto bg-sheet border border-hairline"
         role="img"
         aria-label={renderTitle}
       >
@@ -261,7 +261,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
               y1={padT + plotH * frac}
               x2={padL + plotW}
               y2={padT + plotH * frac}
-              stroke="#E4E4E7"
+              className="stroke-panel"
               strokeDasharray="3 3"
             />
             <line
@@ -269,7 +269,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
               y1={padT}
               x2={padL + plotW * frac}
               y2={padT + plotH}
-              stroke="#E4E4E7"
+              className="stroke-panel"
               strokeDasharray="3 3"
             />
           </React.Fragment>
@@ -281,7 +281,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           y1={zeroY}
           x2={padL + plotW}
           y2={zeroY}
-          stroke="#18181B"
+          className="stroke-ink"
           strokeWidth={1.5}
         />
         <line
@@ -289,14 +289,14 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           y1={padT}
           x2={zeroX}
           y2={padT + plotH}
-          stroke="#18181B"
+          className="stroke-ink"
           strokeWidth={1.5}
         />
 
         {/* Function Curve */}
         <polyline
           fill="none"
-          stroke="#BE185D"
+          className="stroke-magenta"
           strokeWidth={2.5}
           points={points.join(' ')}
         />
@@ -339,7 +339,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
                 y1={zeroY}
                 x2={p.cx}
                 y2={p.cy}
-                stroke="#B45309"
+                className="stroke-amber"
                 strokeDasharray="3 2"
                 strokeWidth={1}
               />
@@ -347,14 +347,13 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
                 cx={p.cx}
                 cy={p.cy}
                 r={4.5}
-                fill="#B45309"
-                stroke="#FFFFFF"
+                className="fill-amber stroke-sheet"
                 strokeWidth={1.5}
               />
               <text
                 x={Math.min(p.cx + 6, width - 110)}
                 y={Math.max(p.cy - 8, padT + 12)}
-                fill="#18181B"
+                className="fill-ink"
                 fontSize="10"
                 fontFamily="JetBrains Mono, monospace"
                 fontWeight="700"
@@ -370,7 +369,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           x={padL - 6}
           y={padT + 8}
           textAnchor="end"
-          fill="#52525B"
+          className="fill-muted"
           fontSize="9"
           fontFamily="JetBrains Mono, monospace"
         >
@@ -380,7 +379,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           x={padL - 6}
           y={padT + plotH}
           textAnchor="end"
-          fill="#52525B"
+          className="fill-muted"
           fontSize="9"
           fontFamily="JetBrains Mono, monospace"
         >
@@ -389,7 +388,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
         <text
           x={padL}
           y={height - 10}
-          fill="#52525B"
+          className="fill-muted"
           fontSize="9"
           fontFamily="JetBrains Mono, monospace"
         >
@@ -399,7 +398,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           x={padL + plotW}
           y={height - 10}
           textAnchor="end"
-          fill="#52525B"
+          className="fill-muted"
           fontSize="9"
           fontFamily="JetBrains Mono, monospace"
         >
@@ -410,7 +409,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           <text
             x={padL + 10}
             y={padT + 14}
-            fill="#BE185D"
+            className="fill-magenta"
             fontSize="10"
             fontFamily="JetBrains Mono, monospace"
             fontWeight="700"
@@ -444,7 +443,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
     return (
       <svg
         viewBox="0 0 460 190"
-        className="w-full max-w-[480px] h-auto bg-white border border-[#D4D4D8]"
+        className="w-full max-w-[480px] h-auto bg-sheet border border-hairline"
         role="img"
         aria-label={renderTitle}
       >
@@ -458,7 +457,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#BE185D" />
+            <path d="M 0 1 L 10 5 L 0 9 z" className="fill-magenta" />
           </marker>
           <marker
             id="arrow-ink"
@@ -469,7 +468,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#18181B" />
+            <path d="M 0 1 L 10 5 L 0 9 z" className="fill-ink" />
           </marker>
         </defs>
 
@@ -479,7 +478,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           y1="130"
           x2="410"
           y2="130"
-          stroke="#18181B"
+          className="stroke-ink"
           strokeWidth="2"
         />
 
@@ -489,15 +488,13 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           y="66"
           width="110"
           height="64"
-          fill="#F4F4F6"
-          stroke="#18181B"
-          strokeWidth="2"
+          className="fill-booklet stroke-ink"
         />
         <text
           x="230"
           y="102"
           textAnchor="middle"
-          fill="#18181B"
+          className="fill-ink"
           fontSize="10"
           fontFamily="JetBrains Mono, monospace"
           fontWeight="700"
@@ -511,7 +508,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           y1="96"
           x2="385"
           y2="96"
-          stroke="#BE185D"
+          className="stroke-magenta"
           strokeWidth="2.5"
           markerEnd="url(#arrow-magenta)"
         />
@@ -519,7 +516,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           x="335"
           y="86"
           textAnchor="middle"
-          fill="#BE185D"
+          className="fill-magenta"
           fontSize="10"
           fontFamily="JetBrains Mono, monospace"
           fontWeight="700"
@@ -533,7 +530,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           y1="96"
           x2="85"
           y2="96"
-          stroke="#18181B"
+          className="stroke-ink"
           strokeWidth="2"
           markerEnd="url(#arrow-ink)"
         />
@@ -541,7 +538,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           x="125"
           y="86"
           textAnchor="middle"
-          fill="#3F3F46"
+          className="fill-pencil"
           fontSize="10"
           fontFamily="JetBrains Mono, monospace"
         >
@@ -554,14 +551,14 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           y1="66"
           x2="230"
           y2="18"
-          stroke="#18181B"
+          className="stroke-ink"
           strokeWidth="2"
           markerEnd="url(#arrow-ink)"
         />
         <text
           x="240"
           y="28"
-          fill="#18181B"
+          className="fill-ink"
           fontSize="10"
           fontFamily="JetBrains Mono, monospace"
         >
@@ -574,14 +571,14 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           y1="130"
           x2="230"
           y2="174"
-          stroke="#18181B"
+          className="stroke-ink"
           strokeWidth="2"
           markerEnd="url(#arrow-ink)"
         />
         <text
           x="240"
           y="170"
-          fill="#18181B"
+          className="fill-ink"
           fontSize="10"
           fontFamily="JetBrains Mono, monospace"
         >
@@ -605,7 +602,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
     return (
       <svg
         viewBox="0 0 460 185"
-        className="w-full max-w-[480px] h-auto bg-white border border-[#D4D4D8]"
+        className="w-full max-w-[480px] h-auto bg-sheet border border-hairline"
         role="img"
         aria-label={renderTitle}
       >
@@ -616,15 +613,14 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           width="14"
           height="14"
           fill="none"
-          stroke="#52525B"
+          className="stroke-muted"
           strokeWidth="1.5"
         />
 
         {/* Triangle Polygon */}
         <polygon
           points="100,145 320,145 320,35"
-          fill="#FDF2F8"
-          stroke="#18181B"
+          className="fill-magenta-tint stroke-ink"
           strokeWidth="2"
         />
 
@@ -632,13 +628,13 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
         <path
           d="M 140 145 A 40 40 0 0 0 135 127"
           fill="none"
-          stroke="#BE185D"
+          className="stroke-magenta"
           strokeWidth="2"
         />
         <text
           x="148"
           y="138"
-          fill="#BE185D"
+          className="fill-magenta"
           fontSize="11"
           fontFamily="JetBrains Mono, monospace"
           fontWeight="700"
@@ -651,7 +647,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           x="210"
           y="165"
           textAnchor="middle"
-          fill="#18181B"
+          className="fill-ink"
           fontSize="10"
           fontFamily="JetBrains Mono, monospace"
           fontWeight="700"
@@ -661,7 +657,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
         <text
           x="332"
           y="95"
-          fill="#18181B"
+          className="fill-ink"
           fontSize="10"
           fontFamily="JetBrains Mono, monospace"
           fontWeight="700"
@@ -672,7 +668,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           x="195"
           y="78"
           textAnchor="middle"
-          fill="#BE185D"
+          className="fill-magenta"
           fontSize="10"
           fontFamily="JetBrains Mono, monospace"
           fontWeight="700"
@@ -706,7 +702,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
     return (
       <svg
         viewBox="0 0 460 180"
-        className="w-full max-w-[480px] h-auto bg-white border border-[#D4D4D8]"
+        className="w-full max-w-[480px] h-auto bg-sheet border border-hairline"
         role="img"
         aria-label={renderTitle}
       >
@@ -727,7 +723,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
                 y1={fy}
                 x2={tx}
                 y2={ty}
-                stroke="#3F3F46"
+                className="stroke-pencil"
                 strokeWidth="1.8"
               />
               {e.label && (
@@ -735,7 +731,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
                   x={midX}
                   y={midY - 6}
                   textAnchor="middle"
-                  fill="#BE185D"
+                  className="fill-magenta"
                   fontSize="10"
                   fontFamily="JetBrains Mono, monospace"
                   fontWeight="700"
@@ -757,15 +753,14 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
                 y={ny - 16}
                 width="84"
                 height="32"
-                fill="#F4F4F6"
-                stroke="#18181B"
+                className="fill-booklet stroke-ink"
                 strokeWidth="1.8"
               />
               <text
                 x={nx}
                 y={ny + 4}
                 textAnchor="middle"
-                fill="#18181B"
+                className="fill-ink"
                 fontSize="10"
                 fontFamily="JetBrains Mono, monospace"
                 fontWeight="700"
@@ -802,19 +797,19 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
   }
 
   return (
-    <figure className="p-3.5 bg-[#F4F4F6] border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] space-y-2.5">
+    <figure className="p-3.5 bg-booklet border-2 border-ink shadow-[3px_3px_0px_#18181B] space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <figcaption className="text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 flex-wrap">
-          <span className="font-mono-code uppercase tracking-wider text-xs text-[#52525B]">FIGURE:</span>
+        <figcaption className="text-xs font-bold text-ink inline-flex items-center gap-1.5 flex-wrap">
+          <span className="font-mono-code uppercase tracking-wider text-xs text-muted">FIGURE:</span>
           <MathText text={renderTitle} />
         </figcaption>
-        <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-white border border-[#D4D4D8] text-[#B45309] font-bold">
+        <span className="font-mono-code text-caption px-1.5 py-0.5 bg-sheet border border-hairline text-amber font-bold">
           DIAGRAM
         </span>
       </div>
       {equationSubtitle && (
-        <div className="flex items-center gap-2 px-2.5 py-1 bg-white border border-[#D4D4D8] text-xs font-mono-code text-[#BE185D]">
-          <span className="text-[11px] text-[#52525B] uppercase font-bold tracking-wider">Governing Curve:</span>
+        <div className="flex items-center gap-2 px-2.5 py-1 bg-sheet border border-hairline text-xs font-mono-code text-magenta">
+          <span className="text-caption text-muted uppercase font-bold tracking-wider">Governing Curve:</span>
           <MathText text={equationSubtitle} />
         </div>
       )}

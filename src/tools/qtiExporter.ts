@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import type { QuestionBankRecord, QuestionRecord } from '../db/database';
 import { instantiateQuestionItem } from '../lib/parametricEngine';
 import { isQuestionHealthy } from '../lib/questionQuality';
@@ -277,6 +276,8 @@ export async function exportBankToQti(
     files.push(built);
   });
 
+  // Lazy: JSZip only loads when a student actually exports (plan 017 — keeps ~95 kB off the entry chunk).
+  const JSZip = (await import('jszip')).default;
   const zip = new JSZip();
   zip.file('imsmanifest.xml', buildQtiManifest(bank, files.map((f) => f.identifier)));
   for (const file of files) {

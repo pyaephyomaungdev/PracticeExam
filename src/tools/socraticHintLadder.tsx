@@ -22,26 +22,26 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
   }
 
   return (
-    <div className="border-2 border-[#BE185D] shadow-[3px_3px_0px_#BE185D] bg-[#FDF2F8] p-3 sm:p-4 space-y-3 transition-all">
+    <div className="border-2 border-magenta shadow-[3px_3px_0px_#BE185D] bg-magenta-tint p-3 sm:p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
           className="flex items-center gap-2 text-left cursor-pointer group"
         >
-          <div className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0">
+          <div className="w-6 h-6 bg-magenta text-sheet flex items-center justify-center shrink-0">
             <HelpCircle className="w-4 h-4" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-mono-code text-xs font-bold text-[#9D174D] uppercase tracking-wide group-hover:underline">
+              <span className="font-mono-code text-xs font-bold text-magenta-deep uppercase tracking-wide group-hover:underline">
                 Socratic Hint Ladder
               </span>
-              <span className="font-mono-code text-[11px] px-1.5 py-0.2 bg-white border border-[#BE185D] text-[#9D174D] font-bold">
+              <span className="font-mono-code text-caption px-1.5 py-0.2 bg-sheet border border-magenta text-magenta-deep font-bold">
                 {isOpen ? `STEP ${Math.min(unlockedLevel, 3)}/3 REVEALED` : 'CLICK TO REVEAL HINTS'}
               </span>
             </div>
-            <p className="text-xs text-[#9D174D]">
+            <p className="text-xs text-magenta-deep">
               Solve independently first. Reveal hints progressively instead of jumping to the answer.
             </p>
           </div>
@@ -50,7 +50,7 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="p-1 text-[#9D174D] hover:bg-[#FDF2F8] transition-colors cursor-pointer"
+          className="p-1 text-magenta-deep hover:bg-magenta-tint transition-colors cursor-pointer"
           aria-label={isOpen ? 'Collapse hints' : 'Expand hints'}
         >
           {isOpen ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
@@ -58,15 +58,15 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
       </div>
 
       {isOpen && (
-        <div className="space-y-3 pt-2 border-t border-[#BE185D]/30">
+        <div className="space-y-3 pt-2 border-t border-magenta/30">
           {/* Level 1: Gentle Nudge */}
           {cleanNudge && (
-            <div className="p-3 bg-white border border-[#BE185D]/40 space-y-1">
-              <div className="flex items-center gap-1.5 text-[#9D174D] font-mono-code text-xs font-bold">
+            <div className="p-3 bg-sheet border border-magenta/40 space-y-1">
+              <div className="flex items-center gap-1.5 text-magenta-deep font-mono-code text-xs font-bold">
                 <Compass className="w-3.5 h-3.5" />
                 <span>Level 1: Gentle Nudge</span>
               </div>
-              <div className="text-sm text-[#18181B] leading-relaxed pl-5">
+              <div className="text-sm text-ink leading-relaxed pl-5">
                 <MathText text={cleanNudge} />
               </div>
             </div>
@@ -75,12 +75,12 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
           {/* Level 2: Concept Clue & Governing Equation */}
           {cleanClue && (
             unlockedLevel >= 2 ? (
-              <div className="p-3 bg-white border border-[#BE185D]/40 space-y-1">
-                <div className="flex items-center gap-1.5 text-[#9D174D] font-mono-code text-xs font-bold">
-                  <Key className="w-3.5 h-3.5 text-[#BE185D]" />
+              <div className="p-3 bg-sheet border border-magenta/40 space-y-1">
+                <div className="flex items-center gap-1.5 text-magenta-deep font-mono-code text-xs font-bold">
+                  <Key className="w-3.5 h-3.5 text-magenta" />
                   <span>Level 2: Key Concept & Formula Clue</span>
                 </div>
-                <div className="text-sm text-[#18181B] leading-relaxed pl-5">
+                <div className="text-sm text-ink leading-relaxed pl-5">
                   <MathText text={cleanClue} />
                 </div>
               </div>
@@ -88,7 +88,7 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
               <button
                 type="button"
                 onClick={() => setUnlockedLevel(2)}
-                className="w-full py-2 px-3 border border-dashed border-[#BE185D] bg-[#FDF2F8]/40 text-[#9D174D] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                className="w-full py-2 px-3 border border-dashed border-magenta bg-magenta-tint/40 text-magenta-deep hover:bg-magenta-tint font-mono-code text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <Key className="w-3.5 h-3.5" />
                 <span>Unlock Level 2: Key Concept Clue</span>
@@ -99,12 +99,12 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
           {/* Level 3: Derivation Blueprint */}
           {cleanBlueprint && (
             unlockedLevel >= 3 ? (
-              <div className="p-3 bg-white border border-[#BE185D]/40 space-y-1">
-                <div className="flex items-center gap-1.5 text-[#9D174D] font-mono-code text-xs font-bold">
-                  <Sparkles className="w-3.5 h-3.5 text-[#BE185D]" />
+              <div className="p-3 bg-sheet border border-magenta/40 space-y-1">
+                <div className="flex items-center gap-1.5 text-magenta-deep font-mono-code text-xs font-bold">
+                  <Sparkles className="w-3.5 h-3.5 text-magenta" />
                   <span>Level 3: Solution Derivation Blueprint</span>
                 </div>
-                <div className="text-sm text-[#18181B] leading-relaxed pl-5">
+                <div className="text-sm text-ink leading-relaxed pl-5">
                   <MathText text={cleanBlueprint} />
                 </div>
               </div>
@@ -112,7 +112,7 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
               <button
                 type="button"
                 onClick={() => setUnlockedLevel(3)}
-                className="w-full py-2 px-3 border border-dashed border-[#BE185D] bg-[#FDF2F8]/40 text-[#9D174D] hover:bg-[#FDF2F8] font-mono-code text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                className="w-full py-2 px-3 border border-dashed border-magenta bg-magenta-tint/40 text-magenta-deep hover:bg-magenta-tint font-mono-code text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Unlock Level 3: Derivation Blueprint</span>

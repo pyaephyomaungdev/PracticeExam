@@ -306,7 +306,7 @@ export function dataUrlByteSize(dataUrl: string): number {
  * screenshots would charge the student again for images the model has finished with.
  */
 export function attachImagesToLastUserTurn<
-  T extends { role: 'user' | 'assistant'; content: string }
+  T extends { role: string; content: string }
 >(messages: T[], imageDataUrls: string[]): Array<T & { images?: string[] }> {
   if (imageDataUrls.length === 0) return messages;
 

@@ -6,7 +6,7 @@ import { ModalDialog } from './ModalDialog';
 export interface ConfirmModalProps {
   open: boolean;
   title: string;
-  description: string;
+  description?: string;
   details?: React.ReactNode;
   icon?: React.ReactNode;
   confirmLabel?: string;
@@ -69,7 +69,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
               ref={cancelButtonRef}
               variant="secondary"
               onClick={onCancel}
-              className="hover:bg-[#F4F4F6]"
+              className="hover:bg-booklet"
             >
               {cancelLabel}
             </Button>
@@ -85,9 +85,11 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         </>
       }
     >
-      <p className="text-sm text-[#18181B] leading-relaxed">{description}</p>
+      {description && (
+        <p className="text-sm text-ink leading-relaxed">{description}</p>
+      )}
       {details && (
-        <div className="p-3 bg-[#F4F4F6] border border-[#D4D4D8] font-mono-code text-xs text-[#3F3F46]">
+        <div className="p-3 bg-booklet border border-hairline font-mono-code text-xs text-pencil">
           {details}
         </div>
       )}

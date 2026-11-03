@@ -265,3 +265,16 @@ describe('pickTodaySuggestion', () => {
     ).toEqual({ kind: 'all_clear' });
   });
 });
+
+describe('review drills do not distort readiness', () => {
+  it('ignores drill sessions when computing attempts and trend', async () => {
+    const { buildScoreHistory, computeReadiness } = await import('./progress');
+    const mk = (id: string, strategy: string, score: number, at: number) =>
+      ({ id, status: 'completed', selectionStrategy: strategy, mode: 'practice', score, totalQuestions: 10, startedAt: at, completedAt: at }) as any;
+    const sessions = [
+      mk('m1', 'random', 8, 1), mk('d1', 'review', 1, 2), mk('d2', 'review', 0, 3), mk('m2', 'random', 9, 4)
+    ];
+    expect(buildScoreHistory(sessions).map((p) => p.sessionId)).toEqual(['m1', 'm2']);
+    expect(computeReadiness(sessions).attempts).toBe(2);
+  });
+});

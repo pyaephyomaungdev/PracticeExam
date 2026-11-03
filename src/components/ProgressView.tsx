@@ -9,11 +9,12 @@ import {
 } from '../lib/progress';
 import { summarizeMastery } from '../lib/mastery';
 import { dueReviewItems } from '../lib/reviewQueue';
-import { LogoLoader } from './ui';
+import { EmptyNote, LogoLoader } from './ui';
 import { ScoreSparkline } from './BankProgressPanel';
 
 interface ProgressViewProps {
   onBack: () => void;
+  onCreate: () => void;
   onOpenBank: (bankId: string) => void;
   onDrillReview: (bankId: string) => void;
   onDrillTopic: (bankId: string, topic: string) => void;
@@ -25,6 +26,7 @@ interface ProgressViewProps {
  */
 export const ProgressView: React.FC<ProgressViewProps> = ({
   onBack,
+  onCreate,
   onOpenBank,
   onDrillReview,
   onDrillTopic
@@ -81,7 +83,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         <button
           type="button"
           onClick={onBack}
-          className="text-sm text-[#3F3F46] hover:text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer"
+          className="min-h-11 text-sm text-pencil hover:text-ink inline-flex items-center gap-1.5 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" /> All banks
         </button>
@@ -89,7 +91,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
       <div>
         <h1 className="font-serif-exam text-xl sm:text-2xl font-bold">Progress &amp; readiness</h1>
-        <p className="text-sm text-[#52525B] mt-1">
+        <p className="text-sm text-muted mt-1">
           {data.banks.length} bank{data.banks.length === 1 ? '' : 's'} · {totalAttempts} completed
           attempt{totalAttempts === 1 ? '' : 's'}
           {totalDue > 0 && ` · ${totalDue} question${totalDue === 1 ? '' : 's'} due for review`}
@@ -97,9 +99,16 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       </div>
 
       {data.banks.length === 0 ? (
-        <p className="text-sm text-[#52525B] bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] p-5">
-          No question banks yet — create one and your progress will build up here.
-        </p>
+        <EmptyNote className="bg-sheet border-2 border-ink shadow-lift p-5">
+          No question banks yet.
+          <button
+            type="button"
+            onClick={onCreate}
+            className="mt-3 min-h-11 px-4 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack text-sheet font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+          >
+            Create question bank
+          </button>
+        </EmptyNote>
       ) : (
         <>
           {weakestAcrossBanks.length > 0 && (
@@ -111,11 +120,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     key={`${bank.id}:${topic}`}
                     type="button"
                     onClick={() => onDrillTopic(bank.id, topic)}
-                    className="px-2.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-[11px] font-bold text-[#18181B] hover:bg-[#FDF2F8] cursor-pointer transition-all inline-flex items-center gap-1.5"
+                    className="min-h-6 px-2.5 py-1 bg-sheet border border-ink shadow-tack press-tack font-mono-code text-caption font-bold text-ink hover:bg-magenta-tint cursor-pointer inline-flex items-center gap-1.5"
                   >
-                    <span className="text-[#52525B]">[{bank.code}]</span>
+                    <span className="text-muted">[{bank.code}]</span>
                     {topic}
-                    <span className="text-[#B45309]">{Math.round(accuracy * 100)}%</span>
+                    <span className="text-amber">{Math.round(accuracy * 100)}%</span>
                   </button>
                 ))}
               </div>
@@ -125,14 +134,14 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           <ul className="space-y-4">
             {perBank.map((entry) => (
               <li key={entry.bank.id}>
-                <div className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B]">
-                  <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#D4D4D8]">
+                <div className="bg-sheet border-2 border-ink shadow-lift">
+                  <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-hairline">
                     <button
                       type="button"
                       onClick={() => onOpenBank(entry.bank.id)}
-                      className="min-w-0 text-left cursor-pointer group"
+                      className="min-w-0 min-h-11 sm:min-h-6 text-left cursor-pointer group"
                     >
-                      <span className="font-mono-code text-xs font-bold text-[#52525B] mr-2">
+                      <span className="font-mono-code text-xs font-bold text-muted mr-2">
                         [{entry.bank.code}]
                       </span>
                       <span className="font-serif-exam font-bold text-sm sm:text-base group-hover:underline">
@@ -142,10 +151,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {entry.countdown && entry.countdown.state !== 'past' && (
                         <span
-                          className={`font-mono-code text-[11px] font-bold px-2 py-0.5 inline-flex items-center gap-1 ${
+                          className={`font-mono-code text-caption font-bold px-2 py-0.5 inline-flex items-center gap-1 ${
                             entry.countdown.state === 'today'
-                              ? 'bg-[#BE185D] text-white'
-                              : 'bg-[#F4F4F6] border border-[#18181B] text-[#18181B]'
+                              ? 'bg-magenta text-sheet'
+                              : 'bg-booklet border border-ink text-ink'
                           }`}
                         >
                           <CalendarClock className="w-3 h-3" />
@@ -159,7 +168,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                           type="button"
                           onClick={() => onDrillReview(entry.bank.id)}
                           title="Start a review drill"
-                          className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-[#FDF2F8] border border-[#BE185D] text-[#BE185D] inline-flex items-center gap-1 cursor-pointer hover:bg-white transition-colors"
+                          className="min-h-6 font-mono-code text-caption font-bold px-2 py-0.5 bg-magenta-tint border border-magenta text-magenta inline-flex items-center gap-1 cursor-pointer hover:bg-sheet transition-colors"
                         >
                           <RefreshCw className="w-3 h-3" /> {entry.dueCount} due
                         </button>
@@ -169,7 +178,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   <div className="p-4 space-y-3">
                     {entry.readiness.attempts > 0 ? (
                       <>
-                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs font-bold text-[#52525B]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs font-bold text-muted">
                           <span>
                             {entry.readiness.attempts} attempt{entry.readiness.attempts === 1 ? '' : 's'} ·
                             recent avg {Math.round((entry.readiness.recentAvgPct ?? 0) * 100)}%
@@ -185,9 +194,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         <ScoreSparkline points={entry.scoreHistory} />
                       </>
                     ) : (
-                      <p className="text-xs text-[#52525B]">
-                        No attempts yet — take your first mock to start tracking.
-                      </p>
+                      <EmptyNote className="text-xs">No attempts yet.</EmptyNote>
                     )}
                   </div>
                 </div>

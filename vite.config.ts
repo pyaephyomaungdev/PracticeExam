@@ -83,6 +83,10 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
+          // @xyflow/react must split BEFORE the /react/ rule: its package path contains
+          // "/react/" and would otherwise drag the canvas library into vendor-react even
+          // though its only consumer is a lazy route (plan 017).
+          if (id.includes('@xyflow/react')) return 'vendor-flow';
           if (id.includes('react-router') || id.includes('/react/') || id.includes('react-dom')) {
             return 'vendor-react';
           }

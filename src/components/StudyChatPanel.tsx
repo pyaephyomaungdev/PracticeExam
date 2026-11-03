@@ -3,7 +3,6 @@ import {
   MessageCircle,
   Send,
   X,
-  Loader2,
   Trash2,
   Sparkles,
   AlertCircle,
@@ -19,16 +18,27 @@ import {
   Coins,
   ArrowRight,
   ArrowUpRight,
-  Bookmark
+  Bookmark,
+  BookmarkPlus,
+  Calculator,
+  Code2,
+  Globe,
+  Library,
+  Search,
+  Shapes,
+  Sigma,
+  Youtube
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ModelPicker } from './ui/ModelPicker';
+import { EmptyNote, Spinner } from './ui';
 import { ChatMarkdown } from './ChatMarkdown';
 import { CopyButton } from './CopyButton';
 import { GuidedPrompts } from './GuidedPrompts';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getDecryptedOpenRouterApiKey, getOpenRouterKeyStatus, getOrCreateSettings, db } from '../db/database';
+import { addBankCost, updateQuestionStats } from '../lib/bankStats';
 import { saveChatFlashcardsToDeck } from '../lib/flashcards';
 import { downloadTextFile } from '../lib/download';
 import {
@@ -49,6 +59,24 @@ import { GraduationCap } from 'lucide-react';
 import { parseChatVisuals } from '../lib/chatVisuals';
 import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
 import { buildLearnerMemoryContext } from '../lib/learnerMemory';
+import {
+  ArtifactPreviewContext,
+  ArtifactCardWrapper,
+  ArtifactPreviewModal,
+  ArtifactPreviewSplitPane,
+  type ArtifactPreviewState
+} from './ArtifactPreview';
+import { LessonQuiz } from '../tools/lessonQuiz';
+import { HtmlArtifactCard } from '../tools/htmlArtifacts';
+import { EmbedArtifactCard } from '../tools/htmlArtifacts';
+import { recordLessonAnswer } from '../lib/lessonProgress';
+import { executeChatTool, type ChatToolCall } from '../lib/chatTools';
+import {
+  mergePathIntoTree,
+  pathAfterSwitchingBranch,
+  replayableToolAwareMessages,
+  resolveActivePath
+} from '../lib/chatStore';
 import { AttachButton, AttachmentChips, DropHint } from './ChatAttachments';
 import { cn } from '../lib/utils';
 import {
@@ -62,6 +90,7 @@ import {
   type ModelPricingInfo
 } from '../lib/aiPricing';
 import type { InstantiatedExamItem, QuestionRecord } from '../db/database';
+import type { ChatVisual } from '../lib/chatVisuals';
 import { ChatFlashcards } from './ChatFlashcards';
 import { ChatCheckpoint } from './ChatCheckpoint';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
@@ -116,6 +145,12 @@ interface StudyChatPanelProps {
    * conversation about "like terms" can become exercises on "like terms" in one click.
    */
   onPractiseTopic?: (topics: string[]) => void;
+  /**
+   * 'panel' (default): docked inside the study workspace rail or the exam column.
+   * 'fullscreen': the ChatGPT-style full page (ChatFullscreenView) — the artifact preview
+   * opens as a right split instead of a modal, and the frame provides back navigation.
+   */
+  variant?: 'panel' | 'fullscreen';
 }
 
 const REPLAY_TURNS = 12;
@@ -129,13 +164,101 @@ const SPEND_CAP_PRESETS: Array<{ label: string; value: number | null }> = [
 ];
 
 interface StreamEvent {
-  type: 'delta' | 'done' | 'error';
+  type: 'delta' | 'done' | 'error' | 'tool_calls';
   text?: string;
   message?: string;
   modelUsed?: string;
   costUsd?: number;
   truncated?: boolean;
+  calls?: ChatToolCall[];
 }
+
+/**
+ * Models that rejected the tools parameter are remembered for the session; their turns stream
+ * without tools (the pe: block system covers widget rendering either way).
+ */
+const chatToolUnsupportedModels = new Set<string>();
+
+/** Bounded so a confused model cannot loop tool rounds (and their cost) forever. */
+const MAX_TOOL_ROUNDS = 3;
+
+const TOOL_CHIP_ICONS = {
+  search: Search,
+  calc: Calculator,
+  code: Code2,
+  bank: Library,
+  artifact: Shapes,
+  page: Globe,
+  video: Youtube,
+  formula: Sigma,
+  card: BookmarkPlus
+} as const;
+
+/** Chip icon per tool — mirrors toolChipMeta in src/lib/chatTools.ts. */
+function toolChipIcon(name: string) {
+  switch (name) {
+    case 'web_search':
+      return TOOL_CHIP_ICONS.search;
+    case 'calculator':
+      return TOOL_CHIP_ICONS.calc;
+    case 'run_javascript':
+      return TOOL_CHIP_ICONS.code;
+    case 'lookup_bank':
+      return TOOL_CHIP_ICONS.bank;
+    case 'create_artifact':
+      return TOOL_CHIP_ICONS.artifact;
+    case 'read_webpage':
+      return TOOL_CHIP_ICONS.page;
+    case 'youtube_transcript':
+      return TOOL_CHIP_ICONS.video;
+    case 'formula_sheet':
+      return TOOL_CHIP_ICONS.formula;
+    case 'save_flashcard':
+      return TOOL_CHIP_ICONS.card;
+    default:
+      return TOOL_CHIP_ICONS.search;
+  }
+}
+
+/**
+ * ChatGPT-style tool chips: one compact chip per call ("Searched the web — 3 results"),
+ * expanding to the arguments and the raw result on click. Rendered above the assistant's
+ * reply text when the turn used tools.
+ */
+const ToolCallChips: React.FC<{
+  calls: NonNullable<StoredChatMessage['toolCalls']>;
+}> = ({ calls }) => {
+  const [openId, setOpenId] = useState<string | null>(null);
+  if (calls.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {calls.map((call) => {
+        const Icon = toolChipIcon(call.name);
+        const open = openId === call.id;
+        return (
+          <div key={call.id} className="min-w-0">
+            <button
+              type="button"
+              onClick={() => setOpenId(open ? null : call.id)}
+              aria-expanded={open}
+              className="px-2 py-0.5 bg-white border border-hairline hover:border-ink font-mono-code text-caption font-bold text-pencil inline-flex items-center gap-1 cursor-pointer transition-colors max-w-full"
+            >
+              <Icon className="w-3 h-3 shrink-0 text-magenta" />
+              <span className="truncate">{call.summary || call.name}</span>
+            </button>
+            {open && (
+              <pre className="mt-1 p-2 bg-booklet border border-hairline text-micro leading-snug font-mono-code text-pencil overflow-auto max-h-44 whitespace-pre-wrap">
+                {`→ ${call.name}(${call.argsJson})
+
+${call.resultJson ?? '(no result)'}`}
+              </pre>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
 /**
  * One transcript row, memoized. During streaming every flush re-renders the list; the memo +
@@ -159,6 +282,10 @@ const MessageEntry: React.FC<{
   bankTitle: string;
   onCheckpointCompleted: (messageId: string, result: { correct: number; total: number; missed: string[] }) => void | Promise<void>;
   onAsk: (rawText?: string, options?: { history?: StoredChatMessage[] }) => Promise<void>;
+  /** Quiz answers keyed by serialCode write into these real questions' stats. */
+  bankQuestions?: QuestionRecord[];
+  /** Present when this message has siblings: the ChatGPT-style `< 2/3 >` branch controls. */
+  branch?: { index: number; count: number; onSwitch: (direction: -1 | 1) => void };
 }> = React.memo(({
   entry,
   isPending,
@@ -174,7 +301,9 @@ const MessageEntry: React.FC<{
   onSaveFlashcard,
   onRegenerate,
   onCheckpointCompleted,
-  onAsk
+  onAsk,
+  bankQuestions,
+  branch
 }) => {
   return (
     <div
@@ -184,14 +313,14 @@ const MessageEntry: React.FC<{
        * text. Widths differ because tutor replies carry maths, diagrams and cards.
        */
       className={cn(
-        'p-3 border border-[#18181B] shadow-[2px_2px_0px_#18181B]',
+        'p-3 border border-ink shadow-tack',
         entry.role === 'user'
-          ? 'ml-auto max-w-[85%] bg-[#FDF2F8] border-[#18181B]'
+          ? 'ml-auto max-w-[85%] bg-magenta-tint border-ink'
           : cn(
             'mr-auto max-w-[92%]',
             entry.error || (!isPending && entry.role === 'assistant' && !entry.content.trim())
-              ? 'bg-[#FEF2F2] border-[#B91C1C]'
-              : 'bg-white border-[#18181B]'
+              ? 'bg-crimson-tint border-crimson'
+              : 'bg-white border-ink'
           )
       )}
     >
@@ -199,12 +328,12 @@ const MessageEntry: React.FC<{
         <div className="flex items-center gap-2">
           <div
             className={cn(
-              'font-mono-code text-[11px] font-bold',
+              'font-mono-code text-caption font-bold',
               entry.role === 'user'
-                ? 'text-[#BE185D]'
+                ? 'text-magenta'
                 : entry.error || (!isPending && !entry.content.trim())
-                  ? 'text-[#B91C1C]'
-                  : 'text-[#52525B]'
+                  ? 'text-crimson'
+                  : 'text-muted'
             )}
           >
             {entry.role === 'user'
@@ -217,7 +346,7 @@ const MessageEntry: React.FC<{
             typeof entry.costUsd === 'number' &&
             entry.costUsd > 0 && (
               <span
-                className="font-mono-code text-[11px] text-[#52525B] tabular-nums"
+                className="font-mono-code text-caption text-muted tabular-nums"
                 title={
                   entry.modelUsed
                     ? `Model: ${entry.modelUsed} · Cost: $${entry.costUsd.toFixed(5)}`
@@ -245,7 +374,7 @@ const MessageEntry: React.FC<{
                 onClick={() => onSaveFlashcard(entry.content)}
                 title="Save this explanation as a flashcard"
                 aria-label="Save this explanation as a flashcard"
-                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#52525B] hover:text-[#15803D] cursor-pointer transition-colors"
+                className="min-h-6 min-w-6 inline-flex items-center justify-center font-mono-code text-caption font-bold text-muted hover:text-emerald cursor-pointer transition-colors"
               >
                 <Bookmark className="w-3 h-3" />
               </button>
@@ -260,7 +389,7 @@ const MessageEntry: React.FC<{
                 }}
                 title="Edit and resend this question"
                 aria-label="Edit and resend this question"
-                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#52525B] hover:text-[#18181B] cursor-pointer transition-colors"
+                className="min-h-6 min-w-6 inline-flex items-center justify-center font-mono-code text-caption font-bold text-muted hover:text-ink cursor-pointer transition-colors"
               >
                 <Pencil className="w-3 h-3" />
               </button>
@@ -271,7 +400,7 @@ const MessageEntry: React.FC<{
                 onClick={() => onRegenerate(entry.id)}
                 disabled={isStreaming}
                 title="Ask the tutor to redo this answer"
-                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#52525B] hover:text-[#18181B] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 font-mono-code text-caption font-bold text-muted hover:text-ink cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>Retry</span>
@@ -296,37 +425,37 @@ const MessageEntry: React.FC<{
               if (e.key === 'Escape') onEditCancel();
             }}
             aria-label="Edit your question"
-            className="w-full px-2 py-1.5 bg-white border border-[#18181B] text-xs text-[#18181B] resize-none"
+            className="w-full px-2 py-1.5 bg-white border border-ink text-xs text-ink resize-none"
           />
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => onCommitEdit(entry.id)}
               disabled={!editingDraft.trim()}
-              className="px-2 py-1 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 text-white font-mono-code text-[11px] font-bold cursor-pointer"
+              className="px-2 py-1 bg-magenta hover:bg-magenta-deep disabled:opacity-40 text-white font-mono-code text-caption font-bold cursor-pointer"
             >
               Resend
             </button>
             <button
               type="button"
               onClick={onEditCancel}
-              className="px-2 py-1 bg-white border border-[#D4D4D8] hover:border-[#18181B] font-mono-code text-[11px] font-bold text-[#3F3F46] cursor-pointer"
+              className="px-2 py-1 bg-white border border-hairline hover:border-ink font-mono-code text-caption font-bold text-pencil cursor-pointer"
             >
               Cancel
             </button>
-            <span className="font-mono-code text-[11px] text-[#52525B]">
+            <span className="font-mono-code text-caption text-muted">
               Replies after this point are replaced.
             </span>
           </div>
         </div>
       ) : isPending ? (
-        <div className="flex items-center gap-1.5 text-[#52525B] font-mono-code text-xs">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+        <div className="flex items-center gap-1.5 text-muted font-mono-code text-xs">
+          <Spinner className="w-3.5 h-3.5" />
           Thinking…
         </div>
       ) : !entry.content.trim() ? (
-        <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs text-[#B91C1C]">
+        <div className="p-2.5 bg-crimson-tint border border-crimson flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs text-crimson">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             <span>The tutor returned an empty reply.</span>
           </div>
@@ -334,7 +463,7 @@ const MessageEntry: React.FC<{
             <button
               type="button"
               onClick={() => onRegenerate(entry.id)}
-              className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className="px-2.5 py-1 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack font-mono-code text-caption font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3 h-3" />
               <span>Retry</span>
@@ -342,7 +471,33 @@ const MessageEntry: React.FC<{
           )}
         </div>
       ) : (
-        <div className="text-xs sm:text-sm text-[#18181B] space-y-2.5">
+        <div className="text-xs sm:text-sm text-ink space-y-2.5">
+          {branch && branch.count > 1 && (
+            <div className="flex items-center gap-1 font-mono-code text-micro font-bold text-muted">
+              <button
+                type="button"
+                onClick={() => branch.onSwitch(-1)}
+                aria-label="Previous branch"
+                className="min-h-6 min-w-6 px-1 inline-flex items-center justify-center hover:text-magenta cursor-pointer"
+              >
+                ‹
+              </button>
+              <span>
+                {branch.index + 1}/{branch.count}
+              </span>
+              <button
+                type="button"
+                onClick={() => branch.onSwitch(1)}
+                aria-label="Next branch"
+                className="min-h-6 min-w-6 px-1 inline-flex items-center justify-center hover:text-magenta cursor-pointer"
+              >
+                ›
+              </button>
+            </div>
+          )}
+          {entry.toolCalls && entry.toolCalls.length > 0 && (
+            <ToolCallChips calls={entry.toolCalls} />
+          )}
           <ChatMarkdown
             text={displayMessageContent(
               entry.content,
@@ -351,31 +506,74 @@ const MessageEntry: React.FC<{
             renderVisual={(visual) => {
               if (visual.kind === 'playground') {
                 return (
-                  <InteractivePlaygroundCanvas spec={visual.spec} />
+                  <ArtifactCardWrapper visual={visual} title={visual.spec.title}>
+                    <InteractivePlaygroundCanvas spec={visual.spec} />
+                  </ArtifactCardWrapper>
                 );
               }
               if (visual.kind === 'diagram') {
-                return <QuestionDiagram spec={visual.spec} />;
+                return (
+                  <ArtifactCardWrapper visual={visual} title={visual.spec.title}>
+                    <QuestionDiagram spec={visual.spec} />
+                  </ArtifactCardWrapper>
+                );
               }
               if (visual.kind === 'steps') {
-                return <StepDiagramCard spec={visual.spec} />;
+                return (
+                  <ArtifactCardWrapper visual={visual} title={visual.spec.title}>
+                    <StepDiagramCard spec={visual.spec} />
+                  </ArtifactCardWrapper>
+                );
               }
               if (visual.kind === 'hints') {
                 return <SocraticHintLadderCard hints={visual.hints} />;
               }
               if (visual.kind === 'eli5') {
-                return <Eli5IntuitionCard spec={visual.spec} />;
+                return (
+                  <ArtifactCardWrapper visual={visual} title={visual.spec.analogyTitle}>
+                    <Eli5IntuitionCard spec={visual.spec} />
+                  </ArtifactCardWrapper>
+                );
               }
               if (visual.kind === 'code_runner') {
-                return <CodeRunnerSandboxCard spec={visual.spec} />;
+                return (
+                  <ArtifactCardWrapper visual={visual} title="Code reference">
+                    <CodeRunnerSandboxCard spec={visual.spec} />
+                  </ArtifactCardWrapper>
+                );
               }
               if (visual.kind === 'formulas') {
                 return (
-                  <FormulaCheatSheetPanel
-                    formulas={visual.formulas}
-                    defaultOpen
-                  />
+                  <ArtifactCardWrapper visual={visual} title="Formula sheet">
+                    <FormulaCheatSheetPanel
+                      formulas={visual.formulas}
+                      defaultOpen
+                    />
+                  </ArtifactCardWrapper>
                 );
+              }
+              if (visual.kind === 'quiz') {
+                return (
+                  <ArtifactCardWrapper visual={visual} title={visual.title}>
+                    <LessonQuiz
+                      title={visual.title}
+                      questions={visual.questions}
+                      onAnswered={(q, correct) => {
+                        // Same progress machinery as lesson quizzes: serialCode-matched
+                        // answers feed the real stats and the SM-2 review queue.
+                        void recordLessonAnswer(bankId, q.serialCode, correct, bankQuestions ?? []);
+                      }}
+                    />
+                  </ArtifactCardWrapper>
+                );
+              }
+              if (visual.kind === 'html') {
+                return (
+                  <HtmlArtifactCard title={visual.title} html={visual.html} height={300} />
+                );
+              }
+              if (visual.kind === 'embed') {
+                return <EmbedArtifactCard title={visual.title} url={visual.url} height={300} />;
               }
 
               if (visual.kind === 'followups') {
@@ -392,9 +590,9 @@ const MessageEntry: React.FC<{
                           if (isStreaming) return;
                           void onAsk(suggestion);
                         }}
-                        className="px-2.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] disabled:opacity-50 font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-all text-left"
+                        className="px-2.5 py-1 bg-white border border-ink shadow-tack hover:bg-magenta-tint active:shadow-press active:translate-x-[1px] active:translate-y-[1px] disabled:opacity-50 font-mono-code text-caption font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none text-left"
                       >
-                        <ArrowUpRight className="w-3 h-3 shrink-0 text-[#BE185D]" />
+                        <ArrowUpRight className="w-3 h-3 shrink-0 text-magenta" />
                         <span>{suggestion}</span>
                       </button>
                     ))}
@@ -404,44 +602,48 @@ const MessageEntry: React.FC<{
 
               if (visual.kind === 'checkpoint') {
                 return (
-                  <ChatCheckpoint
-                    title={visual.title}
-                    questions={visual.questions}
-                    savedResult={entry.checkpointResult}
-                    onComplete={(result) => {
-                      void onCheckpointCompleted(entry.id, result);
-                    }}
-                    onAnswered={(result) => {
-                      // Let the student continue the lesson from the check itself.
-                      if (result.correct < result.total) {
-                        void onAsk(
-                          `I got ${result.correct} of ${result.total} on your check. Please explain the ones I missed: ${result.missed.join('; ')}`
-                        );
-                      }
-                    }}
-                  />
+                  <ArtifactCardWrapper visual={visual} title={visual.title}>
+                    <ChatCheckpoint
+                      title={visual.title}
+                      questions={visual.questions}
+                      savedResult={entry.checkpointResult}
+                      onComplete={(result) => {
+                        void onCheckpointCompleted(entry.id, result);
+                      }}
+                      onAnswered={(result) => {
+                        // Let the student continue the lesson from the check itself.
+                        if (result.correct < result.total) {
+                          void onAsk(
+                            `I got ${result.correct} of ${result.total} on your check. Please explain the ones I missed: ${result.missed.join('; ')}`
+                          );
+                        }
+                      }}
+                    />
+                  </ArtifactCardWrapper>
                 );
               }
-              if (visual.kind !== 'flashcards') {
-                // Lesson-only visuals (pe:quiz) have no chat rendering; drop them quietly.
-                return null;
+              if (visual.kind === 'flashcards') {
+                return (
+                  <ArtifactCardWrapper visual={visual} title="Flashcards">
+                    <ChatFlashcards
+                      cards={visual.cards}
+                      title="Flashcards from this answer"
+                      bankId={bankId}
+                      bankTitle={bankTitle}
+                    />
+                  </ArtifactCardWrapper>
+                );
               }
-              return (
-                <ChatFlashcards
-                  cards={visual.cards}
-                  title="Flashcards from this answer"
-                  bankId={bankId}
-                  bankTitle={bankTitle}
-                />
-              );
+              // html/embed render above; anything else has no chat rendering.
+              return null;
             }}
           />
 
           {/* Stream interrupted mid-answer: partial text is preserved above, and the student
                     can either continue from where it broke or retry the whole question. */}
           {entry.interrupted && !isStreaming && (
-            <div className="p-2.5 bg-[#FEF2F2] border border-[#B91C1C] space-y-2">
-              <div className="flex items-start gap-1.5 text-xs text-[#B91C1C]">
+            <div className="p-2.5 bg-crimson-tint border border-crimson space-y-2">
+              <div className="flex items-start gap-1.5 text-xs text-crimson">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>
                   Stream interrupted ({entry.errorMessage || 'network error'}). Partial
@@ -456,14 +658,14 @@ const MessageEntry: React.FC<{
                       'Please continue your previous answer from the exact point where it was interrupted.'
                     )
                   }
-                  className="px-2.5 py-1 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack font-mono-code text-caption font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   Continue answer <ArrowRight className="w-3 h-3" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onRegenerate(entry.id)}
-                  className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 bg-white hover:bg-booklet border border-ink shadow-tack font-mono-code text-caption font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <RotateCcw className="w-3 h-3" /> Retry
                 </button>
@@ -477,7 +679,7 @@ const MessageEntry: React.FC<{
               <button
                 type="button"
                 onClick={() => onRegenerate(entry.id)}
-                className="px-2.5 py-1 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="px-2.5 py-1 bg-white hover:bg-booklet border border-ink shadow-tack font-mono-code text-caption font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3 h-3" /> Retry
               </button>
@@ -486,9 +688,9 @@ const MessageEntry: React.FC<{
 
           {/* Truncated reply (finish_reason === 'length') */}
           {entry.truncated && !isStreaming && (
-            <div className="p-2.5 bg-[#FFFBEB] border border-[#B45309] flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-[#92400E] flex items-center gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
+            <div className="p-2.5 bg-amber-tint border border-amber flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-amber-deep flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0" />
                 Reply reached the token limit — click continue to keep reading.
               </span>
               <button
@@ -498,7 +700,7 @@ const MessageEntry: React.FC<{
                     'Please continue your explanation and derivation from where it was cut off.'
                   )
                 }
-                className="px-2.5 py-1 bg-[#B45309] hover:bg-[#92400E] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                className="px-2.5 py-1 bg-amber hover:bg-amber-deep border border-ink shadow-tack font-mono-code text-caption font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
               >
                 Continue answer <ArrowRight className="w-3 h-3" />
               </button>
@@ -514,18 +716,18 @@ const MessageEntry: React.FC<{
           {entry.attachments.map((attachment) => (
             <li
               key={attachment.id}
-              className="flex items-center gap-1.5 px-1 py-0.5 bg-white border border-[#D4D4D8]"
+              className="flex items-center gap-1.5 px-1 py-0.5 bg-white border border-hairline"
             >
               {attachment.dataUrl ? (
                 <img
                   src={attachment.dataUrl}
                   alt={attachment.name}
-                  className="w-6 h-6 object-cover border border-[#D4D4D8]"
+                  className="w-6 h-6 object-cover border border-hairline"
                 />
               ) : (
-                <FileText className="w-3.5 h-3.5 text-[#52525B]" />
+                <FileText className="w-3.5 h-3.5 text-muted" />
               )}
-              <span className="font-mono-code text-[11px] text-[#3F3F46] max-w-[140px] truncate">
+              <span className="font-mono-code text-caption text-pencil max-w-[140px] truncate">
                 {attachment.name}
               </span>
             </li>
@@ -551,9 +753,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   hideHeader = false,
   hideThreadControls = false,
   bankQuestions,
-  onPractiseTopic
+  onPractiseTopic,
+  variant = 'panel'
 }) => {
   const navigate = useNavigate();
+  void variant; // consumed by the artifact-preview split (Phase B); the frame differs outside
 
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -619,6 +823,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
   // Cross-thread learner memory: past misconceptions from every exam and checkpoint.
   const learnerMemoryRecord = useLiveQuery(() => db.learnerMemory.get(bankId), [bankId]);
 
+  // Canvas-style artifact preview: the panel owns the state so it can mount the right surface
+  // (right split in the full-page chat, modal over the docked panel).
+  const [previewArtifact, setPreviewArtifact] = useState<ArtifactPreviewState | null>(null);
+
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollViewportRef = useRef<HTMLDivElement>(null);
   const userScrolledUpRef = useRef(false);
@@ -633,6 +841,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
    */
   const activeIdRef = useRef<string | null>(null);
   const threadsRef = useRef<ChatThread[]>([]);
+  /**
+   * Every message node of the active thread, including off-branch ones. `messages` (render
+   * state) is the visible PATH; edits and regenerations add siblings to the tree instead of
+   * destroying the other branch.
+   */
+  const treeRef = useRef<StoredChatMessage[]>([]);
   /**
    * Live mirror of `isStreaming` for event listeners.
    *
@@ -691,6 +905,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       }
       const catalog = await fetchOpenRouterModelCatalog().catch(() => FALLBACK_MODELS);
       if (!cancelled && catalog.length > 0) setModelCatalog(catalog);
+      // A saved preference for a model that no longer exists (retired, or a stale/typo'd id)
+      // would fail every request with "not available" — fall back to the default once the
+      // live catalog confirms it is gone.
+      if (!cancelled && settings?.preferredModel) {
+        const known = catalog.some((m) => m.id === settings.preferredModel);
+        const fallbackKnown = FALLBACK_MODELS.some((m) => m.id === settings.preferredModel);
+        if (!known && !fallbackKnown) {
+          setModel(DEFAULT_MODEL_ID);
+          await db.settings.put({ ...settings, preferredModel: DEFAULT_MODEL_ID });
+        }
+      }
     })();
     return () => {
       cancelled = true;
@@ -842,7 +1067,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       if (!thread) return;
       setActiveId(thread.id);
       activeIdRef.current = thread.id;
-      setMessages(thread.messages);
+      treeRef.current = thread.messages;
+      setMessages(resolveActivePath(thread.messages, thread.activeLeafId));
     };
 
     window.addEventListener('study-chat-open-thread', open);
@@ -930,14 +1156,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         await applyThreadTitle(threadId, title);
 
         if (data.costUsd && data.costUsd > 0) {
-          const bank = await db.questionBanks.get(bankId);
-          if (bank) {
-            await db.questionBanks.put({
-              ...bank,
-              actualCostUsd: (bank.actualCostUsd || 0) + data.costUsd,
-              updatedAt: Date.now()
-            });
-          }
+          await addBankCost(bankId, data.costUsd);
           await addThreadCost(threadId, data.costUsd);
         }
         return true;
@@ -964,6 +1183,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         });
 
       const rollingSummary = buildRollingSummary(nextMessages, REPLAY_TURNS);
+      // `nextMessages` is the visible PATH; the tree keeps every branch. The leaf of the path
+      // is recorded so a reload reopens exactly the branch the student was reading.
+      const mergedTree = mergePathIntoTree(treeRef.current, nextMessages);
+      treeRef.current = mergedTree;
       const updated: ChatThread = {
         ...thread,
         /**
@@ -973,7 +1196,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
          * overwritten.
          */
         title: thread.title,
-        messages: nextMessages,
+        messages: mergedTree,
+        activeLeafId: nextMessages[nextMessages.length - 1]?.id,
         ...(rollingSummary ? { rollingSummary } : {})
       };
 
@@ -987,6 +1211,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       void saveThreadFields(updated.id, {
         messages: updated.messages,
         replaceMessages: true,
+        activeLeafId: updated.activeLeafId,
         ...(existing
           ? {}
           : {
@@ -1063,7 +1288,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
     if (activeId === thread.id) {
       if (remaining.length > 0) {
         setActiveId(remaining[0].id);
-        setMessages(remaining[0].messages);
+        treeRef.current = remaining[0].messages;
+        setMessages(resolveActivePath(remaining[0].messages, remaining[0].activeLeafId));
       } else {
         setActiveId(null);
         setMessages([]);
@@ -1119,7 +1345,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
    * answer forming instead of waiting on a spinner for the whole reply.
    */
   const handleSend = useCallback(
-    async (rawText?: string, options?: { history?: StoredChatMessage[] }) => {
+    async (rawText?: string, options?: { history?: StoredChatMessage[]; branchParentId?: string }) => {
       const typed = (rawText ?? input).trim();
       // A pasted screenshot with no caption is a complete question on its own.
       const pending = options?.history ? [] : attachments;
@@ -1143,19 +1369,23 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         id: `u-${Date.now()}`,
         role: 'user',
         content: text,
+        // Branching: an edit-and-resend names the SAME parent as the message it edits, so the
+        // new turn becomes a sibling instead of destroying the other branch.
+        parentId: options?.branchParentId ?? (base.length > 0 ? base[base.length - 1].id : undefined),
         createdAt: Date.now(),
         // Only ids, names and thumbnails are stored — never the raw text of a parsed file, which
         // is already inside `content` and would double the transcript size.
         ...(pending.length > 0 ? { attachments: toStoredAttachments(pending) } : {})
       };
-      const assistantMessage: StoredChatMessage = {
+      let assistantMessage: StoredChatMessage = {
         id: `a-${Date.now()}`,
         role: 'assistant',
         content: '',
+        parentId: userMessage.id,
         createdAt: Date.now()
       };
 
-      const history = [...base, userMessage];
+      let history = [...base, userMessage];
       userScrolledUpRef.current = false;
       setMessages([...history, assistantMessage]);
       setInput('');
@@ -1202,6 +1432,13 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       let modelUsed: string | undefined;
 
       try {
+        // Tool-calling loop: the model may answer directly or request tools; calls are executed
+        // here in the browser and the turn is re-requested with the results attached. `acc`,
+        // `cost`, `truncated` and `modelUsed` (declared below) carry the final round's outcome.
+        let toolsForModel = !chatToolUnsupportedModels.has(model);
+        let round = 0;
+        toolRound: for (;;) {
+        acc = '';
         const response = await fetch('/api/study-chat?stream=1', {
           method: 'POST',
           headers: {
@@ -1211,10 +1448,16 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           signal: controller.signal,
           body: JSON.stringify({
             model,
+            ...(toolsForModel ? { tools: true } : {}),
             // The newest turn carries its images as multimodal parts; older turns are text only.
             messages: attachImagesToLastUserTurn(
-              replayableMessages(history, REPLAY_TURNS),
-              imageDataUrls(pending)
+              (toolsForModel
+                ? replayableToolAwareMessages(history, REPLAY_TURNS + 2)
+                : replayableMessages(history, REPLAY_TURNS)) as Array<{
+                role: string;
+                content: string;
+              }>,
+              imageDataUrls(round === 0 ? pending : [])
             ),
             context: buildContext()
           })
@@ -1265,14 +1508,73 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             if (event.type === 'delta' && event.text) {
               applyDelta(event.text);
             } else if (event.type === 'error') {
+              // A model without tool support often rejects the `tools` parameter outright:
+              // remember it and retry this round in fallback mode before surfacing the error.
+              if (toolsForModel && /tool/i.test(event.message || '')) {
+                chatToolUnsupportedModels.add(model);
+                toolsForModel = false;
+                continue toolRound;
+              }
               throw new Error(event.message || 'The tutor could not answer.');
+            } else if (event.type === 'tool_calls') {
+              if (event.modelUsed) modelUsed = event.modelUsed;
+              if (round >= MAX_TOOL_ROUNDS) {
+                throw new Error('The tutor tried to run too many tools in one reply. Try asking again.');
+              }
+              // Run every call now; chips render from the persisted tool turn below.
+              const executed = await Promise.all(
+                (Array.isArray(event.calls) ? event.calls : []).map(async (call) => {
+                  const outcome = await executeChatTool(call.name, call.argsJson, {
+                    bankQuestions: bankQuestions ?? [],
+                    openArtifact: (visual, title) => setPreviewArtifact({ visual, title }),
+                    formulaSheet: currentBank?.formulaSheet,
+                    bankId
+                  });
+                  return { ...call, resultJson: outcome.resultJson, summary: outcome.summary };
+                })
+              );
+              if (flushTimer !== null) {
+                clearTimeout(flushTimer);
+                flushTimer = null;
+              }
+              flushAcc();
+              // Text the model emitted before calling tools stays visible as that turn's body.
+              const toolTurn: StoredChatMessage = {
+                id: `a-${Date.now()}-t${round}`,
+                role: 'assistant',
+                content: acc,
+                toolCalls: executed,
+                // The tool turn takes over the placeholder's place in the tree; the next
+                // placeholder chains from it.
+                parentId: assistantMessage.parentId,
+                createdAt: Date.now(),
+                ...(modelUsed ? { modelUsed } : {})
+              };
+              history = [...history, toolTurn];
+              setMessages(history);
+              persist(history, activeId);
+
+              assistantMessage = {
+                id: `a-${Date.now()}-r${round}`,
+                role: 'assistant',
+                content: '',
+                parentId: toolTurn.id,
+                createdAt: Date.now()
+              };
+              setMessages([...history, assistantMessage]);
+              round += 1;
+              continue toolRound;
             } else if (event.type === 'done') {
-              if (typeof event.costUsd === 'number') cost = event.costUsd;
+              if (typeof event.costUsd === 'number') cost += event.costUsd;
               if (event.truncated) truncated = true;
               if (event.modelUsed) modelUsed = event.modelUsed;
               break outer;
             }
           }
+        }
+
+        // Stream closed without an explicit done frame — fall through to finalization.
+        break;
         }
 
         // If no text arrived at all, treat it as a failure rather than saving a blank answer.
@@ -1303,14 +1605,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
         if (cost > 0) {
           // Two ledgers: the bank's running total, and this conversation's own share.
-          const bank = await db.questionBanks.get(bankId);
-          if (bank) {
-            await db.questionBanks.put({
-              ...bank,
-              actualCostUsd: (bank.actualCostUsd || 0) + cost,
-              updatedAt: Date.now()
-            });
-          }
+          await addBankCost(bankId, cost);
           const threadId = activeIdRef.current;
           if (threadId) {
             await addThreadCost(threadId, cost);
@@ -1409,7 +1704,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
     const question = messages[userIndex].content;
     const rewound = messages.slice(0, userIndex);
-    void handleSend(question, { history: rewound });
+    // Branching: the regenerated answer becomes a SIBLING of the old one (same parent), and
+    // the old answer stays navigable via the branch arrows.
+    void handleSend(question, {
+      history: rewound,
+      branchParentId: messages[userIndex].parentId
+    });
   };
 
   const stopStreaming = () => {
@@ -1458,31 +1758,26 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           threadsRef.current.find((t) => t.id === activeIdRef.current)?.questionId ??
           bankQuestions?.[0]?.id;
         if (targetQuestionId) {
-          const q = await db.questions.get(targetQuestionId);
-          if (q) {
-            const wrongCount = Math.max(0, result.total - result.correct);
-            await db.questions.put({
-              ...q,
-              stats: {
-                timesSeen: (q.stats?.timesSeen || 0) + result.total,
-                timesCorrect: (q.stats?.timesCorrect || 0) + result.correct,
-                timesWrong: (q.stats?.timesWrong || 0) + wrongCount,
-                lastAttemptedAt: Date.now(),
-                bookmarked: Boolean(q.stats?.bookmarked)
-              }
-            });
-            // Any missed checkpoint answer earns the target question a spaced-repetition
-            // retry; a clean pass only advances an entry that already exists. Deliberately
-            // outside the stats write above — queue slips are advisory, stats are not.
-            try {
-              await updateReviewQueueAfterExam(bankId, [
-                { questionId: targetQuestionId, isCorrect: wrongCount === 0 }
-              ]);
-            } catch {
-              /* queue updates are advisory */
-            }
-            window.dispatchEvent(new Event('study-chat-mastery-updated'));
+          const wrongCount = Math.max(0, result.total - result.correct);
+          // Transactional stats patch: cannot revert concurrent finalize increments.
+          await updateQuestionStats(targetQuestionId, (q) => ({
+            timesSeen: (q.stats?.timesSeen || 0) + result.total,
+            timesCorrect: (q.stats?.timesCorrect || 0) + result.correct,
+            timesWrong: (q.stats?.timesWrong || 0) + wrongCount,
+            lastAttemptedAt: Date.now(),
+            bookmarked: Boolean(q.stats?.bookmarked)
+          }));
+          // Any missed checkpoint answer earns the target question a spaced-repetition
+          // retry; a clean pass only advances an entry that already exists. Deliberately
+          // outside the stats write above — queue slips are advisory, stats are not.
+          try {
+            await updateReviewQueueAfterExam(bankId, [
+              { questionId: targetQuestionId, isCorrect: wrongCount === 0 }
+            ]);
+          } catch {
+            /* queue updates are advisory */
           }
+          window.dispatchEvent(new Event('study-chat-mastery-updated'));
         }
       } catch {
         /* ignore IndexedDB write errors */
@@ -1546,7 +1841,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       return;
     }
     setEditingMessageId(null);
-    void handleSend(next, { history: messages.slice(0, index) });
+    // Branching: the edited turn is a new sibling of the original — the old branch survives.
+    void handleSend(next, {
+      history: messages.slice(0, index),
+      branchParentId: messages[index].parentId
+    });
   };
 
   /**
@@ -1756,11 +2055,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           : 'What is the most common mistake in this course?'
       ];
 
-  return (
+  const chatColumn = (
     <div
       className={cn(
         'flex flex-col h-full bg-white',
-        !hideHeader && 'border-[#18181B] border-t lg:border-t-0 lg:border-l'
+        variant === 'fullscreen' ? 'flex-1 min-w-0' : '',
+        !hideHeader && 'border-ink border-t lg:border-t-0 lg:border-l'
       )}
     >
       {/* Conversation toolbar. Present whenever thread controls are enabled — including when the
@@ -1768,8 +2068,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       {!hideThreadControls && (
         <div
           className={cn(
-            'shrink-0 px-2 py-1.5 flex items-center justify-between gap-2 border-b border-[#D4D4D8]',
-            hideHeader ? 'bg-white' : 'bg-[#27272A] text-[#F4F4F6] border-b-[#3F3F46]'
+            'shrink-0 px-2 py-1.5 flex items-center justify-between gap-2 border-b border-hairline',
+            hideHeader ? 'bg-white' : 'bg-ink-raised text-booklet border-b-pencil'
           )}
         >
           <button
@@ -1779,12 +2079,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             aria-label="Conversations"
             title="Conversations"
             className={cn(
-              'inline-flex items-center gap-1.5 font-mono-code text-[11px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
+              'inline-flex items-center gap-1.5 font-mono-code text-caption font-bold px-1.5 py-1 cursor-pointer transition-colors',
               hideHeader
                 ? showThreads
-                  ? 'text-[#BE185D] bg-[#FDF2F8]'
-                  : 'text-[#3F3F46] hover:text-[#BE185D]'
-                : 'hover:bg-[#3F3F46]'
+                  ? 'text-magenta bg-magenta-tint'
+                  : 'text-pencil hover:text-magenta'
+                : 'hover:bg-pencil'
             )}
           >
             <PanelLeft className="w-3.5 h-3.5" />
@@ -1795,10 +2095,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             {activeThreadCostUsd > 0 && (
               <span
                 className={cn(
-                  'font-mono-code text-[11px] tabular-nums px-1.5 py-0.5 border',
+                  'font-mono-code text-caption tabular-nums px-1.5 py-0.5 border',
                   hideHeader
-                    ? 'bg-[#F4F4F6] border-[#D4D4D8] text-[#52525B]'
-                    : 'bg-[#18181B] border-[#3F3F46] text-[#A1A1AA]'
+                    ? 'bg-booklet border-hairline text-muted'
+                    : 'bg-ink border-pencil text-border'
                 )}
                 title="Total AI cost for this conversation"
               >
@@ -1812,8 +2112,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 title="Save this conversation as Markdown"
                 aria-label="Save this conversation as Markdown"
                 className={cn(
-                  'inline-flex items-center gap-1 font-mono-code text-[11px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
-                  hideHeader ? 'text-[#3F3F46] hover:text-[#BE185D]' : 'hover:bg-[#3F3F46]'
+                  'inline-flex items-center gap-1 font-mono-code text-caption font-bold px-1.5 py-1 cursor-pointer transition-colors',
+                  hideHeader ? 'text-pencil hover:text-magenta' : 'hover:bg-pencil'
                 )}
               >
                 <Download className="w-3.5 h-3.5" />
@@ -1825,8 +2125,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               title="New conversation"
               aria-label="New conversation"
               className={cn(
-                'inline-flex items-center gap-1 font-mono-code text-[11px] font-bold px-1.5 py-1 cursor-pointer transition-colors',
-                hideHeader ? 'text-[#BE185D] hover:underline' : 'hover:bg-[#3F3F46]'
+                'inline-flex items-center gap-1 font-mono-code text-caption font-bold px-1.5 py-1 cursor-pointer transition-colors',
+                hideHeader ? 'text-magenta hover:underline' : 'hover:bg-pencil'
               )}
             >
               <Plus className="w-3.5 h-3.5" /> New
@@ -1837,7 +2137,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 onClick={onClose}
                 title="Close study chat"
                 aria-label="Close study chat"
-                className="p-1 hover:bg-[#3F3F46] cursor-pointer"
+                className="p-1 hover:bg-pencil cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1847,24 +2147,24 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       )}
 
       {!hideHeader && (
-        <div className="px-3 py-2.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-2 shrink-0">
+        <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <MessageCircle className="w-4 h-4 text-[#F472B6] shrink-0" />
+            <MessageCircle className="w-4 h-4 text-magenta-bright shrink-0" />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-mono-code text-xs font-bold">{TUTOR_SPEAKER}</span>
                 {currentBank?.studentFamiliarity && (
-                  <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#52525B] text-white font-bold">
+                  <span className="font-mono-code text-caption px-1.5 py-0.5 bg-muted text-white font-bold">
                     {currentBank.studentFamiliarity.toUpperCase()}
                   </span>
                 )}
                 {currentBank?.studentHobby && (
-                  <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-[#BE185D] text-white font-bold truncate max-w-[130px]" title={`Hobby: ${currentBank.studentHobby}`}>
+                  <span className="font-mono-code text-caption px-1.5 py-0.5 bg-magenta text-white font-bold truncate max-w-[130px]" title={`Hobby: ${currentBank.studentHobby}`}>
                     HOBBY: {currentBank.studentHobby}
                   </span>
                 )}
               </div>
-              <div className="font-mono-code text-[11px] text-[#A1A1AA] truncate">
+              <div className="font-mono-code text-caption text-border truncate">
                 {item ? `${item.serialCode} · ${item.topic}` : bankTitle}
               </div>
             </div>
@@ -1874,7 +2174,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               type="button"
               onClick={onClose}
               title="Close study chat"
-              className="p-1 hover:bg-[#3F3F46] cursor-pointer"
+              aria-label="Close study chat"
+              className="p-1 hover:bg-pencil cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1884,29 +2185,29 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
       {/* Conversation list */}
       {showThreads && (
-        <ScrollArea className="shrink-0 border-b border-[#18181B] bg-[#F4F4F6] max-h-[40%]">
+        <ScrollArea className="shrink-0 border-b border-ink bg-booklet max-h-[40%]">
           <div className="px-2 py-1.5 flex items-center justify-between">
-            <span className="font-mono-code text-[11px] font-bold text-[#52525B]">
+            <span className="font-mono-code text-caption font-bold text-muted">
               CONVERSATIONS ({threads.length})
             </span>
             <button
               type="button"
               onClick={startNewThread}
-              className="font-mono-code text-[11px] font-bold text-[#BE185D] underline cursor-pointer"
+              className="font-mono-code text-caption font-bold text-magenta underline cursor-pointer"
             >
               New
             </button>
           </div>
           {threads.length === 0 && (
-            <p className="px-2 pb-2 text-xs text-[#52525B]">No saved conversations yet.</p>
+            <EmptyNote className="px-2 pb-2 text-xs">No saved conversations yet.</EmptyNote>
           )}
           {threads.map((t) => (
             <div
               key={t.id}
               className={cn(
-                'flex items-start gap-1 px-2 py-1.5 border-t border-[#E4E4E7]',
+                'flex items-start gap-1 px-2 py-1.5 border-t border-panel',
                 t.id === activeId
-                  ? 'bg-white ring-1 ring-inset ring-[#BE185D]'
+                  ? 'bg-white ring-1 ring-inset ring-magenta'
                   : 'hover:bg-white/60'
               )}
             >
@@ -1919,22 +2220,21 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 <MessageCircle
                   className={cn(
                     'w-3 h-3 shrink-0 mt-0.5',
-                    t.id === activeId ? 'text-[#BE185D]' : 'text-[#A1A1AA]'
+                    t.id === activeId ? 'text-magenta fill-magenta' : 'text-border'
                   )}
-                  fill={t.id === activeId ? '#BE185D' : 'none'}
                 />
                 <span className="min-w-0">
                   <span
                     className={cn(
                       'block text-xs truncate',
                       t.id === activeId
-                        ? 'font-bold text-[#18181B]'
-                        : 'font-semibold text-[#3F3F46]'
+                        ? 'font-bold text-ink'
+                        : 'font-semibold text-pencil'
                     )}
                   >
                     {t.title}
                   </span>
-                  <span className="block font-mono-code text-[11px] text-[#52525B] truncate">
+                  <span className="block font-mono-code text-caption text-muted truncate">
                     {t.messages.length} messages
                     {t.questionLabel ? ` · ${t.questionLabel}` : ''}
                   </span>
@@ -1944,7 +2244,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 type="button"
                 onClick={() => void removeThread(t)}
                 title="Delete conversation"
-                className="p-1 text-[#52525B] hover:text-[#B91C1C] cursor-pointer shrink-0"
+                aria-label={`Delete ${t.title}`}
+                className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
               >
                 <Trash2 className="w-3 h-3" />
               </button>
@@ -1954,7 +2255,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       )}
 
       {savedFlashcardNotice && (
-        <div className="px-3 py-1.5 bg-[#F0FDF4] border-b border-[#15803D] text-xs font-semibold text-[#15803D] shrink-0">
+        <div className="px-3 py-1.5 bg-emerald-tint border-b border-emerald text-xs font-semibold text-emerald shrink-0">
           {savedFlashcardNotice}
         </div>
       )}
@@ -1967,21 +2268,21 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       <ScrollArea
         viewportRef={scrollViewportRef}
         onViewportScroll={handleViewportScroll}
-        className="flex-1 min-h-0 bg-[#F8F8FA]"
+        className="flex-1 min-h-0 bg-sheet"
       >
         {/* Booklet measure: a capped, centered column keeps tutor explanations readable no matter
             how wide the chat column gets (with tools hidden it used to stretch past 120ch). */}
         <div className="py-4 px-4 sm:px-6 space-y-3.5 max-w-[760px] mx-auto w-full">
           {messages.length === 0 && (
-            <div className="bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] p-4 sm:p-5 space-y-3">
+            <div className="bg-white border-2 border-ink shadow-lift p-4 sm:p-5 space-y-3">
               <div className="flex items-start gap-2.5">
-                <span className="w-7 h-7 bg-[#BE185D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white flex items-center justify-center shrink-0">
+                <span className="w-7 h-7 bg-magenta border border-ink shadow-tack text-white flex items-center justify-center shrink-0">
                   <MessageCircle className="w-3.5 h-3.5" />
                 </span>
-                <p className="text-xs text-[#3F3F46] leading-relaxed">
+                <p className="text-xs text-pencil leading-relaxed">
                   {item ? (
                     <>
-                      Ask anything about <strong className="text-[#18181B]">this question</strong>.{' '}
+                      Ask anything about <strong className="text-ink">this question</strong>.{' '}
                       {answerRevealed
                         ? 'The tutor can see the question, its options and the verified solution.'
                         : 'The tutor can see the question and its options — but not the answer, so it will guide you instead of telling you.'}
@@ -1989,7 +2290,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   ) : (
                     <>
                       Ask anything about{' '}
-                      <strong className="text-[#18181B]">this question bank</strong> — what to
+                      <strong className="text-ink">this question bank</strong> — what to
                       revise first, which topics are weakest, or how the exam is structured.
                     </>
                   )}
@@ -2002,7 +2303,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   type="button"
                   onClick={() => void handleSend(primarySuggestion)}
                   disabled={isStreaming}
-                  className="w-full text-left px-3 py-2.5 bg-[#FDF2F8] border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#FCE7F3] font-mono-code text-xs font-bold text-[#9D174D] cursor-pointer transition-all disabled:opacity-50"
+                  className="w-full text-left px-3 py-2.5 bg-magenta-tint border border-ink shadow-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta-deep cursor-pointer transition-colors disabled:opacity-50"
                 >
                   {primarySuggestion}
                 </button>
@@ -2014,7 +2315,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                     type="button"
                     onClick={() => void handleSend(s)}
                     disabled={isStreaming}
-                    className="block w-full text-left px-2.5 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] hover:border-[#18181B] hover:bg-white text-xs text-[#3F3F46] hover:text-[#BE185D] font-medium cursor-pointer transition-colors disabled:opacity-50"
+                    className="block w-full text-left px-2.5 py-1.5 bg-booklet border border-hairline hover:border-ink hover:bg-white text-xs text-pencil hover:text-magenta font-medium cursor-pointer transition-colors disabled:opacity-50"
                   >
                     {s}
                   </button>
@@ -2046,20 +2347,44 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 onRegenerate={regenerate}
                 onCheckpointCompleted={handleCheckpointCompleted}
                 onAsk={handleSend}
+                bankQuestions={bankQuestions}
+                branch={(() => {
+                  const siblings = treeRef.current.filter(
+                    (m) => m.parentId === entry.parentId && m.role === entry.role && !m.error
+                  );
+                  if (siblings.length <= 1) return undefined;
+                  const idx = siblings.findIndex((m) => m.id === entry.id);
+                  const count = siblings.length;
+                  return {
+                    index: idx < 0 ? 0 : idx,
+                    count,
+                    onSwitch: (direction: -1 | 1) => {
+                      const target = siblings[(idx + direction + count) % count];
+                      if (!target) return;
+                      const nextPath = pathAfterSwitchingBranch(
+                        treeRef.current,
+                        target.id,
+                        messages[messages.length - 1]?.id
+                      );
+                      setMessages(nextPath);
+                      persist(nextPath, activeIdRef.current);
+                    }
+                  };
+                })()}
               />
             );
           })}
 
           {isStreaming && messages[messages.length - 1]?.content && (
-            <div className="flex items-center gap-1.5 font-mono-code text-[11px] text-[#52525B]">
+            <div className="flex items-center gap-1.5 font-mono-code text-caption text-muted">
               <Sparkles className="w-3 h-3 animate-pulse" />
               Tutor is writing…
             </div>
           )}
 
           {error && !isStreaming && (
-            <div className="p-2 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#18181B] flex items-start gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 text-[#B91C1C] shrink-0 mt-0.5" />
+            <div className="p-2 bg-crimson-tint border border-crimson text-xs text-ink flex items-start gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 text-crimson shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
           )}
@@ -2071,11 +2396,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
       {hasKey === false ? (
         /* The key gate replaces the composer: one honest screen for the most common
            first-run state, instead of a send that errors and a saved error thread. */
-        <div className="p-4 border-t border-[#18181B] shrink-0 bg-[#FFFBEB] space-y-2">
-          <div className="font-mono-code text-xs font-bold text-[#B45309]">
+        <div className="p-4 border-t border-ink shrink-0 bg-amber-tint space-y-2">
+          <div className="font-mono-code text-xs font-bold text-amber">
             Add your OpenRouter key to start
           </div>
-          <p className="text-xs text-[#18181B] leading-relaxed">
+          <p className="text-xs text-ink leading-relaxed">
             {keyStatus === 'unreadable'
               ? 'Your saved key could not be decrypted on this device — re-enter it in Settings to restore AI features.'
               : 'Study Chat runs on your own key, so it never drains the shared quota and your questions stay on this device either way.'}
@@ -2098,17 +2423,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                 placeholder="sk-or-v1-…"
                 aria-label="OpenRouter API key"
                 autoComplete="off"
-                className="flex-1 min-w-0 min-h-11 sm:min-h-0 px-2.5 py-2 bg-white border border-[#B45309] font-mono-code text-xs text-[#18181B] placeholder:text-[#52525B]"
+                className="flex-1 min-w-0 min-h-11 sm:min-h-0 px-2.5 py-2 bg-white border border-amber font-mono-code text-xs text-ink placeholder:text-muted"
               />
               <button
                 type="submit"
                 disabled={!tutorKeyInput.trim() || tutorKeyState === 'saving'}
-                className="min-h-11 sm:min-h-0 px-3 py-2 bg-[#B45309] hover:bg-[#92400E] disabled:opacity-50 disabled:cursor-not-allowed border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-xs font-bold cursor-pointer shrink-0"
+                className="min-h-11 sm:min-h-0 px-3 py-2 bg-amber hover:bg-amber-deep disabled:opacity-50 disabled:cursor-not-allowed border border-ink shadow-tack text-white font-mono-code text-xs font-bold cursor-pointer shrink-0"
               >
                 {tutorKeyState === 'saving' ? 'Saving…' : tutorKeyState === 'saved' ? 'Saved ✓' : 'Save key'}
               </button>
               {tutorKeyState === 'error' && (
-                <p className="text-xs text-[#B91C1C] font-semibold sm:basis-full">
+                <p className="text-xs text-crimson font-semibold sm:basis-full">
                   Could not encrypt and store the key — try again, or add it in Settings.
                 </p>
               )}
@@ -2117,14 +2442,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           <button
             type="button"
             onClick={() => navigate('/settings')}
-            className="px-3 py-2 bg-[#B45309] hover:bg-[#92400E] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="px-3 py-2 bg-amber hover:bg-amber-deep border border-ink shadow-tack text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <SettingsIcon className="w-3.5 h-3.5" /> Add a key in Settings
           </button>
         </div>
       ) : (
         <div
-          className="relative p-2.5 border-t border-[#18181B] shrink-0 space-y-1.5"
+          className="relative p-2.5 border-t border-ink shrink-0 space-y-1.5"
           /**
            * The whole composer is the drop target, not just the textarea: a file dropped a few pixels
            * above the box should attach, not navigate the browser to the file.
@@ -2150,15 +2475,15 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
 
 
           {isOverSpendCap && (
-            <div className="flex items-center justify-between gap-2 p-2 bg-[#FEF2F2] border border-[#B91C1C] text-xs text-[#B91C1C]">
-              <span className="flex items-center gap-1.5 font-mono-code text-[11px] font-bold">
+            <div className="flex items-center justify-between gap-2 p-2 bg-crimson-tint border border-crimson text-xs text-crimson">
+              <span className="flex items-center gap-1.5 font-mono-code text-caption font-bold">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                 Bank chat spend (${bankChatSpendUsd.toFixed(3)}) reached your ${spendCapUsd?.toFixed(2)} cap.
               </span>
               <button
                 type="button"
                 onClick={() => updateSpendCap(null)}
-                className="px-2 py-0.5 bg-white border border-[#18181B] font-mono-code text-[11px] font-bold text-[#18181B] cursor-pointer"
+                className="min-h-6 inline-flex items-center px-2 py-0.5 bg-white border border-ink font-mono-code text-caption font-bold text-ink cursor-pointer"
               >
                 Remove cap
               </button>
@@ -2168,14 +2493,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
           <AttachmentChips attachments={attachments} onRemove={removeAttachment} />
 
           {attachmentNotice && (
-            <div className="flex items-start gap-1.5 p-1.5 bg-[#FFFBEB] border border-[#B45309]">
-              <AlertCircle className="w-3 h-3 text-[#B45309] shrink-0 mt-0.5" />
-              <span className="text-[11px] text-[#18181B] leading-snug flex-1">{attachmentNotice}</span>
+            <div className="flex items-start gap-1.5 p-1.5 bg-amber-tint border border-amber">
+              <AlertCircle className="w-3 h-3 text-amber shrink-0 mt-0.5" />
+              <span className="text-caption text-ink leading-snug flex-1">{attachmentNotice}</span>
               <button
                 type="button"
                 onClick={() => setAttachmentNotice(null)}
                 aria-label="Dismiss attachment notice"
-                className="text-[#52525B] hover:text-[#18181B] cursor-pointer shrink-0"
+                className="min-h-6 min-w-6 inline-flex items-center justify-center text-muted hover:text-ink cursor-pointer shrink-0"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -2191,10 +2516,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                     `I am finding this difficult to visualize. Since my favorite hobby is ${currentBank.studentHobby}, can you explain the core intuition using an analogy from ${currentBank.studentHobby}?`
                   )
                 }
-                className="px-2.5 py-1 bg-[#FDF2F8] border border-[#BE185D] hover:bg-[#FCE7F3] font-mono-code text-xs font-bold text-[#BE185D] inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-[1px_1px_0px_#BE185D]"
+                className="px-2.5 py-1 bg-magenta-tint border border-magenta hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-[1px_1px_0px_#BE185D]"
                 title={`Explain using ${currentBank.studentHobby} analogy`}
               >
-                <Sparkles className="w-3.5 h-3.5 text-[#BE185D]" />
+                <Sparkles className="w-3.5 h-3.5 text-magenta" />
                 <span>Explain via {currentBank.studentHobby} analogy</span>
               </button>
             </div>
@@ -2222,9 +2547,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               e.preventDefault();
               void addFiles(pasted);
             }}
+            aria-label="Ask about this question, or what to revise next"
             placeholder="Ask about this question, or what to revise next…"
             title="Enter to send · Shift+Enter for a new line · paste a screenshot or attach a file"
-            className="w-full px-2.5 py-2 bg-white border border-[#18181B] focus:shadow-[2px_2px_0px_#BE185D] focus:outline-none text-xs text-[#18181B] resize-none transition-shadow"
+            className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-[2px_2px_0px_#BE185D] focus:outline-none text-xs text-ink resize-none transition-shadow"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
@@ -2256,29 +2582,29 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   aria-expanded={showSpendCapMenu}
                   title="Pre-send turn cost estimate & per-bank chat spend cap"
                   className={cn(
-                    'h-7 px-2 border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-[11px] font-bold tabular-nums inline-flex items-center gap-1.5 cursor-pointer transition-all',
+                    'h-7 px-2 border border-ink shadow-tack press-tack font-mono-code text-caption font-bold tabular-nums inline-flex items-center gap-1.5 cursor-pointer',
                     showSpendCapMenu
-                      ? 'bg-[#FDF2F8] text-[#BE185D]'
-                      : 'bg-white hover:bg-[#FDF2F8] text-[#18181B]'
+                      ? 'bg-magenta-tint text-magenta'
+                      : 'bg-white hover:bg-magenta-tint text-ink'
                   )}
                 >
-                  <Coins className="w-3.5 h-3.5 text-[#BE185D] shrink-0" />
+                  <Coins className="w-3.5 h-3.5 text-magenta shrink-0" />
                   <span>
                     {estimatedNextTurnUsd === 0
                       ? 'Free'
                       : `~$${estimatedNextTurnUsd < 0.001 ? estimatedNextTurnUsd.toFixed(4) : estimatedNextTurnUsd.toFixed(3)} est.`}
                   </span>
                   {spendCapUsd !== null && (
-                    <span className="text-[#BE185D]">
+                    <span className="text-magenta">
                       · cap ${spendCapUsd.toFixed(2)}
                     </span>
                   )}
                 </button>
                 {showSpendCapMenu && (
-                  <div className="absolute bottom-full left-0 mb-1 z-30 w-48 bg-white border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] p-2 space-y-1.5">
-                    <div className="font-mono-code text-[11px] font-bold text-[#18181B] flex items-center justify-between">
+                  <div className="absolute bottom-full left-0 mb-1 z-30 w-48 bg-white border-2 border-ink shadow-[3px_3px_0px_#18181B] p-2 space-y-1.5">
+                    <div className="font-mono-code text-caption font-bold text-ink flex items-center justify-between">
                       <span>SPEND CAP</span>
-                      <span className="text-[#52525B]">${bankChatSpendUsd.toFixed(3)} used</span>
+                      <span className="text-muted">${bankChatSpendUsd.toFixed(3)} used</span>
                     </div>
                     <div className="grid grid-cols-2 gap-1">
                       {SPEND_CAP_PRESETS.map((preset) => {
@@ -2289,10 +2615,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                             type="button"
                             onClick={() => updateSpendCap(preset.value)}
                             className={cn(
-                              'px-2 py-1 font-mono-code text-[11px] font-bold border cursor-pointer transition-colors',
+                              'min-h-6 inline-flex items-center justify-center px-2 py-1 font-mono-code text-caption font-bold border cursor-pointer transition-colors',
                               active
-                                ? 'bg-[#BE185D] text-white border-[#18181B]'
-                                : 'bg-[#F4F4F6] text-[#18181B] border-[#D4D4D8] hover:border-[#18181B]'
+                                ? 'bg-magenta text-white border-ink'
+                                : 'bg-booklet text-ink border-hairline hover:border-ink'
                             )}
                           >
                             {preset.label}
@@ -2305,15 +2631,15 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               </div>
               {visionEnabled === false && (
                 <span
-                  className="font-mono-code text-[11px] text-[#52525B] leading-tight max-w-[120px]"
+                  className="font-mono-code text-caption text-muted leading-tight max-w-[120px]"
                   title="The selected model is text-only. Documents still attach; screenshots need a VISION model."
                 >
                   Text only
                 </span>
               )}
               {isPreparing && (
-                <span className="font-mono-code text-[11px] text-[#52525B] inline-flex items-center gap-1">
-                  <Loader2 className="w-3 h-3 animate-spin" />
+                <span className="font-mono-code text-caption text-muted inline-flex items-center gap-1">
+                  <Spinner className="w-3 h-3" />
                   Reading…
                 </span>
               )}
@@ -2322,7 +2648,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               <button
                 type="button"
                 onClick={stopStreaming}
-                className="px-3 py-1.5 bg-[#18181B] hover:bg-[#3F3F46] border border-[#18181B] shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                className="px-3 py-1.5 bg-ink hover:bg-pencil border border-ink shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
               >
                 <Square className="w-3 h-3 fill-current" /> Stop
               </button>
@@ -2336,7 +2662,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
                   isPreparing ||
                   isOverSpendCap
                 }
-                className="h-7 px-3 bg-[#BE185D] hover:bg-[#9D174D] disabled:opacity-40 disabled:cursor-not-allowed border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all shrink-0"
+                className="h-7 px-3 bg-magenta hover:bg-magenta-deep disabled:opacity-40 disabled:cursor-not-allowed border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
                 Send
@@ -2355,9 +2681,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
               !isStreaming;
             if (!showTeachBack && !showPractise) return null;
             const actionClass =
-              'flex-1 min-w-[150px] px-2 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] hover:bg-[#FDF2F8] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center justify-start gap-2 cursor-pointer transition-all text-left leading-tight';
+              'flex-1 min-w-[150px] px-2 py-1.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-caption font-bold text-ink inline-flex items-center justify-start gap-2 cursor-pointer text-left leading-tight';
             const badgeClass =
-              'w-5 h-5 bg-[#BE185D] text-white border border-[#18181B] flex items-center justify-center shrink-0';
+              'w-5 h-5 bg-magenta text-white border border-ink flex items-center justify-center shrink-0';
             return (
               <div className="flex flex-wrap gap-1.5 pt-0.5">
                 {showTeachBack && (
@@ -2400,6 +2726,54 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
         </div>
       )}
     </div>
+  );
+
+  const previewContextValue = {
+    artifact: previewArtifact,
+    openArtifact: (visual: ChatVisual, title: string) => setPreviewArtifact({ visual, title }),
+    closeArtifact: () => setPreviewArtifact(null)
+  };
+
+  if (variant === 'fullscreen') {
+    return (
+      <ArtifactPreviewContext.Provider value={previewContextValue}>
+        <div className="flex h-full w-full overflow-hidden">
+          {chatColumn}
+          {previewArtifact && (
+            <ArtifactPreviewSplitPane
+              artifact={previewArtifact}
+              onClose={previewContextValue.closeArtifact}
+              bankQuestions={bankQuestions}
+              bankId={bankId}
+            />
+          )}
+        </div>
+        <div className={previewArtifact ? 'md:hidden' : 'hidden'}>
+          {previewArtifact && (
+            <ArtifactPreviewModal
+              artifact={previewArtifact}
+              onClose={previewContextValue.closeArtifact}
+              bankQuestions={bankQuestions}
+              bankId={bankId}
+            />
+          )}
+        </div>
+      </ArtifactPreviewContext.Provider>
+    );
+  }
+
+  return (
+    <ArtifactPreviewContext.Provider value={previewContextValue}>
+      {chatColumn}
+      {previewArtifact && (
+        <ArtifactPreviewModal
+          artifact={previewArtifact}
+          onClose={previewContextValue.closeArtifact}
+          bankQuestions={bankQuestions}
+          bankId={bankId}
+        />
+      )}
+    </ArtifactPreviewContext.Provider>
   );
 };
 

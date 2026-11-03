@@ -14,8 +14,10 @@ import {
   threadToMarkdown,
   trimThreadMessages,
   type ChatThread,
-  type StoredChatMessage
-} from './chatStore';
+  type StoredChatMessage,
+  mergePathIntoTree,
+  pathAfterSwitchingBranch,
+  resolveActivePath,} from './chatStore';
 
 const msg = (over: Partial<StoredChatMessage> = {}): StoredChatMessage => ({
   id: 'm1',
@@ -481,5 +483,77 @@ describe('queued thread writes', () => {
       replaceMessages: true
     });
     expect(await getThread('ghost')).toBeNull();
+  });
+});
+
+describe('conversation branching', () => {
+  const msg = (id: string, parentId?: string, createdAt = 0): StoredChatMessage => ({
+    id,
+    role: id.startsWith('u') ? 'user' : 'assistant',
+    content: `content of ${id}`,
+    createdAt,
+    ...(parentId ? { parentId } : {})
+  });
+
+  it('passes legacy linear threads straight through', () => {
+    const linear = [msg('u1'), msg('a1', 'u1'), msg('u2', 'a1')];
+    expect(resolveActivePath(linear)).toStrictEqual(linear);
+  });
+
+  it('walks parents from the active leaf in tree mode', () => {
+    // u1 → a1 → u2 → a2  and a SIBLING answer a1b under u1
+    const tree = [msg('u1'), msg('a1', 'u1'), msg('a1b', 'u1', 5), msg('u2', 'a1'), msg('a2', 'u2')];
+    expect(resolveActivePath(tree, 'a1b').map((m) => m.id)).toEqual(['u1', 'a1b']);
+    expect(resolveActivePath(tree, 'a2').map((m) => m.id)).toEqual(['u1', 'a1', 'u2', 'a2']);
+  });
+
+  it('falls back to the newest leaf when no leaf is recorded', () => {
+    const tree = [msg('u1'), msg('a1', 'u1', 1), msg('a1b', 'u1', 9)];
+    expect(resolveActivePath(tree).map((m) => m.id)).toEqual(['u1', 'a1b']);
+  });
+
+  it('switching a sibling shows its newest continuation', () => {
+    // u1 → a1 → u2 → a2 ; sibling answer a1b under u1
+    const tree = [
+      msg('u1'),
+      msg('a1', 'u1'),
+      msg('u2', 'a1'),
+      msg('a2', 'u2', 8),
+      msg('a1b', 'u1', 6)
+    ];
+    // Reading a2, switch a1's branch to a1b: no deeper context exists there → the sibling itself.
+    const switched = pathAfterSwitchingBranch(tree, 'a1b', 'a2');
+    expect(switched.map((m) => m.id)).toEqual(['u1', 'a1b']);
+  });
+
+  it('switching back follows the continuation the student was just reading', () => {
+    // u1 → a1 → { u2 → a2 | u2b → a2b } — two user-turn siblings under a1.
+    const tree = [
+      msg('u1'),
+      msg('a1', 'u1'),
+      msg('u2', 'a1'),
+      msg('a2', 'u2', 8),
+      msg('u2b', 'a1', 6),
+      msg('a2b', 'u2b', 7)
+    ];
+    // Reading a2b (the u2b branch), switch u2b's sibling back to u2: u2's own newest
+    // continuation (a2) is shown, and the path includes u2 itself.
+    const switched = pathAfterSwitchingBranch(tree, 'u2', 'a2b');
+    expect(switched.map((m) => m.id)).toEqual(['u1', 'a1', 'u2', 'a2']);
+    // And the reverse: from a2, switching to u2b follows the previously-read nodes because
+    // they sit on the previous path? No — a2b is under u2b's own subtree only, so its newest
+    // leaf chain applies.
+    const other = pathAfterSwitchingBranch(tree, 'u2b', 'a2');
+    expect(other.map((m) => m.id)).toEqual(['u1', 'a1', 'u2b', 'a2b']);
+  });
+
+  it('merges a path into the tree without dropping off-branch nodes', () => {
+    const tree = [msg('u1'), msg('a1', 'u1')];
+    const sibling = { ...msg('a1b', 'u1', 5), content: 'regenerated' };
+    const merged = mergePathIntoTree(tree, [msg('u1'), sibling]);
+    expect(merged.map((m) => m.id)).toEqual(['u1', 'a1', 'a1b']);
+    // Streaming update to an existing node replaces it in place.
+    const updated = mergePathIntoTree(merged, [{ ...sibling, content: 'streaming…' }]);
+    expect(updated.find((m) => m.id === 'a1b')?.content).toBe('streaming…');
   });
 });

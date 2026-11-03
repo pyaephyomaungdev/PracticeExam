@@ -21,7 +21,6 @@ import { selectQuestionsForExam } from './lib/parametricEngine';
 import { HomeView } from './components/HomeView';
 import { BankView } from './components/BankView';
 import { ExamSetupView } from './components/ExamSetupView';
-import { StudyWorkspaceView } from './components/StudyWorkspaceView';
 import { ReviewDrillLauncher } from './components/ReviewDrillLauncher';
 import { ProgressView } from './components/ProgressView';
 import { SettingsView } from './components/SettingsView';
@@ -49,10 +48,16 @@ const loadExamSessionView = () =>
   import('./components/ExamSessionView').then((m) => ({ default: m.ExamSessionView }));
 const loadExamReviewView = () =>
   import('./components/ExamReviewView').then((m) => ({ default: m.ExamReviewView }));
+const loadChatFullscreenView = () =>
+  import('./components/ChatFullscreenView').then((m) => ({ default: m.ChatFullscreenView }));
+const loadStudyWorkspaceView = () =>
+  import('./components/StudyWorkspaceView').then((m) => ({ default: m.StudyWorkspaceView }));
 
 const GeneratorStudioView = lazy(loadGeneratorStudioView);
 const ExamSessionView = lazy(loadExamSessionView);
 const ExamReviewView = lazy(loadExamReviewView);
+const ChatFullscreenView = lazy(loadChatFullscreenView);
+const StudyWorkspaceView = lazy(loadStudyWorkspaceView);
 
 /**
  * Centred, full-viewport loading state for lazily-loaded routes.
@@ -192,6 +197,7 @@ function ProgressRoute() {
   return (
     <ProgressView
       onBack={() => navigate(APP_HOME)}
+      onCreate={() => navigate('/create')}
       onOpenBank={(bankId) => navigate(`/banks/${bankId}`)}
       onDrillReview={(bankId) => navigate(`/banks/${bankId}/review`)}
       onDrillTopic={(bankId, topic) =>
@@ -236,11 +242,13 @@ function StudyModeRoute() {
   if (bank === null) return <Navigate to={APP_HOME} replace />;
 
   return (
-    <StudyWorkspaceView
-      bank={bank}
-      questions={questions}
-      onBack={() => navigate(`/banks/${bank.id}`)}
-    />
+    <Suspense fallback={<RouteFallback />}>
+      <StudyWorkspaceView
+        bank={bank}
+        questions={questions}
+        onBack={() => navigate(`/banks/${bank.id}`)}
+      />
+    </Suspense>
   );
 }
 
@@ -320,6 +328,42 @@ function ReviewDrillRoute() {
       bank={bank}
       onBack={() => navigate(`/banks/${bank.id}`)}
       onStart={(sessionId) => navigate(`/exams/${sessionId}`)}
+    />
+  );
+}
+
+/** Full-page Tutor Q chat: the ChatGPT-style conversation shell for one bank. */
+function ChatFullscreenRoute() {
+  const { bankId } = useParams<{ bankId: string }>();
+  const navigate = useNavigate();
+  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(undefined);
+  const [questions, setQuestions] = useState<QuestionRecord[]>([]);
+  const showLoading = useMinLoadingDuration(bank === undefined, MIN_LOGO_LOAD_MS, bankId);
+
+  useEffect(() => {
+    setBank(undefined);
+    if (!bankId) {
+      setBank(null);
+      return;
+    }
+    db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
+    db.questions
+      .where('bankId')
+      .equals(bankId)
+      .toArray()
+      .then(setQuestions)
+      .catch(() => setQuestions([]));
+  }, [bankId]);
+
+  if (showLoading || bank === undefined) {
+    return <LogoLoader label="Preparing Tutor Q" />;
+  }
+  if (bank === null) return <Navigate to={APP_HOME} replace />;
+
+  return (
+    <ChatFullscreenView
+      bank={bank}
+      questions={questions}
     />
   );
 }
@@ -417,6 +461,11 @@ function ExamSessionRoute() {
     return <LogoLoader label="Loading exam session" fullscreen />;
   }
   if (session === null) return <Navigate to={APP_HOME} replace />;
+  // A finished paper never renders as a live session again: finalize guards make
+  // re-grading a no-op, and routing sends the revisit straight to the review.
+  if (session.status === 'completed') {
+    return <Navigate to={`/exams/${session.id}/review`} replace />;
+  }
 
   return (
     <SessionComponent
@@ -484,6 +533,9 @@ function ExamReviewRoute() {
       startedAt: Date.now(),
       completedAt: undefined,
       status: 'in_progress',
+      // The retake is submitted by hand unless its own clock runs out — never
+      // inherit the previous paper's auto-submit flag.
+      autoSubmitted: false,
       score: 0,
       totalQuestions: items.length,
       items
@@ -569,6 +621,8 @@ export function App() {
   const isActiveExamPage = /^\/exams\/[^/]+\/?$/.test(location.pathname);
   /** Study mode takes over the whole viewport like the exam does, instead of sitting in the app shell. */
   const isStudyPage = /^\/banks\/[^/]+\/study\/?$/.test(location.pathname);
+  /** The full-page chat takes over the viewport like study mode — no app header or shell. */
+  const isChatPage = /^\/banks\/[^/]+\/chat\/?$/.test(location.pathname);
 
   // Set history scroll restoration to manual so the browser doesn't retain old scroll positions on navigation
   useEffect(() => {
@@ -583,15 +637,12 @@ export function App() {
     resetAllScrolls();
 
     // Re-verify scroll at top on next animation frame and after short microtasks for async view rendering
-    const rafId = requestAnimationFrame(() => {
-      resetAllScrolls();
-    });
-    const t1 = setTimeout(() => {
-      resetAllScrolls();
-    }, 40);
-    const t2 = setTimeout(() => {
-      resetAllScrolls();
-    }, 150);
+    const rafId = requestAnimationFrame(resetAllScrolls);
+    const timers = [setTimeout(resetAllScrolls, 40), setTimeout(resetAllScrolls, 150)];
+    const cleanup = () => {
+      cancelAnimationFrame(rafId);
+      timers.forEach(clearTimeout);
+    };
 
     const path = location.pathname;
     if (path === '/create') {
@@ -600,35 +651,11 @@ export function App() {
         backTo: APP_HOME,
         title: 'Add your study materials'
       });
-      return () => {
-        cancelAnimationFrame(rafId);
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
-    }
-    if (path === '/create/configure') {
-      setHeaderContext({
-        backLabel: 'Back to materials',
-        backTo: '/create',
-        title: 'Choose question types'
-      });
-      return () => {
-        cancelAnimationFrame(rafId);
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
+      return cleanup;
     }
     if (path === '/settings') {
-      setHeaderContext({
-        backLabel: 'Back',
-        backTo: APP_HOME,
-        title: 'Settings'
-      });
-      return () => {
-        cancelAnimationFrame(rafId);
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
+      setHeaderContext({ backLabel: 'Back', backTo: APP_HOME, title: 'Settings' });
+      return cleanup;
     }
 
     const setupMatch = path.match(/^\/banks\/([^/]+)\/setup\/?$/);
@@ -641,11 +668,7 @@ export function App() {
           title: b ? `Set up your exam — ${b.title}` : 'Set up your exam'
         });
       });
-      return () => {
-        cancelAnimationFrame(rafId);
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
+      return cleanup;
     }
 
     const bankMatch = path.match(/^\/banks\/([^/]+)\/?$/);
@@ -658,11 +681,7 @@ export function App() {
           title: b ? b.title : 'Question Bank'
         });
       });
-      return () => {
-        cancelAnimationFrame(rafId);
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
+      return cleanup;
     }
 
     const reviewMatch = path.match(/^\/exams\/([^/]+)\/review\/?$/);
@@ -670,24 +689,16 @@ export function App() {
       const sId = reviewMatch[1];
       db.examSessions.get(sId).then((s) => {
         setHeaderContext({
-          backLabel: 'All Banks',
+          backLabel: 'All banks',
           backTo: s ? `/banks/${s.bankId}` : '/',
-          title: s ? `Exam Results — ${s.bankTitle}` : 'Exam Results'
+          title: s ? `Results — ${s.bankTitle}` : 'Results'
         });
       });
-      return () => {
-        cancelAnimationFrame(rafId);
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
+      return cleanup;
     }
 
     setHeaderContext(null);
-    return () => {
-      cancelAnimationFrame(rafId);
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
+    return cleanup;
   }, [location.pathname, location.search, location.key]);
 
   const handleBodyScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -737,7 +748,7 @@ export function App() {
     return (
       <ScrollArea
         viewportRef={examScrollContainerRef}
-        className="h-dvh bg-[#F4F4F6] text-[#18181B]"
+        className="h-dvh bg-booklet text-ink"
       >
         <Routes>
           <Route
@@ -760,7 +771,7 @@ export function App() {
 
   if (isStudyPage) {
     return (
-      <div className="h-dvh bg-[#F4F4F6] text-[#18181B] overflow-hidden">
+      <div className="h-dvh bg-booklet text-ink overflow-hidden">
         <Routes>
           <Route
             path="/banks/:bankId/study"
@@ -780,18 +791,40 @@ export function App() {
     );
   }
 
+  if (isChatPage) {
+    return (
+      <div className="h-dvh bg-booklet text-ink overflow-hidden">
+        <Routes>
+          <Route
+            path="/banks/:bankId/chat"
+            element={
+              <ErrorBoundary
+                title="The chat could not be displayed"
+                description="Your conversations are stored in this browser. Reload, or go back to your banks and try again."
+              >
+                <Suspense fallback={<RouteFallback />}>
+                  <ChatFullscreenRoute />
+                </Suspense>
+              </ErrorBoundary>
+            }
+          />
+        </Routes>
+      </div>
+    );
+  }
+
   const showContextualHeader = Boolean(headerContext && scrolledPastBack);
 
   return (
-    <div className="fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-[#F4F4F6] text-[#18181B]">
+    <div className="fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-booklet text-ink">
       {/* Fixed Top Header — Never Overlapped by Body Scrollbar */}
-      <header className="shrink-0 bg-[#18181B] text-white border-b border-[#3F3F46] z-30 pt-[env(safe-area-inset-top)]">
+      <header className="shrink-0 bg-ink text-white border-b border-pencil z-30 pt-[env(safe-area-inset-top)]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Animated Morph Slot: [Logo + Practice Exam] <-> [Back Button + Page/Form Title] */}
           <div className="relative h-9 flex-1 min-w-0 overflow-hidden flex items-center">
             {/* Layer 1: Default Brand Logo & Title */}
             <div
-              className={`absolute inset-0 flex items-center transition-all duration-300 ease-out ${
+              className={`absolute inset-0 flex items-center transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none ${
                 showContextualHeader
                   ? '-translate-y-full opacity-0 pointer-events-none'
                   : 'translate-y-0 opacity-100'
@@ -810,7 +843,7 @@ export function App() {
 
             {/* Layer 2: Contextual Back Button + Page/Form Title (When Scrolled Past Back Button) */}
             <div
-              className={`absolute inset-0 flex items-center gap-2.5 sm:gap-3 min-w-0 transition-all duration-300 ease-out ${
+              className={`absolute inset-0 flex items-center gap-2.5 sm:gap-3 min-w-0 transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none ${
                 showContextualHeader
                   ? 'translate-y-0 opacity-100'
                   : 'translate-y-full opacity-0 pointer-events-none'
@@ -821,16 +854,16 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => navigate(headerContext.backTo)}
-                    className="px-2.5 py-1 bg-[#27272A] hover:bg-[#BE185D] border border-[#52525B] hover:border-[#BE185D] text-xs font-mono-code font-bold text-[#F4F4F6] inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                    className="px-2.5 py-1 bg-ink-raised hover:bg-magenta border border-muted hover:border-magenta text-xs font-mono-code font-bold text-booklet inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>{headerContext.backLabel}</span>
                   </button>
                   <span
                     aria-hidden="true"
-                    className="h-4 w-px bg-[#3F3F46] shrink-0"
+                    className="h-4 w-px bg-pencil shrink-0"
                   />
-                  <span className="font-serif-exam text-sm sm:text-base font-bold text-[#F4F4F6] truncate">
+                  <span className="font-serif-exam text-sm sm:text-base font-bold text-booklet truncate">
                     {headerContext.title}
                   </span>
                 </>
@@ -841,7 +874,7 @@ export function App() {
           <Link
             to="/settings"
             aria-current={location.pathname === '/settings' ? 'page' : undefined}
-            className="text-sm text-[#E4E4E7] hover:text-white inline-flex items-center gap-1.5 min-h-10 px-1 cursor-pointer shrink-0"
+            className="text-sm text-panel hover:text-white inline-flex items-center gap-1.5 min-h-10 px-1 cursor-pointer shrink-0"
           >
             <Settings className="w-4 h-4" /> Settings
           </Link>
@@ -898,42 +931,39 @@ export function App() {
         id="return-to-landing-dialog"
         closedby="any"
         aria-labelledby="return-to-landing-title"
-        className="m-auto w-[calc(100%-2rem)] max-w-md p-0 bg-white border-2 border-[#18181B] text-[#18181B] shadow-[4px_4px_0px_#18181B]"
+        className="m-auto w-[calc(100%-2rem)] max-w-md p-0 bg-white border-2 border-ink text-ink shadow-lift"
       >
-        <div className="px-5 py-3.5 bg-[#18181B] text-[#F4F4F6] flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Logo size={22} />
             <h2
               id="return-to-landing-title"
               className="font-serif-exam text-base sm:text-lg font-bold"
             >
-              Return to the Landing Page?
+              Leave the app?
             </h2>
           </div>
         </div>
 
-        <div className="p-5 space-y-2.5 text-sm text-[#18181B] leading-relaxed">
+        <div className="p-5 space-y-2.5 text-sm text-ink leading-relaxed">
           <p>
-            Would you like to leave the app workspace and go back to the public{' '}
-            <strong>Landing Page</strong>?
-          </p>
-          <p className="text-xs text-[#52525B]">
-            Your question banks, exam sessions, and progress remain safely saved in this browser.
+            This leaves the app and opens the public landing page. Your banks stay saved in this
+            browser.
           </p>
         </div>
 
         <form
           method="dialog"
-          className="px-5 py-3.5 bg-[#E4E4E7] border-t border-[#D4D4D8] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5"
+          className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5"
         >
           <Button
             type="submit"
             value="cancel"
             variant="secondary"
             autoFocus
-            className="hover:bg-[#F4F4F6]"
+            className="hover:bg-booklet"
           >
-            Stay in app
+            Stay
           </Button>
           <Button
             type="submit"
@@ -941,7 +971,7 @@ export function App() {
             variant="primary"
             onClick={() => navigate('/')}
           >
-            Go to Landing Page
+            Leave
           </Button>
         </form>
       </dialog>

@@ -36,27 +36,27 @@ const StepNode: React.FC<NodeProps> = ({ data }) => {
   const d = data as StepNodeData;
   return (
     <div
-      className={`bg-white border-2 rounded-none ${d.revealed ? 'border-[#18181B]' : 'border-[#D4D4D8]'} shadow-[2px_2px_0px_#18181B]`}
+      className={`bg-sheet border-2 rounded-none ${d.revealed ? 'border-ink' : 'border-hairline'} shadow-tack`}
       style={{ width: STEP_NODE_WIDTH, minHeight: STEP_NODE_HEIGHT }}
     >
-      <Handle type="target" position={Position.Left} className="!bg-[#BE185D] !w-1.5 !h-1.5 !border-0" />
+      <Handle type="target" position={Position.Left} className="!bg-magenta !w-1.5 !h-1.5 !border-0" />
       <div className="px-2.5 py-1.5">
-        <div className="font-mono-code text-[9px] font-bold text-[#BE185D] uppercase tracking-wider">
+        <div className="font-mono-code text-micro font-bold text-magenta uppercase tracking-wider">
           Step {d.index + 1}{d.revealed ? '' : ' · hidden'}
         </div>
-        <div className="text-[11px] font-semibold text-[#18181B] leading-snug">
+        <div className="text-caption font-semibold text-ink leading-snug">
           <MathText text={d.step.label} />
         </div>
         {d.revealed && d.step.latex && (
-          <div className="text-[11px] text-[#BE185D] leading-snug mt-0.5">
+          <div className="text-caption text-magenta leading-snug mt-0.5">
             <MathText text={`$${d.step.latex.replace(/^\$+|\$+$/g, '')}$`} />
           </div>
         )}
         {d.revealed && d.step.detail && (
-          <div className="text-[10px] text-[#52525B] leading-snug mt-0.5">{d.step.detail}</div>
+          <div className="text-micro text-muted leading-snug mt-0.5">{d.step.detail}</div>
         )}
       </div>
-      <Handle type="source" position={Position.Right} className="!bg-[#BE185D] !w-1.5 !h-1.5 !border-0" />
+      <Handle type="source" position={Position.Right} className="!bg-magenta !w-1.5 !h-1.5 !border-0" />
     </div>
   );
 };
@@ -98,9 +98,9 @@ function buildGraph(spec: StepDiagramSpec, revealedCount: number): { nodes: Node
       target: edge.to,
       hidden,
       label: edge.label ? formatMathForSvg(edge.label) : undefined,
-      labelStyle: { fill: '#BE185D', fontWeight: 700, fontSize: 10, fontFamily: 'JetBrains Mono, monospace' },
-      labelBgStyle: { fill: '#FFFFFF', fillOpacity: 0.9 },
-      style: { stroke: '#3F3F46', strokeWidth: 1.6 },
+      labelStyle: { fill: 'var(--omr-magenta)', fontWeight: 700, fontSize: 10, fontFamily: 'JetBrains Mono, monospace' },
+      labelBgStyle: { fill: 'var(--surface-sheet)', fillOpacity: 0.9 },
+      style: { stroke: 'var(--ink-secondary)', strokeWidth: 1.6 },
       markerEnd: { type: MarkerType.ArrowClosed, color: '#3F3F46' }
     };
   });
@@ -125,7 +125,7 @@ const FlowInner: React.FC<CanvasProps> = ({ spec, revealedCount }) => {
   }, [fitView, nodes]);
 
   return (
-    <div className="h-[320px] sm:h-[380px] bg-white border border-[#D4D4D8]">
+    <div className="h-[320px] sm:h-[380px] bg-sheet border border-hairline">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -138,9 +138,9 @@ const FlowInner: React.FC<CanvasProps> = ({ spec, revealedCount }) => {
         elementsSelectable={false}
         nodesDraggable={false}
         proOptions={{ hideAttribution: true }}
-        className="bg-white"
+        className="bg-sheet"
       >
-        <Background color="#E4E4E7" gap={18} size={1} />
+        <Background color="var(--surface-panel)" gap={18} size={1} />
         <Controls showInteractive={false} className="!shadow-none" />
       </ReactFlow>
     </div>

@@ -182,38 +182,38 @@ export function FeaturesView() {
       title="Features"
       intro="From raw notes to a question bank you can sit over and over, with the working shown every time."
     >
-      <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white divide-y divide-[#18181B]">
+      <div className="border-2 border-ink shadow-lift bg-white divide-y divide-ink">
         {GROUPS.map((g, gi) => (
           <section
             key={g.id}
             aria-labelledby={`feat-${g.id}`}
             className="grid md:grid-cols-[16rem_minmax(0,1fr)]"
           >
-            <div className="px-5 sm:px-6 py-5 md:py-6 bg-[#F4F4F6] md:border-r border-b md:border-b-0 border-[#18181B] space-y-3">
+            <div className="px-5 sm:px-6 py-5 md:py-6 bg-booklet md:border-r border-b md:border-b-0 border-ink space-y-3">
               <div className="flex items-center gap-2.5">
                 <span
-                  className="w-8 h-8 bg-[#BE185D] text-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] flex items-center justify-center shrink-0"
+                  className="w-8 h-8 bg-magenta text-white border border-ink shadow-tack flex items-center justify-center shrink-0"
                   aria-hidden="true"
                 >
                   <g.icon className="w-4 h-4" />
                 </span>
-                <span className="font-mono-code text-xs font-bold text-[#52525B] tracking-wider">
+                <span className="font-mono-code text-xs font-bold text-muted tracking-wider">
                   {String(gi + 1).padStart(2, '0')} / {String(GROUPS.length).padStart(2, '0')}
                 </span>
               </div>
               <h2 id={`feat-${g.id}`} className="font-serif-exam text-xl font-bold">
                 {g.title}
               </h2>
-              <p className="text-sm text-[#52525B] leading-snug">{g.summary}</p>
+              <p className="text-sm text-muted leading-snug">{g.summary}</p>
             </div>
-            <dl className="divide-y divide-[#D4D4D8]">
+            <dl className="divide-y divide-hairline">
               {g.items.map((item) => (
-                <div key={item.name} className="px-5 sm:px-6 py-4 hover:bg-[#FDF2F8]/40 transition-colors">
+                <div key={item.name} className="px-5 sm:px-6 py-4 hover:bg-magenta-tint/40 transition-colors">
                   <dt className="font-bold flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 bg-[#BE185D] shrink-0" aria-hidden="true" />
+                    <span className="w-1.5 h-1.5 bg-magenta shrink-0" aria-hidden="true" />
                     {item.name}
                   </dt>
-                  <dd className="mt-1 pl-3.5 text-[#3F3F46] leading-relaxed max-w-[62ch]">{item.body}</dd>
+                  <dd className="mt-1 pl-3.5 text-pencil leading-relaxed max-w-[62ch]">{item.body}</dd>
                 </div>
               ))}
             </dl>
@@ -221,11 +221,11 @@ export function FeaturesView() {
         ))}
       </div>
 
-      <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white px-5 sm:px-8 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="border-2 border-ink shadow-lift bg-white px-5 sm:px-8 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <p className="font-serif-exam text-xl font-bold">Ready to build your first bank?</p>
         <Link
           to="/create"
-          className="w-full sm:w-auto px-6 py-3 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-bold inline-flex items-center justify-center gap-2 transition-all"
+          className="w-full sm:w-auto px-6 py-3 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-bold inline-flex items-center justify-center gap-2"
         >
           <Plus className="w-4 h-4" />
           Create question bank

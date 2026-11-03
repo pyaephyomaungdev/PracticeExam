@@ -215,3 +215,15 @@ export function parseBankImportJson(rawJson: string): BankImportResult {
 
   return { bundles, report };
 }
+
+/**
+ * Gives a parsed bank a new id, and re-keys its questions to it, so it can be stored next to an
+ * existing bank with the same id instead of replacing it.
+ */
+export function withFreshBankId(bundle: ParsedBankBundle): ParsedBankBundle {
+  const id = `bank-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  return {
+    bank: { ...bundle.bank, id },
+    questions: bundle.questions.map((q, i) => ({ ...q, id: `${id}-q${i + 1}`, bankId: id }))
+  };
+}

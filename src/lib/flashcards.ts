@@ -11,6 +11,7 @@
  */
 
 import type { QuestionRecord } from '../db/database';
+import { ensureFlashcards, makeFlashcardRecord } from './flashcardSchedule';
 
 export interface LocalFlashcard {
   id: string;
@@ -169,6 +170,24 @@ export function saveChatFlashcardsToDeck(
   } catch {
     // Ignore storage quota errors
   }
+  // The scheduled deck lives in Dexie: new cards enter the SM-2 queue due immediately.
+  void (async () => {
+    try {
+      await ensureFlashcards(
+        additions.map((c) =>
+          makeFlashcardRecord({
+            bankId,
+            front: c.front,
+            back: c.back,
+            topic: c.topic,
+            source: 'chat'
+          })
+        )
+      );
+    } catch {
+      /* scheduling is advisory */
+    }
+  })();
   return merged;
 }
 

@@ -76,12 +76,12 @@ export type ModelPickerBorderColor =
 
 /** Written as complete class names so Tailwind's scanner can see (and emit) every one. */
 const BORDER_CLASS: Record<ModelPickerBorderColor, string> = {
-  graphite: 'border-[#18181B]',
-  magenta: 'border-[#BE185D]',
-  hairline: 'border-[#D4D4D8]',
-  emerald: 'border-[#15803D]',
-  crimson: 'border-[#B91C1C]',
-  amber: 'border-[#B45309]'
+  graphite: 'border-ink',
+  magenta: 'border-magenta',
+  hairline: 'border-hairline',
+  emerald: 'border-emerald',
+  crimson: 'border-crimson',
+  amber: 'border-amber'
 };
 
 /** Compact context window: 1_048_576 → "1M", 128_000 → "128k". */
@@ -107,16 +107,16 @@ const CapabilityBadge: React.FC<{
   tone: 'vision' | 'context' | 'cost' | 'free';
 }> = ({ icon: Icon, label, title, tone }) => {
   const classes: Record<typeof tone, string> = {
-    vision: 'border-[#B45309]/40 bg-[#FFFBEB] text-[#B45309]',
-    context: 'border-[#D4D4D8] bg-white text-[#52525B]',
-    cost: 'border-[#D4D4D8] bg-[#F4F4F6] text-[#3F3F46]',
-    free: 'border-[#15803D]/40 bg-[#F0FDF4] text-[#15803D]'
+    vision: 'border-amber/40 bg-amber-tint text-amber',
+    context: 'border-hairline bg-white text-muted',
+    cost: 'border-hairline bg-booklet text-pencil',
+    free: 'border-emerald/40 bg-emerald-tint text-emerald'
   };
 
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 font-mono-code text-[11px] font-bold px-1.5 py-0.5 border shrink-0 ${classes[tone]}`}
+      className={`inline-flex items-center gap-1 font-mono-code text-caption font-bold px-1.5 py-0.5 border shrink-0 ${classes[tone]}`}
     >
       <Icon className="w-3 h-3" aria-hidden />
       {label}
@@ -274,17 +274,17 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           aria-label={`Tutor model: ${selectedModel.name}. Change model.`}
           onClick={() => setOpen((v) => !v)}
           className={cn(
-            'h-7 w-auto max-w-[220px] px-2.5 bg-white hover:bg-[#FDF2F8] border shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] inline-flex items-center gap-1.5 cursor-pointer transition-all text-left text-[#18181B] truncate',
+            'h-7 w-auto max-w-[220px] px-2.5 bg-white hover:bg-magenta-tint border shadow-tack press-tack inline-flex items-center gap-1.5 cursor-pointer text-left text-ink truncate',
             // Border colour is chosen, not layered: emitting `border-transparent` alongside a
             // real colour loses at CSS order, because Tailwind decides utility order internally.
-            bordered ? BORDER_CLASS[borderColor] : 'border-[#18181B]'
+            bordered ? BORDER_CLASS[borderColor] : 'border-ink'
           )}
         >
-          <span className="font-mono-code text-[11px] font-bold text-[#18181B] truncate">
+          <span className="font-mono-code text-caption font-bold text-ink truncate">
             {selectedModel.name}
           </span>
           <ChevronDown
-            className={`w-3 h-3 text-[#18181B] shrink-0 transition-transform ${open ? 'rotate-180' : ''
+            className={`w-3 h-3 text-ink shrink-0 transition-transform ${open ? 'rotate-180' : ''
               }`}
           />
         </button>
@@ -295,18 +295,18 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
           className={cn(
-            'w-full px-3.5 py-2.5 bg-white border shadow-[2px_2px_0px_#18181B] hover:bg-[#FDF2F8] text-left flex items-center justify-between gap-2 cursor-pointer transition-all text-[#18181B]',
-            bordered ? BORDER_CLASS[borderColor] : 'border-[#18181B] hover:border-[#18181B]'
+            'w-full px-3.5 py-2.5 bg-white border shadow-tack hover:bg-magenta-tint text-left flex items-center justify-between gap-2 cursor-pointer transition-colors text-ink',
+            bordered ? BORDER_CLASS[borderColor] : 'border-ink hover:border-ink'
           )}
         >
           <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
-            <span className="text-sm font-bold text-[#18181B] truncate">
+            <span className="text-sm font-bold text-ink truncate">
               {selectedModel.name}
             </span>
             <ModelCapabilities model={selectedModel} />
           </div>
           <ChevronDown
-            className={`w-4 h-4 text-[#18181B] shrink-0 transition-transform ${open ? 'rotate-180' : ''
+            className={`w-4 h-4 text-ink shrink-0 transition-transform ${open ? 'rotate-180' : ''
               }`}
           />
         </button>
@@ -322,15 +322,15 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
         )}
       >
           {/* Search & Filter Tabs */}
-          <div className="p-2.5 bg-[#F4F4F6] border-b border-[#D4D4D8] space-y-2">
+          <div className="p-2.5 bg-booklet border-b border-hairline space-y-2">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#52525B] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={`Search real-time OpenRouter catalog (${catalog.length} live models)...`}
-                className="w-full pl-8 pr-3 py-1.5 bg-white border border-[#18181B] text-xs text-[#18181B]"
+                className="w-full pl-8 pr-3 py-1.5 bg-white border border-ink text-xs text-ink"
               />
             </div>
 
@@ -356,8 +356,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                     setSearch('');
                   }}
                   className={`px-2 py-0.5 border font-bold cursor-pointer text-xs ${tab === t.id && !search
-                    ? 'bg-[#18181B] border-[#18181B] text-white'
-                    : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
+                    ? 'bg-ink border-ink text-white'
+                    : 'bg-white border-hairline text-pencil hover:border-ink'
                     }`}
                 >
                   {t.label}
@@ -366,8 +366,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
             </div>
 
             {tab === 'free' && !search && (
-              <div className="p-2.5 bg-[#E4E4E7] border border-[#D4D4D8] text-xs text-[#3F3F46] flex items-start gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0 text-[#BE185D] mt-0.5" />
+              <div className="p-2.5 bg-panel border border-hairline text-xs text-pencil flex items-start gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 text-magenta mt-0.5" />
                 <span className="leading-relaxed">
                   <strong>Free Tier Notice:</strong> OpenRouter allows 20 requests/minute and 50 requests/day (1,000/day after $10 lifetime credits); failed requests count too. Upstream providers may also return temporary 429s. For guaranteed 100-question compilation without rate limits, <strong>Google Gemini 2.5 Flash</strong> costs only ~$0.05.
                 </span>
@@ -390,7 +390,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
 
           {tab === 'custom' && !search ? (
             <div className="p-4 space-y-3 bg-white">
-              <label className="block text-xs font-bold text-[#18181B]">
+              <label className="block text-xs font-bold text-ink">
                 Enter any OpenRouter Model ID (`provider/model-name`)
               </label>
               <div className="flex flex-col sm:flex-row gap-2">
@@ -399,7 +399,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                   value={customId}
                   onChange={(e) => setCustomId(e.target.value)}
                   placeholder="e.g. google/gemini-2.5-flash or anthropic/claude-3.7-sonnet"
-                  className="flex-1 px-3 py-2 bg-white border border-[#18181B] font-mono-code text-xs font-bold text-[#18181B]"
+                  className="flex-1 px-3 py-2 bg-white border border-ink font-mono-code text-xs font-bold text-ink"
                 />
                 <button
                   type="button"
@@ -411,18 +411,18 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                       setOpen(false);
                     }
                   }}
-                  className="px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold cursor-pointer transition-all"
+                  className="px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold cursor-pointer"
                 >
                   Use
                 </button>
               </div>
-              <p className="text-xs text-[#52525B]">
+              <p className="text-xs text-muted">
                 Supports any live model slug from{' '}
                 <a
                   href="https://openrouter.ai/models"
                   target="_blank"
                   rel="noreferrer"
-                  className="text-[#BE185D] underline underline-offset-2"
+                  className="text-magenta underline underline-offset-2"
                 >
                   openrouter.ai/models
                 </a>
@@ -432,13 +432,13 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           ) : (
             <ScrollArea className={recommendationResult ? 'max-h-80' : 'max-h-64'}>
               {recommendationResult && tab === 'recommended' && !search && filteredModels.length > 0 && (
-                <div className="px-3.5 py-1.5 bg-[#F4F4F6] border-b border-[#D4D4D8] font-mono-code text-[11px] font-bold text-[#52525B]">
+                <div className="px-3.5 py-1.5 bg-booklet border-b border-hairline font-mono-code text-caption font-bold text-muted">
                   OTHER POPULAR MODELS
                 </div>
               )}
               <ul
                 role="listbox"
-                className="divide-y divide-[#D4D4D8]"
+                className="divide-y divide-hairline"
               >
                 {filteredModels.map((opt) => {
                   const isSelected = opt.id === value;
@@ -450,15 +450,15 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                           onChange(opt.id, catalog);
                           setOpen(false);
                         }}
-                        className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${isSelected ? 'bg-[#FDF2F8]' : 'hover:bg-[#F4F4F6]'
+                        className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${isSelected ? 'bg-magenta-tint' : 'hover:bg-booklet'
                           }`}
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span
                               className={`text-xs sm:text-sm ${isSelected
-                                ? 'font-bold text-[#BE185D]'
-                                : 'font-semibold text-[#18181B]'
+                                ? 'font-bold text-magenta'
+                                : 'font-semibold text-ink'
                                 }`}
                             >
                               {opt.name}
@@ -467,7 +467,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                           </div>
                         </div>
                         {isSelected && (
-                          <Check className="w-4 h-4 text-[#BE185D] shrink-0 mt-0.5" />
+                          <Check className="w-4 h-4 text-magenta shrink-0 mt-0.5" />
                         )}
                       </button>
                     </li>
@@ -486,13 +486,13 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                           onChange(normalized, catalog);
                           setOpen(false);
                         }}
-                        className="w-full text-left px-3.5 py-2.5 bg-[#FDF2F8] hover:bg-[#FCE7F3] flex items-center justify-between gap-2 cursor-pointer"
+                        className="w-full text-left px-3.5 py-2.5 bg-magenta-tint hover:bg-magenta-tint-deep flex items-center justify-between gap-2 cursor-pointer"
                       >
-                        <div className="flex items-center gap-2 text-xs font-bold text-[#BE185D]">
+                        <div className="flex items-center gap-2 text-xs font-bold text-magenta">
                           <Sparkles className="w-3.5 h-3.5" />
                           <span>Use model ID: "{search.trim()}"</span>
                         </div>
-                        <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-white border border-[#BE185D] text-[#BE185D]">
+                        <span className="font-mono-code text-caption px-1.5 py-0.5 bg-white border border-magenta text-magenta">
                           CUSTOM
                         </span>
                       </button>

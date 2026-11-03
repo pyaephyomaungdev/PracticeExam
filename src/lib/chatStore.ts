@@ -15,6 +15,12 @@ export interface StoredChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  /**
+   * The message this one replies to. Undefined on legacy linear transcripts (treated as a
+   * plain chain in stored order); set on every message created after branching shipped, so
+   * edits and regenerations become siblings instead of destroying the other branch.
+   */
+  parentId?: string;
   /** True when the message records a failure, so it is shown but never replayed to the model. */
   error?: boolean;
   /** True when the stream was cut off mid-reply by a network error, preserving partial text. */
@@ -34,6 +40,18 @@ export interface StoredChatMessage {
     missed: string[];
     completedAt: number;
   };
+  /**
+   * Tool calls the assistant made on this turn, with the client's results merged back in.
+   * Persisted on the assistant message itself (not as separate rows) so replay can reconstruct
+   * the assistant-tool_calls + tool-result message pairs the API expects.
+   */
+  toolCalls?: Array<{
+    id: string;
+    name: string;
+    argsJson: string;
+    resultJson?: string;
+    summary?: string;
+  }>;
   createdAt: number;
   /**
    * Attachment chips worth showing under the bubble after a reload.
@@ -76,6 +94,8 @@ export interface ChatThread {
    * silently lose memory of what the student worked on earlier in the thread.
    */
   rollingSummary?: string;
+  /** Leaf of the currently-visible branch (tree mode). Undefined = the linear stored order. */
+  activeLeafId?: string;
 }
 
 const DB_NAME = 'PracticeExamStudyChat';
@@ -253,6 +273,8 @@ function enqueueThreadWrite<T>(threadId: string, op: () => Promise<T>): Promise<
 export interface ThreadFieldsUpdate {
   /** Full transcript to store. Subject to the stale-trim guard unless `replaceMessages`. */
   messages?: StoredChatMessage[];
+  /** Leaf of the visible branch, saved alongside `messages` so a reload reopens it. */
+  activeLeafId?: string;
   /** Amount to add to the thread's running cost (`costUsd += costDelta`). */
   costDelta?: number;
   /** New title. Applied only when explicitly passed, so a save never clobbers a rename. */
@@ -313,10 +335,13 @@ async function writeThreadFields(
     if (fields.messages && (fields.replaceMessages || fields.messages.length > messages.length)) {
       messages = fields.messages;
     }
+    const activeLeafId =
+      fields.activeLeafId !== undefined ? fields.activeLeafId : base.activeLeafId;
 
     const next: ChatThread = {
       ...base,
       messages: trimThreadMessages(messages),
+      activeLeafId,
       updatedAt: Date.now()
     };
     // Title and cost merge on top of the base, so a transcript save queued ahead of a rename (or
@@ -496,6 +521,154 @@ export function replayableMessages(
         ? compactFileAttachmentsInMessage(m.content)
         : m.content
   }));
+}
+
+/**
+ * Replay for the tool-calling loop.
+ *
+ * Assistant messages carrying tool calls are expanded into the message pair the API expects —
+ * the assistant turn with its `tool_calls`, then one `tool` result per call — so the model can
+ * continue from where it left off. The window may start one message earlier so an assistant
+ * turn is never split from the tool results that answer it.
+ */
+export function replayableToolAwareMessages(
+  messages: StoredChatMessage[],
+  limit = 14
+): Array<{
+  role: 'user' | 'assistant' | 'tool';
+  content: string;
+  toolCalls?: Array<{ id: string; name: string; argsJson: string }>;
+  toolCallId?: string;
+}> {
+  interface ToolResultMessage {
+    role: 'tool';
+    content: string;
+    toolCallId: string;
+    createdAt: number;
+  }
+  type Flat = StoredChatMessage | ToolResultMessage;
+
+  const flat: Flat[] = [];
+  for (const m of messages) {
+    if (m.error) continue;
+    if (m.toolCalls && m.toolCalls.length > 0) {
+      flat.push(m);
+      for (const call of m.toolCalls) {
+        flat.push({
+          role: 'tool',
+          content: call.resultJson ?? '{"error":"no result recorded"}',
+          toolCallId: call.id,
+          createdAt: m.createdAt
+        });
+      }
+      continue;
+    }
+    if (m.content.trim()) flat.push(m);
+  }
+
+  let window = flat.slice(-limit);
+  // A tool result at the very start of the window has no parent assistant turn to answer —
+  // trim it (and any orphan siblings) so the replay stays a conversation the API accepts.
+  let startIdx = 0;
+  while (startIdx < window.length && window[startIdx].role === 'tool') startIdx += 1;
+  if (startIdx > 0) window = window.slice(startIdx);
+
+  return window.map((m) => {
+    if (m.role === 'tool') {
+      const tool = m as ToolResultMessage;
+      return { role: 'tool' as const, content: tool.content, toolCallId: tool.toolCallId };
+    }
+    const stored = m as StoredChatMessage;
+    return {
+      role: stored.role,
+      content: stored.content,
+      ...(stored.toolCalls && stored.toolCalls.length > 0
+        ? {
+            toolCalls: stored.toolCalls.map((c) => ({ id: c.id, name: c.name, argsJson: c.argsJson }))
+          }
+        : {})
+    };
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Conversation branching                                                     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The visible transcript of a thread.
+ *
+ * Legacy threads (no parentId anywhere, no activeLeafId) pass straight through — the stored
+ * order IS the path. Branched threads walk parents from the active leaf, so switching a branch
+ * rewrites the visible path without ever deleting the other one.
+ */
+export function resolveActivePath(
+  messages: StoredChatMessage[],
+  activeLeafId?: string
+): StoredChatMessage[] {
+  const isTree = Boolean(activeLeafId) || messages.some((m) => m.parentId !== undefined);
+  if (!isTree) return messages;
+
+  const byId = new Map(messages.map((m) => [m.id, m]));
+  let leafId = activeLeafId && byId.has(activeLeafId)
+    ? activeLeafId
+    : deepestNodeId(messages);
+  const path: StoredChatMessage[] = [];
+  let cursor = leafId ? byId.get(leafId) : undefined;
+  const guard = new Set<string>();
+  while (cursor && !guard.has(cursor.id)) {
+    guard.add(cursor.id);
+    path.unshift(cursor);
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+  }
+  return path;
+}
+
+/** A node nothing replies to — the natural leaf of the whole tree. */
+function deepestNodeId(messages: StoredChatMessage[]): string | undefined {
+  const parents = new Set(messages.map((m) => m.parentId).filter(Boolean) as string[]);
+  const leaves = messages.filter((m) => !parents.has(m.id));
+  if (leaves.length === 0) return messages[messages.length - 1]?.id;
+  // Most recently created leaf — matches how the thread was last used.
+  return leaves.reduce((a, b) => (b.createdAt >= a.createdAt ? b : a)).id;
+}
+
+/**
+ * The visible path after switching to one sibling branch.
+ *
+ * The path always INCLUDES the chosen sibling, then follows its subtree downward — preferring
+ * whatever continuation the student was just reading (a node on the previous path), else the
+ * newest child — which is exactly how the branch arrows behave in ChatGPT.
+ */
+export function pathAfterSwitchingBranch(
+  messages: StoredChatMessage[],
+  siblingId: string,
+  previousLeafId?: string
+): StoredChatMessage[] {
+  const previousPath = previousLeafId ? resolveActivePath(messages, previousLeafId) : [];
+  let cursor = siblingId;
+  const guard = new Set<string>();
+  for (;;) {
+    if (guard.has(cursor)) break;
+    guard.add(cursor);
+    const kids = messages.filter((m) => m.parentId === cursor);
+    if (kids.length === 0) break;
+    const onPreviousPath = kids.find((k) => previousPath.some((p) => p.id === k.id));
+    const next = onPreviousPath ?? kids.reduce((a, b) => (b.createdAt >= a.createdAt ? b : a));
+    cursor = next.id;
+  }
+  return resolveActivePath(messages, cursor);
+}
+
+
+/**
+ * Merges a visible path into the full node tree: new nodes join, existing ids are replaced
+ * (streaming updates), and nothing off-path is dropped. Order is stable by creation time.
+ */
+export function mergePathIntoTree(tree: StoredChatMessage[], path: StoredChatMessage[]): StoredChatMessage[] {
+  const byId = new Map(tree.map((m) => [m.id, m]));
+  for (const m of path) byId.set(m.id, m);
+  return Array.from(byId.values()).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 /**

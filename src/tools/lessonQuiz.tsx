@@ -62,19 +62,19 @@ export const LessonQuiz: React.FC<LessonQuizProps> = ({ title, questions, onAnsw
   };
 
   return (
-    <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
-      <div className="px-3 py-2 bg-[#18181B] text-[#F4F4F6] flex flex-wrap items-center justify-between gap-2">
+    <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-sheet">
+      <div className="px-3 py-2 bg-ink text-booklet flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono-code text-xs font-bold uppercase tracking-wide">
           {title}
         </span>
-        <span className="font-mono-code text-[11px] font-bold px-1.5 py-0.5 bg-[#BE185D] text-white">
+        <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-magenta text-sheet">
           {finished ? `${correctCount}/${questions.length}` : `${index + 1} / ${questions.length}`}
         </span>
       </div>
 
       {finished ? (
         <div className="p-4 space-y-3">
-          <div className="font-serif-exam text-lg font-bold text-[#18181B]">
+          <div className="font-serif-exam text-lg font-bold text-ink">
             {correctCount === questions.length
               ? 'All clear — that section is yours.'
               : `${correctCount} of ${questions.length} — worth another look at the notes above.`}
@@ -82,14 +82,14 @@ export const LessonQuiz: React.FC<LessonQuizProps> = ({ title, questions, onAnsw
           <button
             type="button"
             onClick={restart}
-            className="px-3 py-1.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] font-mono-code text-xs font-bold text-[#18181B] hover:bg-[#FDF2F8] inline-flex items-center gap-1.5 cursor-pointer transition-all"
+            className="px-3 py-1.5 bg-sheet border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-ink hover:bg-magenta-tint inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" /> Try again
           </button>
         </div>
       ) : (
         <div className="p-4 space-y-3">
-          <div className="text-sm font-bold text-[#18181B] leading-snug">
+          <div className="text-sm font-bold text-ink leading-snug">
             <MathText text={question.prompt} />
           </div>
           <div className="space-y-1.5">
@@ -106,9 +106,9 @@ export const LessonQuiz: React.FC<LessonQuizProps> = ({ title, questions, onAnsw
                   className={`w-full text-left px-3 py-2 border text-xs leading-snug inline-flex items-start gap-2 transition-colors ${
                     showTruth
                       ? isCorrect
-                        ? 'bg-[#F0FDF4] border-[#15803D] font-bold text-[#14532D]'
-                        : 'bg-[#FEF2F2] border-[#B91C1C] text-[#7F1D1D]'
-                      : 'bg-white border-[#D4D4D8] hover:border-[#18181B] text-[#18181B] cursor-pointer'
+                        ? 'bg-emerald-tint border-emerald font-bold text-emerald'
+                        : 'bg-crimson-tint border-crimson text-crimson-deep'
+                      : 'bg-sheet border-hairline hover:border-ink text-ink cursor-pointer'
                   }`}
                 >
                   <span className="font-mono-code font-bold shrink-0">
@@ -119,9 +119,9 @@ export const LessonQuiz: React.FC<LessonQuizProps> = ({ title, questions, onAnsw
                   </span>
                   {showTruth &&
                     (isCorrect ? (
-                      <Check className="w-3.5 h-3.5 shrink-0 text-[#15803D]" />
+                      <Check className="w-3.5 h-3.5 shrink-0 text-emerald" />
                     ) : (
-                      <X className="w-3.5 h-3.5 shrink-0 text-[#B91C1C]" />
+                      <X className="w-3.5 h-3.5 shrink-0 text-crimson" />
                     ))}
                 </button>
               );
@@ -131,14 +131,14 @@ export const LessonQuiz: React.FC<LessonQuizProps> = ({ title, questions, onAnsw
           {answered && (
             <div className="space-y-2">
               {question.explanation && (
-                <p className="text-xs text-[#3F3F46] leading-relaxed bg-[#F4F4F6] border border-[#D4D4D8] p-2.5">
+                <p className="text-xs text-pencil leading-relaxed bg-booklet border border-hairline p-2.5">
                   <MathText text={question.explanation} />
                 </p>
               )}
               <button
                 type="button"
                 onClick={advance}
-                className="px-3 py-1.5 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all"
+                className="px-3 py-1.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-sheet font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 {index + 1 < questions.length ? 'Next question' : 'Finish'}{' '}
                 <ChevronRight className="w-3.5 h-3.5" />

@@ -70,7 +70,7 @@ export function applyReviewResult(
   existing: ReviewItemRecord | undefined,
   correct: boolean,
   now: number,
-  ref: { bankId: string; questionId: string }
+  ref: { bankId: string; questionId: string; /** Overrides the `${bankId}:${questionId}` id (flashcards carry their own). */ id?: string }
 ): ReviewItemRecord | null {
   // Tolerate legacy/foreign records missing SM-2 fields (e.g. written by a stale tab).
   const prevEase =
@@ -105,7 +105,7 @@ export function applyReviewResult(
   }
   const ease = Math.max(SM2_MIN_EASE, round2(prevEase - SM2_EASE_PENALTY));
   return {
-    id: reviewItemId(ref.bankId, ref.questionId),
+    id: ref.id ?? reviewItemId(ref.bankId, ref.questionId),
     bankId: ref.bankId,
     questionId: ref.questionId,
     ease,
@@ -208,26 +208,31 @@ export async function updateReviewQueueAfterExam(
   }
   if (seen.size === 0) return;
 
-  const ids = Array.from(seen).map((questionId) => reviewItemId(bankId, questionId));
-  const existing = await db.reviewItems.bulkGet(ids);
-  const byId = new Map<string, ReviewItemRecord>();
-  existing.forEach((record, i) => {
-    if (record) byId.set(ids[i], record);
+  // Transactional so concurrent callers (exam finalize, chat checkpoints, lesson
+  // progress) can never interleave the get/compute/put phases and lose an ease or
+  // interval update. Joins the caller's transaction when one is already open.
+  await db.transaction('rw', db.reviewItems, async () => {
+    const ids = Array.from(seen).map((questionId) => reviewItemId(bankId, questionId));
+    const existing = await db.reviewItems.bulkGet(ids);
+    const byId = new Map<string, ReviewItemRecord>();
+    existing.forEach((record, i) => {
+      if (record) byId.set(ids[i], record);
+    });
+
+    const puts: ReviewItemRecord[] = [];
+    const deletes: string[] = [];
+    for (const questionId of seen) {
+      const key = reviewItemId(bankId, questionId);
+      const correct =
+        gradedItems.find((it) => it.questionId === questionId)?.isCorrect === true;
+      const next = applyReviewResult(byId.get(key), correct, now, { bankId, questionId });
+      if (next) puts.push(next);
+      else if (byId.has(key)) deletes.push(key);
+    }
+
+    if (puts.length > 0) await db.reviewItems.bulkPut(puts);
+    if (deletes.length > 0) await db.reviewItems.bulkDelete(deletes);
   });
-
-  const puts: ReviewItemRecord[] = [];
-  const deletes: string[] = [];
-  for (const questionId of seen) {
-    const key = reviewItemId(bankId, questionId);
-    const correct =
-      gradedItems.find((it) => it.questionId === questionId)?.isCorrect === true;
-    const next = applyReviewResult(byId.get(key), correct, now, { bankId, questionId });
-    if (next) puts.push(next);
-    else if (byId.has(key)) deletes.push(key);
-  }
-
-  if (puts.length > 0) await db.reviewItems.bulkPut(puts);
-  if (deletes.length > 0) await db.reviewItems.bulkDelete(deletes);
 }
 
 /** Queue entries whose due date has arrived, for a bank (or every bank when bankId is omitted). */
@@ -262,18 +267,24 @@ export function groupDueByTopic(
  * Turns due queue entries into exam items for a drill: most-overdue first, skipping deleted,
  * reported and unhealthy questions so a broken question never traps a drill.
  */
+export function playableDrillQuestions(
+  questions: QuestionRecord[],
+  reviewItems: ReviewItemRecord[],
+  now: number
+): QuestionRecord[] {
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  return dueReviewItems(reviewItems, now)
+    .map((r) => byId.get(r.questionId))
+    .filter((q): q is QuestionRecord => Boolean(q) && !q!.reported && isQuestionHealthy(q!));
+}
+
 export function buildDrillItems(
   questions: QuestionRecord[],
   reviewItems: ReviewItemRecord[],
   now: number,
   max = REVIEW_DRILL_DEFAULT_COUNT
 ): InstantiatedExamItem[] {
-  const byId = new Map(questions.map((q) => [q.id, q]));
-  const due = dueReviewItems(reviewItems, now)
-    .map((r) => byId.get(r.questionId))
-    .filter((q): q is QuestionRecord => {
-      if (!q) return false;
-      return !q.reported && isQuestionHealthy(q);
-    });
-  return due.slice(0, max).map((q) => instantiateQuestionItem(q));
+  return playableDrillQuestions(questions, reviewItems, now)
+    .slice(0, max)
+    .map((q) => instantiateQuestionItem(q));
 }

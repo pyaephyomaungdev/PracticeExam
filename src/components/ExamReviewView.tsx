@@ -6,7 +6,6 @@ import {
   RefreshCw,
   Bookmark,
   ArrowLeft,
-  SlidersHorizontal,
   Send,
   ExternalLink,
   Flag
@@ -34,6 +33,7 @@ import { DistractorAnalysisCard } from '../tools/distractorAnalyzer';
 import { CodeRunnerSandboxCard } from '../tools/codeRunnerSandbox';
 import { UnitDimensionCard } from '../tools/unitDimensionChecker';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { enumLabel } from '../lib/labels';
 
 interface ExamReviewViewProps {
   session: ExamSessionRecord;
@@ -144,19 +144,19 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
   return (
     <div className="space-y-5 sm:space-y-6">
       {/* Top Official Grading Ledger Banner */}
-      <div className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white">
-        <div className="bg-[#18181B] text-[#F4F4F6]">
-          <div className="px-4 sm:px-6 py-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="border-2 border-ink shadow-lift bg-white">
+        <div className="bg-ink text-booklet">
+          <div className="px-5 py-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
             <button
               type="button"
               onClick={onBackToDashboard}
-              className="px-3 py-1.5 bg-[#3F3F46] hover:bg-[#52525B] border border-white/25 shadow-[2px_2px_0px_#000000] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px] shrink-0"
+              className="px-3 py-1.5 bg-pencil hover:bg-muted border border-muted shadow-tack text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-[background-color,transform] motion-reduce:transition-none active:translate-x-[1px] active:translate-y-[1px] shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              All Banks
+              All banks
             </button>
             <span
-              className="w-6 h-6 bg-[#BE185D] text-white flex items-center justify-center shrink-0"
+              className="w-6 h-6 bg-magenta text-white flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
@@ -166,48 +166,48 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             </h2>
           </div>
 
-          <div className="px-4 sm:px-6 py-3 bg-[#27272A] border-t border-[#3F3F46] flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">
+          <div className="px-4 sm:px-6 py-3 bg-ink-raised border-t border-pencil flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">
             <LangToggle languages={translationLangs} />
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <button
                 type="button"
                 onClick={() => onRetakeRandomized('unseen_wrong')}
                 aria-label="Retry unseen and missed questions"
-                className="px-3.5 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-white/25 shadow-[2px_2px_0px_#000000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000000] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                className="px-3.5 py-2 bg-magenta hover:bg-magenta-deep border border-muted shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Retry Unseen &amp; Missed
+                Retry missed
               </button>
               <button
                 type="button"
                 onClick={() => onRetakeRandomized('random')}
                 aria-label="Start a new randomized exam"
-                className="px-3.5 py-2 bg-white hover:bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#000000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000000] text-[#18181B] font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                className="px-3.5 py-2 bg-white hover:bg-booklet border border-ink shadow-tack press-tack text-ink font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                New Randomized Exam
+                New exam
               </button>
             </div>
           </div>
         </div>
 
         {/* Score & Topic Mastery Table */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#18181B]">
-          <div className="lg:col-span-4 p-4 sm:p-6 bg-[#F4F4F6] flex flex-col gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-ink">
+          <div className="lg:col-span-4 p-4 sm:p-6 bg-booklet flex flex-col gap-4">
             <div>
-              <span className="font-mono-code text-xs font-bold text-[#3F3F46]">
-                FINAL VERIFIED SCORE
+              <span className="font-mono-code text-xs font-bold text-pencil">
+                SCORE
               </span>
               <div className="mt-2 flex items-baseline gap-3">
-                <span className="font-mono-code text-3xl sm:text-4xl font-bold text-[#18181B] tabular-nums">
+                <span className="font-mono-code text-3xl sm:text-4xl font-bold text-ink tabular-nums">
                   {session.score} / {session.totalQuestions}
                 </span>
                 <span
                   className={`font-mono-code text-base sm:text-lg font-bold px-2.5 py-0.5 border ${percentage >= 75
-                    ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
+                    ? 'bg-emerald-tint border-emerald text-emerald'
                     : percentage >= 50
-                      ? 'bg-[#FFFBEB] border-[#B45309] text-[#B45309]'
-                      : 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
+                      ? 'bg-amber-tint border-amber text-amber'
+                      : 'bg-crimson-tint border-crimson text-crimson'
                     }`}
                 >
                   {percentage}%
@@ -216,7 +216,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             </div>
 
             <div
-              className="h-2.5 bg-white border border-[#18181B] overflow-hidden"
+              className="h-2.5 bg-white border border-ink overflow-hidden"
               role="progressbar"
               aria-valuenow={percentage}
               aria-valuemin={0}
@@ -224,49 +224,49 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
               aria-label="Final score"
             >
               <div
-                className={`h-full ${percentage >= 75 ? 'bg-[#15803D]' : percentage >= 50 ? 'bg-[#B45309]' : 'bg-[#B91C1C]'}`}
+                className={`h-full ${percentage >= 75 ? 'bg-emerald' : percentage >= 50 ? 'bg-amber' : 'bg-crimson'}`}
                 style={{ width: `${percentage}%` }}
               />
             </div>
 
             <div className="grid grid-cols-3 gap-2 font-mono-code text-center">
-              <div className="p-2 bg-[#F0FDF4] border border-[#15803D]">
-                <div className="text-lg font-bold text-[#15803D] tabular-nums">{session.score}</div>
-                <div className="text-[11px] font-bold text-[#15803D]">CORRECT</div>
+              <div className="p-2 bg-emerald-tint border border-emerald">
+                <div className="text-lg font-bold text-emerald tabular-nums">{session.score}</div>
+                <div className="text-caption font-bold text-emerald">CORRECT</div>
               </div>
-              <div className="p-2 bg-[#FEF2F2] border border-[#B91C1C]">
-                <div className="text-lg font-bold text-[#B91C1C] tabular-nums">
+              <div className="p-2 bg-crimson-tint border border-crimson">
+                <div className="text-lg font-bold text-crimson tabular-nums">
                   {session.totalQuestions - session.score}
                 </div>
-                <div className="text-[11px] font-bold text-[#B91C1C]">MISSED</div>
+                <div className="text-caption font-bold text-crimson">MISSED</div>
               </div>
-              <div className="p-2 bg-white border border-[#18181B]">
-                <div className="text-lg font-bold text-[#18181B] tabular-nums">
+              <div className="p-2 bg-white border border-ink">
+                <div className="text-lg font-bold text-ink tabular-nums">
                   {session.items.filter((i) => i.flagged).length}
                 </div>
-                <div className="text-[11px] font-bold text-[#52525B]">FLAGGED</div>
+                <div className="text-caption font-bold text-muted">FLAGGED</div>
               </div>
             </div>
 
-            <div className="mt-auto pt-4 border-t border-[#D4D4D8] grid grid-cols-2 gap-4 font-mono-code text-xs">
+            <div className="mt-auto pt-4 border-t border-hairline grid grid-cols-2 gap-4 font-mono-code text-xs">
               <div>
-                <span className="text-[#52525B] block">TIME ELAPSED</span>
-                <span className="font-bold text-[#18181B]">
+                <span className="text-muted block">TIME</span>
+                <span className="font-bold text-ink">
                   {Math.floor(session.elapsedSec / 60)}m {session.elapsedSec % 60}s
                 </span>
               </div>
               <div>
-                <span className="text-[#52525B] block">SELECTION MODE</span>
-                <span className="font-bold text-[#18181B] uppercase">
-                  {session.selectionStrategy.replace('_', ' ')}
+                <span className="text-muted block">SELECTION</span>
+                <span className="font-bold text-ink uppercase">
+                  {enumLabel(session.selectionStrategy)}
                 </span>
               </div>
             </div>
           </div>
 
           <div className="lg:col-span-8 p-4 sm:p-6 bg-white">
-            <span className="font-mono-code text-xs font-bold text-[#3F3F46] block mb-3">
-              TOPIC-BY-TOPIC ACCURACY BREAKDOWN
+            <span className="font-mono-code text-xs font-bold text-pencil block mb-3">
+              TOPICS
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {Object.entries(topicSummary).map(([topic, stat]) => {
@@ -274,20 +274,20 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 return (
                   <div
                     key={topic}
-                    className="p-3 bg-[#F4F4F6] border border-[#18181B] shadow-[2px_2px_0px_#18181B] flex items-center justify-between"
+                    className="p-3 bg-booklet border border-ink shadow-tack flex items-center justify-between"
                   >
                     <div className="min-w-0 pr-2">
-                      <div className="font-bold text-xs text-[#18181B] truncate">
+                      <div className="font-bold text-xs text-ink truncate">
                         {topic}
                       </div>
-                      <div className="font-mono-code text-xs text-[#52525B]">
+                      <div className="font-mono-code text-xs text-muted">
                         {stat.correct} of {stat.total} Correct
                       </div>
                     </div>
                     <span
                       className={`font-mono-code text-xs font-bold px-2 py-0.5 border shrink-0 ${pct >= 75
-                        ? 'bg-[#F0FDF4] border-[#15803D] text-[#15803D]'
-                        : 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
+                        ? 'bg-emerald-tint border-emerald text-emerald'
+                        : 'bg-crimson-tint border-crimson text-crimson'
                         }`}
                     >
                       {pct}%
@@ -301,16 +301,13 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
 
         {/* What to do next — a raw score alone does not tell a student what to revise. */}
         {weakestTopics.length > 0 && (
-          <div className="p-4 sm:p-5 bg-[#FFFBEB] border-t-2 border-[#18181B] space-y-2.5">
+          <div className="p-4 sm:p-5 bg-amber-tint border-t-2 border-ink space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono-code text-xs font-bold text-[#B45309]">
+              <span className="font-mono-code text-xs font-bold text-amber">
                 WHAT TO REVISE NEXT
               </span>
-              <span className="font-mono-code text-[11px] px-1.5 py-0.5 bg-white border border-[#B45309] text-[#B45309] font-bold">
-                {weakestTopics.length} WEAK TOPIC{weakestTopics.length === 1 ? '' : 'S'}
-              </span>
             </div>
-            <p className="text-sm text-[#18181B] leading-relaxed">
+            <p className="text-sm text-ink leading-relaxed">
               You lost the most marks on{' '}
               {weakestTopics.slice(0, 3).map((t, i) => (
                 <span key={t.topic}>
@@ -319,14 +316,13 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                   {t.total > 0 ? ` (${Math.round((t.correct / t.total) * 100)}%)` : ''}
                 </span>
               ))}
-              . Read those derivations below first, then retake an exam built only from
-              the topics you have not mastered.
+              .
             </p>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => onRetakeRandomized('weak_topics')}
-                className="px-3 py-2 bg-[#B45309] hover:bg-[#92400E] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-xs font-bold cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px]"
+                className="px-3 py-2 bg-amber hover:bg-amber-deep border border-ink shadow-tack text-white font-mono-code text-xs font-bold cursor-pointer transition-[background-color,transform] motion-reduce:transition-none active:translate-x-[1px] active:translate-y-[1px]"
               >
                 Drill these weak topics
               </button>
@@ -337,7 +333,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                   setVisibleCount(20);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="px-3 py-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] cursor-pointer transition-colors"
+                className="px-3 py-2 bg-white border border-ink shadow-tack hover:bg-booklet font-mono-code text-xs font-bold text-ink cursor-pointer transition-colors"
               >
                 Read only the {session.items.filter((i) => !i.isCorrect).length} missed answers
               </button>
@@ -347,13 +343,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
       </div>
 
       {/* Filter Bar */}
-      <div className="px-4 sm:px-5 py-3 bg-[#E4E4E7] border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <SlidersHorizontal className="w-4 h-4 text-[#18181B]" />
-          <span className="font-mono-code text-xs font-bold text-[#18181B]">
-            FILTER SOLUTIONS:
-          </span>
-        </div>
+      <div className="px-4 sm:px-5 py-3 bg-panel border-2 border-ink shadow-lift flex flex-wrap items-center justify-end gap-3">
         <div className="flex flex-wrap items-center gap-2 font-mono-code text-xs w-full sm:w-auto">
           {(
             [
@@ -381,9 +371,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 setFilter(tab.id);
                 setVisibleCount(20);
               }}
-              className={`px-3 py-1.5 border shadow-[2px_2px_0px_#18181B] font-bold cursor-pointer transition-colors ${filter === tab.id
-                ? 'bg-[#18181B] border-[#18181B] text-white'
-                : 'bg-white border-[#18181B] text-[#3F3F46] hover:bg-[#FDF2F8]'
+              className={`px-3 py-1.5 border shadow-tack font-bold cursor-pointer transition-colors ${filter === tab.id
+                ? 'bg-ink border-ink text-white'
+                : 'bg-white border-ink text-pencil hover:bg-magenta-tint'
                 }`}
             >
               {tab.label}
@@ -401,36 +391,36 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
           return (
             <div
               key={item.questionId + '-' + idx}
-              className="border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] bg-white"
+              className="border-2 border-ink shadow-lift bg-white"
             >
               {/* Item Status Header */}
               <div
-                className={`px-4 sm:px-6 py-3 border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2 ${item.isCorrect ? 'bg-[#F0FDF4]' : 'bg-[#FEF2F2]'
+                className={`px-4 sm:px-6 py-3 border-b border-ink flex flex-wrap items-center justify-between gap-2 ${item.isCorrect ? 'bg-emerald-tint' : 'bg-crimson-tint'
                   }`}
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="h-6 inline-flex items-center font-mono-code text-xs font-bold px-2 bg-[#18181B] text-[#F4F4F6] tabular-nums shrink-0">
+                  <span className="h-6 inline-flex items-center font-mono-code text-xs font-bold px-2 bg-ink text-booklet tabular-nums shrink-0">
                     ITEM {idx + 1}
                   </span>
                   {item.isCorrect ? (
-                    <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0" />
+                    <CheckCircle2 className="w-5 h-5 text-emerald shrink-0" />
                   ) : (
-                    <XCircle className="w-5 h-5 text-[#B91C1C] shrink-0" />
+                    <XCircle className="w-5 h-5 text-crimson shrink-0" />
                   )}
-                  <span className="font-mono-code text-xs font-bold text-[#18181B]">
+                  <span className="font-mono-code text-xs font-bold text-ink">
                     [{item.serialCode}] • {item.topic}
                   </span>
                   <span
-                    className={`font-mono-code text-xs font-bold px-2 py-0.5 border border-[#18181B] ${item.isCorrect
-                      ? 'bg-[#15803D] text-white'
-                      : 'bg-[#B91C1C] text-white'
+                    className={`font-mono-code text-xs font-bold px-2 py-0.5 border border-ink ${item.isCorrect
+                      ? 'bg-emerald text-white'
+                      : 'bg-crimson text-white'
                       }`}
                   >
                     {item.isCorrect ? 'CORRECT' : 'INCORRECT'}
                   </span>
                   {item.flagged && (
-                    <span className="font-mono-code text-xs px-2 py-0.5 bg-white border border-[#B91C1C] text-[#B91C1C] flex items-center gap-1">
-                      <Bookmark className="w-3 h-3 fill-[#B91C1C]" />
+                    <span className="font-mono-code text-xs px-2 py-0.5 bg-white border border-crimson text-crimson flex items-center gap-1">
+                      <Bookmark className="w-3 h-3 fill-crimson" />
                       FLAGGED
                     </span>
                   )}
@@ -439,10 +429,10 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       href={item.sourceReference.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-white border border-[#D4D4D8] text-[#18181B] hover:border-[#BE185D] inline-flex items-center gap-1"
+                      className="min-h-6 font-mono-code text-caption font-bold px-2 py-0.5 bg-white border border-hairline text-ink hover:border-magenta inline-flex items-center gap-1"
                       title={item.sourceReference.title}
                     >
-                      Web Ref <ExternalLink className="w-2.5 h-2.5 text-[#BE185D]" />
+                      Web Ref <ExternalLink className="w-2.5 h-2.5 text-magenta" />
                     </a>
                   )}
                 </div>
@@ -453,7 +443,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       type="button"
                       onClick={() => handleSpawnLiveSandbox(item.questionId)}
                       aria-label="Practice this question with fresh numbers"
-                      className="flex-1 sm:flex-none px-3 py-1.5 sm:py-1 bg-[#18181B] hover:bg-[#BE185D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className="flex-1 sm:flex-none px-3 py-1.5 sm:py-1 bg-ink hover:bg-magenta border border-ink shadow-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">Practice Fresh Numbers</span>
@@ -468,14 +458,14 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                         : 'Report wrong answer or mistake in this question'
                     }
                     aria-label={reportedIds.has(item.questionId) ? 'Reported as defective' : 'Report wrong answer or mistake in this question'}
-                    className={`flex-1 sm:flex-none px-3 py-1.5 sm:py-1 font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border shadow-[2px_2px_0px_#18181B] transition-colors ${reportedIds.has(item.questionId)
-                      ? 'bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]'
-                      : 'bg-white border-[#18181B] text-[#52525B] hover:border-[#B91C1C] hover:text-[#B91C1C]'
+                    className={`flex-1 sm:flex-none px-3 py-1.5 sm:py-1 font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border shadow-tack transition-colors ${reportedIds.has(item.questionId)
+                      ? 'bg-crimson-tint border-crimson text-crimson'
+                      : 'bg-white border-ink text-muted hover:border-crimson hover:text-crimson'
                       }`}
                   >
                     <Flag className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">
-                      {reportedIds.has(item.questionId) ? 'Reported as Defective' : 'Report Wrong Answer'}
+                      {reportedIds.has(item.questionId) ? 'Reported' : 'Report'}
                     </span>
                   </button>
                 </div>
@@ -483,7 +473,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
 
               {/* Prompt & Answer Comparison */}
               <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
-                <div className="font-serif-exam text-base sm:text-lg text-[#18181B] leading-relaxed whitespace-pre-line">
+                <div className="font-serif-exam text-base sm:text-lg text-ink leading-relaxed whitespace-pre-line">
                   <MathText text={item.renderedQuestionText.replace(/Question prompt missing\s*/gi, '')} />
                 </div>
 
@@ -498,19 +488,19 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div
                     className={`p-3.5 border-2 ${item.isCorrect
-                      ? 'bg-[#F0FDF4] border-[#15803D] shadow-[3px_3px_0px_#15803D]'
-                      : 'bg-[#FEF2F2] border-[#B91C1C] shadow-[3px_3px_0px_#B91C1C]'
+                      ? 'bg-emerald-tint border-emerald shadow-[3px_3px_0px_#15803D]'
+                      : 'bg-crimson-tint border-crimson shadow-[3px_3px_0px_#B91C1C]'
                       }`}
                   >
-                    <span className="font-mono-code text-xs font-bold text-[#3F3F46] block">
-                      YOUR SUBMITTED ANSWER
+                    <span className="font-mono-code text-xs font-bold text-pencil block">
+                      YOUR ANSWER
                     </span>
-                    <div className="font-mono-code text-sm font-bold text-[#18181B] mt-1 break-words">
+                    <div className="font-mono-code text-sm font-bold text-ink mt-1 break-words">
                       {item.userAnswer === undefined ||
                         item.userAnswer === '' ||
                         (Array.isArray(item.userAnswer) &&
                           item.userAnswer.length === 0) ? (
-                        <span className="text-[#B91C1C]">
+                        <span className="text-crimson">
                           [No Answer Submitted]
                         </span>
                       ) : Array.isArray(item.userAnswer) ? (
@@ -530,11 +520,11 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="p-3.5 bg-[#F0FDF4] border-2 border-[#15803D] shadow-[3px_3px_0px_#15803D]">
-                    <span className="font-mono-code text-xs font-bold text-[#15803D] block">
-                      VERIFIED CORRECT ANSWER
+                  <div className="p-3.5 bg-emerald-tint border-2 border-emerald shadow-[3px_3px_0px_#15803D]">
+                    <span className="font-mono-code text-xs font-bold text-emerald block">
+                      CORRECT ANSWER
                     </span>
-                    <div className="font-mono-code text-sm font-bold text-[#18181B] mt-1 break-words">
+                    <div className="font-mono-code text-sm font-bold text-ink mt-1 break-words">
                       {Array.isArray(item.resolvedCorrectAnswer) ? (
                         <div className="space-y-1">
                           {item.resolvedCorrectAnswer.map((ans, aIdx) => (
@@ -558,22 +548,22 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     click away, so "show the work, always" still holds. */}
                 <details
                   open={!item.isCorrect}
-                  className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] formula-grid-surface"
+                  className="border-2 border-ink shadow-[3px_3px_0px_#18181B] formula-grid-surface"
                 >
-                  <summary className="px-4 sm:px-5 py-3 bg-[#E4E4E7] hover:bg-[#FDF2F8] transition-colors cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 border-b border-[#18181B] list-none [&::-webkit-details-marker]:hidden">
-                    <span className="font-mono-code text-xs font-bold text-[#18181B]">
-                      STEP-BY-STEP DERIVATION &amp; EXPLANATION
+                  <summary className="px-4 sm:px-5 py-3 bg-panel hover:bg-magenta-tint transition-colors cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 border-b border-ink list-none [&::-webkit-details-marker]:hidden">
+                    <span className="font-mono-code text-xs font-bold text-ink">
+                      WORKED SOLUTION
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
                       {item.mutatedVariables && (
-                        <span className="font-mono-code text-xs text-[#B45309] font-semibold">
+                        <span className="font-mono-code text-xs text-amber font-semibold">
                           Computed for:{' '}
                           {Object.entries(item.mutatedVariables)
                             .map(([k, v]) => `${k}=${v}`)
                             .join(', ')}
                         </span>
                       )}
-                      <span className="font-mono-code text-[11px] font-bold px-2 py-0.5 bg-white border border-[#18181B] text-[#18181B]">
+                      <span className="font-mono-code text-caption font-bold px-2 py-0.5 bg-white border border-ink text-ink">
                         {item.isCorrect ? 'SHOW' : 'HIDE'}
                       </span>
                     </span>
@@ -588,18 +578,18 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                         return (
                           <div
                             key={sIdx}
-                            className="p-3.5 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] space-y-1.5"
+                            className="p-3.5 bg-white border border-ink shadow-tack space-y-1.5"
                           >
-                            <div className="font-mono-code text-xs font-bold text-[#BE185D]">
+                            <div className="font-mono-code text-xs font-bold text-magenta">
                               {stepTitle}
                             </div>
                             {stepFormula && (
-                              <ScrollArea className="px-3 py-1.5 bg-[#F4F4F6] border border-[#D4D4D8] text-sm">
+                              <ScrollArea className="px-3 py-1.5 bg-booklet border border-hairline text-sm">
                                 <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
                               </ScrollArea>
                             )}
                             {stepExpl && (
-                              <p className="text-sm text-[#18181B] leading-relaxed break-words whitespace-pre-line">
+                              <p className="text-sm text-ink leading-relaxed break-words whitespace-pre-line">
                                 <MathText text={sanitizeExplanation(stepExpl)} />
                               </p>
                             )}
@@ -619,9 +609,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       item.examStrategy ||
                       item.playgroundSpec
                     ) && (
-                        <details className="border border-[#18181B] shadow-[2px_2px_0px_#18181B] bg-white">
-                          <summary className="px-3 py-2 bg-[#F4F4F6] hover:bg-[#FDF2F8] transition-colors font-mono-code text-xs font-bold text-[#18181B] cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
-                            EXTRA HELP FOR THIS QUESTION — hints, distractor analysis, sandboxes
+                        <details className="border border-ink shadow-tack bg-white">
+                          <summary className="px-3 py-2 bg-booklet hover:bg-magenta-tint transition-colors font-mono-code text-xs font-bold text-ink cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                            EXTRA HELP
                           </summary>
                           <div className="px-3 pb-3 space-y-3">
                             {item.socraticHints && (
@@ -666,22 +656,22 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
 
                 {/* Interactive Parametric Retry Sandbox (if user clicked "Practice Fresh Numbers") */}
                 {sandbox && (
-                  <div className="p-4 sm:p-5 bg-[#FFFBEB] border-2 border-[#18181B] shadow-[3px_3px_0px_#B45309] space-y-4">
+                  <div className="p-4 sm:p-5 bg-amber-tint border-2 border-ink shadow-[3px_3px_0px_#B45309] space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono-code text-xs font-bold text-[#B45309]">
-                        PRACTICE WITH NEW NUMBERS
+                      <span className="font-mono-code text-xs font-bold text-amber">
+                        NEW NUMBERS
                       </span>
                       <button
                         type="button"
                         onClick={() => handleSpawnLiveSandbox(item.questionId)}
-                        className="px-2.5 py-1 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] font-mono-code text-xs font-bold text-[#B45309] flex items-center gap-1 cursor-pointer transition-all"
+                        className="px-2.5 py-1 bg-white border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-amber flex items-center gap-1 cursor-pointer"
                       >
                         <RefreshCw className="w-3 h-3" />
-                        Roll Numbers Again
+                        Roll again
                       </button>
                     </div>
 
-                    <div className="font-serif-exam text-base text-[#18181B] bg-white p-4 border border-[#18181B] shadow-[2px_2px_0px_#18181B]">
+                    <div className="font-serif-exam text-base text-ink bg-white p-4 border border-ink shadow-tack">
                       <MathText text={sandbox.renderedQuestionText} />
                     </div>
 
@@ -696,6 +686,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
                       <input
                         type="text"
+                        aria-label="Enter a new answer to re-check"
                         inputMode="decimal"
                         value={String(sandbox.userAnswer ?? '')}
                         onChange={(e) =>
@@ -710,12 +701,12 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                         }
                         placeholder={`Enter new answer (${sandbox.unit || 'units'
                           })`}
-                        className="w-full sm:w-auto px-3.5 py-2 bg-white border border-[#18181B] font-mono-code text-sm font-bold text-[#18181B]"
+                        className="w-full sm:w-auto px-3.5 py-2 bg-white border border-ink font-mono-code text-sm font-bold text-ink"
                       />
                       <button
                         type="button"
                         onClick={() => handleGradeSandbox(item.questionId)}
-                        className="w-full sm:w-auto px-4 py-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B] text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                        className="w-full sm:w-auto px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
                         Check Answer
@@ -723,23 +714,23 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     </div>
 
                     {sandbox.checkedInPractice && (
-                      <div className="p-4 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] space-y-2">
+                      <div className="p-4 bg-white border border-ink shadow-tack space-y-2">
                         <div
                           className={`font-mono-code text-xs font-bold ${sandbox.isCorrect
-                            ? 'text-[#15803D]'
-                            : 'text-[#B91C1C]'
+                            ? 'text-emerald'
+                            : 'text-crimson'
                             }`}
                         >
                           {sandbox.isCorrect
-                            ? `✓ CORRECT! Exact answer for these mutated parameters is ${sandbox.resolvedCorrectAnswer} ${sandbox.unit || ''
+                            ? `✓ Correct — ${sandbox.resolvedCorrectAnswer} ${sandbox.unit || ''
                             }`
-                            : `✗ Not quite. Correct answer for these parameters is ${sandbox.resolvedCorrectAnswer} ${sandbox.unit || ''
+                            : `✗ Not quite — ${sandbox.resolvedCorrectAnswer} ${sandbox.unit || ''
                             }`}
                         </div>
-                        <div className="space-y-2 pt-2 border-t border-[#D4D4D8]">
+                        <div className="space-y-2 pt-2 border-t border-hairline">
                           {sandbox.renderedSteps.map((st, i) => (
-                            <div key={i} className="text-xs text-[#3F3F46]">
-                              <strong className="text-[#18181B]">
+                            <div key={i} className="text-xs text-pencil">
+                              <strong className="text-ink">
                                 {st.title}:
                               </strong>{' '}
                               {st.formula && <MathText text={`$${sanitizeFormula(st.formula)}$ — `} />}
@@ -760,7 +751,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
           <button
             type="button"
             onClick={() => setVisibleCount((n) => n + 20)}
-            className="w-full py-3 bg-white border-2 border-[#18181B] shadow-[4px_4px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-xs font-bold text-[#18181B] cursor-pointer transition-colors"
+            className="w-full py-3 bg-white border-2 border-ink shadow-lift hover:bg-booklet font-mono-code text-xs font-bold text-ink cursor-pointer transition-colors"
           >
             Show next {Math.min(20, filteredItems.length - visibleCount)} of{' '}
             {filteredItems.length - visibleCount} remaining

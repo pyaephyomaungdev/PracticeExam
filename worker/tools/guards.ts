@@ -126,9 +126,11 @@ export function rateLimitMessage(bucket: string, max: number, windowMs: number):
 /**
  * Returns a 429 `Response` when the caller is over the limit, otherwise `null`.
  *
- * Uses the Cloudflare Workers rate-limit binding (`RATE_LIMITER`) when present. That binding
- * has its own fixed window configured in wrangler, so `max`/`windowMs` only apply to the
- * in-memory fallback, which is per-isolate and best-effort.
+ * Two layers, both enforced when available (plan 016 restored the layering the
+ * wrangler.toml comment always described): the Cloudflare rate-limit binding
+ * (`RATE_LIMITER`, fixed window configured in wrangler) rejects first, then the
+ * per-bucket `max`/`windowMs` caps apply through the in-memory store — which
+ * stays per-isolate and best-effort, but without the binding replacing it.
  */
 export async function checkRateLimit(
   c: RateLimitContext,
@@ -142,23 +144,26 @@ export async function checkRateLimit(
   const text = message || rateLimitMessage(bucket, opts.max, opts.windowMs);
   let retryAfterSec = Math.max(1, Math.ceil(opts.windowMs / 1000));
 
+  const tooMany = () =>
+    new Response(JSON.stringify({ error: text }), {
+      status: 429,
+      headers: {
+        'Content-Type': 'application/json; charset=UTF-8',
+        'Retry-After': String(retryAfterSec)
+      }
+    });
+
   const limiter = c.env?.RATE_LIMITER;
   if (limiter && typeof limiter.limit === 'function') {
     const { success } = await limiter.limit({ key });
-    if (success) return null;
-  } else {
-    const result = consumeRateLimit(memoryStore, key, opts.max, opts.windowMs, Date.now());
-    if (result.allowed) return null;
-    retryAfterSec = result.retryAfterSec;
+    if (!success) return tooMany();
   }
-
-  return new Response(JSON.stringify({ error: text }), {
-    status: 429,
-    headers: {
-      'Content-Type': 'application/json; charset=UTF-8',
-      'Retry-After': String(retryAfterSec)
-    }
-  });
+  const result = consumeRateLimit(memoryStore, key, opts.max, opts.windowMs, Date.now());
+  if (!result.allowed) {
+    retryAfterSec = result.retryAfterSec;
+    return tooMany();
+  }
+  return null;
 }
 
 /* -------------------------------------------------------------------------- */

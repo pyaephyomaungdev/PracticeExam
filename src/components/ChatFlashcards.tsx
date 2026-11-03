@@ -63,10 +63,10 @@ export const ChatFlashcards: React.FC<{
   };
 
   return (
-    <div className="border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] bg-white">
-      <div className="px-2.5 py-1.5 bg-[#E4E4E7] border-b border-[#18181B] flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 font-mono-code text-[11px] font-bold text-[#18181B]">
-          <Layers className="w-3 h-3 text-[#BE185D]" /> {title} ({cards.length})
+    <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white">
+      <div className="px-2.5 py-1.5 bg-panel border-b border-ink flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 font-mono-code text-caption font-bold text-ink">
+          <Layers className="w-3 h-3 text-magenta" /> {title} ({cards.length})
         </span>
         <div className="flex items-center gap-1.5">
           {bankId && (
@@ -75,10 +75,10 @@ export const ChatFlashcards: React.FC<{
               onClick={handleSaveToDeck}
               disabled={savedToDeck}
               title={savedToDeck ? 'Saved to your Study flashcard deck' : 'Save these cards to your Study flashcard deck'}
-              className={`h-6 px-2 border border-[#18181B] font-mono-code text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+              className={`h-6 px-2 border border-ink font-mono-code text-caption font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                 savedToDeck
-                  ? 'bg-[#F0FDF4] text-[#15803D] border-[#15803D] cursor-default'
-                  : 'bg-white text-[#18181B] hover:bg-[#FDF2F8]'
+                  ? 'bg-emerald-tint text-emerald border-emerald cursor-default'
+                  : 'bg-white text-ink hover:bg-magenta-tint'
               }`}
             >
               {savedToDeck ? (
@@ -87,7 +87,7 @@ export const ChatFlashcards: React.FC<{
                 </>
               ) : (
                 <>
-                  <BookmarkPlus className="w-3 h-3 text-[#BE185D]" /> Save to deck
+                  <BookmarkPlus className="w-3 h-3 text-magenta" /> Save to deck
                 </>
               )}
             </button>
@@ -96,11 +96,11 @@ export const ChatFlashcards: React.FC<{
             type="button"
             onClick={handleExportAnki}
             title="Export these flashcards as an Anki (.tsv) deck"
-            className="h-6 px-2 bg-white hover:bg-[#F4F4F6] border border-[#18181B] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-colors"
+            className="h-6 px-2 bg-white hover:bg-booklet border border-ink font-mono-code text-caption font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
           >
             <Download className="w-3 h-3" /> Anki (.tsv)
           </button>
-          <span className="font-mono-code text-[11px] text-[#52525B] tabular-nums pl-1">
+          <span className="font-mono-code text-caption text-muted tabular-nums pl-1">
             {index + 1} / {cards.length}
           </span>
         </div>
@@ -117,34 +117,34 @@ export const ChatFlashcards: React.FC<{
             style={{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}
           >
             <div
-              className="absolute inset-0 bg-white border border-[#18181B] p-3 flex flex-col [backface-visibility:hidden]"
+              className="absolute inset-0 bg-white border border-ink p-3 flex flex-col [backface-visibility:hidden]"
               aria-hidden={flipped}
             >
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="font-mono-code text-[11px] font-bold text-[#52525B]">
+                <span className="font-mono-code text-caption font-bold text-muted">
                   {current.topic ? current.topic.toUpperCase() : 'PROMPT'}
                 </span>
-                <Rotate3d className="w-3 h-3 text-[#BE185D]" />
+                <Rotate3d className="w-3 h-3 text-magenta" />
               </div>
               <ScrollArea className="flex-1 min-h-0 pr-1">
-                <div className="text-xs leading-relaxed text-[#18181B]">
+                <div className="text-xs leading-relaxed text-ink">
                   <ChatMarkdown text={current.front} compact />
                 </div>
               </ScrollArea>
-              <div className="pt-1.5 border-t border-[#E4E4E7] font-mono-code text-[11px] text-[#52525B]">
+              <div className="pt-1.5 border-t border-panel font-mono-code text-caption text-muted">
                 Tap to flip
               </div>
             </div>
 
             <div
-              className="absolute inset-0 bg-[#F0FDF4] border border-[#15803D] p-3 flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)]"
+              className="absolute inset-0 bg-emerald-tint border border-emerald p-3 flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)]"
               aria-hidden={!flipped}
             >
-              <span className="font-mono-code text-[11px] font-bold text-[#15803D] mb-1.5">
+              <span className="font-mono-code text-caption font-bold text-emerald mb-1.5">
                 ANSWER
               </span>
               <ScrollArea className="flex-1 min-h-0 pr-1">
-                <div className="text-xs leading-relaxed text-[#18181B]">
+                <div className="text-xs leading-relaxed text-ink">
                   <ChatMarkdown text={current.back} compact />
                 </div>
               </ScrollArea>
@@ -158,7 +158,7 @@ export const ChatFlashcards: React.FC<{
               type="button"
               onClick={() => goTo(index - 1)}
               aria-label="Previous card"
-              className="h-8 px-2 bg-white border border-[#18181B] shadow-[2px_2px_0px_#18181B] hover:bg-[#F4F4F6] font-mono-code text-[11px] font-bold text-[#18181B] inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className="h-8 px-2 bg-white border border-ink shadow-tack hover:bg-booklet font-mono-code text-caption font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
               <ChevronLeft className="w-3.5 h-3.5" /> Back
             </button>
@@ -166,7 +166,7 @@ export const ChatFlashcards: React.FC<{
               type="button"
               onClick={() => goTo(index + 1)}
               aria-label="Next card"
-              className="h-8 px-2 bg-[#BE185D] hover:bg-[#9D174D] border border-[#18181B] shadow-[2px_2px_0px_#18181B] font-mono-code text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className="h-8 px-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack font-mono-code text-caption font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
               Next <ChevronRight className="w-3.5 h-3.5" />
             </button>

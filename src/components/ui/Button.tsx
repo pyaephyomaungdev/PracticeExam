@@ -21,13 +21,13 @@ export interface ButtonStyleOptions {
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-[#BE185D] hover:bg-[#9D174D] text-white border-[#18181B]',
-  secondary: 'bg-white hover:bg-[#FDF2F8] text-[#18181B] border-[#18181B]',
-  danger: 'bg-[#B91C1C] hover:bg-[#991B1B] text-white border-[#18181B]',
-  warning: 'bg-[#B45309] hover:bg-[#92400E] text-white border-[#18181B]',
-  dark: 'bg-[#18181B] hover:bg-[#27272A] text-[#F4F4F6] border-[#18181B]',
+  primary: 'bg-magenta hover:bg-magenta-deep text-white border-ink',
+  secondary: 'bg-sheet hover:bg-magenta-tint text-ink border-ink',
+  danger: 'bg-crimson hover:bg-crimson-deep text-white border-ink',
+  warning: 'bg-amber hover:bg-amber-deep text-white border-ink',
+  dark: 'bg-ink hover:bg-ink-raised text-booklet border-ink',
   ghost:
-    'bg-transparent hover:bg-white text-[#52525B] hover:text-[#18181B] border-transparent hover:border-[#D4D4D8]'
+    'bg-transparent hover:bg-sheet text-muted hover:text-ink border-transparent hover:border-hairline'
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -51,11 +51,11 @@ export function getButtonClasses({
   const showTactile = tactile && !isGhost;
 
   return cn(
-    'inline-flex items-center justify-center font-mono-code font-bold border cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed',
+    'inline-flex items-center justify-center font-mono-code font-bold border cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
     VARIANT_CLASSES[variant],
     SIZE_CLASSES[size],
     showTactile &&
-      'shadow-[2px_2px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#18181B]',
+      'shadow-tack press-tack',
     fullWidth && 'w-full',
     className
   );

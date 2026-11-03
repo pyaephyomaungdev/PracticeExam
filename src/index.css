@@ -13,6 +13,50 @@
 @theme inline {
   --color-border: var(--border);
   --color-ring: var(--ring);
+
+  /* Ink (text + structure) */
+  --color-ink: var(--ink-primary);
+  --color-ink-raised: var(--ink-raised);
+  --color-pencil: var(--ink-secondary);
+  --color-muted: var(--ink-muted);
+
+  /* Surfaces */
+  --color-booklet: var(--surface-booklet);
+  --color-sheet: var(--surface-sheet);
+  --color-panel: var(--surface-panel);
+  --color-hairline: var(--rule-hairline);
+
+  /* Scantron Optical Magenta — primary action */
+  --color-magenta: var(--omr-magenta);
+  --color-magenta-deep: var(--omr-magenta-dark);
+  --color-magenta-bright: var(--omr-magenta-bright);
+  --color-magenta-tint: var(--omr-magenta-tint);
+  --color-magenta-tint-deep: var(--omr-magenta-tint-deep);
+
+  /* Grading ink stamps */
+  --color-emerald: var(--grade-emerald);
+  --color-emerald-deep: var(--grade-emerald-deep);
+  --color-emerald-bright: var(--grade-emerald-bright);
+  --color-emerald-tint: var(--grade-emerald-tint);
+  --color-crimson: var(--grade-crimson);
+  --color-crimson-deep: var(--grade-crimson-deep);
+  --color-crimson-bright: var(--grade-crimson-bright);
+  --color-crimson-tint: var(--grade-crimson-tint);
+
+  /* Parametric amber stamp */
+  --color-amber: var(--stamp-amber);
+  --color-amber-deep: var(--stamp-amber-deep);
+  --color-amber-tint: var(--stamp-amber-tint);
+
+  /* DESIGN.md type ramp steps that sit below Tailwind's text-xs (12px) */
+  --text-caption: 11px;
+  --text-micro: 10px;
+
+  /* Tactile elevation — the world's chosen depth system (offset ink, zero blur) */
+  --shadow-press: 1px 1px 0px 0 var(--ink-primary);
+  --shadow-tack: 2px 2px 0px 0 var(--ink-primary);
+  --shadow-lift: 4px 4px 0px 0 var(--ink-primary);
+  --shadow-slab: 6px 6px 0px 0 var(--ink-primary);
 }
 
 @layer base {
@@ -21,18 +65,26 @@
     --surface-sheet: #FFFFFF;
     --surface-panel: #E4E4E7;
     --ink-primary: #18181B;
+    --ink-raised: #27272A;
     --ink-secondary: #3F3F46;
     --ink-muted: #52525B;
     --rule-hairline: #D4D4D8;
     --rule-strong: #18181B;
     --omr-magenta: #BE185D;
     --omr-magenta-dark: #9D174D;
+    --omr-magenta-bright: #F472B6;
     --omr-magenta-tint: #FDF2F8;
+    --omr-magenta-tint-deep: #FCE7F3;
     --grade-emerald: #15803D;
+    --grade-emerald-deep: #166534;
+    --grade-emerald-bright: #4ADE80;
     --grade-emerald-tint: #F0FDF4;
     --grade-crimson: #B91C1C;
+    --grade-crimson-deep: #991B1B;
+    --grade-crimson-bright: #F87171;
     --grade-crimson-tint: #FEF2F2;
     --stamp-amber: #B45309;
+    --stamp-amber-deep: #92400E;
     --stamp-amber-tint: #FFFBEB;
     --border: #A1A1AA;
     --ring: #BE185D;
@@ -57,8 +109,8 @@
   }
 
   ::selection {
-    background-color: #BE185D;
-    color: #FFFFFF;
+    background-color: var(--omr-magenta);
+    color: var(--surface-sheet);
   }
 
   /* Tailwind v4's placeholder default (50%-alpha currentColor) lands at ~3.4:1 on white —
@@ -69,7 +121,7 @@
   }
 
   *:focus-visible {
-    outline: 2px solid #BE185D;
+    outline: 2px solid var(--omr-magenta);
     outline-offset: 2px;
   }
 
@@ -111,6 +163,20 @@
 
 .roll-in {
   animation: roll-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Tactile press: the app-wide "stamp" feedback for tappable chrome.
+   Pairs with `shadow-tack` at rest; swaps to --shadow-press while held. */
+@utility press-tack {
+  transition-property:
+    box-shadow, transform, background-color, color, border-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+
+  &:active {
+    transform: translate(1px, 1px);
+    box-shadow: 1px 1px 0px 0 var(--ink-primary);
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -267,6 +333,12 @@
     animation: none;
   }
 
+  .press-tack,
+  .press-tack:active {
+    transition: none;
+    transform: none;
+  }
+
   /* Slow down the animation significantly rather than stopping it entirely,
      so the user still knows that the process is active. */
   .logo-mark--entrance .logo-block--bottom,
@@ -294,15 +366,6 @@
   overflow-y: hidden !important;
 }
 
-dialog:modal {
-  overscroll-behavior: contain;
-}
-
-dialog::backdrop {
-  overflow: hidden;
-  overscroll-behavior: contain;
-}
-
 /* Legacy fallback for WebKit/Blink browsers */
 @supports not (scrollbar-color: auto) {
   ::-webkit-scrollbar {
@@ -316,6 +379,6 @@ dialog::backdrop {
     background: var(--scrollbar-thumb);
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #BE185D;
+    background: var(--omr-magenta);
   }
 }

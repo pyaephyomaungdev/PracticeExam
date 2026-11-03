@@ -37,7 +37,7 @@ const RecommendationRow: React.FC<{
     <li
       className={cn(
         'border',
-        isSelected ? 'border-[#BE185D] bg-[#FDF2F8]' : 'border-[#D4D4D8] bg-white'
+        isSelected ? 'border-magenta bg-magenta-tint' : 'border-hairline bg-white'
       )}
     >
       <div className="flex items-start gap-2 p-2.5">
@@ -46,7 +46,7 @@ const RecommendationRow: React.FC<{
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
           aria-label={`Why ${model.name}?`}
-          className="mt-0.5 text-[#52525B] hover:text-[#18181B] cursor-pointer shrink-0"
+          className="mt-0.5 text-muted hover:text-ink cursor-pointer shrink-0"
         >
           <ChevronDown
             className={cn('w-3.5 h-3.5 transition-transform', expanded && 'rotate-180')}
@@ -58,13 +58,13 @@ const RecommendationRow: React.FC<{
             <span
               className={cn(
                 'text-sm break-words',
-                isTopPick ? 'font-bold text-[#18181B]' : 'font-semibold text-[#18181B]'
+                isTopPick ? 'font-bold text-ink' : 'font-semibold text-ink'
               )}
             >
               {model.name}
             </span>
             {isTopPick && (
-              <span className="font-mono-code text-[11px] font-bold px-1.5 py-0.5 bg-[#BE185D] text-white">
+              <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-magenta text-white">
                 BEST FOR THIS BANK
               </span>
             )}
@@ -75,10 +75,10 @@ const RecommendationRow: React.FC<{
           <div className="flex flex-wrap items-center gap-1.5 mt-1">
             <span
               className={cn(
-                'inline-flex items-center gap-1 font-mono-code text-[11px] font-bold px-1.5 py-0.5 border shrink-0',
+                'inline-flex items-center gap-1 font-mono-code text-caption font-bold px-1.5 py-0.5 border shrink-0',
                 isFree
-                  ? 'border-[#15803D]/40 bg-[#F0FDF4] text-[#15803D]'
-                  : 'border-[#D4D4D8] bg-[#F4F4F6] text-[#3F3F46]'
+                  ? 'border-emerald/40 bg-emerald-tint text-emerald'
+                  : 'border-hairline bg-booklet text-pencil'
               )}
               title={
                 isFree
@@ -90,14 +90,14 @@ const RecommendationRow: React.FC<{
               {isFree ? 'Free' : `${formatPrice(model.inputPer1M)} / ${formatPrice(model.outputPer1M)}`}
             </span>
             <span
-              className="font-mono-code text-[11px] text-[#52525B]"
+              className="font-mono-code text-caption text-muted"
               title="Estimated cost to compile a 60-question bank with this model"
             >
               {isFree ? '~$0 for 60 Qs' : `~$${estimatedCostUsd.toFixed(3)} for 60 Qs`}
             </span>
             {model.contextLength ? (
               <span
-                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold px-1.5 py-0.5 border border-[#D4D4D8] bg-white text-[#52525B]"
+                className="inline-flex items-center gap-1 font-mono-code text-caption font-bold px-1.5 py-0.5 border border-hairline bg-white text-muted"
                 title={`Context window: ${model.contextLength.toLocaleString()} tokens`}
               >
                 <Layers className="w-3 h-3" aria-hidden />
@@ -108,22 +108,22 @@ const RecommendationRow: React.FC<{
             ) : null}
             {model.supportsVision && (
               <span
-                className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold px-1.5 py-0.5 border border-[#B45309]/40 bg-[#FFFBEB] text-[#B45309]"
+                className="inline-flex items-center gap-1 font-mono-code text-caption font-bold px-1.5 py-0.5 border border-amber/40 bg-amber-tint text-amber"
                 title="Can read images you paste or attach"
               >
                 <Eye className="w-3 h-3" aria-hidden />
                 Vision
               </span>
             )}
-            <span className="font-mono-code text-[11px] text-[#52525B]">{score}% fit</span>
+            <span className="font-mono-code text-caption text-muted">{score}% fit</span>
           </div>
 
           {expanded && (
             <div className="mt-1.5 space-y-1">
               <ul className="space-y-0.5">
                 {reasons.map((reason) => (
-                  <li key={reason} className="flex items-start gap-1.5 text-xs text-[#3F3F46]">
-                    <Check className="w-3 h-3 text-[#15803D] shrink-0 mt-0.5" aria-hidden />
+                  <li key={reason} className="flex items-start gap-1.5 text-xs text-pencil">
+                    <Check className="w-3 h-3 text-emerald shrink-0 mt-0.5" aria-hidden />
                     <span className="leading-snug">{reason}</span>
                   </li>
                 ))}
@@ -135,7 +135,7 @@ const RecommendationRow: React.FC<{
                   {caveats.map((caveat) => (
                     <li
                       key={caveat}
-                      className="flex items-start gap-1.5 text-xs text-[#B45309]"
+                      className="flex items-start gap-1.5 text-xs text-amber"
                     >
                       <TriangleAlert className="w-3 h-3 shrink-0 mt-0.5" aria-hidden />
                       <span className="leading-snug">{caveat}</span>
@@ -151,10 +151,10 @@ const RecommendationRow: React.FC<{
           type="button"
           onClick={() => onSelect(model)}
           className={cn(
-            'shrink-0 h-8 px-2.5 font-mono-code text-[11px] font-bold border shadow-[2px_2px_0px_#18181B] cursor-pointer transition-colors',
+            'shrink-0 h-8 px-2.5 font-mono-code text-caption font-bold border shadow-tack cursor-pointer transition-colors',
             isSelected
-              ? 'bg-[#BE185D] border-[#18181B] text-white'
-              : 'bg-white border-[#18181B] text-[#18181B] hover:bg-[#FDF2F8]'
+              ? 'bg-magenta border-ink text-white'
+              : 'bg-white border-ink text-ink hover:bg-magenta-tint'
           )}
         >
           {isSelected ? 'In use' : 'Use'}
@@ -180,8 +180,8 @@ export const ModelRecommendationList: React.FC<{
 
   return (
     <div>
-      <div className="px-3 py-2 bg-[#F4F4F6] border-b border-[#D4D4D8] flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 font-mono-code text-xs font-bold text-[#18181B]">
+      <div className="px-3 py-2 bg-booklet border-b border-hairline flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 font-mono-code text-xs font-bold text-ink">
           RECOMMENDED FOR THIS BANK
         </span>
         <div className="flex items-center gap-1">
@@ -193,10 +193,10 @@ export const ModelRecommendationList: React.FC<{
               title={PRIORITY_LABEL[p].hint}
               aria-pressed={priority === p}
               className={cn(
-                'px-2 py-0.5 font-mono-code text-[11px] font-bold border cursor-pointer transition-colors',
+                'px-2 py-0.5 font-mono-code text-caption font-bold border cursor-pointer transition-colors',
                 priority === p
-                  ? 'bg-[#18181B] border-[#18181B] text-white'
-                  : 'bg-white border-[#D4D4D8] text-[#3F3F46] hover:border-[#18181B]'
+                  ? 'bg-ink border-ink text-white'
+                  : 'bg-white border-hairline text-pencil hover:border-ink'
               )}
             >
               {PRIORITY_LABEL[p].label}
@@ -207,14 +207,14 @@ export const ModelRecommendationList: React.FC<{
 
       {/* What we think the subject is. Shown so a wrong guess is visible and correctable, rather
           than silently skewing every recommendation. */}
-      <div className="px-3 py-2 border-b border-[#D4D4D8]">
-        <p className="text-xs text-[#3F3F46] leading-snug">
+      <div className="px-3 py-2 border-b border-hairline">
+        <p className="text-xs text-pencil leading-snug">
           {hasSubject ? (
             <>
               Treating this as{' '}
-              <strong className="text-[#18181B]">{result.familyLabel}</strong> —{' '}
+              <strong className="text-ink">{result.familyLabel}</strong> —{' '}
               {result.demand}.{' '}
-              <span className="text-[#52525B]">{result.familyEvidence}.</span>
+              <span className="text-muted">{result.familyEvidence}.</span>
             </>
           ) : (
             <>
@@ -226,7 +226,7 @@ export const ModelRecommendationList: React.FC<{
         {result.constraints.length > 0 && (
           <ul className="mt-1 space-y-0.5">
             {result.constraints.map((c) => (
-              <li key={c} className="text-[11px] text-[#52525B] leading-snug">
+              <li key={c} className="text-caption text-muted leading-snug">
                 {c}
               </li>
             ))}
@@ -235,7 +235,7 @@ export const ModelRecommendationList: React.FC<{
       </div>
 
       {result.recommendations.length === 0 ? (
-        <p className="px-3 py-3 text-xs text-[#52525B]">
+        <p className="px-3 py-3 text-xs text-muted">
           No recommendation available. Pick a model manually below.
         </p>
       ) : (
