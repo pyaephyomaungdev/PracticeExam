@@ -321,187 +321,187 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           placement === 'up' ? 'bottom-full mb-1.5 mt-0' : 'mt-1.5'
         )}
       >
-          {/* Search & Filter Tabs */}
-          <div className="p-2.5 bg-booklet border-b border-hairline space-y-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={`Search real-time OpenRouter catalog (${catalog.length} live models)...`}
-                className="w-full pl-8 pr-3 py-1.5 bg-white border border-ink text-xs text-ink"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 font-mono-code text-xs">
-              {(
-                [
-                  { id: 'recommended', label: recommendation ? 'Recommended' : 'Popular' },
-                  // Placed early: a student who wants to paste a screenshot is looking for this.
-                  { id: 'vision', label: 'Vision' },
-                  { id: 'google', label: 'Google / Gemini' },
-                  { id: 'deepseek', label: 'DeepSeek' },
-                  { id: 'openai', label: 'OpenAI' },
-                  { id: 'free', label: 'Free ($0.00)' },
-                  { id: 'all', label: `All (${catalog.length})` },
-                  { id: 'custom', label: 'Custom' }
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setTab(t.id);
-                    setSearch('');
-                  }}
-                  className={`px-2 py-0.5 border font-bold cursor-pointer text-xs ${tab === t.id && !search
-                    ? 'bg-ink border-ink text-white'
-                    : 'bg-white border-hairline text-pencil hover:border-ink'
-                    }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {tab === 'free' && !search && (
-              <div className="p-2.5 bg-panel border border-hairline text-xs text-pencil flex items-start gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0 text-magenta mt-0.5" />
-                <span className="leading-relaxed">
-                  <strong>Free Tier Notice:</strong> OpenRouter allows 20 requests/minute and 50 requests/day (1,000/day after $10 lifetime credits); failed requests count too. Upstream providers may also return temporary 429s. For guaranteed 100-question compilation without rate limits, <strong>Google Gemini 2.5 Flash</strong> costs only ~$0.05.
-                </span>
-              </div>
-            )}
+        {/* Search & Filter Tabs */}
+        <div className="p-2.5 bg-booklet border-b border-hairline space-y-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={`Search real-time OpenRouter catalog (${catalog.length} live models)...`}
+              className="w-full pl-8 pr-3 py-1.5 bg-white border border-ink text-xs text-ink"
+            />
           </div>
 
-          {recommendationResult && tab === 'recommended' && !search && (
-            <ModelRecommendationList
-              result={recommendationResult}
-              priority={priority}
-              onPriorityChange={setPriority}
-              selectedModelId={value}
-              onSelect={(model) => {
-                onChange(model.id, catalog);
-                setOpen(false);
-              }}
-            />
-          )}
-
-          {tab === 'custom' && !search ? (
-            <div className="p-4 space-y-3 bg-white">
-              <label className="block text-xs font-bold text-ink">
-                Enter any OpenRouter Model ID (`provider/model-name`)
-              </label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={customId}
-                  onChange={(e) => setCustomId(e.target.value)}
-                  placeholder="e.g. google/gemini-2.5-flash or anthropic/claude-3.7-sonnet"
-                  className="flex-1 px-3 py-2 bg-white border border-ink font-mono-code text-xs font-bold text-ink"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const trimmed = customId.trim();
-                    if (trimmed) {
-                      const normalized = normalizeOpenRouterModelId(trimmed);
-                      onChange(normalized, catalog);
-                      setOpen(false);
-                    }
-                  }}
-                  className="px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold cursor-pointer"
-                >
-                  Use
-                </button>
-              </div>
-              <p className="text-xs text-muted">
-                Supports any live model slug from{' '}
-                <a
-                  href="https://openrouter.ai/models"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-magenta underline underline-offset-2"
-                >
-                  openrouter.ai/models
-                </a>
-                .
-              </p>
-            </div>
-          ) : (
-            <ScrollArea className={recommendationResult ? 'max-h-80' : 'max-h-64'}>
-              {recommendationResult && tab === 'recommended' && !search && filteredModels.length > 0 && (
-                <div className="px-3.5 py-1.5 bg-booklet border-b border-hairline font-mono-code text-caption font-bold text-muted">
-                  OTHER POPULAR MODELS
-                </div>
-              )}
-              <ul
-                role="listbox"
-                className="divide-y divide-hairline"
+          <div className="flex flex-wrap items-center gap-1.5 font-mono-code text-xs">
+            {(
+              [
+                { id: 'recommended', label: recommendation ? 'Recommended' : 'Popular' },
+                // Placed early: a student who wants to paste a screenshot is looking for this.
+                { id: 'vision', label: 'Vision' },
+                { id: 'google', label: 'Google / Gemini' },
+                { id: 'deepseek', label: 'DeepSeek' },
+                { id: 'openai', label: 'OpenAI' },
+                { id: 'free', label: 'Free ($0.00)' },
+                { id: 'all', label: `All (${catalog.length})` },
+                { id: 'custom', label: 'Custom' }
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setTab(t.id);
+                  setSearch('');
+                }}
+                className={`px-2 py-0.5 border font-bold cursor-pointer text-xs ${tab === t.id && !search
+                  ? 'bg-ink border-ink text-white'
+                  : 'bg-white border-hairline text-pencil hover:border-ink'
+                  }`}
               >
-                {filteredModels.map((opt) => {
-                  const isSelected = opt.id === value;
-                  return (
-                    <li key={opt.id} role="option" aria-selected={isSelected}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onChange(opt.id, catalog);
-                          setOpen(false);
-                        }}
-                        className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${isSelected ? 'bg-magenta-tint' : 'hover:bg-booklet'
-                          }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`text-xs sm:text-sm ${isSelected
-                                ? 'font-bold text-magenta'
-                                : 'font-semibold text-ink'
-                                }`}
-                            >
-                              {opt.name}
-                            </span>
-                            <ModelCapabilities model={opt} dense />
-                          </div>
-                        </div>
-                        {isSelected && (
-                          <Check className="w-4 h-4 text-magenta shrink-0 mt-0.5" />
-                        )}
-                      </button>
-                    </li>
-                  );
-                })}
+                {t.label}
+              </button>
+            ))}
+          </div>
 
-                {search.trim() &&
-                  !filteredModels.some(
-                    (m) => m.id.toLowerCase() === search.trim().toLowerCase()
-                  ) && (
-                    <li>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const normalized = normalizeOpenRouterModelId(search.trim());
-                          onChange(normalized, catalog);
-                          setOpen(false);
-                        }}
-                        className="w-full text-left px-3.5 py-2.5 bg-magenta-tint hover:bg-magenta-tint-deep flex items-center justify-between gap-2 cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2 text-xs font-bold text-magenta">
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>Use model ID: "{search.trim()}"</span>
-                        </div>
-                        <span className="font-mono-code text-caption px-1.5 py-0.5 bg-white border border-magenta text-magenta">
-                          CUSTOM
-                        </span>
-                      </button>
-                    </li>
-                  )}
-              </ul>
-              <ScrollBar orientation="vertical" />
-            </ScrollArea>
+          {tab === 'free' && !search && (
+            <div className="p-2.5 bg-panel border border-hairline text-xs text-pencil flex items-start gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 text-magenta mt-0.5" />
+              <span className="leading-relaxed">
+                <strong>Free Tier Notice:</strong> OpenRouter allows 20 requests/minute and 50 requests/day (1,000/day after $10 lifetime credits); failed requests count too. Upstream providers may also return temporary 429s. For guaranteed 100-question compilation without rate limits, <strong>Google Gemini 2.5 Flash</strong> costs only ~$0.05.
+              </span>
+            </div>
           )}
+        </div>
+
+        {recommendationResult && tab === 'recommended' && !search && (
+          <ModelRecommendationList
+            result={recommendationResult}
+            priority={priority}
+            onPriorityChange={setPriority}
+            selectedModelId={value}
+            onSelect={(model) => {
+              onChange(model.id, catalog);
+              setOpen(false);
+            }}
+          />
+        )}
+
+        {tab === 'custom' && !search ? (
+          <div className="p-4 space-y-3 bg-white">
+            <label className="block text-xs font-bold text-ink">
+              Enter any OpenRouter Model ID (`provider/model-name`)
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={customId}
+                onChange={(e) => setCustomId(e.target.value)}
+                placeholder="e.g. google/gemini-2.5-flash or anthropic/claude-3.7-sonnet"
+                className="flex-1 px-3 py-2 bg-white border border-ink font-mono-code text-xs font-bold text-ink"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const trimmed = customId.trim();
+                  if (trimmed) {
+                    const normalized = normalizeOpenRouterModelId(trimmed);
+                    onChange(normalized, catalog);
+                    setOpen(false);
+                  }
+                }}
+                className="px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold cursor-pointer"
+              >
+                Use
+              </button>
+            </div>
+            <p className="text-xs text-muted">
+              Supports any live model slug from{' '}
+              <a
+                href="https://openrouter.ai/models"
+                target="_blank"
+                rel="noreferrer"
+                className="text-magenta underline underline-offset-2"
+              >
+                openrouter.ai/models
+              </a>
+              .
+            </p>
+          </div>
+        ) : (
+          <ScrollArea className={recommendationResult ? 'max-h-80' : 'max-h-64'}>
+            {recommendationResult && tab === 'recommended' && !search && filteredModels.length > 0 && (
+              <div className="px-3.5 py-1.5 bg-booklet border-b border-hairline font-mono-code text-caption font-bold text-muted">
+                OTHER POPULAR MODELS
+              </div>
+            )}
+            <ul
+              role="listbox"
+              className="divide-y divide-hairline"
+            >
+              {filteredModels.map((opt) => {
+                const isSelected = opt.id === value;
+                return (
+                  <li key={opt.id} role="option" aria-selected={isSelected}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChange(opt.id, catalog);
+                        setOpen(false);
+                      }}
+                      className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${isSelected ? 'bg-magenta-tint' : 'hover:bg-booklet'
+                        }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={`text-xs sm:text-sm ${isSelected
+                              ? 'font-bold text-magenta'
+                              : 'font-semibold text-ink'
+                              }`}
+                          >
+                            {opt.name}
+                          </span>
+                          <ModelCapabilities model={opt} dense />
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <Check className="w-4 h-4 text-magenta shrink-0 mt-0.5" />
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+
+              {search.trim() &&
+                !filteredModels.some(
+                  (m) => m.id.toLowerCase() === search.trim().toLowerCase()
+                ) && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const normalized = normalizeOpenRouterModelId(search.trim());
+                        onChange(normalized, catalog);
+                        setOpen(false);
+                      }}
+                      className="w-full text-left px-3.5 py-2.5 bg-magenta-tint hover:bg-magenta-tint-deep flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 text-xs font-bold text-magenta">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Use model ID: "{search.trim()}"</span>
+                      </div>
+                      <span className="font-mono-code text-caption px-1.5 py-0.5 bg-white border border-magenta text-magenta">
+                        CUSTOM
+                      </span>
+                    </button>
+                  </li>
+                )}
+            </ul>
+            <ScrollBar orientation="vertical" />
+          </ScrollArea>
+        )}
       </DropdownPanel>
     </div>
   );
