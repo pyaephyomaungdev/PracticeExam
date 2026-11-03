@@ -20,7 +20,9 @@ export const ChatCheckpoint: React.FC<{
   onComplete?: (result: { correct: number; total: number; missed: string[] }) => void;
   /** Optional: previously persisted result for this checkpoint message. */
   savedResult?: { correct: number; total: number; missed: string[]; completedAt?: number };
-}> = ({ title, questions, onAnswered, onComplete, savedResult }) => {
+  /** Hide the title row when the surrounding UI (e.g. a modal header) already shows it. */
+  hideTitle?: boolean;
+}> = ({ title, questions, onAnswered, onComplete, savedResult, hideTitle = false }) => {
   const key = checkpointKey(
     title,
     questions.map((q) => q.prompt)
@@ -85,13 +87,15 @@ export const ChatCheckpoint: React.FC<{
 
   const reset = () => update(() => ({ selected: {}, eliminated: {}, index: 0 }));
 
-  const progress = allAnswered ? 100 : (answeredCount / total) * 100;
-
   return (
     <div className="my-3 bg-booklet rounded-md overflow-hidden">
-      {/* Header */}
-      <div className="px-4 pt-3.5 pb-3 sm:px-5">
-        <div className="flex items-center justify-between gap-3">
+      {/* Header: title (optional) + answered count. Progress is shown by the dots below. */}
+      <div className="px-4 pt-3.5 pb-1 sm:px-5 flex items-center justify-between gap-3">
+        {hideTitle ? (
+          <span className="font-mono-code text-caption font-bold tracking-wide text-magenta uppercase">
+            Quick check
+          </span>
+        ) : (
           <div className="min-w-0">
             <div className="font-mono-code text-caption font-bold tracking-wide text-magenta uppercase">
               Quick check
@@ -100,21 +104,12 @@ export const ChatCheckpoint: React.FC<{
               {title}
             </div>
           </div>
-          <div className="shrink-0 font-mono-code text-xs font-bold text-pencil tabular-nums whitespace-nowrap">
-            {answeredCount}/{total} answered
-            {savedResult && answeredCount === 0
-              ? ` · last ${savedResult.correct}/${savedResult.total}`
-              : ''}
-          </div>
-        </div>
-
-        {/* Progress */}
-        <div className="mt-2.5 h-0.5 w-full bg-hairline rounded-full overflow-hidden">
-          <div
-            className="h-full bg-magenta transition-[width] duration-300"
-            style={{ width: `${progress}%` }}
-            aria-hidden="true"
-          />
+        )}
+        <div className="shrink-0 font-mono-code text-xs font-bold text-pencil tabular-nums whitespace-nowrap">
+          {answeredCount}/{total} answered
+          {savedResult && answeredCount === 0
+            ? ` · last ${savedResult.correct}/${savedResult.total}`
+            : ''}
         </div>
       </div>
 
@@ -167,7 +162,7 @@ export const ChatCheckpoint: React.FC<{
               return (
                 <div
                   key={oi}
-                  className={`w-full flex items-stretch rounded-md transition-colors ${
+                  className={`group w-full flex items-stretch rounded-md transition-colors ${
                     showCorrect
                       ? 'bg-emerald-tint'
                       : showWrong
@@ -216,7 +211,7 @@ export const ChatCheckpoint: React.FC<{
                     {showWrong && <X className="w-4 h-4 text-crimson shrink-0 mt-0.5" />}
                   </button>
 
-                  {/* Cross-out toggle (no border, icon only) */}
+                  {/* Cross-out toggle: hidden until hover on desktop, always visible on touch */}
                   {!isRevealed && (
                     <button
                       type="button"
@@ -226,10 +221,10 @@ export const ChatCheckpoint: React.FC<{
                         isEliminated ? `Restore option ${letter}` : `Cross out option ${letter}`
                       }
                       title={isEliminated ? 'Restore this option' : 'Cross out this option'}
-                      className={`shrink-0 w-9 flex items-center justify-center cursor-pointer transition-colors ${
+                      className={`shrink-0 w-9 flex items-center justify-center cursor-pointer transition-opacity ${
                         isEliminated
-                          ? 'text-magenta'
-                          : 'text-muted hover:text-magenta'
+                          ? 'text-magenta opacity-100'
+                          : 'text-muted hover:text-magenta opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'
                       }`}
                     >
                       {isEliminated ? (

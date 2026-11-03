@@ -78,7 +78,9 @@ export const ArtifactSurface: React.FC<{
   bankQuestions?: QuestionRecord[];
   bankId?: string;
   previewHeight?: number;
-}> = ({ visual, bankQuestions, bankId, previewHeight = 340 }) => {
+  /** Set when rendered inside the modal, whose header already shows the title. */
+  inModal?: boolean;
+}> = ({ visual, bankQuestions, bankId, previewHeight = 340, inModal = false }) => {
   switch (visual.kind) {
     case 'playground':
       return <InteractivePlaygroundCanvas spec={visual.spec} />;
@@ -98,7 +100,7 @@ export const ArtifactSurface: React.FC<{
       );
     case 'checkpoint':
       return (
-        <ChatCheckpoint title={visual.title} questions={visual.questions} />
+        <ChatCheckpoint title={visual.title} questions={visual.questions} hideTitle={inModal} />
       );
     case 'quiz':
       return (
@@ -133,6 +135,7 @@ export const ArtifactPreviewModal: React.FC<{
         bankQuestions={bankQuestions}
         bankId={bankId}
         previewHeight={480}
+        inModal
       />
     </div>
   </ModalDialog>
