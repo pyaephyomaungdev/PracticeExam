@@ -1,23 +1,14 @@
 import React, { useState } from 'react';
-import {
-  CheckCircle2,
-  XCircle,
-  ArrowRight,
-  ChevronLeft,
-  ChevronRight,
-  Strikethrough,
-  Undo2,
-  RotateCcw
-} from 'lucide-react';
+import { Check, X, ArrowRight, RotateCcw } from 'lucide-react';
 import type { CheckpointQuestion } from '../lib/chatVisuals';
 import { ChatMarkdown } from './ChatMarkdown';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
 /**
- * "Do you understand this?" checkpoint — styled identically to the Exam/Quiz booklet
- * (`ExamSessionView.tsx`) with an `ITEM X / Y` header bar, Scantron OMR oval option rows,
- * option cross-out (strikethrough) toggles, and a bottom booklet pagination bar.
+ * "Do you understand this?" checkpoint shown inside the AI chat.
+ * Same one-question-at-a-time flow as the lesson quiz, but borderless and button-free:
+ * options are soft tinted rows, navigation is plain text + progress dots.
  */
 export const ChatCheckpoint: React.FC<{
   title: string;
@@ -29,61 +20,35 @@ export const ChatCheckpoint: React.FC<{
   /** Optional: previously persisted result for this checkpoint message. */
   savedResult?: { correct: number; total: number; missed: string[]; completedAt?: number };
 }> = ({ title, questions, onAnswered, onComplete, savedResult }) => {
-
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selected, setSelected] = useState<Record<number, number>>({});
-  const [revealed, setRevealed] = useState<Record<number, boolean>>({});
-  const [eliminated, setEliminated] = useState<Record<number, number[]>>({});
-
 
   if (questions.length === 0) return null;
 
-  const safeIndex = Math.min(currentIndex, questions.length - 1);
+  const total = questions.length;
+  const safeIndex = Math.min(currentIndex, total - 1);
   const currentQ = questions[safeIndex];
   const picked = selected[safeIndex];
-  const isRevealed = Boolean(revealed[safeIndex]);
+  const isRevealed = picked !== undefined;
   const isCorrect = picked === currentQ.correctIndex;
-  const eliminatedForCurrent = eliminated[safeIndex] ?? [];
 
   const answeredCount = Object.keys(selected).length;
   const correctCount = questions.reduce(
     (sum, q, i) => sum + (selected[i] === q.correctIndex ? 1 : 0),
     0
   );
-  const allAnswered = answeredCount === questions.length;
+  const allAnswered = answeredCount === total;
+  const isLast = safeIndex >= total - 1;
 
-  const toggleEliminate = (questionIndex: number, optionIndex: number) => {
-    if (revealed[questionIndex]) return;
-    setEliminated((prev) => {
-      const curr = prev[questionIndex] ?? [];
-      const next = curr.includes(optionIndex)
-        ? curr.filter((idx) => idx !== optionIndex)
-        : [...curr, optionIndex];
-      return { ...prev, [questionIndex]: next };
-    });
-  };
+  const missedPrompts = () =>
+    questions.filter((q, i) => selected[i] !== q.correctIndex).map((q) => q.prompt);
 
-  const restoreOption = (questionIndex: number, optionIndex: number) => {
-    setEliminated((prev) => {
-      const curr = prev[questionIndex] ?? [];
-      if (!curr.includes(optionIndex)) return prev;
-      return {
-        ...prev,
-        [questionIndex]: curr.filter((idx) => idx !== optionIndex)
-      };
-    });
-  };
-
-  const choose = (questionIndex: number, optionIndex: number) => {
-    if (revealed[questionIndex]) return; // locked once answered
-
-    restoreOption(questionIndex, optionIndex);
-    const nextSelected = { ...selected, [questionIndex]: optionIndex };
-    const nextRevealed = { ...revealed, [questionIndex]: true };
+  const choose = (optionIndex: number) => {
+    if (isRevealed) return;
+    const nextSelected = { ...selected, [safeIndex]: optionIndex };
     setSelected(nextSelected);
-    setRevealed(nextRevealed);
 
-    if (onComplete && Object.keys(nextSelected).length === questions.length) {
+    if (onComplete && Object.keys(nextSelected).length === total) {
       const finalCorrect = questions.reduce(
         (sum, q, i) => sum + (nextSelected[i] === q.correctIndex ? 1 : 0),
         0
@@ -91,293 +56,203 @@ export const ChatCheckpoint: React.FC<{
       const missed = questions
         .filter((q, i) => nextSelected[i] !== q.correctIndex)
         .map((q) => q.prompt);
-      onComplete({ correct: finalCorrect, total: questions.length, missed });
+      onComplete({ correct: finalCorrect, total, missed });
     }
   };
 
-
   const reset = () => {
     setSelected({});
-    setRevealed({});
-    setEliminated({});
     setCurrentIndex(0);
   };
 
+  const progress = allAnswered ? 100 : (answeredCount / total) * 100;
+
   return (
-    <div className="my-2 border-2 border-ink shadow-lift bg-sheet overflow-hidden">
-      {/* Booklet Subheader Bar — matches ExamSessionView */}
-      <div className="relative bg-panel border-b border-ink px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <span className="h-7 inline-flex items-center font-mono-code text-xs font-bold px-2.5 bg-ink text-booklet tabular-nums shrink-0">
-            ITEM {safeIndex + 1}
-            <span className="mx-1.5 text-muted">/</span>
-            {questions.length}
-          </span>
-          <div className="flex min-w-0 flex-col leading-tight">
-            <span className="font-serif-exam font-bold text-sm sm:text-base text-ink truncate">
+    <div className="my-3 bg-booklet rounded-md overflow-hidden">
+      {/* Header */}
+      <div className="px-4 pt-3.5 pb-3 sm:px-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="font-mono-code text-caption font-bold tracking-wide text-magenta uppercase">
+              Quick check
+            </div>
+            <div className="font-serif-exam text-sm sm:text-base font-bold text-ink truncate">
               {title}
-            </span>
-            <span className="font-mono-code text-caption text-muted">
-              QUICK CHECK · {answeredCount} OF {questions.length} ANSWERED
-              {savedResult && answeredCount === 0
-                ? ` · LAST SCORE: ${savedResult.correct}/${savedResult.total}`
-                : ''}
-            </span>
+            </div>
+          </div>
+          <div className="shrink-0 font-mono-code text-xs font-bold text-pencil tabular-nums whitespace-nowrap">
+            {answeredCount}/{total} answered
+            {savedResult && answeredCount === 0
+              ? ` · last ${savedResult.correct}/${savedResult.total}`
+              : ''}
           </div>
         </div>
 
-
-        {/* Question quick-jump pills when there are multiple items */}
-        {questions.length > 1 && (
-          <div className="flex items-center gap-1">
-            {questions.map((q, idx) => {
-              const isCurr = idx === safeIndex;
-              const isAns = revealed[idx];
-              const isRight = selected[idx] === q.correctIndex;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setCurrentIndex(idx)}
-                  aria-label={`Jump to question ${idx + 1}`}
-                  title={`Jump to question ${idx + 1}`}
-                  className={`w-6 h-6 font-mono-code text-xs font-bold border transition-colors cursor-pointer flex items-center justify-center ${
-                    isCurr
-                      ? 'bg-ink text-sheet border-ink'
-                      : isAns
-                        ? isRight
-                          ? 'bg-emerald-tint text-emerald border-emerald'
-                          : 'bg-crimson-tint text-crimson border-crimson'
-                        : 'bg-sheet text-pencil border-ink hover:bg-magenta-tint'
-                  }`}
-                >
-                  {idx + 1}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Bottom progress indicator line — matches ExamSessionView */}
-        <div
-          className="absolute left-0 bottom-0 h-0.5 bg-magenta transition-[width] duration-300"
-          style={{
-            width: `${((safeIndex + 1) / Math.max(questions.length, 1)) * 100}%`
-          }}
-          aria-hidden="true"
-        />
+        {/* Progress */}
+        <div className="mt-2.5 h-0.5 w-full bg-hairline rounded-full overflow-hidden">
+          <div
+            className="h-full bg-magenta transition-[width] duration-300"
+            style={{ width: `${progress}%` }}
+            aria-hidden="true"
+          />
+        </div>
       </div>
 
-      {/* Question Prompt & Scantron Option Rows — matches ExamSessionView */}
-      <div className="p-4 sm:p-6 space-y-4 bg-sheet">
-        <div className="font-serif-exam text-base sm:text-lg leading-relaxed text-ink">
-          <ChatMarkdown text={currentQ.prompt} compact />
-        </div>
-
-        <div className="space-y-2.5 pt-1">
-          {currentQ.options.map((option, oi) => {
-            const letter = OPTION_LETTERS[oi] ?? String(oi + 1);
-            const chosen = picked === oi;
-            const isEliminated = eliminatedForCurrent.includes(oi);
-            const showCorrect = isRevealed && oi === currentQ.correctIndex;
-            const showWrong = isRevealed && chosen && !isCorrect;
-
-            return (
-              <div
-                key={oi}
-                className={`w-full border flex items-stretch transition-colors ${
-                  showCorrect
-                    ? 'bg-emerald-tint border-emerald'
-                    : showWrong
-                      ? 'bg-crimson-tint border-crimson'
-                      : chosen
-                        ? 'bg-magenta-tint border-magenta'
-                        : isRevealed
-                          ? 'bg-booklet border-hairline opacity-75'
-                          : 'bg-booklet border-hairline hover:border-ink'
-                }`}
+      {allAnswered ? (
+        /* Summary */
+        <div className="px-4 pb-4 pt-1 sm:px-5 space-y-2.5">
+          <div className="font-serif-exam text-base font-bold text-ink">
+            {correctCount === total
+              ? 'All correct — ready to move on.'
+              : `${correctCount} of ${total} correct — worth a second look.`}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-mono-code font-bold">
+            <button
+              type="button"
+              onClick={reset}
+              className="inline-flex items-center gap-1.5 text-pencil hover:text-magenta cursor-pointer transition-colors"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Try again
+            </button>
+            {onAnswered && correctCount < total && (
+              <button
+                type="button"
+                onClick={() =>
+                  onAnswered({ correct: correctCount, total, missed: missedPrompts() })
+                }
+                className="inline-flex items-center gap-1.5 text-magenta hover:text-magenta-deep cursor-pointer transition-colors"
               >
+                Ask about the ones I missed <ArrowRight className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="px-4 pb-4 pt-2 sm:px-5 space-y-3.5">
+          {/* Prompt */}
+          <div className="font-serif-exam text-[15px] sm:text-base leading-relaxed text-ink">
+            <ChatMarkdown text={currentQ.prompt} compact />
+          </div>
+
+          {/* Options */}
+          <div className="space-y-1.5">
+            {currentQ.options.map((option, oi) => {
+              const letter = OPTION_LETTERS[oi] ?? String(oi + 1);
+              const chosen = picked === oi;
+              const showCorrect = isRevealed && oi === currentQ.correctIndex;
+              const showWrong = isRevealed && chosen && !isCorrect;
+
+              return (
                 <button
+                  key={oi}
                   type="button"
-                  onClick={() => choose(safeIndex, oi)}
+                  onClick={() => choose(oi)}
                   disabled={isRevealed}
                   aria-pressed={chosen}
-                  className={`flex-1 min-w-0 text-left p-3 sm:p-3.5 flex items-start gap-3.5 transition-opacity ${
-                    isRevealed ? 'cursor-default' : 'cursor-pointer'
-                  } ${isEliminated && !isRevealed ? 'opacity-40' : ''}`}
+                  className={`w-full text-left px-3 py-2.5 rounded-md flex items-start gap-3 transition-colors ${
+                    showCorrect
+                      ? 'bg-emerald-tint'
+                      : showWrong
+                        ? 'bg-crimson-tint'
+                        : isRevealed
+                          ? 'bg-sheet opacity-60 cursor-default'
+                          : 'bg-sheet hover:bg-magenta-tint cursor-pointer'
+                  }`}
                 >
-                  {/* Scantron OMR Oval Bubble — matches ExamSessionView */}
                   <span
-                    className={`w-8 h-6 rounded-full border-2 font-mono-code text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${
+                    className={`font-mono-code text-xs font-bold mt-0.5 shrink-0 w-4 ${
                       showCorrect
-                        ? 'bg-emerald border-emerald text-sheet'
+                        ? 'text-emerald'
                         : showWrong
-                          ? 'bg-crimson border-crimson text-sheet'
-                          : chosen
-                            ? 'bg-magenta border-magenta text-sheet'
-                            : 'bg-sheet border-pencil text-pencil'
+                          ? 'text-crimson'
+                          : 'text-pencil'
                     }`}
                   >
                     {letter}
                   </span>
-
                   <span
-                    className={`flex-1 min-w-0 text-sm text-ink leading-snug ${
-                      isEliminated && !isRevealed ? 'line-through decoration-2' : ''
-                    } ${showCorrect ? 'font-semibold text-emerald' : ''} ${
-                      showWrong ? 'text-crimson' : ''
+                    className={`flex-1 min-w-0 text-sm leading-snug ${
+                      showCorrect
+                        ? 'font-semibold text-emerald'
+                        : showWrong
+                          ? 'text-crimson'
+                          : 'text-ink'
                     }`}
                   >
                     <ChatMarkdown text={option} compact />
                   </span>
-
-                  {showCorrect && (
-                    <CheckCircle2 className="w-4 h-4 text-emerald shrink-0 mt-1" />
-                  )}
-                  {showWrong && (
-                    <XCircle className="w-4 h-4 text-crimson shrink-0 mt-1" />
-                  )}
+                  {showCorrect && <Check className="w-4 h-4 text-emerald shrink-0 mt-0.5" />}
+                  {showWrong && <X className="w-4 h-4 text-crimson shrink-0 mt-0.5" />}
                 </button>
+              );
+            })}
+          </div>
 
-                {/* Cross-out / Eliminate button — matches ExamSessionView */}
-                <button
-                  type="button"
-                  onClick={() => toggleEliminate(safeIndex, oi)}
-                  disabled={isRevealed}
-                  aria-pressed={isEliminated}
-                  aria-label={
-                    isEliminated
-                      ? `Restore option ${letter}`
-                      : `Cross out option ${letter}`
-                  }
-                  title={
-                    isEliminated
-                      ? 'Restore this option'
-                      : 'Cross out this option'
-                  }
-                  className={`shrink-0 w-10 flex items-center justify-center border-l transition-colors ${
-                    isRevealed
-                      ? 'border-hairline text-border cursor-not-allowed'
-                      : isEliminated
-                        ? 'border-magenta text-magenta bg-magenta-tint cursor-pointer'
-                        : 'border-hairline text-muted hover:text-magenta hover:bg-sheet cursor-pointer'
-                  }`}
-                >
-                  {isEliminated ? (
-                    <Undo2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <Strikethrough className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Instant Verification Feedback — matches Practice Mode in ExamSessionView */}
-        {isRevealed && (
-          <div
-            className={`p-3.5 border space-y-1.5 ${
-              isCorrect
-                ? 'bg-emerald-tint border-emerald'
-                : 'bg-crimson-tint border-crimson'
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              {isCorrect ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald shrink-0" />
-              ) : (
-                <XCircle className="w-4 h-4 text-crimson shrink-0" />
-              )}
-              <span
-                className={`font-mono-code text-xs font-bold ${
+          {/* Feedback */}
+          {isRevealed && (
+            <div className="space-y-1.5 pt-0.5">
+              <div
+                className={`text-xs font-mono-code font-bold ${
                   isCorrect ? 'text-emerald' : 'text-crimson'
                 }`}
               >
                 {isCorrect
-                  ? 'Correct — verified'
-                  : `Incorrect — correct choice is ${
-                      OPTION_LETTERS[currentQ.correctIndex] ??
-                      currentQ.correctIndex + 1
+                  ? 'Correct'
+                  : `Incorrect — answer is ${
+                      OPTION_LETTERS[currentQ.correctIndex] ?? currentQ.correctIndex + 1
                     }`}
-              </span>
-            </div>
-            {currentQ.explanation && (
-              <div className="text-xs sm:text-sm text-ink leading-relaxed pl-6">
-                <ChatMarkdown text={currentQ.explanation} compact />
               </div>
-            )}
-          </div>
-        )}
-
-        {/* Final Summary Banner when all questions are answered */}
-        {allAnswered && (
-          <div className="p-3 bg-booklet border border-ink flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono-code text-xs font-bold text-ink">
-              Score: {correctCount} / {questions.length} correct
-              {correctCount === questions.length
-                ? ' — ready to move on'
-                : ' — worth reviewing'}
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={reset}
-                className="px-2.5 py-1.5 bg-sheet border border-ink shadow-tack hover:bg-magenta-tint font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <RotateCcw className="w-3 h-3" />
-                Try again
-              </button>
-              {onAnswered && correctCount < questions.length && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onAnswered({
-                      correct: correctCount,
-                      total: questions.length,
-                      missed: questions
-                        .filter((q, i) => selected[i] !== q.correctIndex)
-                        .map((q) => q.prompt)
-                    })
-                  }
-                  className="px-3 py-1.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-sheet inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  Ask about the ones I missed <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+              {currentQ.explanation && (
+                <div className="text-xs sm:text-sm text-pencil leading-relaxed">
+                  <ChatMarkdown text={currentQ.explanation} compact />
+                </div>
               )}
             </div>
+          )}
+
+          {/* Navigation (text only) */}
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <div className="flex items-center gap-1.5" role="tablist" aria-label="Questions">
+              {questions.map((q, idx) => {
+                const isCurr = idx === safeIndex;
+                const ans = selected[idx] !== undefined;
+                const right = selected[idx] === q.correctIndex;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setCurrentIndex(idx)}
+                    aria-label={`Question ${idx + 1}`}
+                    aria-current={isCurr ? 'step' : undefined}
+                    className={`h-2 rounded-full transition-all cursor-pointer ${
+                      isCurr ? 'w-5 bg-ink' : 'w-2'
+                    } ${
+                      isCurr
+                        ? ''
+                        : ans
+                          ? right
+                            ? 'bg-emerald'
+                            : 'bg-crimson'
+                          : 'bg-hairline hover:bg-pencil'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            {isRevealed && !isLast && (
+              <button
+                type="button"
+                onClick={() => setCurrentIndex((i) => Math.min(total - 1, i + 1))}
+                className="inline-flex items-center gap-1 font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep cursor-pointer transition-colors"
+              >
+                Next <ArrowRight className="w-3 h-3" />
+              </button>
+            )}
           </div>
-        )}
-      </div>
-
-      {/* Bottom Booklet Pagination Bar — matches ExamSessionView */}
-      <div className="px-3.5 sm:px-5 py-3 bg-panel border-t-2 border-ink flex items-center justify-between gap-2">
-        <button
-          type="button"
-          disabled={safeIndex === 0}
-          onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-          className="px-3 py-2 bg-sheet border border-ink shadow-tack hover:bg-magenta-tint disabled:opacity-40 disabled:hover:bg-sheet disabled:cursor-not-allowed font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer transition-colors"
-        >
-          <ChevronLeft className="w-3.5 h-3.5" />
-          <span>Previous</span>
-        </button>
-
-        <span className="font-mono-code text-xs font-semibold text-pencil text-center">
-          {answeredCount} of {questions.length} answered
-        </span>
-
-        <button
-          type="button"
-          disabled={safeIndex >= questions.length - 1}
-          onClick={() =>
-            setCurrentIndex((i) => Math.min(questions.length - 1, i + 1))
-          }
-          className="px-3 py-2 bg-ink hover:bg-pencil text-sheet border border-ink shadow-[2px_2px_0px_#BE185D] disabled:opacity-40 disabled:hover:bg-ink disabled:cursor-not-allowed font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-        >
-          <span>Next</span>
-          <ChevronRight className="w-3.5 h-3.5" />
-        </button>
-      </div>
+        </div>
+      )}
     </div>
   );
 };

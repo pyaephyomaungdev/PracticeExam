@@ -2079,7 +2079,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             aria-label="Conversations"
             title="Conversations"
             className={cn(
-              'inline-flex items-center gap-1.5 font-mono-code text-caption font-bold px-1.5 py-1 cursor-pointer transition-colors',
+              'inline-flex items-center gap-1.5 whitespace-nowrap min-w-0 font-mono-code text-caption font-bold px-1.5 py-1 cursor-pointer transition-colors',
               hideHeader
                 ? showThreads
                   ? 'text-magenta bg-magenta-tint'
@@ -2091,11 +2091,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = ({
             CONVERSATIONS ({threads.length})
           </button>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             {activeThreadCostUsd > 0 && (
               <span
                 className={cn(
-                  'font-mono-code text-caption tabular-nums px-1.5 py-0.5 border',
+                  'font-mono-code text-caption tabular-nums whitespace-nowrap px-1.5 py-0.5 border',
                   hideHeader
                     ? 'bg-booklet border-hairline text-muted'
                     : 'bg-ink border-pencil text-border'
