@@ -1,14 +1,15 @@
-import React, { useState } from 'react';
-import { Check, X, ArrowRight, RotateCcw } from 'lucide-react';
+import React from 'react';
+import { Check, X, ArrowRight, RotateCcw, Strikethrough, Undo2 } from 'lucide-react';
 import type { CheckpointQuestion } from '../lib/chatVisuals';
+import { checkpointKey, useCheckpointState } from '../lib/checkpointState';
 import { ChatMarkdown } from './ChatMarkdown';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
 /**
- * "Do you understand this?" checkpoint shown inside the AI chat.
- * Same one-question-at-a-time flow as the lesson quiz, but borderless and button-free:
- * options are soft tinted rows, navigation is plain text + progress dots.
+ * "Do you understand this?" checkpoint shown inside the AI chat (and its preview modal).
+ * One question at a time with immediate feedback. Answers, cross-outs and position live in a
+ * shared store, so every instance of the same checkpoint stays in sync.
  */
 export const ChatCheckpoint: React.FC<{
   title: string;
@@ -20,17 +21,22 @@ export const ChatCheckpoint: React.FC<{
   /** Optional: previously persisted result for this checkpoint message. */
   savedResult?: { correct: number; total: number; missed: string[]; completedAt?: number };
 }> = ({ title, questions, onAnswered, onComplete, savedResult }) => {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [selected, setSelected] = useState<Record<number, number>>({});
+  const key = checkpointKey(
+    title,
+    questions.map((q) => q.prompt)
+  );
+  const { state, update } = useCheckpointState(key);
 
   if (questions.length === 0) return null;
 
   const total = questions.length;
-  const safeIndex = Math.min(currentIndex, total - 1);
+  const { selected, eliminated } = state;
+  const safeIndex = Math.min(state.index, total - 1);
   const currentQ = questions[safeIndex];
   const picked = selected[safeIndex];
   const isRevealed = picked !== undefined;
   const isCorrect = picked === currentQ.correctIndex;
+  const eliminatedForCurrent = eliminated[safeIndex] ?? [];
 
   const answeredCount = Object.keys(selected).length;
   const correctCount = questions.reduce(
@@ -43,10 +49,27 @@ export const ChatCheckpoint: React.FC<{
   const missedPrompts = () =>
     questions.filter((q, i) => selected[i] !== q.correctIndex).map((q) => q.prompt);
 
+  const goTo = (index: number) => update((s) => ({ ...s, index }));
+
+  const toggleEliminate = (optionIndex: number) => {
+    if (isRevealed) return;
+    update((s) => {
+      const curr = s.eliminated[safeIndex] ?? [];
+      const next = curr.includes(optionIndex)
+        ? curr.filter((idx) => idx !== optionIndex)
+        : [...curr, optionIndex];
+      return { ...s, eliminated: { ...s.eliminated, [safeIndex]: next } };
+    });
+  };
+
   const choose = (optionIndex: number) => {
     if (isRevealed) return;
     const nextSelected = { ...selected, [safeIndex]: optionIndex };
-    setSelected(nextSelected);
+    const nextEliminated = {
+      ...eliminated,
+      [safeIndex]: (eliminated[safeIndex] ?? []).filter((idx) => idx !== optionIndex),
+    };
+    update((s) => ({ ...s, selected: nextSelected, eliminated: nextEliminated }));
 
     if (onComplete && Object.keys(nextSelected).length === total) {
       const finalCorrect = questions.reduce(
@@ -60,10 +83,7 @@ export const ChatCheckpoint: React.FC<{
     }
   };
 
-  const reset = () => {
-    setSelected({});
-    setCurrentIndex(0);
-  };
+  const reset = () => update(() => ({ selected: {}, eliminated: {}, index: 0 }));
 
   const progress = allAnswered ? 100 : (answeredCount / total) * 100;
 
@@ -140,51 +160,86 @@ export const ChatCheckpoint: React.FC<{
             {currentQ.options.map((option, oi) => {
               const letter = OPTION_LETTERS[oi] ?? String(oi + 1);
               const chosen = picked === oi;
+              const isEliminated = eliminatedForCurrent.includes(oi);
               const showCorrect = isRevealed && oi === currentQ.correctIndex;
               const showWrong = isRevealed && chosen && !isCorrect;
 
               return (
-                <button
+                <div
                   key={oi}
-                  type="button"
-                  onClick={() => choose(oi)}
-                  disabled={isRevealed}
-                  aria-pressed={chosen}
-                  className={`w-full text-left px-3 py-2.5 rounded-md flex items-start gap-3 transition-colors ${
+                  className={`w-full flex items-stretch rounded-md transition-colors ${
                     showCorrect
                       ? 'bg-emerald-tint'
                       : showWrong
                         ? 'bg-crimson-tint'
                         : isRevealed
-                          ? 'bg-sheet opacity-60 cursor-default'
-                          : 'bg-sheet hover:bg-magenta-tint cursor-pointer'
+                          ? 'bg-sheet opacity-60'
+                          : 'bg-sheet hover:bg-magenta-tint'
                   }`}
                 >
-                  <span
-                    className={`font-mono-code text-xs font-bold mt-0.5 shrink-0 w-4 ${
-                      showCorrect
-                        ? 'text-emerald'
-                        : showWrong
-                          ? 'text-crimson'
-                          : 'text-pencil'
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => choose(oi)}
+                    disabled={isRevealed}
+                    aria-pressed={chosen}
+                    className={`flex-1 min-w-0 text-left px-3 py-2.5 flex items-start gap-3 ${
+                      isRevealed ? 'cursor-default' : 'cursor-pointer'
+                    } ${isEliminated && !isRevealed ? 'opacity-40' : ''}`}
                   >
-                    {letter}
-                  </span>
-                  <span
-                    className={`flex-1 min-w-0 text-sm leading-snug ${
-                      showCorrect
-                        ? 'font-semibold text-emerald'
-                        : showWrong
-                          ? 'text-crimson'
-                          : 'text-ink'
-                    }`}
-                  >
-                    <ChatMarkdown text={option} compact />
-                  </span>
-                  {showCorrect && <Check className="w-4 h-4 text-emerald shrink-0 mt-0.5" />}
-                  {showWrong && <X className="w-4 h-4 text-crimson shrink-0 mt-0.5" />}
-                </button>
+                    <span
+                      className={`font-mono-code text-xs font-bold mt-0.5 shrink-0 w-4 ${
+                        showCorrect
+                          ? 'text-emerald'
+                          : showWrong
+                            ? 'text-crimson'
+                            : chosen
+                              ? 'text-magenta'
+                              : 'text-pencil'
+                      }`}
+                    >
+                      {letter}
+                    </span>
+                    <span
+                      className={`flex-1 min-w-0 text-sm leading-snug ${
+                        isEliminated && !isRevealed ? 'line-through decoration-2' : ''
+                      } ${
+                        showCorrect
+                          ? 'font-semibold text-emerald'
+                          : showWrong
+                            ? 'text-crimson'
+                            : 'text-ink'
+                      }`}
+                    >
+                      <ChatMarkdown text={option} compact />
+                    </span>
+                    {showCorrect && <Check className="w-4 h-4 text-emerald shrink-0 mt-0.5" />}
+                    {showWrong && <X className="w-4 h-4 text-crimson shrink-0 mt-0.5" />}
+                  </button>
+
+                  {/* Cross-out toggle (no border, icon only) */}
+                  {!isRevealed && (
+                    <button
+                      type="button"
+                      onClick={() => toggleEliminate(oi)}
+                      aria-pressed={isEliminated}
+                      aria-label={
+                        isEliminated ? `Restore option ${letter}` : `Cross out option ${letter}`
+                      }
+                      title={isEliminated ? 'Restore this option' : 'Cross out this option'}
+                      className={`shrink-0 w-9 flex items-center justify-center cursor-pointer transition-colors ${
+                        isEliminated
+                          ? 'text-magenta'
+                          : 'text-muted hover:text-magenta'
+                      }`}
+                    >
+                      {isEliminated ? (
+                        <Undo2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <Strikethrough className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -211,7 +266,7 @@ export const ChatCheckpoint: React.FC<{
             </div>
           )}
 
-          {/* Navigation (text only) */}
+          {/* Navigation */}
           <div className="flex items-center justify-between gap-3 pt-1">
             <div className="flex items-center gap-1.5" role="tablist" aria-label="Questions">
               {questions.map((q, idx) => {
@@ -222,7 +277,7 @@ export const ChatCheckpoint: React.FC<{
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => setCurrentIndex(idx)}
+                    onClick={() => goTo(idx)}
                     aria-label={`Question ${idx + 1}`}
                     aria-current={isCurr ? 'step' : undefined}
                     className={`h-2 rounded-full transition-all cursor-pointer ${
@@ -244,7 +299,7 @@ export const ChatCheckpoint: React.FC<{
             {isRevealed && !isLast && (
               <button
                 type="button"
-                onClick={() => setCurrentIndex((i) => Math.min(total - 1, i + 1))}
+                onClick={() => goTo(Math.min(total - 1, safeIndex + 1))}
                 className="inline-flex items-center gap-1 font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep cursor-pointer transition-colors"
               >
                 Next <ArrowRight className="w-3 h-3" />
