@@ -276,7 +276,16 @@ export const LIMITS = {
   researchSubjectCode: 60
 } as const;
 
-const QUESTION_TYPES = ['mcq_single', 'mcq_multi', 'true_false', 'numerical', 'parametric'];
+const QUESTION_TYPES = [
+  'mcq_single',
+  'mcq_multi',
+  'true_false',
+  'numerical',
+  'parametric',
+  'fill_blank',
+  'matching',
+  'short_answer'
+];
 const DIFFICULTIES = ['mixed', 'foundation', 'exam_level', 'challenging'] as const;
 const OUTPUT_LANGUAGES = ['en', 'my', 'bilingual'] as const;
 const TOOL_IDS: ToolId[] = [

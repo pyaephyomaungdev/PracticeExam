@@ -239,7 +239,7 @@ CRITICAL REQUIREMENTS:
    - "type": EXACTLY one of ${selectedTypes.map((t) => `"${t}"`).join(', ')}. This is a hard constraint, not a suggestion: a "numerical" (fill-in-the-blank) item is INVALID unless "numerical" is in that list, and an "mcq_single" item is INVALID unless "mcq_single" is in that list. Never invent other type names.
    - "topic": Topic or concept name.
    - "difficulty": "foundation" | "exam_level" | "challenging".
-   - "options": Array of strings (for mcq_single, mcq_multi, true_false) or [] (for numerical, parametric).
+   - "options": Array of strings (for mcq_single, mcq_multi, true_false) or [] (for numerical, parametric, fill_blank, matching, short_answer).
    - "correctAnswer": Exact correct answer string or array of strings (for mcq_multi).
    - "tolerance": Number (e.g. 0.05).
    - "steps": Array of at least 3 detailed derivation steps. Each step MUST be an object:
@@ -253,6 +253,9 @@ CRITICAL REQUIREMENTS:
    - "mcq_multi": 4-5 options, correctAnswer is an array of 2-3 exact option strings.
    - "true_false": options ["True", "False"], correctAnswer is "True" or "False".
    - "numerical": exact numeric calculation ONLY. options is [], correctAnswer MUST be a single finite number string (e.g. "42.5" or "-3.25"), tolerance is 0.05. NEVER use "numerical" for interval notation (like "(-\\infty, 3]"), domain/range sets, or algebraic expressions (like "2x + 1") — use "mcq_single" with 4 options for those!
+   - "fill_blank": "questionText" MUST contain one or more [[blank]] markers where the student types. options is []. correctAnswer is a string or an array of accepted variants (exact, case-insensitive — do not rely on fuzzy spelling). If the blank is numeric, also set tolerance.
+   - "matching": include "pairs": [{ "left": "...", "right": "..." }, ...] with 4–6 pairs. options is []. correctAnswer may repeat the rights in left order.
+   - "short_answer": a 1–3 sentence concept. include "rubric": [{ "keyword": "...", "synonyms": ["..."], "weight": 1 }, ...] covering the essential terms (3–8 keywords). options is []. correctAnswer is a model answer for the marking scheme. Optional "minKeywords" and "wordLimit".
    - "parametric": a reusable question template where numbers in "questionText" are written as {{varName}} placeholders! Must include "parametricSpec":
      {
        "variables": { "m": { "min": 2, "max": 12, "step": 1, "unit": "kg" }, "a": { "min": 1.5, "max": 9.5, "step": 0.5, "unit": "m/s^2" } },

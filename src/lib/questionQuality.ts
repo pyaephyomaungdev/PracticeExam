@@ -12,9 +12,11 @@
  */
 
 import type {
+  MatchingPair,
   QuestionRecord,
   QuestionType,
   ParametricSpec,
+  RubricKeyword,
   SolutionStep,
   DifficultyLevel
 } from '../db/database';
@@ -33,13 +35,58 @@ export interface QuestionValidationResult {
   repaired?: boolean;
 }
 
-const VALID_TYPES: QuestionType[] = [
+export const VALID_TYPES: QuestionType[] = [
   'mcq_single',
   'mcq_multi',
   'true_false',
   'numerical',
-  'parametric'
+  'parametric',
+  'fill_blank',
+  'matching',
+  'short_answer'
 ];
+
+const TYPE_ALIASES: Record<string, QuestionType> = {
+  fill_in_the_blank: 'fill_blank',
+  fill_in_blank: 'fill_blank',
+  'fill-in-the-blank': 'fill_blank',
+  matching_pairs: 'matching',
+  shortanswer: 'short_answer',
+  'short-answer': 'short_answer'
+};
+
+export class UnknownQuestionTypeError extends Error {
+  readonly declaredType: string;
+  constructor(declaredType: string) {
+    super(`Unknown question type "${declaredType}"`);
+    this.name = 'UnknownQuestionTypeError';
+    this.declaredType = declaredType;
+  }
+}
+
+/**
+ * Resolves a raw `type` field. A present but unrecognised name is rejected — never rewritten
+ * to `mcq_single`. Missing type still uses shape heuristics.
+ */
+export function resolveQuestionType(raw: any): QuestionType {
+  const declared = typeof raw?.type === 'string' ? raw.type.trim() : '';
+  if (declared) {
+    const aliased = TYPE_ALIASES[declared] ?? declared;
+    if (VALID_TYPES.includes(aliased as QuestionType)) return aliased as QuestionType;
+    throw new UnknownQuestionTypeError(declared);
+  }
+  if (raw?.parametricSpec && raw.parametricSpec.answerFormula) return 'parametric';
+  if (Array.isArray(raw?.pairs) && raw.pairs.length >= 2) return 'matching';
+  if (Array.isArray(raw?.rubric) && raw.rubric.length > 0) return 'short_answer';
+  if (typeof raw?.questionText === 'string' && /\[\[blank\]\]/i.test(raw.questionText)) {
+    return 'fill_blank';
+  }
+  if (raw?.options && Array.isArray(raw.options) && raw.options.length === 2) {
+    const optsLower = raw.options.map((o: unknown) => extractCleanText(o).toLowerCase());
+    if (optsLower.includes('true') && optsLower.includes('false')) return 'true_false';
+  }
+  return 'mcq_single';
+}
 
 const VALID_DIFFICULTIES: DifficultyLevel[] = ['foundation', 'exam_level', 'challenging'];
 
@@ -252,18 +299,8 @@ export function normalizeQuestionRecord(
   const bankId = String(raw?.bankId || fallbackBankId);
   const serialCode = String(raw?.serialCode || `Q-${Math.floor(Math.random() * 9000 + 1000)}`);
 
-  // 1. Question Type
-  let type: QuestionType = 'mcq_single';
-  if (raw?.type && VALID_TYPES.includes(raw.type)) {
-    type = raw.type;
-  } else if (raw?.parametricSpec && raw.parametricSpec.answerFormula) {
-    type = 'parametric';
-  } else if (raw?.options && Array.isArray(raw.options) && raw.options.length === 2) {
-    const optsLower = raw.options.map((o: unknown) => extractCleanText(o).toLowerCase());
-    if (optsLower.includes('true') && optsLower.includes('false')) {
-      type = 'true_false';
-    }
-  }
+  // 1. Question Type — unknown names are rejected, never silently rewritten to mcq_single.
+  let type: QuestionType = resolveQuestionType(raw);
 
   // 2. Topic & Difficulty
   const topic = extractCleanText(raw?.topic) || 'General Principles';
@@ -336,6 +373,23 @@ export function normalizeQuestionRecord(
     }
   }
 
+  const pairs = normalizeMatchingPairs(raw?.pairs);
+  const rubric = normalizeRubric(raw?.rubric);
+  const minKeywords =
+    typeof raw?.minKeywords === 'number' && raw.minKeywords > 0 ? Math.floor(raw.minKeywords) : undefined;
+  const wordLimit =
+    typeof raw?.wordLimit === 'number' && raw.wordLimit > 0 ? Math.floor(raw.wordLimit) : undefined;
+  const marks =
+    typeof raw?.marks === 'number' && Number.isFinite(raw.marks) && raw.marks > 0
+      ? raw.marks
+      : undefined;
+  const negativeMarks =
+    typeof raw?.negativeMarks === 'number' && raw.negativeMarks > 0 ? raw.negativeMarks : undefined;
+
+  if (type === 'matching' && pairs && (!correctAnswer || (Array.isArray(correctAnswer) && correctAnswer.length === 0))) {
+    correctAnswer = pairs.map((p) => p.right);
+  }
+
   if (type === 'true_false') {
     const tfOptions = ['True', 'False'];
     const normAns = String(correctAnswer).trim().toLowerCase();
@@ -371,6 +425,8 @@ export function normalizeQuestionRecord(
       examStrategy: raw?.examStrategy,
       translations: normalizedTranslations,
       reported: Boolean(raw?.reported),
+      marks,
+      negativeMarks,
       stats: normalizeStats(raw?.stats),
       createdAt: typeof raw?.createdAt === 'number' ? raw.createdAt : Date.now()
     };
@@ -566,6 +622,12 @@ export function normalizeQuestionRecord(
     examStrategy: raw?.examStrategy,
     translations: normalizedTranslations,
     reported: Boolean(raw?.reported),
+    marks,
+    negativeMarks,
+    pairs,
+    rubric,
+    minKeywords,
+    wordLimit,
     stats: normalizeStats(raw?.stats),
     createdAt: typeof raw?.createdAt === 'number' ? raw.createdAt : Date.now()
   };
@@ -606,6 +668,35 @@ function normalizeSteps(rawSteps: any): SolutionStep[] {
     );
     return { title, formula, explanation };
   });
+}
+
+function normalizeMatchingPairs(raw: unknown): MatchingPair[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const pairs = raw
+    .map((p: any) => ({
+      left: extractCleanText(p?.left ?? p?.prompt ?? p?.term),
+      right: extractCleanText(p?.right ?? p?.match ?? p?.definition)
+    }))
+    .filter((p) => p.left && p.right);
+  return pairs.length > 0 ? pairs : undefined;
+}
+
+function normalizeRubric(raw: unknown): RubricKeyword[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const rows = raw
+    .map((r: any) => {
+      const keyword = extractCleanText(
+        typeof r === 'string' ? r : (r?.keyword ?? r?.term ?? r?.text)
+      );
+      const synonyms = Array.isArray(r?.synonyms)
+        ? r.synonyms.map((s: unknown) => extractCleanText(s)).filter(Boolean)
+        : undefined;
+      const weight =
+        typeof r?.weight === 'number' && Number.isFinite(r.weight) && r.weight > 0 ? r.weight : 1;
+      return { keyword, synonyms, weight };
+    })
+    .filter((r) => r.keyword);
+  return rows.length > 0 ? rows : undefined;
 }
 
 function normalizeStats(rawStats: any) {
@@ -760,6 +851,23 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
         }
       }
     }
+  } else if (q.type === 'fill_blank') {
+    const ans = Array.isArray(q.correctAnswer) ? q.correctAnswer.join(' ') : String(q.correctAnswer ?? '');
+    if (!ans.trim()) {
+      issues.push('Fill-in-the-blank item needs at least one accepted answer.');
+    }
+  } else if (q.type === 'matching') {
+    if (!Array.isArray(q.pairs) || q.pairs.length < 2) {
+      issues.push('Matching item must have at least two pairs.');
+    } else if (q.pairs.some((p) => !p.left?.trim() || !p.right?.trim())) {
+      issues.push('Matching pairs must each have a left and a right value.');
+    }
+  } else if (q.type === 'short_answer') {
+    if (!Array.isArray(q.rubric) || q.rubric.length === 0) {
+      issues.push('Short-answer item needs a keyword rubric.');
+    } else if (q.rubric.every((row) => !row.keyword?.trim())) {
+      issues.push('Short-answer rubric has no usable keywords.');
+    }
   }
 
   // Tolerance check
@@ -780,7 +888,11 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
       i.includes('Question prompt is empty') ||
       i.includes('corrupted [object Object]') ||
       i.includes('must have at least 2 options') ||
-      i.includes('does not match any of the provided options')
+      i.includes('does not match any of the provided options') ||
+      i.includes('needs at least one accepted answer') ||
+      i.includes('must have at least two pairs') ||
+      i.includes('needs a keyword rubric') ||
+      i.includes('Unknown question type')
   );
   const healthy = fatalIssues.length === 0;
 

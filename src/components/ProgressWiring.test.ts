@@ -22,11 +22,11 @@ describe('BankView wiring', () => {
 
   it('offers the mock paper print in the Bank Actions menu', () => {
     expect(source).toContain("'Print mock paper'");
-    // Prettier wraps the awaited call; assert the wiring by tolerant match.
-    expect(source).toMatch(
-      /await\s+openMockPaperPrint\(currentBank, items,\s*\{\s*includeMarkingScheme: includeAnswers\s*\}\)/
-    );
-    // The marking scheme is opt-in: printing goes through a confirm step with a checkbox.
+    expect(source).toMatch(/await\s+openMockPaperPrint\(currentBank, items,/);
+    expect(source).toContain('includeMarkingScheme: includeAnswers');
+    expect(source).toContain('includeOmr');
+    expect(source).toContain('columns: printColumns');
+    expect(source).toContain('blueprint');
     expect(source).toContain('setPrintDialogOpen(true)');
   });
 

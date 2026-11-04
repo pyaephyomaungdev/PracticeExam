@@ -151,6 +151,21 @@ const QUESTION_TYPE_OPTIONS: Array<{
     id: 'true_false',
     label: 'True / False Verification',
     desc: 'Rapid conceptual verification against core theorems and definitions.'
+  },
+  {
+    id: 'fill_blank',
+    label: 'Fill in the Blank',
+    desc: 'Stem with [[blank]] markers. Graded against exact accepted variants — spelling counts.'
+  },
+  {
+    id: 'matching',
+    label: 'Matching Pairs',
+    desc: 'Left/right pairs. Partial credit for each correctly matched pair.'
+  },
+  {
+    id: 'short_answer',
+    label: 'Short Answer (Rubric)',
+    desc: 'A short concept answer graded offline against keywords and synonyms — no AI at mark time.'
   }
 ];
 
@@ -1418,6 +1433,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             decimals: raw.decimals,
             answerRemark: raw.answerRemark,
             parametricSpec: raw.parametricSpec,
+            pairs: Array.isArray(raw.pairs) ? raw.pairs : undefined,
+            rubric: Array.isArray(raw.rubric) ? raw.rubric : undefined,
+            minKeywords: raw.minKeywords,
+            wordLimit: raw.wordLimit,
             diagramSpec: raw.diagramSpec,
             playgroundSpec: raw.playgroundSpec,
             eli5Spec: raw.eli5Spec,
@@ -1443,7 +1462,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           };
 
           // Normalize & validate immediately inside the batch so any dropped items are automatically replenished
-          const norm = normalizeQuestionRecord(candidateQuestion, bankId);
+          let norm;
+          try {
+            norm = normalizeQuestionRecord(candidateQuestion, bankId);
+          } catch {
+            droppedCount++;
+            continue;
+          }
           const report = validateQuestionRecord(norm);
           if (!report.healthy) {
             droppedCount++;

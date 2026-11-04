@@ -264,4 +264,39 @@ describe('enforceRequestedTypes — mixed and edge cases', () => {
     expect(() => r).not.toThrow();
     expect(r.kept).toHaveLength(1);
   });
+
+  it('does not rewrite fill_blank or short_answer into numerical', () => {
+    const r = enforceRequestedTypes(
+      [
+        { type: 'fill_blank', questionText: 'The unit is [[blank]]', correctAnswer: 'joule' },
+        { type: 'short_answer', questionText: 'Define force.', rubric: [{ keyword: 'mass', weight: 1 }] }
+      ],
+      ['numerical']
+    );
+    expect(r.kept).toHaveLength(0);
+    expect(r.dropped.every((d) => d.reason.includes('not requested'))).toBe(true);
+    expect(r.coerced).toHaveLength(0);
+  });
+
+  it('keeps fill_blank when it was requested, including fill_in_the_blank aliases', () => {
+    const r = enforceRequestedTypes(
+      [
+        { type: 'fill_in_the_blank', questionText: 'The unit is [[blank]]', correctAnswer: 'joule' },
+        { type: 'fill_blank', questionText: 'g is [[blank]]', correctAnswer: '9.8' }
+      ],
+      ['fill_blank']
+    );
+    expect(r.kept).toHaveLength(2);
+    expect(r.kept.every((q) => q.type === 'fill_blank')).toBe(true);
+    expect(r.kept.some((q) => q.type === 'numerical')).toBe(false);
+  });
+
+  it('rejects a made-up type with an explicit unknown-type reason', () => {
+    const r = enforceRequestedTypes(
+      [{ type: 'essay', questionText: 'Discuss.' }],
+      ['mcq_single']
+    );
+    expect(r.kept).toHaveLength(0);
+    expect(r.dropped[0].reason).toMatch(/Unknown type/i);
+  });
 });

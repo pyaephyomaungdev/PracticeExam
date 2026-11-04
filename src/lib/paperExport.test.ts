@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { InstantiatedExamItem, QuestionBankRecord, QuestionRecord } from '../db/database';
+import type {
+  ExamBlueprint,
+  InstantiatedExamItem,
+  QuestionBankRecord,
+  QuestionRecord
+} from '../db/database';
 import { selectQuestionsForExam } from './parametricEngine';
 import { buildMockPaperHtml } from './paperExport';
+import { withTotalMarks } from './examBlueprints';
 
 const bank: QuestionBankRecord = {
   id: 'bank1',
@@ -152,5 +158,97 @@ describe('marking scheme default', () => {
     const studentCopy = (await paper([makeQuestion()])).html;
     expect(withAnswers).toContain('Marking Scheme');
     expect(studentCopy).not.toContain('Marking Scheme');
+  });
+});
+
+const sectionedBlueprint: ExamBlueprint = withTotalMarks({
+  id: 'test_paper',
+  name: 'Test paper',
+  negativeMarking: false,
+  sections: [
+    {
+      id: 'A',
+      label: 'Section A',
+      title: 'Multiple Choice',
+      questionTypes: ['mcq_single'],
+      questionCount: 1,
+      marksPerQuestion: 1,
+      timeLimitMin: 20
+    },
+    {
+      id: 'B',
+      label: 'Section B',
+      title: 'Short response',
+      questionTypes: ['fill_blank', 'matching', 'short_answer'],
+      questionCount: 3,
+      marksPerQuestion: 2
+    }
+  ]
+});
+
+describe('sectioned booklet and new types', () => {
+  it('prints section covers, a marks table, and real totals instead of one-mark copy', async () => {
+    const questions = [
+      makeQuestion(),
+      makeQuestion({
+        id: 'q2',
+        serialCode: 'Q2',
+        type: 'fill_blank',
+        questionText: 'The SI unit of force is [[blank]].',
+        options: [],
+        correctAnswer: 'newton'
+      }),
+      makeQuestion({
+        id: 'q3',
+        serialCode: 'Q3',
+        type: 'matching',
+        questionText: 'Match each compound.',
+        options: [],
+        pairs: [
+          { left: 'H2O', right: 'water' },
+          { left: 'NaCl', right: 'salt' }
+        ]
+      }),
+      makeQuestion({
+        id: 'q4',
+        serialCode: 'Q4',
+        type: 'short_answer',
+        questionText: 'Define force.',
+        options: [],
+        wordLimit: 40,
+        rubric: [{ keyword: 'mass', weight: 1 }]
+      })
+    ];
+    const items = selectQuestionsForExam(questions, questions.length, 'random', undefined, {
+      blueprint: sectionedBlueprint
+    });
+    const html = await buildMockPaperHtml(bank, items, {
+      blueprint: sectionedBlueprint,
+      timeLimitMin: 90,
+      includeMarkingScheme: true
+    });
+    expect(html).toContain('Section A — Multiple Choice');
+    expect(html).toContain('20 minutes');
+    expect(html).toContain('Section B — Short response');
+    expect(html).toContain('Section A · Multiple Choice');
+    expect(html).toContain('TOTAL 7 marks');
+    expect(html).not.toContain('Each item carries one mark');
+    expect(html).toContain('90 min');
+    expect(html).toContain('Section A subtotal');
+    expect(html).toContain('class="print-blank"');
+    expect(html).toContain('class="matching"');
+    expect(html).toContain('H2O → water');
+    expect(html).toContain('about 40 words');
+  });
+
+  it('embeds an OMR fragment when asked and applies a two-column class', async () => {
+    const { html } = await paper([makeQuestion(), makeQuestion({ id: 'q2', serialCode: 'Q2' })], {
+      includeOmr: true,
+      columns: 2
+    });
+    expect(html).toContain('OMR ANSWER SHEET');
+    expect(html).toContain('class="omr-root"');
+    expect(html).not.toMatch(/<section class="omr-embed">[\s\S]*<!doctype html>/);
+    expect(html).toContain('papers-2col');
   });
 });

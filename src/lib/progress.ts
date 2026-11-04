@@ -16,6 +16,7 @@ import type {
 } from '../db/database';
 import { DAY_MS, dueReviewItems } from './reviewQueue';
 import { summarizeMastery } from './mastery';
+import { sessionScoreParts } from './examScoring';
 
 export interface ScorePoint {
   sessionId: string;
@@ -39,15 +40,18 @@ export function buildScoreHistory(sessions: ExamSessionRecord[]): ScorePoint[] {
   return sessions
     .filter((s) => s.status === 'completed' && s.selectionStrategy !== 'review')
     .sort((a, b) => (a.completedAt ?? a.startedAt) - (b.completedAt ?? b.startedAt))
-    .map((s) => ({
-      sessionId: s.id,
-      completedAt: s.completedAt ?? s.startedAt,
-      score: s.score,
-      total: Math.max(1, s.totalQuestions),
-      pct: s.score / Math.max(1, s.totalQuestions),
-      mode: s.mode,
-      strategy: s.selectionStrategy
-    }));
+    .map((s) => {
+      const parts = sessionScoreParts(s);
+      return {
+        sessionId: s.id,
+        completedAt: s.completedAt ?? s.startedAt,
+        score: parts.earned,
+        total: parts.max,
+        pct: parts.pct,
+        mode: s.mode,
+        strategy: s.selectionStrategy
+      };
+    });
 }
 
 export type TrendDirection = 'up' | 'down' | 'flat';

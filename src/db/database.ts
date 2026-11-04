@@ -1,7 +1,51 @@
 import Dexie, { type Table } from 'dexie';
 import { migrateLeitnerReviewItem, seedReviewItemsFromSessions } from '../lib/reviewQueue';
 
-export type QuestionType = 'mcq_single' | 'mcq_multi' | 'true_false' | 'numerical' | 'parametric';
+export type QuestionType =
+  | 'mcq_single'
+  | 'mcq_multi'
+  | 'true_false'
+  | 'numerical'
+  | 'parametric'
+  | 'fill_blank'
+  | 'matching'
+  | 'short_answer';
+
+export interface MatchingPair {
+  left: string;
+  right: string;
+}
+
+export interface RubricKeyword {
+  keyword: string;
+  synonyms?: string[];
+  weight: number;
+}
+
+export interface ExamSectionSpec {
+  id: string;
+  label: string;
+  title: string;
+  instructions?: string;
+  questionTypes: QuestionType[];
+  questionCount: number;
+  marksPerQuestion: number;
+  /** Deducted per wrong attempted answer, e.g. 0.25. Unanswered stays 0. */
+  negativeMarks?: number;
+  /** Advisory minutes printed on the section cover of a paper. */
+  timeLimitMin?: number;
+}
+
+export interface ExamBlueprint {
+  id?: string;
+  name?: string;
+  sections: ExamSectionSpec[];
+  /** Derived from sections; stored so review/print don't recompute. */
+  totalMarks: number;
+  negativeMarking: boolean;
+  /** Partial credit for multi-select (and used as a session-level flag). */
+  partialCredit?: boolean;
+}
 
 export type DifficultyLevel = 'foundation' | 'exam_level' | 'challenging';
 export type OutputLanguage = 'en' | 'my' | 'bilingual';
@@ -270,6 +314,15 @@ export interface QuestionRecord {
   translations?: Record<string, QuestionTranslation>;
   /** Whether this question was reported/flagged by student or instructor */
   reported?: boolean;
+  /** Default marks when this question is drawn without a blueprint section. */
+  marks?: number;
+  negativeMarks?: number;
+  /** Matching-pairs payload (`type === 'matching'`). */
+  pairs?: MatchingPair[];
+  /** Offline keyword rubric (`type === 'short_answer'`). */
+  rubric?: RubricKeyword[];
+  minKeywords?: number;
+  wordLimit?: number;
   stats: QuestionStats;
   createdAt: number;
 }
@@ -341,6 +394,16 @@ export interface InstantiatedExamItem {
   isCorrect?: boolean;
   flagged: boolean;
   checkedInPractice?: boolean;
+  marks?: number;
+  negativeMarks?: number;
+  earnedMarks?: number;
+  sectionId?: string;
+  sectionLabel?: string;
+  sectionTitle?: string;
+  pairs?: MatchingPair[];
+  rubric?: RubricKeyword[];
+  minKeywords?: number;
+  wordLimit?: number;
 }
 
 export type SelectionStrategy = 'random' | 'unseen_wrong' | 'weak_topics' | 'bookmarked' | 'review';
@@ -423,8 +486,15 @@ export interface ExamSessionRecord {
   status: 'in_progress' | 'completed';
   /** True when the countdown reached 0:00 and the platform submitted the paper for the student. */
   autoSubmitted?: boolean;
+  /** Marks earned. Legacy sessions without a blueprint store the count of correct items. */
   score: number;
   totalQuestions: number;
+  blueprint?: ExamBlueprint;
+  /** Maximum marks for this sitting. Absent on legacy rows — use `totalQuestions`. */
+  totalMarks?: number;
+  /** Same as totalMarks; kept so callers can read either name. */
+  maxMarks?: number;
+  earnedMarks?: number;
   items: InstantiatedExamItem[];
 }
 

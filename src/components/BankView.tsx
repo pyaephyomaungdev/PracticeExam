@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import {
   db,
+  type ExamBlueprint,
   type ExamSessionRecord,
   type QuestionBankRecord,
   type QuestionRecord,
@@ -39,11 +40,13 @@ import { openMockPaperPrint } from '../lib/paperExport';
 import { setFlashNotice } from '../lib/flashNotice';
 import { downloadBankJson, saveSharedBankBundles, deleteBankCascade } from '../lib/bankFile';
 import { selectQuestionsForExam } from '../lib/parametricEngine';
+import { clampBlueprintToBank, deriveBlueprint, withTotalMarks } from '../lib/examBlueprints';
 import { deleteThreadsForBank } from '../lib/chatStore';
 import { deleteArtifactsForBank } from '../lib/artifactStore';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { normalizeQuestionRecord, validateQuestionRecord } from '../lib/questionQuality';
 import { enumLabel } from '../lib/labels';
+import { formatMarks, sessionScoreParts } from '../lib/examScoring';
 
 /** Exam date <-> `<input type="date">` value, in local time. */
 function toISODateInput(ts?: number): string {
@@ -257,11 +260,47 @@ export const BankView: React.FC<BankViewProps> = ({
   /** Print options: answers are left out of a student copy unless the teacher ticks this. */
   const [printDialogOpen, setPrintDialogOpen] = useState(false);
   const [includeAnswers, setIncludeAnswers] = useState(false);
+  const [includeOmr, setIncludeOmr] = useState(true);
+  const [printColumns, setPrintColumns] = useState<1 | 2>(1);
+  const [printSource, setPrintSource] = useState<'bank' | 'sitting'>('bank');
+  const [printSectionCap, setPrintSectionCap] = useState('');
   const [fixConfirmOpen, setFixConfirmOpen] = useState(false);
 
-  /** Prints the whole bank as an exam paper + marking scheme (browser print → Save as PDF). */
+  const lastSitting = useMemo(() => {
+    return [...sessions]
+      .filter((s) => s.status === 'completed' && s.items.length > 0)
+      .sort((a, b) => (b.completedAt ?? b.startedAt) - (a.completedAt ?? a.startedAt))[0];
+  }, [sessions]);
+
+  const sittingTimeLimitMin = (sitting: ExamSessionRecord | undefined): number | undefined => {
+    if (!sitting || sitting.mode !== 'timed' || !(sitting.timeLimitSec > 0)) return undefined;
+    return Math.max(1, Math.round(sitting.timeLimitSec / 60));
+  };
+
+  const printBlueprintForBank = (cap?: number): ExamBlueprint => {
+    const derived = clampBlueprintToBank(deriveBlueprint(questions), questions);
+    if (!cap || cap <= 0) return derived;
+    return withTotalMarks({
+      ...derived,
+      sections: derived.sections
+        .map((section) => ({
+          ...section,
+          questionCount: Math.min(section.questionCount, cap)
+        }))
+        .filter((section) => section.questionCount > 0)
+    });
+  };
+
+  /** Prints a sectioned booklet (whole bank or last sitting) via the browser print dialog. */
   const handlePrintMockPaper = async () => {
-    const items = selectQuestionsForExam(questions, questions.length, 'random');
+    const cap = Number(printSectionCap);
+    const sitting = printSource === 'sitting' ? lastSitting : undefined;
+    const blueprint = sitting
+      ? sitting.blueprint
+      : printBlueprintForBank(Number.isFinite(cap) && cap > 0 ? cap : undefined);
+    const items = sitting
+      ? sitting.items
+      : selectQuestionsForExam(questions, questions.length, 'random', undefined, { blueprint });
     if (items.length === 0) {
       setRoomNotice({
         tone: 'error',
@@ -272,7 +311,11 @@ export const BankView: React.FC<BankViewProps> = ({
     let printed = false;
     try {
       printed = await openMockPaperPrint(currentBank, items, {
-        includeMarkingScheme: includeAnswers
+        includeMarkingScheme: includeAnswers,
+        includeOmr,
+        columns: printColumns,
+        timeLimitMin: sittingTimeLimitMin(sitting ?? lastSitting),
+        blueprint
       });
     } catch {
       // Lazy katex chunk can fail offline / after a redeploy (stale chunk 404) — the print
@@ -594,8 +637,8 @@ export const BankView: React.FC<BankViewProps> = ({
                   className="w-full text-left px-4 sm:px-5 py-3 hover:bg-magenta-tint flex justify-between gap-3 text-sm cursor-pointer transition-colors"
                 >
                   <span className="font-bold tabular-nums">
-                    {s.score}/{s.totalQuestions} (
-                    {Math.round((s.score / Math.max(s.totalQuestions, 1)) * 100)}%)
+                    {formatMarks(sessionScoreParts(s).earned)}/{formatMarks(sessionScoreParts(s).max)} (
+                    {Math.round(sessionScoreParts(s).pct * 100)}%)
                   </span>
                   <span className="text-muted">{new Date(s.startedAt).toLocaleDateString()}</span>
                 </button>
@@ -954,11 +997,62 @@ export const BankView: React.FC<BankViewProps> = ({
         </div>
       </ModalDialog>
 
-      <ConfirmModal
+      <ModalDialog
         open={printDialogOpen}
+        onClose={() => setPrintDialogOpen(false)}
         title="Print mock paper"
-        details={
-          <label className="flex items-start gap-2.5 p-3 bg-booklet border border-hairline cursor-pointer">
+        icon={<Printer className="w-3.5 h-3.5" />}
+        maxWidth="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPrintDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setPrintDialogOpen(false);
+                void handlePrintMockPaper();
+              }}
+            >
+              Print
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {lastSitting && (
+            <fieldset className="space-y-2">
+              <legend className="font-mono-code text-xs font-bold text-ink uppercase tracking-wider">
+                Paper source
+              </legend>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="radio"
+                  name="print-source"
+                  checked={printSource === 'bank'}
+                  onChange={() => setPrintSource('bank')}
+                  className="mt-0.5 w-4 h-4 accent-magenta"
+                />
+                <span className="text-sm font-bold text-ink">Whole bank</span>
+              </label>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="radio"
+                  name="print-source"
+                  checked={printSource === 'sitting'}
+                  onChange={() => setPrintSource('sitting')}
+                  className="mt-0.5 w-4 h-4 accent-magenta"
+                />
+                <span className="text-sm font-bold text-ink">
+                  Last sitting ({lastSitting.items.length} items
+                  {lastSitting.blueprint?.name ? ` · ${lastSitting.blueprint.name}` : ''})
+                </span>
+              </label>
+            </fieldset>
+          )}
+
+          <label className="flex items-start gap-2.5 cursor-pointer">
             <input
               type="checkbox"
               checked={includeAnswers}
@@ -967,15 +1061,64 @@ export const BankView: React.FC<BankViewProps> = ({
             />
             <span className="text-sm font-bold text-ink">Include marking scheme</span>
           </label>
-        }
-        confirmLabel="Print"
-        cancelLabel="Cancel"
-        onConfirm={() => {
-          setPrintDialogOpen(false);
-          handlePrintMockPaper();
-        }}
-        onCancel={() => setPrintDialogOpen(false)}
-      />
+
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeOmr}
+              onChange={(e) => setIncludeOmr(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-magenta"
+            />
+            <span className="text-sm font-bold text-ink">Include OMR bubble sheet</span>
+          </label>
+
+          <fieldset className="space-y-2">
+            <legend className="font-mono-code text-xs font-bold text-ink uppercase tracking-wider">
+              Layout
+            </legend>
+            <div className="grid grid-cols-2 gap-2">
+              {([1, 2] as const).map((cols) => (
+                <button
+                  key={cols}
+                  type="button"
+                  aria-pressed={printColumns === cols}
+                  onClick={() => setPrintColumns(cols)}
+                  className={`px-3 py-2.5 border border-ink shadow-tack font-mono-code text-xs font-bold cursor-pointer transition-colors ${
+                    printColumns === cols
+                      ? 'bg-ink text-sheet'
+                      : 'bg-sheet text-ink hover:bg-magenta-tint'
+                  }`}
+                >
+                  {cols === 1 ? '1 column' : '2 columns'}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          {printSource === 'bank' && (
+            <div>
+              <label
+                htmlFor="print-section-cap"
+                className="block font-mono-code text-xs font-bold text-ink uppercase tracking-wider mb-1.5"
+              >
+                Questions per section
+              </label>
+              <input
+                id="print-section-cap"
+                type="number"
+                min={1}
+                placeholder="All (from this bank)"
+                value={printSectionCap}
+                onChange={(e) => setPrintSectionCap(e.target.value)}
+                className="w-full px-3 py-1.5 bg-white border border-ink font-mono-code text-xs text-ink focus:outline-none focus:ring-1 focus:ring-magenta"
+              />
+              <p className="mt-1 font-mono-code text-caption text-muted">
+                Leave blank to print every healthy question in its section.
+              </p>
+            </div>
+          )}
+        </div>
+      </ModalDialog>
       <ConfirmModal
         open={fixConfirmOpen}
         title="Fix question formatting?"

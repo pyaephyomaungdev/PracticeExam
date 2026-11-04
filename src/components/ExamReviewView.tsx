@@ -11,11 +11,16 @@ import {
   Flag
 } from 'lucide-react';
 import { db, type ExamSessionRecord, type InstantiatedExamItem } from '../db/database';
+import { instantiateQuestionItem, normalizeSolutionSteps } from '../lib/parametricEngine';
 import {
-  gradeExamItem,
-  instantiateQuestionItem,
-  normalizeSolutionSteps
-} from '../lib/parametricEngine';
+  formatMarks,
+  gradeItemWithMarks,
+  itemMaxMarks,
+  negativeContribution,
+  sectionBreakdown,
+  sessionScoreParts
+} from '../lib/examScoring';
+import { matchSemanticRubric } from '../lib/semanticRubric';
 import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { useCountUp } from '../hooks/useCountUp';
 import { MathText } from './MathText';
@@ -81,19 +86,28 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
     });
   };
 
-  const percentage =
-    session.totalQuestions > 0 ? Math.round((session.score / session.totalQuestions) * 100) : 0;
+  const scoreParts = sessionScoreParts(session);
+  const percentage = Math.round(scoreParts.pct * 100);
   // animate-text: one-shot count-up (honors prefers-reduced-motion — stamps instantly)
-  const countedScore = useCountUp(session.score, 900);
+  const countedScore = useCountUp(scoreParts.earned, 900);
+  const correctCount = session.items.filter((it) => it.isCorrect).length;
+  const missedCount = session.items.length - correctCount;
+  const negMarks = negativeContribution(session.items);
+  const sections = sectionBreakdown(session);
 
-  // Topic breakdown
+  // Topic breakdown — a 10-mark miss weighs 10 times a 1-mark miss.
   const topicSummary: Record<string, { total: number; correct: number }> = {};
   for (const it of session.items) {
     if (!topicSummary[it.topic]) {
       topicSummary[it.topic] = { total: 0, correct: 0 };
     }
-    topicSummary[it.topic].total += 1;
-    if (it.isCorrect) topicSummary[it.topic].correct += 1;
+    const max = itemMaxMarks(it);
+    const earned = Math.max(
+      0,
+      typeof it.earnedMarks === 'number' ? it.earnedMarks : it.isCorrect ? max : 0
+    );
+    topicSummary[it.topic].total += max;
+    topicSummary[it.topic].correct += earned;
   }
 
   // Weakest topics first, so the "what to revise next" panel names real gaps rather than
@@ -125,12 +139,13 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
     setSandboxItemMap((prev) => {
       const current = prev[questionId];
       if (!current) return prev;
-      const correct = gradeExamItem(current);
+      const result = gradeItemWithMarks(current);
       return {
         ...prev,
         [questionId]: {
           ...current,
-          isCorrect: correct,
+          isCorrect: result.correct,
+          earnedMarks: result.earned,
           checkedInPractice: true
         }
       };
@@ -195,7 +210,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
               <div className="mt-2 flex items-baseline gap-3">
                 {/* animate-text: one-shot count-up — the "Final verified score" stamp moment */}
                 <span className="fade-up font-mono-code text-3xl sm:text-4xl font-bold text-ink tabular-nums">
-                  {countedScore} / {session.totalQuestions}
+                  {formatMarks(countedScore)} / {formatMarks(scoreParts.max)}
                 </span>
                 <span
                   className={`fade-up font-mono-code text-base sm:text-lg font-bold px-2.5 py-0.5 border ${
@@ -230,7 +245,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 className="fade-up p-2 bg-emerald-tint border border-emerald"
                 style={{ animationDelay: '120ms' }}
               >
-                <div className="text-lg font-bold text-emerald tabular-nums">{countedScore}</div>
+                <div className="text-lg font-bold text-emerald tabular-nums">{correctCount}</div>
                 <div className="text-caption font-bold text-emerald">CORRECT</div>
               </div>
               <div
@@ -238,7 +253,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 style={{ animationDelay: '200ms' }}
               >
                 <div className="text-lg font-bold text-crimson tabular-nums">
-                  {session.totalQuestions - countedScore}
+                  {missedCount}
                 </div>
                 <div className="text-caption font-bold text-crimson">MISSED</div>
               </div>
@@ -282,7 +297,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     <div className="min-w-0 pr-2">
                       <div className="font-bold text-xs text-ink truncate">{topic}</div>
                       <div className="font-mono-code text-xs text-muted">
-                        {stat.correct} of {stat.total} Correct
+                        {formatMarks(stat.correct)} of {formatMarks(stat.total)} marks
                       </div>
                     </div>
                     <span
@@ -300,6 +315,24 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             </div>
           </div>
         </div>
+
+        {(sections.length > 0 || negMarks < 0) && (
+          <div className="px-4 sm:px-6 py-3 border-t border-ink bg-panel flex flex-wrap gap-2">
+            {sections.map((row) => (
+              <span
+                key={row.id}
+                className="font-mono-code text-xs font-bold px-2 py-1 bg-white border border-ink"
+              >
+                {row.label}: {formatMarks(row.earned)}/{formatMarks(row.max)}
+              </span>
+            ))}
+            {negMarks < 0 && (
+              <span className="font-mono-code text-xs font-bold px-2 py-1 bg-crimson-tint border border-crimson text-crimson">
+                Penalty {formatMarks(negMarks)}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* What to do next — a raw score alone does not tell a student what to revise. */}
         {weakestTopics.length > 0 && (
@@ -417,7 +450,17 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       item.isCorrect ? 'bg-emerald text-white' : 'bg-crimson text-white'
                     }`}
                   >
-                    {item.isCorrect ? 'CORRECT' : 'INCORRECT'}
+                    {item.isCorrect ? 'CORRECT' : item.earnedMarks && item.earnedMarks > 0 ? 'PARTIAL' : 'INCORRECT'}
+                  </span>
+                  <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-white border border-ink text-ink">
+                    {formatMarks(
+                      typeof item.earnedMarks === 'number'
+                        ? item.earnedMarks
+                        : item.isCorrect
+                          ? itemMaxMarks(item)
+                          : 0
+                    )}
+                    /{formatMarks(itemMaxMarks(item))}
                   </span>
                   {item.flagged && (
                     <span className="font-mono-code text-xs px-2 py-0.5 bg-white border border-crimson text-crimson flex items-center gap-1">
@@ -532,7 +575,15 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       CORRECT ANSWER
                     </span>
                     <div className="font-mono-code text-sm font-bold text-ink mt-1 break-words">
-                      {Array.isArray(item.resolvedCorrectAnswer) ? (
+                      {item.type === 'matching' && item.pairs ? (
+                        <div className="space-y-1">
+                          {item.pairs.map((pair, pIdx) => (
+                            <div key={pIdx}>
+                              {pair.left} → {pair.right}
+                            </div>
+                          ))}
+                        </div>
+                      ) : Array.isArray(item.resolvedCorrectAnswer) ? (
                         <div className="space-y-1">
                           {item.resolvedCorrectAnswer.map((ans, aIdx) => (
                             <div key={aIdx}>
@@ -550,6 +601,25 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {item.type === 'short_answer' && item.rubric && item.rubric.length > 0 && (
+                  <div className="p-3.5 bg-booklet border border-ink space-y-1.5">
+                    <span className="font-mono-code text-xs font-bold text-ink">RUBRIC</span>
+                    {matchSemanticRubric(item.userAnswer, item.rubric).map((row) => (
+                      <div
+                        key={row.keyword}
+                        className={`font-mono-code text-xs font-bold ${
+                          row.matched ? 'text-emerald' : 'text-crimson'
+                        }`}
+                      >
+                        {row.matched ? '✓' : '×'} {row.keyword}
+                        {row.matchedVia && row.matchedVia !== row.keyword
+                          ? ` (via ${row.matchedVia})`
+                          : ''}
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {/* Step-by-Step Solution Ledger — expanded for missed items, collapsed for correct
                     ones so a 100-item review is not a wall of KaTeX. Every derivation stays one

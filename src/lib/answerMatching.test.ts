@@ -6,7 +6,11 @@ import {
   resolveCorrectAnswerToOption,
   gradeMcqAnswer,
   gradeTrueFalseAnswer,
-  gradeMultiSelectAnswer
+  gradeMultiSelectAnswer,
+  gradeFillBlankAnswer,
+  gradeFillBlanksDetail,
+  gradeMatchingPairs,
+  countFillBlanks
 } from './answerMatching';
 
 describe('answerMatching engine', () => {
@@ -239,6 +243,39 @@ describe('answerMatching engine', () => {
       expect(gradeMultiSelectAnswer('["Red", "Blue"]', correct, options)).toBe(true);
       expect(gradeMultiSelectAnswer('A, C', correct, options)).toBe(true);
       expect(gradeMultiSelectAnswer('Red, Green', correct, options)).toBe(false);
+    });
+  });
+
+  describe('gradeFillBlankAnswer', () => {
+    it('accepts any listed variant, case-insensitively, without fuzzy spelling', () => {
+      expect(gradeFillBlankAnswer('Newton', ['newton', 'N'])).toBe(true);
+      expect(gradeFillBlankAnswer('  N  ', ['newton', 'N'])).toBe(true);
+      expect(gradeFillBlankAnswer('neuton', ['newton', 'N'])).toBe(false);
+    });
+
+    it('counts [[blank]] markers and grades several blanks positionally', () => {
+      expect(countFillBlanks('The [[blank]] of [[blank]]')).toBe(2);
+      const detail = gradeFillBlanksDetail(['red', 'blue'], ['red', 'blue'], 2);
+      expect(detail).toEqual({ correctCount: 2, total: 2 });
+      expect(gradeFillBlankAnswer(['red', 'green'], ['red', 'blue'], 2)).toBe(false);
+    });
+
+    it('grades a numeric blank with tolerance', () => {
+      expect(gradeFillBlankAnswer('9.81', '9.8', 1, 0.05)).toBe(true);
+    });
+  });
+
+  describe('gradeMatchingPairs', () => {
+    it('scores each left against the expected right', () => {
+      const pairs = [
+        { left: 'H2O', right: 'water' },
+        { left: 'CO2', right: 'carbon dioxide' }
+      ];
+      expect(gradeMatchingPairs(['water', 'carbon dioxide'], pairs)).toEqual({
+        correct: 2,
+        total: 2
+      });
+      expect(gradeMatchingPairs(['water', 'oxygen'], pairs).correct).toBe(1);
     });
   });
 });

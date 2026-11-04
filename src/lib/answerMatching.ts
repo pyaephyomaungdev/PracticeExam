@@ -397,3 +397,165 @@ export function gradeMultiSelectAnswer(
 
   return true;
 }
+
+const FILL_BLANK_SPLIT = /\[\[blank\]\]/gi;
+
+/** How many `[[blank]]` markers are in a stem. Zero means the UI should still offer one input. */
+export function countFillBlanks(text: string | undefined): number {
+  const matches = String(text ?? '').match(FILL_BLANK_SPLIT);
+  return matches?.length ?? 0;
+}
+
+/** Splits a stem on `[[blank]]` markers, preserving surrounding text (including LaTeX). */
+export function splitFillBlankPrompt(text: string | undefined): string[] {
+  return String(text ?? '').split(FILL_BLANK_SPLIT);
+}
+
+function toAnswerTokens(val: unknown): string[] {
+  if (Array.isArray(val)) return val.map((x) => String(x ?? ''));
+  if (val === null || val === undefined) return [];
+  const s = String(val);
+  return s.length > 0 ? [s] : [];
+}
+
+function blankMatches(user: string, expected: string, tolerance?: number): boolean {
+  const u = user.trim();
+  const e = expected.trim();
+  if (!u || !e) return false;
+  if (gradeNumericAnswer(u, e, tolerance)) return true;
+  return normalizeOptionText(u) === normalizeOptionText(e);
+}
+
+/**
+ * Fill-in-the-blank grading.
+ *
+ * One blank: `correctAnswer` is a string or an array of accepted variants (any match passes).
+ * Several blanks: `correctAnswer[i]` is the answer for blank i. No fuzzy string distance —
+ * a misspelt term is a miss, which is the point of terminology questions.
+ */
+export function gradeFillBlankAnswer(
+  userAnswer: unknown,
+  correctAnswer: unknown,
+  blankCount = 1,
+  tolerance?: number
+): boolean {
+  const detail = gradeFillBlanksDetail(userAnswer, correctAnswer, blankCount, tolerance);
+  return detail.total > 0 && detail.correctCount === detail.total;
+}
+
+export interface FillBlankGradeDetail {
+  correctCount: number;
+  total: number;
+}
+
+export function gradeFillBlanksDetail(
+  userAnswer: unknown,
+  correctAnswer: unknown,
+  blankCount = 1,
+  tolerance?: number
+): FillBlankGradeDetail {
+  const total = Math.max(1, blankCount);
+  const userTokens = toAnswerTokens(userAnswer);
+  const expectedTokens = toAnswerTokens(correctAnswer);
+
+  if (total === 1) {
+    const user = userTokens[0] ?? '';
+    if (!user.trim() || expectedTokens.length === 0) return { correctCount: 0, total };
+    const hit = expectedTokens.some((expected) => blankMatches(user, expected, tolerance));
+    return { correctCount: hit ? 1 : 0, total: 1 };
+  }
+
+  let correctCount = 0;
+  for (let i = 0; i < total; i++) {
+    const user = userTokens[i] ?? '';
+    const expected = expectedTokens[i] ?? expectedTokens[0] ?? '';
+    if (blankMatches(user, expected, tolerance)) correctCount += 1;
+  }
+  return { correctCount, total };
+}
+
+export interface MatchingPairLike {
+  left: string;
+  right: string;
+}
+
+/** Count how many left-items the student matched to the correct right-item. */
+export function gradeMatchingPairs(
+  userAnswer: unknown,
+  pairs: MatchingPairLike[] | undefined
+): { correct: number; total: number } {
+  const total = pairs?.length ?? 0;
+  if (total === 0) return { correct: 0, total: 0 };
+  const userTokens = toAnswerTokens(userAnswer);
+  let correct = 0;
+  for (let i = 0; i < total; i++) {
+    if (normalizeOptionText(userTokens[i]) === normalizeOptionText(pairs![i].right)) {
+      correct += 1;
+    }
+  }
+  return { correct, total };
+}
+
+function multiSelectPicks(
+  userAnswer: unknown,
+  correctAnswer: unknown,
+  options: string[]
+): { pickedCorrect: number; pickedWrong: number; totalCorrect: number; totalOptions: number } {
+  const toArray = (val: unknown): string[] => {
+    if (Array.isArray(val)) return val.map((x) => String(x));
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (!trimmed) return [];
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) return parsed.map((x) => String(x));
+        } catch {
+          /* ignore */
+        }
+      }
+      return trimmed
+        .split(/[,;\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    return [];
+  };
+
+  const userArr = toArray(userAnswer);
+  const targetArr = toArray(correctAnswer);
+  const totalOptions = Math.max(options.length, 1);
+  const resolvedTarget = new Set(
+    targetArr.map((ans) => normalizeOptionText(resolveCorrectAnswerToOption(ans, options)))
+  );
+  const totalCorrect = Math.max(resolvedTarget.size, 1);
+  let pickedCorrect = 0;
+  let pickedWrong = 0;
+  const seen = new Set<string>();
+  for (const ans of userArr) {
+    const resolved = normalizeOptionText(resolveCorrectAnswerToOption(ans, options));
+    if (seen.has(resolved)) continue;
+    seen.add(resolved);
+    if (resolvedTarget.has(resolved)) pickedCorrect += 1;
+    else pickedWrong += 1;
+  }
+  return { pickedCorrect, pickedWrong, totalCorrect, totalOptions };
+}
+
+/**
+ * Multi-select partial-credit ratio in [0, 1]:
+ * `(pickedCorrect / totalCorrect) - (pickedWrong / totalOptions)`.
+ */
+export function multiSelectPartialRatio(
+  userAnswer: unknown,
+  correctAnswer: unknown,
+  options: string[] = []
+): number {
+  const { pickedCorrect, pickedWrong, totalCorrect, totalOptions } = multiSelectPicks(
+    userAnswer,
+    correctAnswer,
+    options
+  );
+  const raw = pickedCorrect / totalCorrect - pickedWrong / totalOptions;
+  return Math.max(0, Math.min(1, raw));
+}

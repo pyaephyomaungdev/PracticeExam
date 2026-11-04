@@ -39,12 +39,20 @@ import { updateQuestionStats } from '../lib/bankStats';
 
 import {
   buildRenderedTranslations,
-  gradeExamItem,
   instantiateQuestionItem,
   interpolateTemplate,
   normalizeSolutionSteps
 } from '../lib/parametricEngine';
 import { normalizeQuestionRecord } from '../lib/questionQuality';
+import {
+  formatMarks,
+  gradeItemWithMarks,
+  isExamItemAnswered,
+  scoringContextFromBlueprint
+} from '../lib/examScoring';
+import { FillBlankPrompt } from './FillBlankPrompt';
+import { MatchingAnswer } from './MatchingAnswer';
+import { ShortAnswerBox } from './ShortAnswerBox';
 import { loadExampleBank } from '../lib/seedBanks';
 import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { MathText } from './MathText';
@@ -361,7 +369,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             playgroundSpec: it.playgroundSpec ?? normQ.playgroundSpec,
             eli5Spec: it.eli5Spec ?? normQ.eli5Spec,
             memoryAid: it.memoryAid ?? normQ.memoryAid,
-            examStrategy: it.examStrategy ?? normQ.examStrategy
+            examStrategy: it.examStrategy ?? normQ.examStrategy,
+            pairs: it.pairs ?? normQ.pairs,
+            rubric: it.rubric ?? normQ.rubric,
+            minKeywords: it.minKeywords ?? normQ.minKeywords,
+            wordLimit: it.wordLimit ?? normQ.wordLimit
           };
         })
       );
@@ -580,6 +592,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     );
   };
 
+  const handleSetAnswer = (val: string | string[]) => {
+    setFinalizeError(null);
+    setItems((prev) =>
+      prev.map((it, idx) =>
+        idx === currentIndex ? { ...it, userAnswer: val, checkedInPractice: false } : it
+      )
+    );
+  };
+
   const handleToggleMultiAnswer = (val: string) => {
     setFinalizeError(null);
     setItems((prev) =>
@@ -670,8 +691,13 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         if (it.checkedInPractice) {
           return { ...it, checkedInPractice: false };
         }
-        const correct = gradeExamItem(it);
-        return { ...it, isCorrect: correct, checkedInPractice: true };
+        const result = gradeItemWithMarks(it, scoringContextFromBlueprint(session.blueprint));
+        return {
+          ...it,
+          isCorrect: result.correct,
+          earnedMarks: result.earned,
+          checkedInPractice: true
+        };
       })
     );
   };
@@ -684,9 +710,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     setIsSubmitting(true);
     setFinalizeError(null);
 
+    const ctx = scoringContextFromBlueprint(session.blueprint);
     const gradedItems = items.map((it) => {
-      const correct = gradeExamItem(it);
-      return { ...it, isCorrect: correct };
+      const result = gradeItemWithMarks(it, ctx);
+      return { ...it, isCorrect: result.correct, earnedMarks: result.earned };
     });
 
     // Update per-question statistics in IndexedDB. Navigation (onSessionCompleted) is
@@ -744,10 +771,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     }
   };
 
-  const isItemAnswered = (it: InstantiatedExamItem) =>
-    Array.isArray(it.userAnswer)
-      ? it.userAnswer.length > 0
-      : it.userAnswer !== undefined && String(it.userAnswer).trim() !== '';
+  const isItemAnswered = isExamItemAnswered;
 
   const answeredCount = items.filter(isItemAnswered).length;
   const unansweredIdx = items.reduce<number[]>((acc, it, idx) => {
@@ -921,8 +945,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     </span>
                     <span className="font-mono-code text-xs text-muted">
                       {currentItem.serialCode}
+                      {currentItem.sectionLabel ? ` · ${currentItem.sectionLabel}` : ''}
                     </span>
                   </div>
+                  <span className="hidden sm:inline-flex font-mono-code text-caption font-bold px-2 py-0.5 border border-ink bg-white text-ink shrink-0">
+                    +{formatMarks(currentItem.marks ?? 1)}
+                    {(currentItem.negativeMarks ?? 0) > 0
+                      ? ` / −${formatMarks(currentItem.negativeMarks ?? 0)}`
+                      : ''}
+                  </span>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -1115,17 +1146,43 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
             {/* Question Prompt & Answer Controls */}
             <div className="p-4 sm:p-8 lg:p-10 space-y-6 max-w-3xl mx-auto w-full">
-              <div
-                key={`stem-${reRollCount}`}
-                className="roll-in font-serif-exam text-lg sm:text-xl leading-relaxed text-ink max-w-[70ch] whitespace-pre-line"
-              >
-                <MathText
+              {currentItem.sectionLabel && (
+                <div className="px-3 py-2 bg-ink text-booklet flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="font-serif-exam font-bold">
+                    {currentItem.sectionLabel}
+                    {currentItem.sectionTitle ? ` — ${currentItem.sectionTitle}` : ''}
+                  </p>
+                  <p className="font-mono-code text-xs font-bold">
+                    +{formatMarks(currentItem.marks ?? 1)} marks
+                    {(currentItem.negativeMarks ?? 0) > 0
+                      ? ` · −${formatMarks(currentItem.negativeMarks ?? 0)} if wrong`
+                      : ''}
+                  </p>
+                </div>
+              )}
+
+              {currentItem.type === 'fill_blank' ? (
+                <FillBlankPrompt
                   text={currentItem.renderedQuestionText.replace(
                     /Question prompt missing\s*/gi,
                     ''
                   )}
+                  value={currentItem.userAnswer}
+                  onChange={handleSetAnswer}
                 />
-              </div>
+              ) : (
+                <div
+                  key={`stem-${reRollCount}`}
+                  className="roll-in font-serif-exam text-lg sm:text-xl leading-relaxed text-ink max-w-[70ch] whitespace-pre-line"
+                >
+                  <MathText
+                    text={currentItem.renderedQuestionText.replace(
+                      /Question prompt missing\s*/gi,
+                      ''
+                    )}
+                  />
+                </div>
+              )}
 
               {currentItem.diagramSpec && (
                 <QuestionDiagram
@@ -1194,6 +1251,27 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     );
                   })}
                 </div>
+              )}
+
+              {currentItem.type === 'matching' && currentItem.pairs && currentItem.pairs.length > 0 && (
+                <MatchingAnswer
+                  pairs={currentItem.pairs}
+                  rights={
+                    currentItem.shuffledOptions.length > 0
+                      ? currentItem.shuffledOptions
+                      : currentItem.pairs.map((p) => p.right)
+                  }
+                  value={Array.isArray(currentItem.userAnswer) ? currentItem.userAnswer : undefined}
+                  onChange={handleSetAnswer}
+                />
+              )}
+
+              {currentItem.type === 'short_answer' && (
+                <ShortAnswerBox
+                  value={typeof currentItem.userAnswer === 'string' ? currentItem.userAnswer : ''}
+                  onChange={handleSelectSingleAnswer}
+                  wordLimit={currentItem.wordLimit}
+                />
               )}
 
               {/* Numerical or Parametric Calculation Input */}
@@ -1634,11 +1712,22 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     const isCurrent = idx === currentIndex;
                     const hasAnswer = isItemAnswered(item);
                     const isMissing = highlightUnanswered && !hasAnswer;
+                    const sectionBreak =
+                      item.sectionId && (idx === 0 || items[idx - 1].sectionId !== item.sectionId);
+                    const bubbleType =
+                      item.type === 'mcq_single' ||
+                      item.type === 'mcq_multi' ||
+                      item.type === 'true_false';
 
                     return (
+                      <React.Fragment key={item.questionId + '-' + idx}>
+                        {sectionBreak && (
+                          <div className="px-4 py-1.5 bg-ink text-booklet font-mono-code text-caption font-bold">
+                            {item.sectionLabel ?? item.sectionId}
+                          </div>
+                        )}
                       <button
                         type="button"
-                        key={item.questionId + '-' + idx}
                         aria-current={isCurrent ? 'true' : undefined}
                         onClick={() => {
                           setCurrentIndex(idx);
@@ -1665,18 +1754,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           )}
                         </span>
 
-                        {/* Render OMR Bubbles for MCQ / TF or Numeric Value Pill */}
-                        {item.type === 'numerical' || item.type === 'parametric' ? (
-                          <span
-                            className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold ${
-                              hasAnswer
-                                ? 'bg-magenta border-magenta text-white'
-                                : 'bg-booklet border-hairline text-muted'
-                            }`}
-                          >
-                            {hasAnswer ? String(item.userAnswer) : '—'}
-                          </span>
-                        ) : (
+                        {bubbleType ? (
                           <span className="flex items-center gap-1.5">
                             {item.shuffledOptions.map((opt, oIdx) => {
                               const letter =
@@ -1702,8 +1780,25 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                               );
                             })}
                           </span>
+                        ) : (
+                          <span
+                            className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold truncate max-w-[8rem] ${
+                              hasAnswer
+                                ? 'bg-magenta border-magenta text-white'
+                                : 'bg-booklet border-hairline text-muted'
+                            }`}
+                          >
+                            {hasAnswer
+                              ? item.type === 'matching'
+                                ? `${(Array.isArray(item.userAnswer) ? item.userAnswer.filter(Boolean).length : 0)}/${item.pairs?.length ?? 0}`
+                                : item.type === 'short_answer'
+                                  ? 'Written'
+                                  : String(Array.isArray(item.userAnswer) ? item.userAnswer.join(', ') : item.userAnswer)
+                              : '—'}
+                          </span>
                         )}
                       </button>
+                      </React.Fragment>
                     );
                   })}
                 </div>

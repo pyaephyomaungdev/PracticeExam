@@ -1,4 +1,5 @@
 import type {
+  ExamBlueprint,
   InstantiatedExamItem,
   QuestionRecord,
   QuestionType,
@@ -8,15 +9,9 @@ import type {
 } from '../db/database';
 import { sanitizeAcademicBurmeseTone } from '../tools/eli5Intuition';
 import { tryEvaluateExpression } from './safeMath';
-import {
-  clampTolerance,
-  gradeMcqAnswer,
-  gradeMultiSelectAnswer,
-  gradeNumericAnswer,
-  gradeTrueFalseAnswer,
-  resolveCorrectAnswerToOption
-} from './answerMatching';
+import { clampTolerance, resolveCorrectAnswerToOption } from './answerMatching';
 import { isQuestionHealthy, normalizeQuestionRecord } from './questionQuality';
+import { gradeItemWithMarks } from './examScoring';
 
 /**
  * Safely evaluates a mathematical formula using the sandboxed expression evaluator.
@@ -345,17 +340,26 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
       renderedTranslations: buildRenderedTranslations(q, renderedSteps, interpolationMap),
       sourceType: q.sourceType,
       sourceReference: q.sourceReference,
-      flagged: Boolean(q.stats?.bookmarked)
+      flagged: Boolean(q.stats?.bookmarked),
+      marks: q.marks,
+      negativeMarks: q.negativeMarks,
+      pairs: q.pairs,
+      rubric: q.rubric,
+      minKeywords: q.minKeywords,
+      wordLimit: q.wordLimit
     };
   }
 
   // Non-parametric question: shuffle MCQ options on every attempt (except True/False)
+  const matchingPairs = q.type === 'matching' && Array.isArray(q.pairs) ? q.pairs : undefined;
   const shuffledOptions =
     q.type === 'true_false'
       ? ['True', 'False']
-      : q.options && q.options.length > 0
-        ? shuffleArray(q.options)
-        : [];
+      : matchingPairs && matchingPairs.length > 0
+        ? shuffleArray(matchingPairs.map((p) => p.right))
+        : q.options && q.options.length > 0
+          ? shuffleArray(q.options)
+          : [];
 
   const cleanPrompt =
     (q.questionText || '').replace(/Question prompt missing\s*/gi, '').trim() ||
@@ -372,7 +376,9 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
           ? ['True', 'true', 'T', 'yes', '1'].includes(String(q.correctAnswer).trim())
             ? 'True'
             : 'False'
-          : q.correctAnswer;
+          : q.type === 'matching' && matchingPairs
+            ? matchingPairs.map((p) => p.right)
+            : q.correctAnswer;
 
   return {
     questionId: q.id,
@@ -400,32 +406,27 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
     renderedTranslations: buildRenderedTranslations(q, normalizeSolutionSteps(q.steps)),
     sourceType: q.sourceType,
     sourceReference: q.sourceReference,
-    flagged: Boolean(q.stats?.bookmarked)
+    flagged: Boolean(q.stats?.bookmarked),
+    marks: q.marks,
+    negativeMarks: q.negativeMarks,
+    pairs: matchingPairs ?? q.pairs,
+    rubric: q.rubric,
+    minKeywords: q.minKeywords,
+    wordLimit: q.wordLimit
   };
 }
 
-/**
- * Selects and orders questions from a bank according to the student's chosen strategy and type filter.
- * Filters out reported and unhealthy/ungradeable questions unless that would empty the pool entirely.
- *
- * `options.topics` narrows the pool to specific topics — used when the student jumps from a tutor
- * conversation ("practise this now") into an exam on exactly what they were just discussing.
- */
-export function selectQuestionsForExam(
+function scopedQuestionPool(
   allQuestions: QuestionRecord[],
-  count: number,
-  strategy: SelectionStrategy,
   allowedTypes?: QuestionType[],
-  options?: { topics?: string[] }
-): InstantiatedExamItem[] {
-  // First, filter out reported questions
+  topics?: string[]
+): QuestionRecord[] {
   const nonReported = allQuestions.filter((q) => !q.reported);
   const basePool = nonReported.length > 0 ? nonReported : allQuestions;
 
-  const topicFilter = (options?.topics ?? []).map((t) => t.trim()).filter(Boolean);
+  const topicFilter = (topics ?? []).map((t) => t.trim()).filter(Boolean);
   const topicPool =
     topicFilter.length > 0 ? basePool.filter((q) => topicFilter.includes(q.topic)) : basePool;
-  // Never hand back an empty exam because a topic name drifted; fall back to the whole bank.
   const scopedPool = topicPool.length > 0 ? topicPool : basePool;
 
   let pool =
@@ -437,19 +438,20 @@ export function selectQuestionsForExam(
     pool = [...scopedPool];
   }
 
-  // Filter out ungradeable/unhealthy questions unless pool would be empty
   const healthyPool = pool.filter((q) => isQuestionHealthy(q));
   if (healthyPool.length > 0) {
     pool = healthyPool;
   }
+  return pool;
+}
 
+function orderPoolByStrategy(pool: QuestionRecord[], strategy: SelectionStrategy): QuestionRecord[] {
+  let next = [...pool];
   if (strategy === 'bookmarked') {
-    const bookmarkedPool = pool.filter((q) => q.stats?.bookmarked);
-    if (bookmarkedPool.length > 0) {
-      pool = bookmarkedPool;
-    }
+    const bookmarkedPool = next.filter((q) => q.stats?.bookmarked);
+    if (bookmarkedPool.length > 0) next = bookmarkedPool;
   } else if (strategy === 'unseen_wrong') {
-    pool.sort((a, b) => {
+    next.sort((a, b) => {
       const aUnseen = (a.stats?.timesSeen || 0) === 0 ? 1 : 0;
       const bUnseen = (b.stats?.timesSeen || 0) === 0 ? 1 : 0;
       if (aUnseen !== bUnseen) return bUnseen - aUnseen;
@@ -458,14 +460,13 @@ export function selectQuestionsForExam(
       return bWrongRate - aWrongRate;
     });
   } else if (strategy === 'weak_topics') {
-    // Calculate accuracy per topic
     const topicStats: Record<string, { seen: number; correct: number }> = {};
-    for (const q of pool) {
+    for (const q of next) {
       if (!topicStats[q.topic]) topicStats[q.topic] = { seen: 0, correct: 0 };
       topicStats[q.topic].seen += q.stats?.timesSeen || 0;
       topicStats[q.topic].correct += q.stats?.timesCorrect || 0;
     }
-    pool.sort((a, b) => {
+    next.sort((a, b) => {
       const statA = topicStats[a.topic];
       const statB = topicStats[b.topic];
       const accA = statA.seen === 0 ? 0.4 : statA.correct / statA.seen;
@@ -473,33 +474,71 @@ export function selectQuestionsForExam(
       return accA - accB;
     });
   } else {
-    pool = shuffleArray(pool);
+    next = shuffleArray(next);
+  }
+  return next;
+}
+
+function stampSection(
+  item: InstantiatedExamItem,
+  section: ExamBlueprint['sections'][number]
+): InstantiatedExamItem {
+  return {
+    ...item,
+    marks: section.marksPerQuestion,
+    negativeMarks: section.negativeMarks,
+    sectionId: section.id,
+    sectionLabel: section.label,
+    sectionTitle: section.title
+  };
+}
+
+/**
+ * Selects and orders questions from a bank according to the student's chosen strategy and type filter.
+ * Filters out reported and unhealthy/ungradeable questions unless that would empty the pool entirely.
+ *
+ * `options.topics` narrows the pool to specific topics — used when the student jumps from a tutor
+ * conversation ("practise this now") into an exam on exactly what they were just discussing.
+ * `options.blueprint` draws each section from its own type pool, then concatenates in section order.
+ */
+export function selectQuestionsForExam(
+  allQuestions: QuestionRecord[],
+  count: number,
+  strategy: SelectionStrategy,
+  allowedTypes?: QuestionType[],
+  options?: { topics?: string[]; blueprint?: ExamBlueprint }
+): InstantiatedExamItem[] {
+  const scoped = scopedQuestionPool(allQuestions, allowedTypes, options?.topics);
+  const blueprint = options?.blueprint;
+
+  if (blueprint && blueprint.sections.length > 0) {
+    const used = new Set<string>();
+    const items: InstantiatedExamItem[] = [];
+    for (const section of blueprint.sections) {
+      const typeSet = new Set(section.questionTypes);
+      const pool = orderPoolByStrategy(
+        scoped.filter((q) => !used.has(q.id) && typeSet.has(q.type)),
+        strategy
+      );
+      const chosen = pool.slice(0, Math.max(0, section.questionCount));
+      for (const q of chosen) {
+        used.add(q.id);
+        items.push(stampSection(instantiateQuestionItem(q), section));
+      }
+    }
+    return items;
   }
 
+  const pool = orderPoolByStrategy(scoped, strategy);
   const chosen = pool.slice(0, Math.min(count, pool.length));
   return chosen.map((q) => instantiateQuestionItem(q));
 }
 
 /**
  * Grades an individual exam item against the student's response using robust matching.
+ * Thin boolean wrapper over `gradeItemWithMarks` so existing call sites keep compiling.
+ * An unhandled type is marked wrong — never silently graded as MCQ.
  */
 export function gradeExamItem(item: InstantiatedExamItem): boolean {
-  const userAns = item.userAnswer;
-  if (userAns === undefined || userAns === null || userAns === '') {
-    return false;
-  }
-
-  if (item.type === 'numerical' || item.type === 'parametric') {
-    return gradeNumericAnswer(userAns, item.resolvedCorrectAnswer, item.tolerance, item.decimals);
-  }
-
-  if (item.type === 'true_false') {
-    return gradeTrueFalseAnswer(userAns, item.resolvedCorrectAnswer);
-  }
-
-  if (item.type === 'mcq_multi') {
-    return gradeMultiSelectAnswer(userAns, item.resolvedCorrectAnswer, item.shuffledOptions);
-  }
-
-  return gradeMcqAnswer(userAns, item.resolvedCorrectAnswer, item.shuffledOptions);
+  return gradeItemWithMarks(item).correct;
 }

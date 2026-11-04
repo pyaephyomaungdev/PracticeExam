@@ -1,6 +1,31 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withFreshBankId } from './bankImport';
 import { setFlashNotice, takeFlashNotice } from './flashNotice';
+
+/** Vitest runs in Node — sessionStorage exists only in a browser. */
+function memoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return [...store.keys()][index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    }
+  };
+}
 
 describe('withFreshBankId', () => {
   it('gives the bank and every question a new id, keeping the content', () => {
@@ -23,7 +48,12 @@ describe('withFreshBankId', () => {
 });
 
 describe('flash notice', () => {
-  beforeEach(() => sessionStorage.clear());
+  beforeEach(() => {
+    vi.stubGlobal('sessionStorage', memoryStorage());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   it('is readable once and then cleared', () => {
     setFlashNotice({ tone: 'ok', text: 'Saved "X" into your library.' });
     expect(takeFlashNotice()).toEqual({ tone: 'ok', text: 'Saved "X" into your library.' });

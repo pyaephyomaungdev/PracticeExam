@@ -1,4 +1,5 @@
 import type { ExamSessionRecord, InstantiatedExamItem, QuestionRecord } from '../db/database';
+import { sumEarnedMarks, sumMaxMarks } from './examScoring';
 
 /**
  * Pure helpers for the exam finalize transaction. The component owns the Dexie
@@ -56,15 +57,19 @@ export function buildCompletedRecord(
   gradedItems: GradedExamItem[],
   opts: { autoTriggered: boolean; elapsedSec: number; now?: number }
 ): ExamSessionRecord {
-  const totalCorrect = gradedItems.filter((it) => it.isCorrect).length;
+  const earnedMarks = sumEarnedMarks(gradedItems);
+  const totalMarks = session.totalMarks ?? session.maxMarks ?? sumMaxMarks(gradedItems);
   return {
     ...session,
     elapsedSec: opts.autoTriggered ? session.timeLimitSec : opts.elapsedSec,
     completedAt: opts.now ?? Date.now(),
     status: 'completed',
     autoSubmitted: opts.autoTriggered,
-    score: totalCorrect,
+    score: earnedMarks,
     totalQuestions: gradedItems.length,
+    earnedMarks,
+    totalMarks,
+    maxMarks: totalMarks,
     items: gradedItems
   };
 }

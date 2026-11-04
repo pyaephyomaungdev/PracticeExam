@@ -25,6 +25,31 @@ export interface TypeFilterResult<T = any> {
 
 const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 
+/** Canonical question types the generator may emit. Aliases collapse to these names. */
+const KNOWN_TYPES = new Set([
+  'mcq_single',
+  'mcq_multi',
+  'true_false',
+  'numerical',
+  'parametric',
+  'fill_blank',
+  'matching',
+  'short_answer'
+]);
+
+const TYPE_ALIASES: Record<string, string> = {
+  fill_in_the_blank: 'fill_blank',
+  fill_in_blank: 'fill_blank',
+  'fill-in-the-blank': 'fill_blank',
+  matching_pairs: 'matching',
+  shortanswer: 'short_answer',
+  'short-answer': 'short_answer'
+};
+
+function canonicalizeType(declared: string): string {
+  return TYPE_ALIASES[declared] ?? declared;
+}
+
 const hasOptions = (q: any): boolean => Array.isArray(q?.options) && q.options.length >= 2;
 
 /**
@@ -84,8 +109,8 @@ export function buildRequestedTypePolicy(requested: string[]): RequestedTypePoli
 /**
  * Filters a model response down to the requested types.
  *
- * Unknown types (a model inventing `fill_in_the_blank`) are dropped unless the caller asked for
- * that exact string.
+ * Unknown types are dropped with a reason — never rewritten to a different kind of question.
+ * Name aliases (`fill_in_the_blank` → `fill_blank`) are canonicalisation, not a type change.
  */
 export function enforceRequestedTypes<T extends Record<string, any>>(
   questions: T[],
@@ -95,7 +120,7 @@ export function enforceRequestedTypes<T extends Record<string, any>>(
     return { kept: questions, dropped: [], coerced: [] };
   }
 
-  const policy = buildRequestedTypePolicy(requested);
+  const policy = buildRequestedTypePolicy(requested.map(canonicalizeType));
   const kept: T[] = [];
   const dropped: TypeFilterResult<T>['dropped'] = [];
   const coerced: TypeFilterResult<T>['coerced'] = [];
@@ -104,20 +129,22 @@ export function enforceRequestedTypes<T extends Record<string, any>>(
     const q: any = { ...original };
     const declared = isNonEmptyString(q.type) ? String(q.type).trim() : '';
 
-    // Model inventions that name a real type.
-    const normalized =
-      declared === 'fill_in_the_blank' ||
-      declared === 'fill_in_blank' ||
-      declared === 'fill_blank' ||
-      declared === 'short_answer'
-        ? 'numerical'
-        : declared;
+    const normalized = declared ? canonicalizeType(declared) : '';
 
     if (!normalized) {
       dropped.push({
         question: original,
         declaredType: declared,
         reason: 'Question has no "type" field.'
+      });
+      continue;
+    }
+
+    if (!KNOWN_TYPES.has(normalized)) {
+      dropped.push({
+        question: original,
+        declaredType: declared,
+        reason: `Unknown type "${declared}" — not a recognised question type.`
       });
       continue;
     }
@@ -148,6 +175,42 @@ export function enforceRequestedTypes<T extends Record<string, any>>(
             question: original,
             declaredType: declared,
             reason: 'parametric item has no usable template (formula + variables).'
+          });
+          continue;
+        }
+      }
+      if (normalized === 'fill_blank') {
+        const ans = q?.correctAnswer;
+        const hasAnswer = Array.isArray(ans)
+          ? ans.some((a: unknown) => isNonEmptyString(String(a ?? '')))
+          : isNonEmptyString(ans);
+        if (!hasAnswer) {
+          dropped.push({
+            question: original,
+            declaredType: declared,
+            reason: 'fill_blank needs at least one accepted answer.'
+          });
+          continue;
+        }
+      }
+      if (normalized === 'matching') {
+        const pairs = Array.isArray(q?.pairs) ? q.pairs : [];
+        if (pairs.length < 2) {
+          dropped.push({
+            question: original,
+            declaredType: declared,
+            reason: 'matching item needs at least two pairs.'
+          });
+          continue;
+        }
+      }
+      if (normalized === 'short_answer') {
+        const rubric = Array.isArray(q?.rubric) ? q.rubric : [];
+        if (rubric.length === 0) {
+          dropped.push({
+            question: original,
+            declaredType: declared,
+            reason: 'short_answer needs a keyword rubric.'
           });
           continue;
         }

@@ -71,6 +71,23 @@ function makeBank(overrides: Partial<QuestionBankRecord> = {}): QuestionBankReco
 }
 
 describe('buildScoreHistory', () => {
+  it('reads a stored 7/10 legacy row as 70% even without earnedMarks/totalMarks', () => {
+    const history = buildScoreHistory([makeSession(7, NOW)]);
+    expect(history[0]).toMatchObject({ score: 7, total: 10, pct: 0.7 });
+    expect(computeReadiness([makeSession(7, NOW)]).recentAvgPct).toBeCloseTo(0.7);
+  });
+
+  it('mixes a legacy 7/10 with a marks-based 80/100 without skewing the average', () => {
+    const mixed = [
+      makeSession(7, NOW - DAY),
+      makeSession(80, NOW, { earnedMarks: 80, totalMarks: 100, maxMarks: 100, score: 80 })
+    ];
+    const history = buildScoreHistory(mixed);
+    expect(history[0].pct).toBeCloseTo(0.7);
+    expect(history[1].pct).toBeCloseTo(0.8);
+    expect(computeReadiness(mixed).recentAvgPct).toBeCloseTo(0.75);
+  });
+
   it('keeps only completed sessions, sorted oldest first with pct', () => {
     const history = buildScoreHistory([
       makeSession(8, NOW),

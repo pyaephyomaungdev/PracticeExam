@@ -5,7 +5,9 @@ import {
   type DifficultyLevel,
   type QuestionBankRecord,
   type QuestionRecord,
+  type MatchingPair,
   type QuestionType,
+  type RubricKeyword,
   type SolutionStep
 } from '../db/database';
 import { normalizeQuestionRecord, validateQuestionRecord } from '../lib/questionQuality';
@@ -36,7 +38,10 @@ const EDITABLE_TYPES: Array<{ value: QuestionType; label: string }> = [
   { value: 'mcq_single', label: 'Multiple choice — single answer' },
   { value: 'mcq_multi', label: 'Multiple choice — multiple answers' },
   { value: 'true_false', label: 'True / False' },
-  { value: 'numerical', label: 'Numerical answer' }
+  { value: 'numerical', label: 'Numerical answer' },
+  { value: 'fill_blank', label: 'Fill in the blank' },
+  { value: 'matching', label: 'Matching pairs' },
+  { value: 'short_answer', label: 'Short answer' }
 ];
 
 const DIFFICULTY_OPTIONS = [
@@ -93,6 +98,15 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
   const [tolerancePercent, setTolerancePercent] = useState(2);
   const [numericUnit, setNumericUnit] = useState('');
   const [numericDecimals, setNumericDecimals] = useState('');
+  const [fillAnswers, setFillAnswers] = useState('');
+  const [pairs, setPairs] = useState<MatchingPair[]>([
+    { left: '', right: '' },
+    { left: '', right: '' }
+  ]);
+  const [rubric, setRubric] = useState<RubricKeyword[]>([{ keyword: '', synonyms: [], weight: 1 }]);
+  const [minKeywords, setMinKeywords] = useState('');
+  const [wordLimit, setWordLimit] = useState('');
+  const [modelAnswer, setModelAnswer] = useState('');
   const [steps, setSteps] = useState<SolutionStep[]>([emptyStep()]);
   const [formError, setFormError] = useState<string | null>(null);
   const [issues, setIssues] = useState<string[]>([]);
@@ -126,6 +140,15 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
       setTolerancePercent(2);
       setNumericUnit('');
       setNumericDecimals('');
+      setFillAnswers('');
+      setPairs([
+        { left: '', right: '' },
+        { left: '', right: '' }
+      ]);
+      setRubric([{ keyword: '', synonyms: [], weight: 1 }]);
+      setMinKeywords('');
+      setWordLimit('');
+      setModelAnswer('');
       setSteps([emptyStep()]);
       return;
     }
@@ -146,6 +169,28 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
       setTolerancePercent(Math.round((question.tolerance ?? 0.02) * 100));
       setNumericUnit(question.unit ?? '');
       setNumericDecimals(question.decimals !== undefined ? String(question.decimals) : '');
+    } else if (question.type === 'fill_blank') {
+      const variants = Array.isArray(answer) ? answer : [String(answer ?? '')];
+      setFillAnswers(variants.filter(Boolean).join('\n'));
+      setTolerancePercent(Math.round((question.tolerance ?? 0.02) * 100));
+    } else if (question.type === 'matching') {
+      setPairs(
+        question.pairs && question.pairs.length > 0
+          ? question.pairs.map((p) => ({ ...p }))
+          : [
+              { left: '', right: '' },
+              { left: '', right: '' }
+            ]
+      );
+    } else if (question.type === 'short_answer') {
+      setModelAnswer(Array.isArray(answer) ? answer.join('\n') : String(answer ?? ''));
+      setRubric(
+        question.rubric && question.rubric.length > 0
+          ? question.rubric.map((r) => ({ ...r, synonyms: r.synonyms ? [...r.synonyms] : [] }))
+          : [{ keyword: '', synonyms: [], weight: 1 }]
+      );
+      setMinKeywords(question.minKeywords !== undefined ? String(question.minKeywords) : '');
+      setWordLimit(question.wordLimit !== undefined ? String(question.wordLimit) : '');
     } else {
       setCorrectSingle(answer === undefined ? 0 : Math.max(0, firstIndex(String(answer))));
     }
@@ -174,6 +219,12 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
     tolerancePercent,
     numericUnit,
     numericDecimals,
+    fillAnswers,
+    pairs,
+    rubric,
+    minKeywords,
+    wordLimit,
+    modelAnswer,
     steps
   });
   useEffect(() => {
@@ -217,6 +268,17 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
       correctAnswer = multiCorrectAnswers(options, correctMulti);
     } else if (type === 'true_false') {
       correctAnswer = correctTrueFalse;
+    } else if (type === 'fill_blank') {
+      const variants = fillAnswers
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      correctAnswer = variants.length <= 1 ? variants[0] ?? '' : variants;
+      tolerance = percentToTolerance(tolerancePercent);
+    } else if (type === 'matching') {
+      correctAnswer = pairs.map((p) => p.right.trim()).filter(Boolean);
+    } else if (type === 'short_answer') {
+      correctAnswer = modelAnswer.trim();
     } else {
       correctAnswer = numericAnswer.trim();
       tolerance = percentToTolerance(tolerancePercent);
@@ -235,6 +297,20 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
       tolerance,
       unit,
       decimals,
+      pairs: type === 'matching' ? pairs.filter((p) => p.left.trim() && p.right.trim()) : undefined,
+      rubric:
+        type === 'short_answer'
+          ? rubric
+              .map((r) => ({
+                keyword: r.keyword.trim(),
+                synonyms: (r.synonyms ?? []).map((s) => s.trim()).filter(Boolean),
+                weight: r.weight || 1
+              }))
+              .filter((r) => r.keyword)
+          : undefined,
+      minKeywords:
+        type === 'short_answer' && minKeywords.trim() ? Number(minKeywords) : undefined,
+      wordLimit: type === 'short_answer' && wordLimit.trim() ? Number(wordLimit) : undefined,
       steps: steps
         .map((s) => ({
           title: s.title.trim(),
@@ -272,6 +348,29 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
       }
       if (tolerancePercent < 1 || tolerancePercent > 50) {
         setFormError('Tolerance must be between 1% and 50%.');
+        return;
+      }
+    }
+    if (type === 'fill_blank') {
+      const variants = fillAnswers
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (variants.length === 0) {
+        setFormError('Add at least one accepted answer (one variant per line).');
+        return;
+      }
+    }
+    if (type === 'matching') {
+      const kept = pairs.filter((p) => p.left.trim() && p.right.trim());
+      if (kept.length < 2) {
+        setFormError('A matching question needs at least two complete pairs.');
+        return;
+      }
+    }
+    if (type === 'short_answer') {
+      if (!rubric.some((r) => r.keyword.trim())) {
+        setFormError('Add at least one rubric keyword so the answer can be marked offline.');
         return;
       }
     }
@@ -456,7 +555,11 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                   if (formError && e.target.value.trim()) setFormError(null);
                 }}
                 aria-label="Question prompt"
-                placeholder="e.g. A car accelerates from rest at $2\,m/s^2$ for $5\,s$. What distance does it cover?"
+                placeholder={
+                  type === 'fill_blank'
+                    ? 'e.g. The SI unit of force is [[blank]].'
+                    : 'e.g. A car accelerates from rest at $2\\,m/s^2$ for $5\\,s$. What distance does it cover?'
+                }
                 className={`${field} resize-y`}
               />
               {questionText.trim() && (
@@ -555,6 +658,194 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                     >
                       {v}
                     </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {type === 'fill_blank' && (
+              <div className="space-y-2">
+                <label htmlFor="q-editor-fill" className={fieldLabel}>
+                  Accepted answers <span className="text-crimson">*</span>{' '}
+                  <span className="font-normal text-muted">(one variant per line; spelling counts)</span>
+                </label>
+                <textarea
+                  id="q-editor-fill"
+                  rows={3}
+                  value={fillAnswers}
+                  onChange={(e) => setFillAnswers(e.target.value)}
+                  placeholder={'newton\nN'}
+                  className={`${field} font-mono-code resize-y`}
+                />
+              </div>
+            )}
+
+            {type === 'matching' && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className={fieldLabel}>
+                    Pairs <span className="text-crimson">*</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPairs((prev) => [...prev, { left: '', right: '' }])}
+                    className="text-xs font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" /> Add pair
+                  </button>
+                </div>
+                {pairs.map((pair, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={pair.left}
+                      onChange={(e) =>
+                        setPairs((prev) =>
+                          prev.map((p, idx) => (idx === i ? { ...p, left: e.target.value } : p))
+                        )
+                      }
+                      aria-label={`Pair ${i + 1} left`}
+                      placeholder="Left"
+                      className="flex-1 px-3 py-1.5 bg-white border border-hairline text-xs text-ink"
+                    />
+                    <span className="font-mono-code text-xs text-muted">→</span>
+                    <input
+                      type="text"
+                      value={pair.right}
+                      onChange={(e) =>
+                        setPairs((prev) =>
+                          prev.map((p, idx) => (idx === i ? { ...p, right: e.target.value } : p))
+                        )
+                      }
+                      aria-label={`Pair ${i + 1} right`}
+                      placeholder="Right"
+                      className="flex-1 px-3 py-1.5 bg-white border border-hairline text-xs text-ink"
+                    />
+                    {pairs.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() => setPairs((prev) => prev.filter((_, idx) => idx !== i))}
+                        aria-label={`Remove pair ${i + 1}`}
+                        className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {type === 'short_answer' && (
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="q-editor-model" className={fieldLabel}>
+                    Model answer (shown in review)
+                  </label>
+                  <textarea
+                    id="q-editor-model"
+                    rows={2}
+                    value={modelAnswer}
+                    onChange={(e) => setModelAnswer(e.target.value)}
+                    className={`${field} resize-y`}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="q-editor-minkw" className={fieldLabel}>
+                      Min keywords
+                    </label>
+                    <input
+                      id="q-editor-minkw"
+                      type="number"
+                      min={0}
+                      value={minKeywords}
+                      onChange={(e) => setMinKeywords(e.target.value)}
+                      className={field}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="q-editor-words" className={fieldLabel}>
+                      Word limit
+                    </label>
+                    <input
+                      id="q-editor-words"
+                      type="number"
+                      min={0}
+                      value={wordLimit}
+                      onChange={(e) => setWordLimit(e.target.value)}
+                      className={field}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className={fieldLabel}>
+                      Rubric keywords <span className="text-crimson">*</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRubric((prev) => [...prev, { keyword: '', synonyms: [], weight: 1 }])
+                      }
+                      className="text-xs font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" /> Add keyword
+                    </button>
+                  </div>
+                  {rubric.map((row, i) => (
+                    <div key={i} className="grid grid-cols-6 gap-2">
+                      <input
+                        type="text"
+                        value={row.keyword}
+                        onChange={(e) =>
+                          setRubric((prev) =>
+                            prev.map((r, idx) =>
+                              idx === i ? { ...r, keyword: e.target.value } : r
+                            )
+                          )
+                        }
+                        aria-label={`Keyword ${i + 1}`}
+                        placeholder="Keyword"
+                        className="col-span-2 px-2 py-1.5 bg-white border border-hairline text-xs text-ink"
+                      />
+                      <input
+                        type="text"
+                        value={(row.synonyms ?? []).join(', ')}
+                        onChange={(e) =>
+                          setRubric((prev) =>
+                            prev.map((r, idx) =>
+                              idx === i
+                                ? {
+                                    ...r,
+                                    synonyms: e.target.value
+                                      .split(',')
+                                      .map((s) => s.trim())
+                                      .filter(Boolean)
+                                  }
+                                : r
+                            )
+                          )
+                        }
+                        aria-label={`Synonyms for keyword ${i + 1}`}
+                        placeholder="Synonyms"
+                        className="col-span-3 px-2 py-1.5 bg-white border border-hairline text-xs text-ink"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        value={row.weight}
+                        onChange={(e) =>
+                          setRubric((prev) =>
+                            prev.map((r, idx) =>
+                              idx === i ? { ...r, weight: Number(e.target.value) || 1 } : r
+                            )
+                          )
+                        }
+                        aria-label={`Weight for keyword ${i + 1}`}
+                        className="col-span-1 px-2 py-1.5 bg-white border border-hairline font-mono-code text-xs text-ink"
+                      />
+                    </div>
                   ))}
                 </div>
               </div>

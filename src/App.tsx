@@ -474,7 +474,9 @@ function ExamReviewRoute() {
 
   const handleRetake = async (strategy: SelectionStrategy) => {
     const qs = await db.questions.where('bankId').equals(session.bankId).toArray();
-    const items = selectQuestionsForExam(qs, session.totalQuestions, strategy);
+    const items = selectQuestionsForExam(qs, session.totalQuestions, strategy, undefined, {
+      blueprint: session.blueprint
+    });
     const next: ExamSessionRecord = {
       ...session,
       id: `exam-${Date.now()}`,
@@ -488,6 +490,10 @@ function ExamReviewRoute() {
       autoSubmitted: false,
       score: 0,
       totalQuestions: items.length,
+      blueprint: session.blueprint,
+      totalMarks: session.blueprint?.totalMarks ?? session.totalMarks,
+      maxMarks: session.blueprint?.totalMarks ?? session.maxMarks,
+      earnedMarks: 0,
       items
     };
     await db.examSessions.put(next);

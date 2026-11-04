@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Clock, Play, Trash2 } from 'lucide-react';
 import { db, type ExamSessionRecord } from '../db/database';
 import { ConfirmModal } from './ui/ConfirmModal';
+import { isExamItemAnswered } from '../lib/examScoring';
 
 interface ResumeExamCardProps {
   /** When set, only sessions started from this bank are offered (bank detail page). */
@@ -12,10 +13,7 @@ interface ResumeExamCardProps {
   onRefresh?: () => void;
 }
 
-const isItemAnswered = (it: ExamSessionRecord['items'][number]) =>
-  Array.isArray(it.userAnswer)
-    ? it.userAnswer.length > 0
-    : it.userAnswer !== undefined && String(it.userAnswer).trim() !== '';
+const isItemAnswered = isExamItemAnswered;
 
 /**
  * "Your paper in progress" — surfaces abandoned exam attempts, which previously became

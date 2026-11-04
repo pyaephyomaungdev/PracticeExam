@@ -2,12 +2,50 @@ import { describe, it, expect } from 'vitest';
 import {
   normalizeQuestionRecord,
   validateQuestionRecord,
-  isQuestionHealthy
+  isQuestionHealthy,
+  UnknownQuestionTypeError,
+  resolveQuestionType
 } from './questionQuality';
 import type { QuestionRecord } from '../db/database';
 
 describe('questionQuality audit and normalization engine', () => {
   describe('normalizeQuestionRecord', () => {
+    it('rejects an unknown type instead of silently rewriting it to mcq_single', () => {
+      expect(() =>
+        normalizeQuestionRecord({ type: 'essay', questionText: 'Discuss the experiment.' })
+      ).toThrow(UnknownQuestionTypeError);
+      expect(() => resolveQuestionType({ type: 'fill_in_the_blank' })).not.toThrow();
+      expect(resolveQuestionType({ type: 'fill_in_the_blank' })).toBe('fill_blank');
+      expect(() => resolveQuestionType({ type: 'made_up_kind' })).toThrow(/Unknown question type/);
+    });
+
+    it('preserves fill_blank, matching and short_answer types', () => {
+      expect(
+        normalizeQuestionRecord({
+          type: 'fill_blank',
+          questionText: 'The unit is [[blank]]',
+          correctAnswer: 'newton'
+        }).type
+      ).toBe('fill_blank');
+      expect(
+        normalizeQuestionRecord({
+          type: 'matching',
+          questionText: 'Match',
+          pairs: [
+            { left: 'H2O', right: 'water' },
+            { left: 'NaCl', right: 'salt' }
+          ]
+        }).type
+      ).toBe('matching');
+      expect(
+        normalizeQuestionRecord({
+          type: 'short_answer',
+          questionText: 'Define force.',
+          rubric: [{ keyword: 'mass', weight: 1 }]
+        }).type
+      ).toBe('short_answer');
+    });
+
     it('cleans prompt text and removes "Question prompt missing" artifacts', () => {
       const raw: any = {
         questionText: 'Question prompt missing Solve for x in $2x + 6 = 10$.'

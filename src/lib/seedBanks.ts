@@ -4,7 +4,14 @@ const SAMPLE_BANK_ID = 'bank-stem-final-2026';
 
 export async function loadExampleBank(): Promise<string> {
   const existing = await db.questionBanks.get(SAMPLE_BANK_ID);
-  if (existing && existing.formulaSheet && existing.formulaSheet.length >= 7) {
+  const existingQs = existing
+    ? await db.questions.where('bankId').equals(SAMPLE_BANK_ID).toArray()
+    : [];
+  const hasNewFormats =
+    existingQs.some((q) => q.type === 'fill_blank') &&
+    existingQs.some((q) => q.type === 'matching') &&
+    existingQs.some((q) => q.type === 'short_answer');
+  if (existing && existing.formulaSheet && existing.formulaSheet.length >= 7 && hasNewFormats) {
     return SAMPLE_BANK_ID;
   }
 
@@ -16,11 +23,11 @@ export async function loadExampleBank(): Promise<string> {
     title: 'Applied Mechanics, Electromagnetism & Algorithms Final Prep (Sample Bank)',
     subject: 'Physics & Computer Science',
     description:
-      'Synthetic demonstration Question Bank pre-compiled with Parametric Variable Templates, Numerical Calculations, Single & Multi-Select MCQs, and Bilingual Step-by-Step KaTeX Derivations.',
+      'Synthetic demonstration Question Bank pre-compiled with Parametric Variable Templates, Numerical Calculations, Single & Multi-Select MCQs, fill-in-the-blank, matching, short-answer, and Bilingual Step-by-Step KaTeX Derivations.',
     outputLanguage: 'bilingual',
     sourceSummary:
       '3 Textbook Chapters + 2 Past Midterm Quizzes + Discussion Threads (Demo Dataset)',
-    questionCount: 8,
+    questionCount: 11,
     parametricCount: 3,
     formulaSheet: [
       {
@@ -488,6 +495,80 @@ def dijkstra(graph, start):
       ],
       stats: { timesSeen: 1, timesCorrect: 1, timesWrong: 0, bookmarked: false },
       createdAt: now - 10000
+    },
+    {
+      id: 'q-fill-blank-newton',
+      bankId: SAMPLE_BANK_ID,
+      serialCode: 'Q-301-F09',
+      type: 'fill_blank',
+      topic: 'Newtonian Mechanics',
+      difficulty: 'foundation',
+      questionText:
+        'Newton’s second law states that net force equals [[blank]] times [[blank]].',
+      options: [],
+      correctAnswer: ['mass', 'acceleration'],
+      steps: [
+        {
+          title: 'Recall F = ma',
+          explanation:
+            'Net force $\\vec{F}$ equals mass $m$ times acceleration $\\vec{a}$. Spelling of both terms is required.'
+        }
+      ],
+      stats: { timesSeen: 0, timesCorrect: 0, timesWrong: 0, bookmarked: false },
+      createdAt: now - 9000
+    },
+    {
+      id: 'q-matching-units',
+      bankId: SAMPLE_BANK_ID,
+      serialCode: 'Q-301-K10',
+      type: 'matching',
+      topic: 'SI Units',
+      difficulty: 'foundation',
+      questionText: 'Match each quantity to its SI unit.',
+      options: [],
+      correctAnswer: ['newton', 'joule', 'watt'],
+      pairs: [
+        { left: 'Force', right: 'newton' },
+        { left: 'Energy', right: 'joule' },
+        { left: 'Power', right: 'watt' }
+      ],
+      steps: [
+        {
+          title: 'SI base mapping',
+          explanation: 'Force is the newton, energy the joule, and power the watt.'
+        }
+      ],
+      stats: { timesSeen: 0, timesCorrect: 0, timesWrong: 0, bookmarked: false },
+      createdAt: now - 8000
+    },
+    {
+      id: 'q-short-work-energy',
+      bankId: SAMPLE_BANK_ID,
+      serialCode: 'Q-301-S11',
+      type: 'short_answer',
+      topic: 'Work-Energy Theorem',
+      difficulty: 'exam_level',
+      questionText:
+        'In one or two sentences, state the work–energy theorem and name the two kinetic-energy terms it compares.',
+      options: [],
+      correctAnswer: 'Net work equals the change in kinetic energy.',
+      wordLimit: 40,
+      minKeywords: 2,
+      rubric: [
+        { keyword: 'work', synonyms: ['net work'], weight: 1 },
+        { keyword: 'kinetic', synonyms: ['kinetic energy'], weight: 1 },
+        { keyword: 'change', synonyms: ['difference', 'delta'], weight: 1 }
+      ],
+      steps: [
+        {
+          title: 'Work–energy theorem',
+          formula: 'W_{\\text{net}} = \\Delta K',
+          explanation:
+            'Net work on a particle equals the change in its kinetic energy, $K_f - K_i$.'
+        }
+      ],
+      stats: { timesSeen: 0, timesCorrect: 0, timesWrong: 0, bookmarked: false },
+      createdAt: now - 7000
     }
   ];
 

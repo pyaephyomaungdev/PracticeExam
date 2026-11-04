@@ -112,6 +112,8 @@ describe('buildCompletedRecord', () => {
       autoSubmitted: false,
       score: 1,
       totalQuestions: 2,
+      earnedMarks: 1,
+      totalMarks: 2,
       elapsedSec: 240,
       completedAt: 5_000
     });
