@@ -9,9 +9,14 @@ import { ChatMarkdown } from './ChatMarkdown';
  * streaming reply would flicker on every chunk. These assert the contract the CSS owns:
  * opt-in per reply, caret only on the live block, and nothing animated for history.
  */
-const reply = ['## Vertex form', '', 'The vertex is at $x = -b/2a$.', '', '- Shift left', '- Shift right'].join(
-  '\n'
-);
+const reply = [
+  '## Vertex form',
+  '',
+  'The vertex is at $x = -b/2a$.',
+  '',
+  '- Shift left',
+  '- Shift right'
+].join('\n');
 
 describe('ChatMarkdown — animate-text blocks', () => {
   it('leaves history static when animation is not requested', () => {
@@ -43,13 +48,10 @@ describe('ChatMarkdown — animate-text blocks', () => {
   });
 
   it('never animates a visual block container', () => {
-    const withVisual = 'Intro.\n\n```pe:checkpoint\n{"questions":[{"prompt":"Q","options":["a","b"],"correctIndex":0}]}\n```';
+    const withVisual =
+      'Intro.\n\n```pe:checkpoint\n{"questions":[{"prompt":"Q","options":["a","b"],"correctIndex":0}]}\n```';
     const html = renderToStaticMarkup(
-      <ChatMarkdown
-        text={withVisual}
-        animateBlocks
-        renderVisual={() => <div data-testid="w" />}
-      />
+      <ChatMarkdown text={withVisual} animateBlocks renderVisual={() => <div data-testid="w" />} />
     );
     expect(html).toContain('data-testid="w"');
     // Only the prose segment animates.

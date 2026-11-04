@@ -136,7 +136,8 @@ const MarkdownBlocks: React.FC<{
         // animate-text `soft-blur-in`: the block mounts once, so streaming appends to the
         // same element and the reveal never replays mid-answer.
         const entryClass = animateBlocks ? 'chat-block-in' : '';
-        const caret = streaming && isLastBlock ? <span className="chat-caret" aria-hidden="true" /> : null;
+        const caret =
+          streaming && isLastBlock ? <span className="chat-caret" aria-hidden="true" /> : null;
 
         switch (block.kind) {
           case 'heading': {
@@ -173,10 +174,7 @@ const MarkdownBlocks: React.FC<{
                 ))}
               </ol>
             ) : (
-              <ul
-                key={i}
-                className={`pl-4 list-disc space-y-1 marker:text-magenta ${entryClass}`}
-              >
+              <ul key={i} className={`pl-4 list-disc space-y-1 marker:text-magenta ${entryClass}`}>
                 {block.items.map((item, j) => (
                   <li key={j} className="leading-relaxed">
                     <Inline text={item} />
@@ -187,10 +185,7 @@ const MarkdownBlocks: React.FC<{
             );
           case 'code':
             return (
-              <div
-                key={i}
-                className={`border border-ink shadow-tack bg-booklet ${entryClass}`}
-              >
+              <div key={i} className={`border border-ink shadow-tack bg-booklet ${entryClass}`}>
                 <div className="flex items-center justify-between px-2.5 py-1 bg-panel border-b border-ink">
                   <span className="font-mono-code text-caption font-bold text-ink uppercase">
                     {block.language || 'code'}
