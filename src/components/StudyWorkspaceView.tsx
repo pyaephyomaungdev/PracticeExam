@@ -1271,11 +1271,8 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
   const attemptedQuestions = Math.max(0, mastery.totals.questions - mastery.totals.unseen);
 
   return (
-    <main
-      className="p-2 sm:p-3 lg:p-5 h-dvh flex flex-col"
-      style={{ ['--study-rail' as string]: `${railWidth}px` }}
-    >
-      <div className="flex-1 min-h-0 flex flex-col bg-white border-2 border-ink shadow-lift overflow-hidden">
+    <main className="h-dvh flex flex-col" style={{ ['--study-rail' as string]: `${railWidth}px` }}>
+      <div className="flex-1 min-h-0 flex flex-col bg-white overflow-hidden">
         {/* Title bar — the exam booklet's ink header, so both modes read as the same product. */}
         <div className="shrink-0 bg-panel border-b-2 border-ink">
           <div className="px-4 sm:px-6 py-3 flex flex-col gap-2.5">

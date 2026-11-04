@@ -338,7 +338,7 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
                     />
                   </div>
                   <div className="flex items-end">
-                    <p className="font-mono-code text-xs font-bold text-ink pb-2">
+                    <p className="font-mono-code text-lg font-bold text-ink pb-2">
                       = {formatMarks(section.questionCount * section.marksPerQuestion)} marks
                     </p>
                   </div>

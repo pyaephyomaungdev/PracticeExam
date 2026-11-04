@@ -875,12 +875,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   ]);
 
   return (
-    <main
-      className="p-2 pr-4 sm:p-3 sm:pr-5 lg:p-5 min-h-dvh lg:h-dvh"
-      style={{ ['--rail' as string]: `${railWidth}px` }}
-    >
+    <main className="min-h-dvh lg:h-dvh" style={{ ['--rail' as string]: `${railWidth}px` }}>
       <ExamClockAnnouncer clock={clock} mode={session.mode} />
-      <div className="flex flex-col lg:flex-row bg-white border-2 border-ink shadow-lift min-h-[calc(100dvh-16px)] sm:min-h-[calc(100dvh-24px)] lg:min-h-0 lg:h-full lg:overflow-hidden">
+      {/* Flush to the viewport: the exam fills the screen with no outer gutter or frame, so the
+          booklet's own header and dividers are the only edges the student sees. */}
+      <div className="flex flex-col lg:flex-row bg-white min-h-dvh lg:min-h-0 lg:h-full lg:overflow-hidden">
         {/* Mobile Sticky Top Exam Bar (<lg) */}
         <div className="lg:hidden sticky top-0 z-20 px-4 py-2.5 bg-ink text-booklet border-b border-pencil flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
