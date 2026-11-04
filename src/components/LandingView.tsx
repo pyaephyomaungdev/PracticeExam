@@ -358,16 +358,18 @@ export function LandingView() {
                             ].map(([l, v, ok]) => (
                               <div
                                 key={String(l)}
-                                className={`flex items-center gap-2 px-2 py-1 border ${ok
+                                className={`flex items-center gap-2 px-2 py-1 border ${
+                                  ok
                                     ? 'bg-emerald-tint border-emerald text-emerald font-bold'
                                     : 'bg-booklet border-hairline text-muted'
-                                  }`}
+                                }`}
                               >
                                 <span
-                                  className={`w-6 h-4 rounded-full border-2 text-caption flex items-center justify-center ${ok
+                                  className={`w-6 h-4 rounded-full border-2 text-caption flex items-center justify-center ${
+                                    ok
                                       ? 'bg-emerald border-emerald text-white'
                                       : 'bg-white border-pencil text-pencil'
-                                    }`}
+                                  }`}
                                 >
                                   {l}
                                 </span>
@@ -590,10 +592,11 @@ export function LandingView() {
                   <li
                     key={row.short}
                     aria-current={isToday ? 'date' : undefined}
-                    className={`grid grid-cols-[4.5rem_minmax(0,1fr)] sm:grid-cols-[6rem_13rem_minmax(0,1fr)] border-l transition-colors ${isToday
+                    className={`grid grid-cols-[4.5rem_minmax(0,1fr)] sm:grid-cols-[6rem_13rem_minmax(0,1fr)] border-l transition-colors ${
+                      isToday
                         ? 'bg-magenta-tint border-l-magenta'
                         : 'border-l-transparent hover:bg-booklet'
-                      }`}
+                    }`}
                   >
                     <div className="px-3 sm:px-4 py-4 sm:row-span-1 flex flex-col gap-1.5 items-start">
                       <span className="font-mono-code text-sm font-bold uppercase tracking-wide">
