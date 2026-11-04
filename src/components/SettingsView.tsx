@@ -17,6 +17,7 @@ import {
   type AppSettings,
   type OutputLanguage
 } from '../db/database';
+import { describeKeyCheck, verifyOpenRouterKey } from '../lib/apiKeyCheck';
 import {
   Button,
   ConfirmModal,
@@ -51,6 +52,18 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   } | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [clearKeyOpen, setClearKeyOpen] = useState(false);
+  /**
+   * Result of the last key check.
+   *
+   * Three tones because there are three real outcomes: the key works, it is definitely wrong, or
+   * it could not be checked (offline). Collapsing the third into either of the others would either
+   * block a good key or hide a bad one.
+   */
+  const [keyCheck, setKeyCheck] = useState<{
+    tone: 'success' | 'error' | 'warning';
+    text: string;
+  } | null>(null);
+  const [isCheckingKey, setIsCheckingKey] = useState(false);
 
   useEffect(() => {
     getOrCreateSettings().then(setSettings);
@@ -162,12 +175,43 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    let nextEncryptedKey = settings.encryptedOpenRouterKey;
-    if (newApiKeyInput.trim()) {
-      nextEncryptedKey = await (
-        await import('../lib/secretVault')
-      ).encryptOpenRouterKey(newApiKeyInput.trim());
+    const typedKey = newApiKeyInput.trim();
+    if (!typedKey) {
+      await persistSettings(settings.encryptedOpenRouterKey);
+      return;
     }
+
+    /**
+     * Check the key before storing it.
+     *
+     * Accepting any string is what made "I added a key" and "the app works" two unrelated facts:
+     * a typo was encrypted, badged as saved, and every AI call failed much later with a provider
+     * error. Only a key OpenRouter accepts is worth keeping. An `unverified` result (offline,
+     * rate-limited) still saves — refusing to would block a working key on a flaky network.
+     */
+    setIsCheckingKey(true);
+    setKeyCheck(null);
+    const verdict = await verifyOpenRouterKey(typedKey);
+    setIsCheckingKey(false);
+
+    if (verdict.status === 'invalid') {
+      setKeyCheck({ tone: 'error', text: verdict.message });
+      return;
+    }
+    setKeyCheck(
+      verdict.status === 'valid'
+        ? { tone: 'success', text: `Key works. ${describeKeyCheck(verdict)}`.trim() }
+        : { tone: 'warning', text: `${verdict.message} Saved anyway.` }
+    );
+
+    const nextEncryptedKey = await (
+      await import('../lib/secretVault')
+    ).encryptOpenRouterKey(typedKey);
+    await persistSettings(nextEncryptedKey);
+  };
+
+  /** Writes the settings record and clears the input, shared by every save path. */
+  const persistSettings = async (nextEncryptedKey: AppSettings['encryptedOpenRouterKey']) => {
     const updated: AppSettings = {
       ...settings,
       encryptedOpenRouterKey: nextEncryptedKey
@@ -188,6 +232,8 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     await db.settings.put(updated);
     setSettings(updated);
     setNewApiKeyInput('');
+    // The verdict described the removed key; keeping it would claim a working key is stored.
+    setKeyCheck(null);
   };
 
   if (showLoading || !settings) {
@@ -266,19 +312,53 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               type="password"
               autoComplete="off"
               value={newApiKeyInput}
-              onChange={(e) => setNewApiKeyInput(e.target.value)}
+              onChange={(e) => {
+                setNewApiKeyInput(e.target.value);
+                // A previous verdict belongs to the previous string.
+                if (keyCheck) setKeyCheck(null);
+              }}
               placeholder={
                 settings.encryptedOpenRouterKey
                   ? 'Enter a new key to replace the stored encrypted key...'
                   : 'sk-or-v1-...'
               }
               className={field}
+              aria-invalid={keyCheck?.tone === 'error'}
+              aria-describedby={keyCheck ? 'key-check' : undefined}
             />
             <p className="text-xs text-muted leading-relaxed flex items-start gap-1">
               <Lock className="w-3 h-3 shrink-0 my-1" />
-              Optional — leave empty to use the shared proxy. Keys are encrypted before they are
-              saved to this browser.
+              Optional — leave empty to use the shared proxy. The key is checked against OpenRouter
+              before it is saved, then encrypted in this browser.
             </p>
+
+            {isCheckingKey && (
+              <p className="text-xs text-pencil flex items-center gap-1.5" role="status">
+                <Spinner className="w-3 h-3" />
+                Checking this key with OpenRouter…
+              </p>
+            )}
+
+            {keyCheck && !isCheckingKey && (
+              <div
+                id="key-check"
+                role={keyCheck.tone === 'error' ? 'alert' : 'status'}
+                className={`p-3 border text-xs font-bold leading-relaxed flex items-start gap-1.5 ${
+                  keyCheck.tone === 'success'
+                    ? 'bg-emerald-tint border-emerald text-emerald'
+                    : keyCheck.tone === 'warning'
+                      ? 'bg-amber-tint border-amber text-amber'
+                      : 'bg-crimson-tint border-crimson text-crimson'
+                }`}
+              >
+                {keyCheck.tone === 'success' ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                )}
+                <span>{keyCheck.text}</span>
+              </div>
+            )}
           </div>
 
           <div>
@@ -411,7 +491,13 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             <Button variant="secondary" onClick={onBack} className="hover:bg-booklet">
               Cancel
             </Button>
-            <Button type="submit" variant="primary" className="px-5">
+            <Button
+              type="submit"
+              variant="primary"
+              className="px-5"
+              loading={isCheckingKey}
+              loadingText="Checking key…"
+            >
               Save
             </Button>
           </div>

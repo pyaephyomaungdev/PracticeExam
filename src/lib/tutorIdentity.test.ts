@@ -114,9 +114,14 @@ describe('composer control layout', () => {
     expect(leftCluster).toContain('<AttachButton');
     expect(leftCluster).not.toContain('<ModelPicker');
 
-    const rightCluster = panel.slice(panel.indexOf('Task 2: the model name leaves the bar'));
+    const rightCluster = panel.slice(panel.indexOf('Task 2: the picker'));
     expect(rightCluster).toContain('<ModelPicker');
-    expect(rightCluster).toContain('iconOnly');
+    /**
+     * The trigger must name the selected model. Reported: an icon-only trigger left the student
+     * guessing which model was answering, so the picker panel was the only place the choice was
+     * visible — and it is closed most of the time.
+     */
+    expect(rightCluster).not.toContain('iconOnly');
     // Send is inside the same right-hand cluster, after the picker and the cost chip.
     expect(rightCluster.indexOf('<ModelPicker')).toBeLessThan(rightCluster.indexOf('est.'));
     expect(rightCluster.indexOf('est.')).toBeLessThan(rightCluster.lastIndexOf('Send'));
@@ -149,6 +154,17 @@ describe('composer control layout', () => {
   it('keeps the trigger at one fixed height so the bar never grows', () => {
     expect(picker).toContain("'h-7 px-2.5 bg-white hover:bg-magenta-tint border shadow-tack");
     expect(picker).toContain("iconOnly ? 'w-7 justify-center px-0' : 'w-auto max-w-[220px]'");
+  });
+
+  it('keeps the panel inside the viewport instead of clipping it off the right edge', () => {
+    /**
+     * Reported: the panel hung off the right of the viewport, its border and the last spend-cap
+     * chip clipped. A fixed left/right anchor cannot hold here — the trigger sits in a wrapping
+     * composer row, so it lands on either side of the bar. The offset is measured instead.
+     */
+    expect(picker).toContain('setPanelShift');
+    expect(picker).toContain("style={panelShift ? { left: panelShift } : undefined}");
+    expect(picker).toContain('window.innerWidth - margin - width');
   });
 });
 

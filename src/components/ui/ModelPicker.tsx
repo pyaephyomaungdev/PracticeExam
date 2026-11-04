@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -63,9 +63,10 @@ interface ModelPickerProps {
    */
   recommendation?: Omit<RecommendationRequest, 'catalog' | 'priority'>;
   /**
-   * Compact-only: render the trigger as an icon with the model name hidden. Used in the chat
-   * composer, where the model is a setting rather than the point of the screen — the name stays
-   * available as a tooltip and inside the panel's header.
+   * Compact-only: hide the model name and show just the layered icon.
+   *
+   * Off by default, because a bare icon makes the student guess which model is answering — the
+   * composer shows the selected model's name so the choice is visible without opening the panel.
    */
   iconOnly?: boolean;
   /**
@@ -202,6 +203,15 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
   const [customId, setCustomId] = useState(value);
   const [priority, setPriority] = useState<RecommendationPriority>('balanced');
   const containerRef = useRef<HTMLDivElement>(null);
+  /**
+   * Horizontal nudge, in px, that keeps the open panel inside the viewport.
+   *
+   * The compact trigger sits in a wrapping composer row, so on a phone it can end up on either
+   * side of the bar. A fixed `left`/`right` anchor therefore clips the panel off-screen on one of
+   * the two layouts — measured at 390px the 340px panel started at x = -132. Measuring the trigger
+   * on open and clamping is the only anchor that holds at every width.
+   */
+  const [panelShift, setPanelShift] = useState(0);
 
   // Ranked from the same catalog the list uses. Memoised on the request's fields so a keystroke in
   // an unrelated field does not re-sort the catalog.
@@ -234,6 +244,35 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
   const closePicker = useCallback(() => {
     setOpen(false);
   }, []);
+
+  /**
+   * Place the panel where it fits, measured from the trigger rather than guessed from an anchor.
+   * Runs before paint so the panel never flashes at its clamped-off position.
+   */
+  useLayoutEffect(() => {
+    if (!open || !compact) {
+      setPanelShift(0);
+      return;
+    }
+    const measure = () => {
+      const el = containerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const margin = 8;
+      const width = Math.min(340, window.innerWidth - margin * 2);
+      // Prefer growing leftwards from the trigger's right edge; if that runs off the left of the
+      // viewport, slide it back in.
+      let left = rect.right - width;
+      if (left < margin) left = margin;
+      if (left + width > window.innerWidth - margin) {
+        left = window.innerWidth - margin - width;
+      }
+      setPanelShift(Math.round(left - rect.left));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [open, compact]);
 
   useDismissableLayer(open, containerRef, closePicker);
 
@@ -320,13 +359,19 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
 
       <DropdownPanel
         open={open}
+        /**
+         * Anchored left, but nudged by a measured offset: the compact trigger lives in a wrapping
+         * composer row, so it can sit on either side of the bar. A fixed left/right anchor clipped
+         * the 340px panel off-screen at 390px (measured x = -132).
+         */
         align="left"
+        style={panelShift ? { left: panelShift } : undefined}
         className={cn(
           // The panel is height-capped and scrolls *inside* itself. Previously the recommended
           // section rendered outside the ScrollArea, so a long list grew past the composer and off
           // the bottom of the window.
           'z-50 flex flex-col max-h-[min(65dvh,30rem)] overflow-hidden',
-          compact ? 'w-[min(380px,calc(100vw-2rem))]' : 'right-0',
+          compact ? 'w-[min(340px,calc(100vw-2rem))]' : 'right-0',
           placement === 'up' ? 'bottom-full mb-1.5 mt-0' : 'mt-1.5'
         )}
       >
@@ -360,9 +405,9 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                 { id: 'recommended', label: recommendation ? 'Recommended' : 'Popular' },
                 // Placed early: a student who wants to paste a screenshot is looking for this.
                 { id: 'vision', label: 'Vision' },
-                { id: 'google', label: 'Google / Gemini' },
-                { id: 'deepseek', label: 'DeepSeek' },
-                { id: 'openai', label: 'OpenAI' },
+                // { id: 'google', label: 'Google / Gemini' },
+                // { id: 'deepseek', label: 'DeepSeek' },
+                // { id: 'openai', label: 'OpenAI' },
                 { id: 'free', label: 'Free ($0.00)' },
                 { id: 'all', label: `All (${catalog.length})` },
                 { id: 'custom', label: 'Custom' }
@@ -375,11 +420,10 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                   setTab(t.id);
                   setSearch('');
                 }}
-                className={`px-2 py-0.5 border font-bold cursor-pointer text-xs ${
-                  tab === t.id && !search
+                className={`px-2 py-0.5 border font-bold cursor-pointer text-xs ${tab === t.id && !search
                     ? 'bg-ink border-ink text-white'
                     : 'bg-white border-hairline text-pencil hover:border-ink'
-                }`}
+                  }`}
               >
                 {t.label}
               </button>
@@ -401,7 +445,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
         </div>
 
         {tab === 'custom' && !search ? (
-          <ScrollArea className="flex-1 min-h-0" viewportClassName="max-h-full">
+          <ScrollArea className="flex-1 min-h-0">
             <div className="p-4 space-y-3 bg-white">
               <label className="block text-xs font-bold text-ink">
                 Enter any OpenRouter Model ID (`provider/model-name`)
@@ -447,7 +491,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           /* One scroll container for the whole list: recommendations sit *inside* it, so a long
              recommended section scrolls with the rest instead of pushing the panel past the
              viewport. */
-          <ScrollArea className="flex-1 min-h-0" viewportClassName="max-h-full">
+          <ScrollArea className="flex-1 min-h-0">
             {recommendationResult && tab === 'recommended' && !search && (
               <ModelRecommendationList
                 result={recommendationResult}
@@ -479,16 +523,14 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                         onChange(opt.id, catalog);
                         setOpen(false);
                       }}
-                      className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${
-                        isSelected ? 'bg-magenta-tint' : 'hover:bg-booklet'
-                      }`}
+                      className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${isSelected ? 'bg-magenta-tint' : 'hover:bg-booklet'
+                        }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span
-                            className={`text-xs sm:text-sm ${
-                              isSelected ? 'font-bold text-magenta' : 'font-semibold text-ink'
-                            }`}
+                            className={`text-xs sm:text-sm ${isSelected ? 'font-bold text-magenta' : 'font-semibold text-ink'
+                              }`}
                           >
                             {opt.name}
                           </span>
@@ -528,7 +570,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
         )}
 
         {panelFooter && (
-          <div className="shrink-0 border-t border-hairline bg-booklet">{panelFooter}</div>
+          <div className="shrink-0 border-t-2 border-ink bg-booklet">{panelFooter}</div>
         )}
       </DropdownPanel>
     </div>
