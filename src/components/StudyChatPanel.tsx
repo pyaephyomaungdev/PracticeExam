@@ -332,11 +332,11 @@ const MessageEntry: React.FC<{
           entry.role === 'user'
             ? 'ml-auto max-w-[85%] bg-magenta-tint border-ink'
             : cn(
-              'mr-auto max-w-[92%]',
-              entry.error || (!isPending && entry.role === 'assistant' && !entry.content.trim())
-                ? 'bg-crimson-tint border-crimson'
-                : 'bg-white border-ink'
-            )
+                'mr-auto max-w-[92%]',
+                entry.error || (!isPending && entry.role === 'assistant' && !entry.content.trim())
+                  ? 'bg-crimson-tint border-crimson'
+                  : 'bg-white border-ink'
+              )
         )}
       >
         <div className="flex items-start justify-between gap-2 mb-1">
@@ -1202,9 +1202,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           createThread(bankId, {
             ...(item
               ? {
-                questionId: item.questionId,
-                questionLabel: `${item.serialCode} · ${item.topic}`
-              }
+                  questionId: item.questionId,
+                  questionLabel: `${item.serialCode} · ${item.topic}`
+                }
               : {})
           });
 
@@ -1241,18 +1241,18 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           ...(existing
             ? {}
             : {
-              title: updated.title,
-              create: {
-                bankId: updated.bankId,
-                createdAt: updated.createdAt,
-                ...(item
-                  ? {
-                    questionId: item.questionId,
-                    questionLabel: `${item.serialCode} · ${item.topic}`
-                  }
-                  : {})
-              }
-            })
+                title: updated.title,
+                create: {
+                  bankId: updated.bankId,
+                  createdAt: updated.createdAt,
+                  ...(item
+                    ? {
+                        questionId: item.questionId,
+                        questionLabel: `${item.serialCode} · ${item.topic}`
+                      }
+                    : {})
+                }
+              })
         });
         // Let the conversation rail (which lists threads) refresh without prop drilling.
         window.dispatchEvent(new Event('study-chat-threads-changed'));
@@ -1341,24 +1341,24 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         currentQuestion:
           localized && item
             ? {
-              serialCode: localized.serialCode,
-              type: localized.type,
-              topic: localized.topic,
-              difficulty: localized.difficulty,
-              questionText: localized.renderedQuestionText,
-              options: localized.shuffledOptions,
-              // Never leak the answer before the student has checked it in practice mode.
-              correctAnswer: answerRevealed ? localized.resolvedCorrectAnswer : undefined,
-              unit: localized.unit,
-              answerRemark: answerRevealed ? localized.answerRemark : undefined,
-              steps: answerRevealed
-                ? normalizeSolutionSteps(localized.renderedSteps).map((s) => ({
-                  title: s.title,
-                  explanation: s.explanation,
-                  formula: s.formula
-                }))
-                : undefined
-            }
+                serialCode: localized.serialCode,
+                type: localized.type,
+                topic: localized.topic,
+                difficulty: localized.difficulty,
+                questionText: localized.renderedQuestionText,
+                options: localized.shuffledOptions,
+                // Never leak the answer before the student has checked it in practice mode.
+                correctAnswer: answerRevealed ? localized.resolvedCorrectAnswer : undefined,
+                unit: localized.unit,
+                answerRemark: answerRevealed ? localized.answerRemark : undefined,
+                steps: answerRevealed
+                  ? normalizeSolutionSteps(localized.renderedSteps).map((s) => ({
+                      title: s.title,
+                      explanation: s.explanation,
+                      formula: s.formula
+                    }))
+                  : undefined
+              }
             : undefined
       };
     }, [
@@ -1493,7 +1493,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           // `cost`, `truncated` and `modelUsed` (declared below) carry the final round's outcome.
           let toolsForModel = !chatToolUnsupportedModels.has(model);
           let round = 0;
-          toolRound: for (; ;) {
+          toolRound: for (;;) {
             acc = '';
             const response = await fetch('/api/study-chat?stream=1', {
               method: 'POST',
@@ -1510,9 +1510,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                   (toolsForModel
                     ? replayableToolAwareMessages(history, REPLAY_TURNS + 2)
                     : replayableMessages(history, REPLAY_TURNS)) as Array<{
-                      role: string;
-                      content: string;
-                    }>,
+                    role: string;
+                    content: string;
+                  }>,
                   imageDataUrls(round === 0 ? pending : [])
                 ),
                 context: buildContext()
@@ -1542,7 +1542,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
               }
             };
 
-            outer: for (; ;) {
+            outer: for (;;) {
               const { done, value } = await reader.read();
               if (done) break;
               buffer += decoder.decode(value, { stream: true });
@@ -1708,25 +1708,25 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
             // instead of destroying what the student was already reading.
             const failed: StoredChatMessage[] = acc.trim()
               ? [
-                ...history,
-                {
-                  ...assistantMessage,
-                  interrupted: true,
-                  errorMessage: message,
-                  content: acc
-                }
-              ]
+                  ...history,
+                  {
+                    ...assistantMessage,
+                    interrupted: true,
+                    errorMessage: message,
+                    content: acc
+                  }
+                ]
               : [
-                ...history,
-                {
-                  id: assistantMessage.id,
-                  role: 'assistant' as const,
-                  error: true,
-                  errorMessage: message,
-                  createdAt: Date.now(),
-                  content: message
-                }
-              ];
+                  ...history,
+                  {
+                    id: assistantMessage.id,
+                    role: 'assistant' as const,
+                    error: true,
+                    errorMessage: message,
+                    createdAt: Date.now(),
+                    content: message
+                  }
+                ];
             if (isCurrentThread()) setMessages(failed);
             persist(failed, activeId, text);
           }
@@ -2004,12 +2004,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         const sourceQuestion = [...messages].reverse().find((m) => m.role === 'user');
         const front = sourceQuestion
           ? displayMessageContent(sourceQuestion.content, false)
-            .replace(/\s+/g, ' ')
-            .trim()
-            .slice(0, 180) || 'Tutor explanation'
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 180) || 'Tutor explanation'
           : (parsed.text.split('\n').find((l) => l.trim()) ?? 'Tutor explanation')
-            .trim()
-            .slice(0, 180);
+              .trim()
+              .slice(0, 180);
         if (!back.trim()) return;
         saveChatFlashcardsToDeck(bankId, [{ front, back: back.slice(0, 1500), topic: 'Tutor' }]);
         setSavedFlashcardNotice('Saved to your Flashcards deck — Study mode → Flashcards.');
@@ -2098,27 +2098,27 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
     const secondarySuggestions = item
       ? answerRevealed
         ? [
-          'Why is this the answer?',
-          'Where would I lose marks on this question?',
-          currentBank?.studentHobby
-            ? `Explain this question using an analogy from ${currentBank.studentHobby}`
-            : 'Explain step 2 in simpler words.',
-          `What else in ${item.topic} should I revise?`
-        ]
+            'Why is this the answer?',
+            'Where would I lose marks on this question?',
+            currentBank?.studentHobby
+              ? `Explain this question using an analogy from ${currentBank.studentHobby}`
+              : 'Explain step 2 in simpler words.',
+            `What else in ${item.topic} should I revise?`
+          ]
         : [
-          'What concept does this question test?',
-          'Give me a hint without the answer.',
-          currentBank?.studentHobby
-            ? `Explain the intuition via ${currentBank.studentHobby}`
-            : 'What formula am I expected to know here?',
-          `What else in ${item.topic} should I revise?`
-        ]
+            'What concept does this question test?',
+            'Give me a hint without the answer.',
+            currentBank?.studentHobby
+              ? `Explain the intuition via ${currentBank.studentHobby}`
+              : 'What formula am I expected to know here?',
+            `What else in ${item.topic} should I revise?`
+          ]
       : [
-        'Make me a two-day revision plan.',
-        currentBank?.studentHobby
-          ? `Summarize key concepts using analogies from ${currentBank.studentHobby}`
-          : 'What is the most common mistake in this course?'
-      ];
+          'Make me a two-day revision plan.',
+          currentBank?.studentHobby
+            ? `Summarize key concepts using analogies from ${currentBank.studentHobby}`
+            : 'What is the most common mistake in this course?'
+        ];
 
     const chatColumn = (
       <div

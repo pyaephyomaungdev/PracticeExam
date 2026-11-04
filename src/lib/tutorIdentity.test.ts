@@ -163,7 +163,7 @@ describe('composer control layout', () => {
      * composer row, so it lands on either side of the bar. The offset is measured instead.
      */
     expect(picker).toContain('setPanelShift');
-    expect(picker).toContain("style={panelShift ? { left: panelShift } : undefined}");
+    expect(picker).toContain('style={panelShift ? { left: panelShift } : undefined}');
     expect(picker).toContain('window.innerWidth - margin - width');
   });
 });

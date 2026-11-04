@@ -53,10 +53,7 @@ function ScrollArea({
         ref={viewportRef}
         onScroll={onViewportScroll}
         data-slot="scroll-area-viewport"
-        className={cn(
-          'min-h-0 w-full flex-1 overflow-auto rounded-[inherit]',
-          viewportClassName
-        )}
+        className={cn('min-h-0 w-full flex-1 overflow-auto rounded-[inherit]', viewportClassName)}
       >
         {children}
       </div>

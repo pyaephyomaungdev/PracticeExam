@@ -259,14 +259,16 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
               return (
                 <li key={t.id} className="group" aria-current={isActive ? 'true' : undefined}>
                   <div
-                    className={`flex items-start gap-2 px-2.5 py-2 transition-colors ${isActive
+                    className={`flex items-start gap-2 px-2.5 py-2 transition-colors ${
+                      isActive
                         ? 'bg-magenta-tint ring-1 ring-magenta border border-ink border-l-magenta shadow-tack'
                         : 'bg-white border border-hairline hover:border-ink hover:shadow-tack'
-                      }`}
+                    }`}
                   >
                     <MessageCircle
-                      className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${isActive ? 'text-magenta' : 'text-border'
-                        }`}
+                      className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                        isActive ? 'text-magenta' : 'text-border'
+                      }`}
                       fill={isActive ? '#BE185D' : 'none'}
                     />
 
@@ -312,8 +314,9 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             className="block w-full text-left cursor-pointer"
                           >
                             <span
-                              className={`block text-xs break-words leading-snug ${isActive ? 'font-bold text-ink' : 'font-semibold text-pencil'
-                                }`}
+                              className={`block text-xs break-words leading-snug ${
+                                isActive ? 'font-bold text-ink' : 'font-semibold text-pencil'
+                              }`}
                             >
                               {t.title}
                             </span>
