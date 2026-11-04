@@ -7,6 +7,7 @@ import type {
   TranslateQuestionsRequest,
   WebSearchSource
 } from './types';
+import { isFreeModelId } from './freeModels';
 
 /* -------------------------------------------------------------------------- */
 /* Errors                                                                     */
@@ -38,11 +39,20 @@ export function parseAllowedModels(
 }
 
 export function isModelAllowed(model: string, allowed: ReadonlySet<string>): boolean {
-  return allowed.has(model);
+  if (allowed.has(model)) return true;
+  /**
+   * Free endpoints are always allowed on the shared key.
+   *
+   * The allowlist exists to stop the shared key being spent on expensive models, and a $0 model
+   * spends nothing — yet blocking it is exactly what made free models unusable without a personal
+   * key. The per-IP hour cap and OpenRouter's own 20/min, 50/day free ceiling still apply, and
+   * they are the limits that actually bound a free run.
+   */
+  return isFreeModelId(model);
 }
 
 export function modelNotAllowedMessage(allowed: ReadonlySet<string>): string {
-  return `This model needs your own OpenRouter key. Models available with the shared key: ${[...allowed].join(', ')}.`;
+  return `This model needs your own OpenRouter key. Models available with the shared key: ${[...allowed].join(', ')}, or any free model (IDs ending in ":free").`;
 }
 
 /* -------------------------------------------------------------------------- */

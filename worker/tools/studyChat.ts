@@ -839,6 +839,17 @@ export async function runStudyChat(params: {
     } catch {
       /* keep the raw slice */
     }
+    // An image sent to a text-only model is a model-selection problem, not a broken request —
+    // say which, so the student knows to switch models rather than retry blindly.
+    if (
+      [400, 404, 422].includes(response.status) &&
+      /image|vision|multimodal|content.?type/i.test(message)
+    ) {
+      throw new HttpError(
+        415,
+        'This model cannot read images. Pick a vision-capable model from the Model menu, or send your question as text.'
+      );
+    }
     // Free models are often unavailable (no provider online, or the model was retired). Say so
     // plainly instead of surfacing OpenRouter's routing jargon.
     if (response.status === 404 || /no endpoints found/i.test(message)) {
@@ -850,7 +861,7 @@ export async function runStudyChat(params: {
     if (response.status === 429) {
       throw new HttpError(
         429,
-        'The model is rate-limited right now. Wait a moment, or pick a different model.'
+        'The model is rate-limited right now. Free models allow 20 requests/minute and 50/day — wait a moment, or pick a paid model.'
       );
     }
     throw new HttpError(
@@ -870,8 +881,25 @@ export async function runStudyChat(params: {
 
   const toolCalls = sanitizeChatToolCalls(data.choices?.[0]?.message?.tool_calls);
   const reply = (data.choices?.[0]?.message?.content || '').trim();
+  const finishReason = data.choices?.[0]?.finish_reason ?? undefined;
+  /**
+   * Reasoning models can put the whole answer (or nothing) outside `content`.
+   *
+   * A reasoning-only reply used to be thrown away as "empty"; a model that ran out of budget
+   * while thinking produced the same error as a broken request. Both are reported distinctly now.
+   */
   if (!reply && toolCalls.length === 0) {
-    throw new HttpError(502, 'The tutor model returned an empty reply. Try again.');
+    const reasoning = String(
+      (data.choices?.[0]?.message as { reasoning?: string } | undefined)?.reasoning || ''
+    );
+    throw new HttpError(
+      502,
+      reasoning
+        ? 'This model spent its whole reply budget on reasoning and never wrote an answer. Pick a non-reasoning model or a paid one with more headroom.'
+        : finishReason === 'length'
+          ? 'The model hit its output limit before writing anything. Try a shorter question or a different model.'
+          : 'The tutor model returned an empty reply. Try again.'
+    );
   }
   if (!reply && toolCalls.length > 0) {
     // Non-stream clients get the calls back to execute and re-request.
@@ -883,7 +911,7 @@ export async function runStudyChat(params: {
     };
   }
 
-  const truncated = data.choices?.[0]?.finish_reason === 'length';
+  const truncated = finishReason === 'length';
 
   return {
     reply,
@@ -899,9 +927,38 @@ export async function runStudyChat(params: {
 
 export type ChatStreamEvent =
   | { type: 'delta'; text: string }
+  | { type: 'reasoning'; text: string }
   | { type: 'done'; modelUsed: string; costUsd: number; truncated?: boolean }
   | { type: 'tool_calls'; calls: ChatToolCall[]; modelUsed: string }
   | { type: 'error'; message: string };
+
+/**
+ * Turns an OpenRouter/provider failure into something a student can act on.
+ *
+ * Free models surface as provider-side failures far more often than paid ones: the upstream
+ * provider rate-limits, the free variant is withdrawn, or the account-wide data policy filter
+ * leaves no eligible endpoint. Each of those needs a different next step, and OpenRouter's own
+ * wording ("No endpoints found…", `provider_code`) reads like a bug rather than a setting.
+ */
+export function describeProviderError(message: string, finishReason?: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes('rate limit') || lower.includes('rate_limit') || lower.includes('429')) {
+    return 'The model is rate-limited right now. Free models allow 20 requests/minute and 50/day — wait a moment, or pick a paid model.';
+  }
+  if (lower.includes('no endpoints found') || lower.includes('not available')) {
+    return 'That model has no available provider right now (free variants are often withdrawn). Pick a different model from the Model menu.';
+  }
+  if (lower.includes('data policy') || lower.includes('training')) {
+    return 'Your OpenRouter privacy settings block every provider for this model. Allow training-capable providers in OpenRouter settings, or pick a different model.';
+  }
+  if (lower.includes('context') && (lower.includes('length') || lower.includes('window'))) {
+    return 'The conversation is longer than this model can hold. Start a new conversation or pick a model with a larger context window.';
+  }
+  if (finishReason === 'error') {
+    return `The provider failed partway through the reply: ${message.slice(0, 160)}`;
+  }
+  return `The tutor model failed: ${message.slice(0, 200)}`;
+}
 
 /**
  * Parses one SSE `data:` line from an OpenRouter stream.
@@ -911,6 +968,22 @@ export type ChatStreamEvent =
  */
 export function parseOpenRouterStreamLine(line: string): {
   delta?: string;
+  /**
+   * Reasoning tokens, kept separate from `delta`.
+   *
+   * Reasoning models stream their chain of thought in `delta.reasoning` and the visible answer in
+   * `delta.content`. Treating a reasoning-only stream as an empty reply is why free reasoning
+   * models "didn't work": the request succeeded, the tokens were billed, and the student was told
+   * the tutor returned nothing.
+   */
+  reasoning?: string;
+  /**
+   * Provider error carried inside the stream.
+   *
+   * A rate limit that hits after the 200 has already been sent arrives as
+   * `{"error":{...},"choices":[{"finish_reason":"error"}]}`, not as an HTTP status.
+   */
+  errorMessage?: string;
   toolDeltas?: Array<{ index: number; id?: string; name?: string; argsChunk?: string }>;
   done?: boolean;
   finishReason?: string;
@@ -927,9 +1000,17 @@ export function parseOpenRouterStreamLine(line: string): {
   try {
     const json = JSON.parse(payload);
     const delta = json?.choices?.[0]?.delta?.content;
+    const rawReasoning = json?.choices?.[0]?.delta?.reasoning;
     const rawFinish = json?.choices?.[0]?.finish_reason;
     const finishReason =
       typeof rawFinish === 'string' && rawFinish.trim().length > 0 ? rawFinish.trim() : undefined;
+    const rawError = json?.error;
+    const errorMessage =
+      rawError && typeof rawError === 'object' && typeof rawError.message === 'string'
+        ? rawError.message
+        : typeof rawError === 'string' && rawError
+          ? rawError
+          : undefined;
     // Tool-call deltas arrive as chunks keyed by index; the stream loop reassembles them.
     const rawToolDeltas = json?.choices?.[0]?.delta?.tool_calls;
     const toolDeltas = Array.isArray(rawToolDeltas)
@@ -948,6 +1029,8 @@ export function parseOpenRouterStreamLine(line: string): {
       : undefined;
     return {
       delta: typeof delta === 'string' && delta ? delta : undefined,
+      reasoning: typeof rawReasoning === 'string' && rawReasoning ? rawReasoning : undefined,
+      errorMessage,
       toolDeltas,
       model: typeof json?.model === 'string' ? json.model : undefined,
       cost: typeof json?.usage?.cost === 'number' ? json.usage.cost : undefined,
@@ -1019,6 +1102,17 @@ export async function streamStudyChat(params: {
     } catch {
       /* keep the raw slice */
     }
+    // Same distinction as the non-streaming path: an image on a text-only model is fixable by
+    // switching models, and saying so is more useful than "failed".
+    if (
+      [400, 404, 422].includes(response.status) &&
+      /image|vision|multimodal|content.?type/i.test(message)
+    ) {
+      throw new HttpError(
+        415,
+        'This model cannot read images. Pick a vision-capable model from the Model menu, or send your question as text.'
+      );
+    }
     if (response.status === 404 || /no endpoints found/i.test(message)) {
       throw new HttpError(
         502,
@@ -1028,7 +1122,7 @@ export async function streamStudyChat(params: {
     if (response.status === 429) {
       throw new HttpError(
         429,
-        'The model is rate-limited right now. Wait a moment, or pick a different model.'
+        'The model is rate-limited right now. Free models allow 20 requests/minute and 50/day — wait a moment, or pick a paid model.'
       );
     }
     throw new HttpError(
@@ -1055,6 +1149,17 @@ export async function streamStudyChat(params: {
       let modelUsed = chosenModel;
       let costUsd = 0;
       let sawAnyText = false;
+      /**
+       * Reasoning-only and reasoning-then-answer models.
+       *
+       * Free endpoints are heavily populated by reasoning models (nemotron, inkling, gemma with
+       * thinking enabled). They stream `delta.reasoning` first and may spend the whole
+       * `max_tokens` budget there, leaving `delta.content` empty. Counting that as "empty reply"
+       * hid a working (and billed) request behind an error that told the student to try again.
+       */
+      let reasoningChars = 0;
+      let finishReasonSeen: string | undefined;
+      let providerErrorMessage: string | undefined;
       let truncated = false;
       // Tool-call deltas arrive fragmented and out of order; reassemble by index.
       const toolAcc = new Map<number, { id?: string; name?: string; args: string }>();
@@ -1076,6 +1181,13 @@ export async function streamStudyChat(params: {
             if (parsed.model) modelUsed = parsed.model;
             if (typeof parsed.cost === 'number') costUsd = parsed.cost;
             if (parsed.truncated) truncated = true;
+            if (parsed.finishReason) finishReasonSeen = parsed.finishReason;
+            // An in-stream error arrives after the 200, so it must be surfaced from here.
+            if (parsed.errorMessage) providerErrorMessage = parsed.errorMessage;
+            if (parsed.reasoning) {
+              reasoningChars += parsed.reasoning.length;
+              emit({ type: 'reasoning', text: parsed.reasoning });
+            }
             if (parsed.delta) {
               if (parsed.delta.trim().length > 0) sawAnyText = true;
               emit({ type: 'delta', text: parsed.delta });
@@ -1106,10 +1218,26 @@ export async function streamStudyChat(params: {
           }
         }
 
-        if (!sawAnyText) {
+        if (providerErrorMessage) {
+          // The provider failed mid-stream (usually a 429 or an upstream overload). Say what
+          // happened instead of blaming the model for an empty reply.
           emit({
             type: 'error',
-            message: 'The tutor returned an empty reply. Try again or pick a different model.'
+            message: describeProviderError(providerErrorMessage, finishReasonSeen)
+          });
+        } else if (!sawAnyText) {
+          /**
+           * No visible text. Three causes, three different messages — a single "try again" was
+           * wrong for two of them and left the student guessing.
+           */
+          emit({
+            type: 'error',
+            message:
+              reasoningChars > 0
+                ? `This model spent its whole reply budget on reasoning (${Math.round(reasoningChars / 4)} tokens) and never wrote an answer. Raise its limit or pick a non-reasoning model.`
+                : finishReasonSeen === 'length'
+                  ? 'The model hit its output limit before writing anything. Try a shorter question or a different model.'
+                  : 'The tutor returned an empty reply. Try again or pick a different model.'
           });
         } else {
           emit({

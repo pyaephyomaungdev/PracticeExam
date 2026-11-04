@@ -3,19 +3,15 @@ import { HttpError } from './guards';
 import { enforceRequestedTypes } from './typeEnforcement';
 import {
   DEFAULT_SUB_AGENT_MODEL,
-  buildOpenRouterDeferredTools,
   callOpenRouterWithRetry,
   isLikelyTextOnlyModel,
   normalizeOpenRouterModelId
 } from './openrouterClient';
 import { safeParseQuestionsJson } from './questionNormalizer';
 import { runQuestionTranslationSubAgent, runVisionOcrSubAgent } from './subAgents';
+import { isFreeModelId } from './freeModels';
 
-export {
-  DEFAULT_SUB_AGENT_MODEL,
-  buildOpenRouterDeferredTools,
-  normalizeOpenRouterModelId
-} from './openrouterClient';
+export { DEFAULT_SUB_AGENT_MODEL, buildOpenRouterDeferredTools, normalizeOpenRouterModelId } from './openrouterClient';
 export { safeParseQuestionsJson } from './questionNormalizer';
 export { runQuestionTranslationSubAgent, runStandaloneTranslateEndpoint } from './subAgents';
 
@@ -67,8 +63,10 @@ export async function runOrchestratedQuestionGeneration(params: {
   );
   // Sub-agents require the user's own key. Without it, everything runs on the main model
   // (which is still checked against the shared-key allowlist in index.ts).
+  // Free models (suffixed or zero-priced router endpoints) always compile single-model: a
+  // sub-agent fan-out would double the request count against a 20/min, 50/day free ceiling.
   const isMultiAgent =
-    Boolean(userKey) && body.agentRoutingMode !== 'single_model' && !chosenModel.endsWith(':free');
+    Boolean(userKey) && body.agentRoutingMode !== 'single_model' && !isFreeModelId(chosenModel);
   const requestedCount = Math.min(Math.max(body.count || 25, 1), 35);
   const selectedTypes = body.questionTypes?.length
     ? body.questionTypes
@@ -318,14 +316,20 @@ Output STRICT JSON with keys "questions" (array of ${requestedCount} items) and 
     }
   }
 
-  const openRouterTools = buildOpenRouterDeferredTools(activeTools);
-
+  /**
+   * Tools are declared as prompt instructions only, not as callable functions.
+   *
+   * The tool catalogue (`activeTools`) shapes the system prompt — diagrams, ELI5 blocks, exam
+   * strategy — and the model answers in one JSON object. Sending function definitions alongside
+   * was worse than useless: nothing in this worker ever executes a returned `tool_calls`, so a
+   * model that called `math_symbolic_solver` returned no content at all, and the batch silently
+   * produced zero questions. Every provider reliably answers in JSON without them.
+   */
   const { data, modelUsed } = await callOpenRouterWithRetry(
     activeKey,
     chosenModel,
     systemPrompt,
-    userContent,
-    openRouterTools
+    userContent
   );
 
   costBox.usd += Number(data.usage?.cost) || 0;
@@ -381,7 +385,7 @@ Output STRICT JSON: {"questions": [...]}.`;
     } catch {
       // ignore fallback error and evaluate usableQuestions below
     }
-  } else if (usableQuestions.length < requestedCount && !chosenModel.endsWith(':free')) {
+  } else if (usableQuestions.length < requestedCount && !isFreeModelId(chosenModel)) {
     // In-batch shortfall top-up: if the model stopped early or truncated before reaching requestedCount,
     // immediately generate the missing questions so the batch returns the exact requested count.
     try {

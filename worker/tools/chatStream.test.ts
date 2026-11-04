@@ -194,3 +194,51 @@ describe('parseOpenRouterStreamLine — tool calls', () => {
     expect(parsed?.toolDeltas).toBeUndefined();
   });
 });
+
+/**
+ * Reasoning models (common among free endpoints) stream their thinking separately.
+ *
+ * Before this was parsed, a model that thought first and answered second looked fine by luck, and
+ * one that spent its whole budget thinking looked like a broken request with no explanation.
+ */
+describe('parseOpenRouterStreamLine — reasoning and in-stream errors', () => {
+  it('reads a reasoning delta without mistaking it for the answer', () => {
+    const parsed = parseOpenRouterStreamLine(
+      'data: ' +
+        JSON.stringify({ choices: [{ delta: { reasoning: 'Let me expand the bracket…' } }] })
+    );
+    expect(parsed?.reasoning).toBe('Let me expand the bracket…');
+    expect(parsed?.delta).toBeUndefined();
+  });
+
+  it('keeps reasoning and content separate in the same frame', () => {
+    const parsed = parseOpenRouterStreamLine(
+      'data: ' +
+        JSON.stringify({ choices: [{ delta: { reasoning: 'thinking', content: 'Answer: 4' } }] })
+    );
+    expect(parsed?.reasoning).toBe('thinking');
+    expect(parsed?.delta).toBe('Answer: 4');
+  });
+
+  it('surfaces an error carried inside a 200 stream (mid-stream rate limit)', () => {
+    // A rate limit that lands after the headers arrive is an SSE frame, not an HTTP status.
+    const parsed = parseOpenRouterStreamLine(
+      'data: ' +
+        JSON.stringify({
+          error: { code: 429, message: 'Rate limit exceeded' },
+          choices: [{ delta: { content: '' }, finish_reason: 'error' }]
+        })
+    );
+    expect(parsed?.errorMessage).toBe('Rate limit exceeded');
+    expect(parsed?.finishReason).toBe('error');
+    expect(parsed?.truncated).toBeUndefined();
+  });
+
+  it('ignores an absent reasoning field on ordinary frames', () => {
+    const parsed = parseOpenRouterStreamLine(
+      'data: ' + JSON.stringify({ choices: [{ delta: { content: 'x' } }] })
+    );
+    expect(parsed?.reasoning).toBeUndefined();
+    expect(parsed?.errorMessage).toBeUndefined();
+  });
+});

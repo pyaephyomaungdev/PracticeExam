@@ -13,6 +13,10 @@ export interface ModelPricingInfo {
    * Undefined means the price came from the catalog.
    */
   priceKnown?: boolean;
+  /** True for zero-priced endpoints, including the ones whose id has no `:free` suffix. */
+  isFree?: boolean;
+  /** True when the endpoint accepts OpenAI-style `tools`, so chat's tool loop can be offered. */
+  supportsTools?: boolean;
 }
 
 /**
@@ -141,17 +145,14 @@ export function normalizeOpenRouterModelId(modelId: string): string {
 
 const RECOMMENDED_MODEL_IDS = new Set([
   'google/gemini-2.5-flash',
-  'google/gemini-2.5-flash',
   'google/gemini-2.5-flash-lite',
   'deepseek/deepseek-chat',
-  'deepseek/deepseek-r1',
   'openai/gpt-4o-mini',
-  'meta-llama/llama-3.3-70b-instruct',
-  'anthropic/claude-3.5-haiku'
+  'meta-llama/llama-3.3-70b-instruct'
 ]);
 
-// Bumped when price precision changed: older entries hold rounded prices.
-const CACHE_STORAGE_KEY = 'openrouter_live_models_cache_v4';
+// Bumped when the parsing changed (free/tools capabilities added): older entries lack them.
+const CACHE_STORAGE_KEY = 'openrouter_live_models_cache_v5';
 let cachedLiveModels: ModelPricingInfo[] | null = null;
 
 /**
@@ -190,6 +191,7 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
         context_length?: number;
         pricing?: { prompt?: string; completion?: string };
         architecture?: { modality?: string; input_modalities?: string[] };
+        supported_parameters?: string[];
       }>;
     };
 
@@ -218,6 +220,15 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
         item.architecture?.input_modalities?.includes('image') ||
         item.architecture?.modality?.includes('image')
       );
+      /**
+       * Free is decided by price, not by the `:free` suffix.
+       *
+       * `openrouter/free` and the `stealth/*` previews are billed at $0.00 with no suffix, so a
+       * suffix-only test showed them as paid: no "Free" badge, no free-tier notice, and the
+       * compiler paced them like a paid model.
+       */
+      const isFreeEntry = isFree || item.id.endsWith(':free');
+      const supportsTools = Boolean(item.supported_parameters?.includes('tools'));
 
       const entry: ModelPricingInfo = {
         id: item.id,
@@ -230,7 +241,9 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
         outputPer1M,
         contextLength: item.context_length,
         supportsVision: isVision,
-        recommended: isRecommended
+        recommended: isRecommended,
+        isFree: isFreeEntry,
+        supportsTools
       };
 
       if (isRecommended) {
@@ -303,7 +316,10 @@ export function resolveModelInfo(
   catalog: ModelPricingInfo[] = FALLBACK_MODELS
 ): ModelPricingInfo {
   const normalizedId = normalizeOpenRouterModelId(modelId);
-  const found = catalog.find((m) => m.id === normalizedId || m.id === modelId);
+  // An empty catalog is the same situation as no catalog: the live fetch failed and nobody has a
+  // list yet. Falling back to the bundled list beats reporting every known model as unknown.
+  const searchable = catalog.length > 0 ? catalog : FALLBACK_MODELS;
+  const found = searchable.find((m) => m.id === normalizedId || m.id === modelId);
   if (found) return found;
   const isFree = normalizedId.endsWith(':free');
   const rawProvider = normalizedId.split('/')[0] || 'Custom';
@@ -315,9 +331,28 @@ export function resolveModelInfo(
     // Placeholder numbers so cost maths stays finite; the UI must not present them as a price.
     inputPer1M: isFree ? 0 : 0.15,
     outputPer1M: isFree ? 0 : 0.5,
-    supportsVision: true,
+    /**
+     * Vision is unknown for an uncatalogued model, and claiming it is the dangerous direction:
+     * `modelSupportsVision` gates image uploads, and answering "yes" for a text-only endpoint
+     * fails with a routing error after the student has already picked their screenshots.
+     */
+    supportsVision: false,
+    isFree,
     priceKnown: false
   };
+}
+
+/**
+ * Whether a model is free, preferring the catalog flag and falling back to the id.
+ *
+ * Exposed so UI and worker share one answer: a `$0` router endpoint such as `openrouter/free`
+ * has no `:free` suffix, and testing the suffix alone mis-prices and mis-paces it.
+ */
+export function isFreeModel(info: ModelPricingInfo | null | undefined, modelId?: string): boolean {
+  if (info?.isFree !== undefined) return info.isFree;
+  if (info && info.inputPer1M === 0 && info.outputPer1M === 0) return true;
+  const id = modelId ?? info?.id ?? '';
+  return id.endsWith(':free') || id.trim().toLowerCase() === 'openrouter/free';
 }
 
 export function estimateBankCompilationCost(params: {
@@ -388,7 +423,9 @@ export function estimateBankCompilationCost(params: {
     (singleOutputTokens / 1_000_000) * model.outputPer1M +
     exaSearchCostUsd;
 
-  if (agentRoutingMode === 'single_model' || model.id.endsWith(':free')) {
+  // A free model never fans out to sub-agents (see the orchestrator), so its estimate is
+  // single-model too — otherwise the price shown would be for work that never happens.
+  if (agentRoutingMode === 'single_model' || isFreeModel(model)) {
     const inputCostUsd = (singleInputTokens / 1_000_000) * model.inputPer1M;
     const outputCostUsd = (singleOutputTokens / 1_000_000) * model.outputPer1M;
     const totalCostUsd = inputCostUsd + outputCostUsd + exaSearchCostUsd;
@@ -492,7 +529,7 @@ export function estimateChatTurnCost(params: {
     model,
     expectedOutputTokens = 450
   } = params;
-  if (model.id.endsWith(':free') || (model.inputPer1M === 0 && model.outputPer1M === 0)) {
+  if (isFreeModel(model)) {
     return 0;
   }
   const systemPromptTokens = 550;

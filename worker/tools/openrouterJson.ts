@@ -17,6 +17,20 @@
 
 export type OpenRouterStrictness = 'strict' | 'no_require' | 'no_format';
 
+/**
+ * The contract level that last worked for a model, per isolate.
+ *
+ * Free models are the ones that need the ladder at all, and they are also the ones with a 50/day
+ * request cap — so remembering the answer is what makes a multi-step free-tier run possible.
+ */
+const KNOWN_JSON_CONTRACTS = new Map<string, { strictness: OpenRouterStrictness }>();
+
+/** Exposed for tests: forget what was learned about a model. */
+export function resetJsonContracts(model?: string): void {
+  if (model === undefined) KNOWN_JSON_CONTRACTS.clear();
+  else KNOWN_JSON_CONTRACTS.delete(model);
+}
+
 export interface OpenRouterJsonRequest {
   apiKey: string;
   model: string;
@@ -96,9 +110,19 @@ export async function callOpenRouterJson(
     new Set([req.maxTokens ?? 8000, Math.floor((req.maxTokens ?? 8000) / 2), 4096])
   ).filter((n) => n >= 1024);
 
+  /**
+   * Start where this model last succeeded.
+   *
+   * Re-running the whole ladder on every call spends the free tier's 50 daily requests on
+   * rediscovering the same facts (translation, forge and titles each call this). The first call
+   * still negotiates; later ones go straight to the contract that worked.
+   */
+  const known = KNOWN_JSON_CONTRACTS.get(req.model);
+  const effectiveLadder = known ? ladder.slice(ladder.indexOf(known.strictness)) : ladder;
+
   let lastError = '';
 
-  for (const strictness of ladder) {
+  for (const strictness of effectiveLadder) {
     for (const budget of tokenBudgets) {
       let response: Response;
       try {
@@ -125,6 +149,7 @@ export async function callOpenRouterJson(
           model?: string;
           usage?: { cost?: number };
         };
+        KNOWN_JSON_CONTRACTS.set(req.model, { strictness });
         return {
           content: data.choices?.[0]?.message?.content ?? '',
           modelUsed: data.model || req.model,

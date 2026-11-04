@@ -1,5 +1,10 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { callOpenRouterJson, isMaxTokensRejection, isParameterRejection } from './openrouterJson';
+import {
+  callOpenRouterJson,
+  isMaxTokensRejection,
+  isParameterRejection,
+  resetJsonContracts
+} from './openrouterJson';
 
 describe('isParameterRejection', () => {
   it('treats 404 as a parameter/routing rejection', () => {
@@ -182,5 +187,79 @@ describe('callOpenRouterJson degradation ladder', () => {
       appTitle: 'T'
     });
     expect(result.costUsd).toBeCloseTo(0.001);
+  });
+});
+
+/**
+ * Free-tier accounts get 50 requests/day, so re-negotiating the contract on every call is not a
+ * minor inefficiency — it is what makes a multi-step free run run out of requests.
+ */
+describe('callOpenRouterJson contract memory', () => {
+  beforeEach(() => {
+    // The ladder tests above use the same model id; clear the per-isolate memory so this suite
+    // starts from a clean slate instead of inheriting their result.
+    resetJsonContracts();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetJsonContracts();
+  });
+
+  it('goes straight to the relaxed contract the model accepted last time', async () => {
+    const first = vi
+      .fn()
+      .mockResolvedValueOnce(errResponse(404, 'No endpoints found'))
+      .mockImplementationOnce(async () => okResponse('{"ok":true}'));
+    vi.stubGlobal('fetch', first);
+
+    const relaxed = await callOpenRouterJson({
+      apiKey: 'k',
+      model: 'free/model',
+      systemPrompt: 's',
+      userPrompt: 'u',
+      appTitle: 'T'
+    });
+    expect(relaxed.strictness).toBe('no_require');
+    expect(first).toHaveBeenCalledTimes(2);
+
+    // Second call: the model is known to reject require_parameters, so no wasted 404.
+    const second = vi.fn().mockResolvedValue(okResponse('{"ok":true}'));
+    vi.stubGlobal('fetch', second);
+    const again = await callOpenRouterJson({
+      apiKey: 'k',
+      model: 'free/model',
+      systemPrompt: 's',
+      userPrompt: 'u',
+      appTitle: 'T'
+    });
+
+    expect(again.strictness).toBe('no_require');
+    expect(second).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(second.mock.calls[0][1].body);
+    expect(payload.provider).toBeUndefined();
+  });
+
+  it('keeps the memory per model, not global', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okResponse('{}')));
+    await callOpenRouterJson({
+      apiKey: 'k',
+      model: 'good/model',
+      systemPrompt: 's',
+      userPrompt: 'u',
+      appTitle: 'T'
+    });
+
+    // A different model must still start strict; inheriting another model's relaxed contract
+    // would silently give up JSON guarantees.
+    const strictFetch = vi.fn().mockResolvedValue(okResponse('{}'));
+    vi.stubGlobal('fetch', strictFetch);
+    const result = await callOpenRouterJson({
+      apiKey: 'k',
+      model: 'other/model',
+      systemPrompt: 's',
+      userPrompt: 'u',
+      appTitle: 'T'
+    });
+    expect(result.strictness).toBe('strict');
   });
 });

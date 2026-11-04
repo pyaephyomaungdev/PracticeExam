@@ -71,6 +71,7 @@ import {
   estimateBankCompilationCost,
   fetchOpenRouterModelCatalog,
   formatPrice,
+  isFreeModel,
   normalizeOpenRouterModelId,
   type ModelPricingInfo
 } from '../lib/aiPricing';
@@ -221,9 +222,16 @@ function renderCliProgressBar(current: number, total: number, barLength: number 
   return `[${bar}] ${String(pct).padStart(3, ' ')}% (${current}/${safeTotal} Qs)`;
 }
 
-// OpenRouter free models: enforce 60s pacing (1 req/min limit) so free tier runs smoothly without upstream 429 errors.
-const FREE_TIER_INTERVAL_SEC = 60;
-const FREE_TIER_UPSTREAM_COOLDOWN_SEC = 60;
+/**
+ * OpenRouter free-tier pacing.
+ *
+ * The documented limit is 20 requests/minute (and 50/day until 10 credits are purchased), not
+ * 1 req/min. The old 60-second spacing turned a 10-batch compile into a nine-minute wait for
+ * headroom that was never needed. 4s is 15/min — inside the documented cap with a little room
+ * for the extra request a retry costs.
+ */
+const FREE_TIER_INTERVAL_SEC = 4;
+const FREE_TIER_UPSTREAM_COOLDOWN_SEC = 10;
 
 // Module-level guard: `isCompiling` state is per-mount, so re-entering /create could otherwise
 // start a second concurrent compile (double-spending and interleaving IndexedDB writes).
@@ -714,6 +722,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     setEnabledTools(recommended);
   };
 
+  // Free-ness is decided from the live catalog entry (which carries `isFree`), not the id suffix:
+  // `openrouter/free` and the `stealth/*` previews are $0.00 without a `:free` suffix.
+  const isFreeModelSelection = isFreeModel(
+    modelCatalog.find((m) => m.id === normalizeOpenRouterModelId(selectedModel)),
+    selectedModel
+  );
+
   const costEstimate = estimateBankCompilationCost({
     charCount: totalSourceChars,
     imageCount: totalImages,
@@ -1189,15 +1204,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
         const chunkForBatch = effectiveChunks[i % effectiveChunks.length];
         const normalizedModel = normalizeOpenRouterModelId(selectedModel);
-        const isFreeModel = normalizedModel.endsWith(':free');
+        const isFreeModel = isFreeModelSelection;
 
-        // Free models: pace requests to stay under OpenRouter's 1 req/min limit (selected model always respected)
+        // Free models: pace requests to stay under OpenRouter's 20 req/min limit (selected model always respected)
         if (i > 0 && isFreeModel) {
           for (let remaining = FREE_TIER_INTERVAL_SEC; remaining > 0; remaining--) {
             setCompileProgress((prev) => ({
               ...prev,
               totalBatches: dynamicTotalBatches,
-              statusMessage: `Free tier pacing (OpenRouter 1 req/min limit). Next batch (${i + 1}/${dynamicTotalBatches}) in ${remaining}s...`
+              statusMessage: `Free tier pacing (OpenRouter 20 req/min limit). Next batch (${i + 1}/${dynamicTotalBatches}) in ${remaining}s...`
             }));
             await new Promise((resolve) => setTimeout(resolve, 1000));
             if (compileCancelledRef.current) break;

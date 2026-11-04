@@ -328,7 +328,7 @@ describe('key rules: shared key vs X-OpenRouter-Key', () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({
       error:
-        'This model needs your own OpenRouter key. Models available with the shared key: google/gemini-2.5-flash, deepseek/deepseek-chat.'
+        'This model needs your own OpenRouter key. Models available with the shared key: google/gemini-2.5-flash, deepseek/deepseek-chat, or any free model (IDs ending in ":free").'
     });
     expect(mockGenerate).not.toHaveBeenCalled();
   });

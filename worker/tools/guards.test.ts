@@ -113,8 +113,17 @@ describe('model allowlist', () => {
     expect(isModelAllowed('google/gemini-2.5-flash', allowed)).toBe(true);
     expect(isModelAllowed('openai/gpt-4o', allowed)).toBe(false);
     expect(modelNotAllowedMessage(allowed)).toBe(
-      'This model needs your own OpenRouter key. Models available with the shared key: google/gemini-2.5-flash, deepseek/deepseek-chat.'
+      'This model needs your own OpenRouter key. Models available with the shared key: google/gemini-2.5-flash, deepseek/deepseek-chat, or any free model (IDs ending in ":free").'
     );
+  });
+
+  it('always allows free endpoints, which cost the shared key nothing', () => {
+    const allowed = new Set(defaults);
+    // Suffixed free variants are the common case; the router endpoint is the one with no suffix.
+    expect(isModelAllowed('google/gemma-4-31b-it:free', allowed)).toBe(true);
+    expect(isModelAllowed('openrouter/free', allowed)).toBe(true);
+    // A paid model is still refused, which is the whole point of the allowlist.
+    expect(isModelAllowed('anthropic/claude-haiku-5.5', allowed)).toBe(false);
   });
 });
 
@@ -395,22 +404,23 @@ describe('sanitizeGenerateRequest', () => {
 });
 
 describe('buildOpenRouterDeferredTools', () => {
-  it('activates openrouter:tool_search as the discovery engine', () => {
+  it('never emits openrouter:tool_search, which Chat Completions rejects with a 400', () => {
     const tools = buildOpenRouterDeferredTools(
       new Set(['web_search', 'youtube_transcribe', 'url_webpage_reader'])
     );
-    expect(tools[0]).toEqual({ type: 'openrouter:tool_search' });
+    expect(tools.some((t) => t.type === 'openrouter:tool_search')).toBe(false);
   });
 
-  it('marks existing tools (web_search, youtube_transcribe, url_webpage_reader) with defer_loading: true', () => {
+  it('emits plain function tools in the nested Chat Completions shape', () => {
     const tools = buildOpenRouterDeferredTools(
       new Set(['web_search', 'youtube_transcribe', 'url_webpage_reader'])
     );
-    const deferredTools = tools.filter((t) => t.type === 'function');
-    expect(deferredTools.length).toBe(3);
+    expect(tools.length).toBe(3);
 
-    for (const tool of deferredTools) {
-      expect(tool.defer_loading).toBe(true);
+    for (const tool of tools) {
+      expect(tool.type).toBe('function');
+      // `defer_loading` without a reveal-capable tool is rejected outright.
+      expect(tool.defer_loading).toBeUndefined();
       expect(tool.function).toBeDefined();
       expect(tool.function.name).toMatch(/^(web_search|youtube_transcribe|url_webpage_reader)$/);
       expect(tool.function.description).toBeTruthy();
@@ -422,7 +432,7 @@ describe('buildOpenRouterDeferredTools', () => {
     const tools = buildOpenRouterDeferredTools(
       new Set(['math_symbolic_solver', 'code_runner_sandbox'])
     );
-    const toolNames = tools.filter((t) => t.type === 'function').map((t) => t.function.name);
+    const toolNames = tools.map((t) => t.function.name);
     expect(toolNames).toContain('math_symbolic_solver');
     expect(toolNames).toContain('code_runner_sandbox');
     expect(toolNames).not.toContain('web_search');

@@ -1495,7 +1495,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
               onPointerCancel={endDrag}
               onDoubleClick={() => setRailWidth(RAIL_DEFAULT)}
               onKeyDown={handleRailKeyDown}
-              className="group relative hidden lg:block w-1.5 shrink-0 cursor-col-resize touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-[''] after:absolute after:inset-y-0 after:left-1/2 after:-translate-x-1/2 after:w-0.5 after:bg-transparent hover:after:bg-magenta focus-visible:after:bg-magenta focus-visible:outline-none"
+              className="group relative hidden lg:block w-1.5 shrink-0 cursor-col-resize touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-[''] after:absolute after:inset-y-0 after:left-[-2px] after:w-[2px] after:bg-transparent hover:after:bg-magenta focus-visible:after:bg-magenta focus-visible:outline-none"
             />
           )}
 

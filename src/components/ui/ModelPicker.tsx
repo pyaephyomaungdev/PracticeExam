@@ -17,6 +17,7 @@ import {
   MODEL_CATALOG,
   fetchOpenRouterModelCatalog,
   formatPrice,
+  isFreeModel,
   normalizeOpenRouterModelId,
   resolveModelInfo,
   type ModelPricingInfo
@@ -134,7 +135,7 @@ const CapabilityBadge: React.FC<{
  * its own line instead of wrapping the badges.
  */
 const ModelCapabilities: React.FC<{ model: ModelPricingInfo; dense?: boolean }> = ({ model }) => {
-  const isFree = model.inputPer1M === 0 && model.outputPer1M === 0;
+  const isFree = isFreeModel(model);
   const priceUnknown = model.priceKnown === false;
 
   return (
@@ -252,7 +253,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
         // With a recommendation section on top, do not repeat those models in the popular list.
         if (tab === 'recommended') return Boolean(m.recommended) && !recommendedIds.has(m.id);
         if (tab === 'vision') return m.supportsVision;
-        if (tab === 'free') return m.inputPer1M === 0 && m.outputPer1M === 0;
+        if (tab === 'free') return isFreeModel(m);
         if (tab === 'google')
           return m.provider.toLowerCase().includes('google') || m.id.startsWith('google/');
         if (tab === 'deepseek')
@@ -391,9 +392,9 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
               <span className="leading-relaxed">
                 <strong>Free Tier Notice:</strong> OpenRouter allows 20 requests/minute and 50
                 requests/day (1,000/day after $10 lifetime credits); failed requests count too.
-                Upstream providers may also return temporary 429s. For guaranteed 100-question
-                compilation without rate limits, <strong>Google Gemini 2.5 Flash</strong> costs only
-                ~$0.05.
+                Upstream providers may also return temporary 429s, and a free model can be withdrawn
+                without notice. For guaranteed 100-question compilation without rate limits, a paid
+                model such as <strong>DeepSeek V4.1 Flash</strong> costs a few cents.
               </span>
             </div>
           )}

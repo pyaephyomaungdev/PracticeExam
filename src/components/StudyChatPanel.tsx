@@ -167,7 +167,7 @@ const SPEND_CAP_PRESETS: Array<{ label: string; value: number | null }> = [
 ];
 
 interface StreamEvent {
-  type: 'delta' | 'done' | 'error' | 'tool_calls';
+  type: 'delta' | 'done' | 'error' | 'tool_calls' | 'reasoning';
   text?: string;
   message?: string;
   modelUsed?: string;
@@ -1475,6 +1475,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         };
         let truncated = false;
         let modelUsed: string | undefined;
+        /**
+         * How much of the reply this model spent thinking before writing anything.
+         *
+         * Reasoning models (common among free endpoints) stream their chain of thought first. If
+         * the stream ends with reasoning but no answer, the student needs to be told that — the
+         * generic "empty reply" made a working request look broken.
+         */
+        let reasoningChars = 0;
 
         try {
           // Tool-calling loop: the model may answer directly or request tools; calls are executed
@@ -1552,6 +1560,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
 
                 if (event.type === 'delta' && event.text) {
                   applyDelta(event.text);
+                } else if (event.type === 'reasoning' && event.text) {
+                  // Reasoning is not part of the answer: it stays out of the saved transcript but
+                  // proves the model is alive, so a long think does not look like a hang.
+                  reasoningChars += event.text.length;
                 } else if (event.type === 'error') {
                   // A model without tool support often rejects the `tools` parameter outright:
                   // remember it and retry this round in fallback mode before surfacing the error.
@@ -1627,7 +1639,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           // If no text arrived at all, treat it as a failure rather than saving a blank answer.
           if (!acc.trim()) {
             throw new Error(
-              'The tutor returned an empty reply. Try again or pick a different model.'
+              reasoningChars > 0
+                ? `This model spent its whole reply budget on reasoning (about ${Math.round(reasoningChars / 4)} tokens) and never wrote an answer. Pick a non-reasoning model, or a paid one with more headroom.`
+                : 'The tutor returned an empty reply. Try again or pick a different model.'
             );
           }
           // Cancel the pending throttle tick and flush the tail so the last tokens are on screen

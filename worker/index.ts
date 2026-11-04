@@ -218,6 +218,26 @@ const CURATED_MODELS = [
   }
 ];
 
+/**
+ * Context windows for the curated fallback list.
+ *
+ * Kept beside the list rather than inside each entry: the live catalog is the source of truth for
+ * `context_length`, and this table only needs to be plausible enough for the recommendation engine
+ * (which uses the window to decide whether source material fits) when the network is down.
+ */
+const CURATED_CONTEXT_LENGTH: Record<string, number> = {
+  'google/gemini-3.8-flash': 1_048_576,
+  'deepseek/deepseek-v4.1-flash': 1_048_576,
+  'openai/gpt-6-luna': 1_050_000,
+  'anthropic/claude-haiku-5.5': 1_000_000,
+  'z-ai/glm-5.3-flashx': 1_000_000,
+  'openai/gpt-6.1-terra': 1_050_000,
+  'google/gemini-4-argon': 1_048_576,
+  'anthropic/claude-sonnet-5.5': 1_000_000,
+  'x-ai/grok-4.7': 500_000,
+  'google/gemini-2.5-flash': 1_048_576
+};
+
 app.get('/api/models', async (c) => {
   try {
     const resp = await fetch('https://openrouter.ai/api/v1/models', {
@@ -233,7 +253,30 @@ app.get('/api/models', async (c) => {
   } catch (err) {
     console.warn('Proxy models fetch failed:', err);
   }
+  /**
+   * Offline fallback, in OpenRouter's own response shape.
+   *
+   * The shape matters: the client parses `json.data[]` entries with `pricing.prompt` /
+   * `pricing.completion` / `context_length`. The old fallback used `{ models: [...] }` with
+   * already-per-1M fields, so it produced no usable catalog at all — the model list came up empty
+   * whenever the upstream call failed. Re-emitting per-token pricing here keeps the fallback
+   * parseable by the same code path.
+   */
+  const data = CURATED_MODELS.map((m) => ({
+    id: m.id,
+    name: m.name,
+    context_length: CURATED_CONTEXT_LENGTH[m.id] ?? 1_048_576,
+    pricing: {
+      prompt: String(m.inputPer1M / 1_000_000),
+      completion: String(m.outputPer1M / 1_000_000)
+    },
+    architecture: {
+      input_modalities: m.supportsVision ? ['text', 'image'] : ['text'],
+      output_modalities: ['text']
+    }
+  }));
   return c.json({
+    data,
     models: CURATED_MODELS,
     sharedProxyConfigured: Boolean(c.env?.OPENROUTER_API_KEY)
   });
