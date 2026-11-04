@@ -301,7 +301,7 @@ const FlashcardsPane: React.FC<{
       <div className={showReview ? 'hidden flex-1 min-h-0' : 'flex-1 min-h-0 flex flex-col'}>
         <div className="flex flex-col h-full min-h-0 bg-sheet">
           {/* Toolbar — uses CustomSelect for topic filtering so topic names are never cut off */}
-          <div className="px-3 sm:px-6 py-2.5 border-b-2 border-ink shrink-0 bg-white">
+          <div className="px-3 sm:px-5 py-2.5 border-b-2 border-ink shrink-0 bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-2">
                 <span className="hidden sm:inline-flex items-center h-8 px-2.5 bg-ink border border-ink shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-caption font-bold uppercase tracking-wider shrink-0">
