@@ -5,12 +5,7 @@
  * from whatever types the bank actually has when they have no preference.
  */
 
-import type {
-  ExamBlueprint,
-  ExamSectionSpec,
-  QuestionRecord,
-  QuestionType
-} from '../db/database';
+import type { ExamBlueprint, ExamSectionSpec, QuestionRecord, QuestionType } from '../db/database';
 
 export const ALL_QUESTION_TYPES: QuestionType[] = [
   'mcq_single',
@@ -31,7 +26,9 @@ export function blueprintTotalMarks(sections: ExamSectionSpec[]): number {
   return sections.reduce((sum, s) => sum + s.questionCount * s.marksPerQuestion, 0);
 }
 
-export function withTotalMarks(blueprint: Omit<ExamBlueprint, 'totalMarks'> & { totalMarks?: number }): ExamBlueprint {
+export function withTotalMarks(
+  blueprint: Omit<ExamBlueprint, 'totalMarks'> & { totalMarks?: number }
+): ExamBlueprint {
   return {
     ...blueprint,
     totalMarks: blueprintTotalMarks(blueprint.sections)
@@ -97,7 +94,8 @@ export const BLUEPRINT_PRESETS: ExamBlueprint[] = [
         id: 'A',
         label: 'Section A',
         title: 'Multiple Choice',
-        instructions: 'Choose the best answer. A wrong attempt deducts 0.25 marks. Unanswered is 0.',
+        instructions:
+          'Choose the best answer. A wrong attempt deducts 0.25 marks. Unanswered is 0.',
         questionTypes: [...MCQ_TYPES],
         questionCount: 20,
         marksPerQuestion: 1,

@@ -376,7 +376,9 @@ export function normalizeQuestionRecord(
   const pairs = normalizeMatchingPairs(raw?.pairs);
   const rubric = normalizeRubric(raw?.rubric);
   const minKeywords =
-    typeof raw?.minKeywords === 'number' && raw.minKeywords > 0 ? Math.floor(raw.minKeywords) : undefined;
+    typeof raw?.minKeywords === 'number' && raw.minKeywords > 0
+      ? Math.floor(raw.minKeywords)
+      : undefined;
   const wordLimit =
     typeof raw?.wordLimit === 'number' && raw.wordLimit > 0 ? Math.floor(raw.wordLimit) : undefined;
   const marks =
@@ -386,7 +388,11 @@ export function normalizeQuestionRecord(
   const negativeMarks =
     typeof raw?.negativeMarks === 'number' && raw.negativeMarks > 0 ? raw.negativeMarks : undefined;
 
-  if (type === 'matching' && pairs && (!correctAnswer || (Array.isArray(correctAnswer) && correctAnswer.length === 0))) {
+  if (
+    type === 'matching' &&
+    pairs &&
+    (!correctAnswer || (Array.isArray(correctAnswer) && correctAnswer.length === 0))
+  ) {
     correctAnswer = pairs.map((p) => p.right);
   }
 
@@ -852,7 +858,9 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
       }
     }
   } else if (q.type === 'fill_blank') {
-    const ans = Array.isArray(q.correctAnswer) ? q.correctAnswer.join(' ') : String(q.correctAnswer ?? '');
+    const ans = Array.isArray(q.correctAnswer)
+      ? q.correctAnswer.join(' ')
+      : String(q.correctAnswer ?? '');
     if (!ans.trim()) {
       issues.push('Fill-in-the-blank item needs at least one accepted answer.');
     }

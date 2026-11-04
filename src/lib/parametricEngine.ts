@@ -445,7 +445,10 @@ function scopedQuestionPool(
   return pool;
 }
 
-function orderPoolByStrategy(pool: QuestionRecord[], strategy: SelectionStrategy): QuestionRecord[] {
+function orderPoolByStrategy(
+  pool: QuestionRecord[],
+  strategy: SelectionStrategy
+): QuestionRecord[] {
   let next = [...pool];
   if (strategy === 'bookmarked') {
     const bookmarkedPool = next.filter((q) => q.stats?.bookmarked);

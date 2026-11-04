@@ -329,7 +329,8 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
                         setBlueprint((prev) =>
                           withTotalMarks({
                             ...prev,
-                            negativeMarking: n > 0 || prev.sections.some((s) => (s.negativeMarks ?? 0) > 0)
+                            negativeMarking:
+                              n > 0 || prev.sections.some((s) => (s.negativeMarks ?? 0) > 0)
                           })
                         );
                       }}
@@ -385,7 +386,9 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
                   onBlur={() => setCount(effectiveCount)}
                   className={field}
                 />
-                <p className="font-mono-code text-xs text-muted mt-1.5">{scoped.length} available</p>
+                <p className="font-mono-code text-xs text-muted mt-1.5">
+                  {scoped.length} available
+                </p>
               </div>
             )}
             {mode === 'timed' && (

@@ -273,7 +273,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
         .split('\n')
         .map((s) => s.trim())
         .filter(Boolean);
-      correctAnswer = variants.length <= 1 ? variants[0] ?? '' : variants;
+      correctAnswer = variants.length <= 1 ? (variants[0] ?? '') : variants;
       tolerance = percentToTolerance(tolerancePercent);
     } else if (type === 'matching') {
       correctAnswer = pairs.map((p) => p.right.trim()).filter(Boolean);
@@ -308,8 +308,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
               }))
               .filter((r) => r.keyword)
           : undefined,
-      minKeywords:
-        type === 'short_answer' && minKeywords.trim() ? Number(minKeywords) : undefined,
+      minKeywords: type === 'short_answer' && minKeywords.trim() ? Number(minKeywords) : undefined,
       wordLimit: type === 'short_answer' && wordLimit.trim() ? Number(wordLimit) : undefined,
       steps: steps
         .map((s) => ({
@@ -667,7 +666,9 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
               <div className="space-y-2">
                 <label htmlFor="q-editor-fill" className={fieldLabel}>
                   Accepted answers <span className="text-crimson">*</span>{' '}
-                  <span className="font-normal text-muted">(one variant per line; spelling counts)</span>
+                  <span className="font-normal text-muted">
+                    (one variant per line; spelling counts)
+                  </span>
                 </label>
                 <textarea
                   id="q-editor-fill"

@@ -503,8 +503,7 @@ def dijkstra(graph, start):
       type: 'fill_blank',
       topic: 'Newtonian Mechanics',
       difficulty: 'foundation',
-      questionText:
-        'Newton’s second law states that net force equals [[blank]] times [[blank]].',
+      questionText: 'Newton’s second law states that net force equals [[blank]] times [[blank]].',
       options: [],
       correctAnswer: ['mass', 'acceleration'],
       steps: [

@@ -44,11 +44,16 @@ function includesTerm(haystack: string, term: string): boolean {
   return new RegExp(`\\b${escapeRegExp(t)}\\b`, 'iu').test(haystack);
 }
 
-export function matchSemanticRubric(text: unknown, rubric: RubricKeyword[] | undefined): RubricMatch[] {
+export function matchSemanticRubric(
+  text: unknown,
+  rubric: RubricKeyword[] | undefined
+): RubricMatch[] {
   const haystack = normalizeHaystack(text);
   return (rubric ?? []).map((row) => {
     const weight = Number.isFinite(row.weight) ? row.weight : 1;
-    const terms = [row.keyword, ...(row.synonyms ?? [])].map((t) => String(t ?? '').trim()).filter(Boolean);
+    const terms = [row.keyword, ...(row.synonyms ?? [])]
+      .map((t) => String(t ?? '').trim())
+      .filter(Boolean);
     for (const term of terms) {
       if (includesTerm(haystack, term)) {
         return { keyword: row.keyword, matched: true, matchedVia: term, weight };

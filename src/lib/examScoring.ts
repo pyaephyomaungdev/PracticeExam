@@ -82,7 +82,10 @@ export function scoringContextFromBlueprint(blueprint?: ExamBlueprint | null): S
 }
 
 export function sessionScoreParts(
-  session: Pick<ExamSessionRecord, 'score' | 'totalQuestions' | 'earnedMarks' | 'totalMarks' | 'maxMarks'>
+  session: Pick<
+    ExamSessionRecord,
+    'score' | 'totalQuestions' | 'earnedMarks' | 'totalMarks' | 'maxMarks'
+  >
 ): SessionScoreParts {
   const earned = session.earnedMarks ?? session.score;
   const max = Math.max(1, session.totalMarks ?? session.maxMarks ?? session.totalQuestions);
@@ -253,15 +256,15 @@ export function sumMaxMarks(items: Array<Pick<InstantiatedExamItem, 'marks'>>): 
   return items.reduce((sum, it) => sum + itemMaxMarks(it), 0);
 }
 
-export function sectionBreakdown(session: Pick<ExamSessionRecord, 'items' | 'blueprint'>): SectionScoreRow[] {
+export function sectionBreakdown(
+  session: Pick<ExamSessionRecord, 'items' | 'blueprint'>
+): SectionScoreRow[] {
   const blueprint = session.blueprint;
   if (!blueprint || blueprint.sections.length === 0) return [];
   return blueprint.sections.map((section) => {
     const items = session.items.filter((it) => it.sectionId === section.id);
     const max =
-      items.length > 0
-        ? sumMaxMarks(items)
-        : section.questionCount * section.marksPerQuestion;
+      items.length > 0 ? sumMaxMarks(items) : section.questionCount * section.marksPerQuestion;
     const earned = items.reduce((sum, it) => sum + itemEarnedMarks(it), 0);
     return {
       id: section.id,

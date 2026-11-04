@@ -1253,18 +1253,22 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 </div>
               )}
 
-              {currentItem.type === 'matching' && currentItem.pairs && currentItem.pairs.length > 0 && (
-                <MatchingAnswer
-                  pairs={currentItem.pairs}
-                  rights={
-                    currentItem.shuffledOptions.length > 0
-                      ? currentItem.shuffledOptions
-                      : currentItem.pairs.map((p) => p.right)
-                  }
-                  value={Array.isArray(currentItem.userAnswer) ? currentItem.userAnswer : undefined}
-                  onChange={handleSetAnswer}
-                />
-              )}
+              {currentItem.type === 'matching' &&
+                currentItem.pairs &&
+                currentItem.pairs.length > 0 && (
+                  <MatchingAnswer
+                    pairs={currentItem.pairs}
+                    rights={
+                      currentItem.shuffledOptions.length > 0
+                        ? currentItem.shuffledOptions
+                        : currentItem.pairs.map((p) => p.right)
+                    }
+                    value={
+                      Array.isArray(currentItem.userAnswer) ? currentItem.userAnswer : undefined
+                    }
+                    onChange={handleSetAnswer}
+                  />
+                )}
 
               {currentItem.type === 'short_answer' && (
                 <ShortAnswerBox
@@ -1726,78 +1730,82 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                             {item.sectionLabel ?? item.sectionId}
                           </div>
                         )}
-                      <button
-                        type="button"
-                        aria-current={isCurrent ? 'true' : undefined}
-                        onClick={() => {
-                          setCurrentIndex(idx);
-                          setMobileSheetOpen(false);
-                        }}
-                        className={`w-full text-left px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${
-                          isCurrent
-                            ? 'bg-magenta-tint'
-                            : isMissing
-                              ? 'bg-amber-tint hover:bg-amber-tint'
-                              : 'hover:bg-booklet'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <span
-                            className={`font-mono-code text-xs font-bold w-6 text-right ${
-                              isCurrent ? 'text-magenta' : 'text-ink'
-                            }`}
-                          >
-                            {String(idx + 1).padStart(2, '0')}.
+                        <button
+                          type="button"
+                          aria-current={isCurrent ? 'true' : undefined}
+                          onClick={() => {
+                            setCurrentIndex(idx);
+                            setMobileSheetOpen(false);
+                          }}
+                          className={`w-full text-left px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${
+                            isCurrent
+                              ? 'bg-magenta-tint'
+                              : isMissing
+                                ? 'bg-amber-tint hover:bg-amber-tint'
+                                : 'hover:bg-booklet'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <span
+                              className={`font-mono-code text-xs font-bold w-6 text-right ${
+                                isCurrent ? 'text-magenta' : 'text-ink'
+                              }`}
+                            >
+                              {String(idx + 1).padStart(2, '0')}.
+                            </span>
+                            {item.flagged && (
+                              <Bookmark className="w-3.5 h-3.5 text-crimson fill-crimson" />
+                            )}
                           </span>
-                          {item.flagged && (
-                            <Bookmark className="w-3.5 h-3.5 text-crimson fill-crimson" />
-                          )}
-                        </span>
 
-                        {bubbleType ? (
-                          <span className="flex items-center gap-1.5">
-                            {item.shuffledOptions.map((opt, oIdx) => {
-                              const letter =
-                                item.type === 'true_false'
-                                  ? opt === 'True'
-                                    ? 'T'
-                                    : 'F'
-                                  : OPTION_LETTERS[oIdx] || String(oIdx + 1);
-                              const filled = Array.isArray(item.userAnswer)
-                                ? item.userAnswer.includes(opt)
-                                : item.userAnswer === opt;
-                              return (
-                                <span
-                                  key={oIdx}
-                                  className={`w-6 h-4 rounded-full border font-mono-code text-caption font-bold flex items-center justify-center ${
-                                    filled
-                                      ? 'bg-magenta border-magenta text-white'
-                                      : 'bg-white border-pencil/60 text-pencil'
-                                  }`}
-                                >
-                                  {letter}
-                                </span>
-                              );
-                            })}
-                          </span>
-                        ) : (
-                          <span
-                            className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold truncate max-w-[8rem] ${
-                              hasAnswer
-                                ? 'bg-magenta border-magenta text-white'
-                                : 'bg-booklet border-hairline text-muted'
-                            }`}
-                          >
-                            {hasAnswer
-                              ? item.type === 'matching'
-                                ? `${(Array.isArray(item.userAnswer) ? item.userAnswer.filter(Boolean).length : 0)}/${item.pairs?.length ?? 0}`
-                                : item.type === 'short_answer'
-                                  ? 'Written'
-                                  : String(Array.isArray(item.userAnswer) ? item.userAnswer.join(', ') : item.userAnswer)
-                              : '—'}
-                          </span>
-                        )}
-                      </button>
+                          {bubbleType ? (
+                            <span className="flex items-center gap-1.5">
+                              {item.shuffledOptions.map((opt, oIdx) => {
+                                const letter =
+                                  item.type === 'true_false'
+                                    ? opt === 'True'
+                                      ? 'T'
+                                      : 'F'
+                                    : OPTION_LETTERS[oIdx] || String(oIdx + 1);
+                                const filled = Array.isArray(item.userAnswer)
+                                  ? item.userAnswer.includes(opt)
+                                  : item.userAnswer === opt;
+                                return (
+                                  <span
+                                    key={oIdx}
+                                    className={`w-6 h-4 rounded-full border font-mono-code text-caption font-bold flex items-center justify-center ${
+                                      filled
+                                        ? 'bg-magenta border-magenta text-white'
+                                        : 'bg-white border-pencil/60 text-pencil'
+                                    }`}
+                                  >
+                                    {letter}
+                                  </span>
+                                );
+                              })}
+                            </span>
+                          ) : (
+                            <span
+                              className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold truncate max-w-[8rem] ${
+                                hasAnswer
+                                  ? 'bg-magenta border-magenta text-white'
+                                  : 'bg-booklet border-hairline text-muted'
+                              }`}
+                            >
+                              {hasAnswer
+                                ? item.type === 'matching'
+                                  ? `${Array.isArray(item.userAnswer) ? item.userAnswer.filter(Boolean).length : 0}/${item.pairs?.length ?? 0}`
+                                  : item.type === 'short_answer'
+                                    ? 'Written'
+                                    : String(
+                                        Array.isArray(item.userAnswer)
+                                          ? item.userAnswer.join(', ')
+                                          : item.userAnswer
+                                      )
+                                : '—'}
+                            </span>
+                          )}
+                        </button>
                       </React.Fragment>
                     );
                   })}

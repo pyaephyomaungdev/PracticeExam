@@ -637,7 +637,8 @@ export const BankView: React.FC<BankViewProps> = ({
                   className="w-full text-left px-4 sm:px-5 py-3 hover:bg-magenta-tint flex justify-between gap-3 text-sm cursor-pointer transition-colors"
                 >
                   <span className="font-bold tabular-nums">
-                    {formatMarks(sessionScoreParts(s).earned)}/{formatMarks(sessionScoreParts(s).max)} (
+                    {formatMarks(sessionScoreParts(s).earned)}/
+                    {formatMarks(sessionScoreParts(s).max)} (
                     {Math.round(sessionScoreParts(s).pct * 100)}%)
                   </span>
                   <span className="text-muted">{new Date(s.startedAt).toLocaleDateString()}</span>

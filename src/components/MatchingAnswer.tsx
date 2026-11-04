@@ -99,7 +99,11 @@ export const MatchingAnswer: React.FC<MatchingAnswerProps> = ({
                 >
                   <option value="">Choose…</option>
                   {rights.map((right) => (
-                    <option key={right} value={right} disabled={chosen.includes(right) && chosen[i] !== right}>
+                    <option
+                      key={right}
+                      value={right}
+                      disabled={chosen.includes(right) && chosen[i] !== right}
+                    >
                       {right}
                     </option>
                   ))}

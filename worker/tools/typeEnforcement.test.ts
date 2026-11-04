@@ -269,7 +269,11 @@ describe('enforceRequestedTypes — mixed and edge cases', () => {
     const r = enforceRequestedTypes(
       [
         { type: 'fill_blank', questionText: 'The unit is [[blank]]', correctAnswer: 'joule' },
-        { type: 'short_answer', questionText: 'Define force.', rubric: [{ keyword: 'mass', weight: 1 }] }
+        {
+          type: 'short_answer',
+          questionText: 'Define force.',
+          rubric: [{ keyword: 'mass', weight: 1 }]
+        }
       ],
       ['numerical']
     );
@@ -281,7 +285,11 @@ describe('enforceRequestedTypes — mixed and edge cases', () => {
   it('keeps fill_blank when it was requested, including fill_in_the_blank aliases', () => {
     const r = enforceRequestedTypes(
       [
-        { type: 'fill_in_the_blank', questionText: 'The unit is [[blank]]', correctAnswer: 'joule' },
+        {
+          type: 'fill_in_the_blank',
+          questionText: 'The unit is [[blank]]',
+          correctAnswer: 'joule'
+        },
         { type: 'fill_blank', questionText: 'g is [[blank]]', correctAnswer: '9.8' }
       ],
       ['fill_blank']
@@ -292,10 +300,7 @@ describe('enforceRequestedTypes — mixed and edge cases', () => {
   });
 
   it('rejects a made-up type with an explicit unknown-type reason', () => {
-    const r = enforceRequestedTypes(
-      [{ type: 'essay', questionText: 'Discuss.' }],
-      ['mcq_single']
-    );
+    const r = enforceRequestedTypes([{ type: 'essay', questionText: 'Discuss.' }], ['mcq_single']);
     expect(r.kept).toHaveLength(0);
     expect(r.dropped[0].reason).toMatch(/Unknown type/i);
   });

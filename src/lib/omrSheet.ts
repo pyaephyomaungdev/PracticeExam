@@ -35,9 +35,7 @@ export function isOmrBubbleItem(item: Pick<InstantiatedExamItem, 'type'>): boole
 }
 
 function bubbleRow(index: number, optionCount: number, trueFalse: boolean): string {
-  const letters = trueFalse
-    ? ['T', 'F']
-    : LETTERS.slice(0, Math.max(2, optionCount));
+  const letters = trueFalse ? ['T', 'F'] : LETTERS.slice(0, Math.max(2, optionCount));
   const bubbles = letters
     .map(
       (letter) =>
@@ -66,12 +64,7 @@ export function buildOmrSheetHtml(opts: OmrSheetOptions): string {
     colBuckets[col].push(bubbleRow(originalIndex, optionCount, item.type === 'true_false'));
   });
 
-  const columnHtml = colBuckets
-    .map(
-      (rows) =>
-        `<ol class="omr-col">${rows.join('')}</ol>`
-    )
-    .join('');
+  const columnHtml = colBuckets.map((rows) => `<ol class="omr-col">${rows.join('')}</ol>`).join('');
 
   const writtenHtml =
     writtenItems.length === 0

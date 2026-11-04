@@ -252,9 +252,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 className="fade-up p-2 bg-crimson-tint border border-crimson"
                 style={{ animationDelay: '200ms' }}
               >
-                <div className="text-lg font-bold text-crimson tabular-nums">
-                  {missedCount}
-                </div>
+                <div className="text-lg font-bold text-crimson tabular-nums">{missedCount}</div>
                 <div className="text-caption font-bold text-crimson">MISSED</div>
               </div>
               <div
@@ -450,7 +448,11 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       item.isCorrect ? 'bg-emerald text-white' : 'bg-crimson text-white'
                     }`}
                   >
-                    {item.isCorrect ? 'CORRECT' : item.earnedMarks && item.earnedMarks > 0 ? 'PARTIAL' : 'INCORRECT'}
+                    {item.isCorrect
+                      ? 'CORRECT'
+                      : item.earnedMarks && item.earnedMarks > 0
+                        ? 'PARTIAL'
+                        : 'INCORRECT'}
                   </span>
                   <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-white border border-ink text-ink">
                     {formatMarks(

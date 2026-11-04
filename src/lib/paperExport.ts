@@ -82,7 +82,8 @@ async function itemOptionsHtml(item: InstantiatedExamItem): Promise<string> {
     for (const pair of item.pairs) {
       lefts.push(`<li>${await renderMathToHtml(pair.left)}</li>`);
     }
-    const rights = item.shuffledOptions.length > 0 ? item.shuffledOptions : item.pairs.map((p) => p.right);
+    const rights =
+      item.shuffledOptions.length > 0 ? item.shuffledOptions : item.pairs.map((p) => p.right);
     const rightItems: string[] = [];
     for (const right of rights) {
       rightItems.push(`<li>${await renderMathToHtml(right)}</li>`);
@@ -151,19 +152,26 @@ function marksTableHtml(items: InstantiatedExamItem[], blueprint?: ExamBlueprint
     const rows = blueprint.sections.map((s) => {
       const sectionItems = items.filter((it) => it.sectionId === s.id);
       const count = sectionItems.length || s.questionCount;
-      const marks = (sectionItems.length > 0 ? sumMaxMarks(sectionItems) : count * s.marksPerQuestion);
+      const marks =
+        sectionItems.length > 0 ? sumMaxMarks(sectionItems) : count * s.marksPerQuestion;
       const penalty = s.negativeMarks ? ` · −${formatMarks(s.negativeMarks)} if wrong` : '';
       return `<p>${escapeHtml(s.label)} · ${escapeHtml(s.title)} · ${count} × ${formatMarks(s.marksPerQuestion)} = ${formatMarks(marks)} marks${penalty}</p>`;
     });
-    rows.push(`<p><strong>TOTAL ${formatMarks(blueprint.totalMarks || sumMaxMarks(items))} marks</strong></p>`);
+    rows.push(
+      `<p><strong>TOTAL ${formatMarks(blueprint.totalMarks || sumMaxMarks(items))} marks</strong></p>`
+    );
     return rows.join('');
   }
   const uniform = items.every((it) => itemMaxMarks(it) === 1);
-  if (uniform) return `<p><strong>Answer ALL ${items.length} items.</strong> Each item carries one mark.</p>`;
+  if (uniform)
+    return `<p><strong>Answer ALL ${items.length} items.</strong> Each item carries one mark.</p>`;
   return `<p><strong>Answer ALL ${items.length} items.</strong> TOTAL MARKS: ${formatMarks(sumMaxMarks(items))}.</p>`;
 }
 
-async function papersHtml(items: InstantiatedExamItem[], blueprint?: ExamBlueprint): Promise<string> {
+async function papersHtml(
+  items: InstantiatedExamItem[],
+  blueprint?: ExamBlueprint
+): Promise<string> {
   if (!blueprint || blueprint.sections.length === 0) {
     const parts: string[] = [];
     for (const [i, item] of items.entries()) parts.push(await itemHtml(item, i));
