@@ -1344,7 +1344,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
           {!railHidden && (
             <nav
               aria-label="Study tools"
-              className="hidden lg:flex flex-col w-[var(--study-rail)] shrink-0 bg-booklet min-h-0"
+              className="hidden lg:flex flex-col w-[var(--study-rail)] shrink-0 bg-booklet border-r-2 border-ink min-h-0"
             >
               {tool === 'tutor' ? (
                 // Tutor is open: the tools collapse to one-line rows that always fit, so there is
@@ -1495,7 +1495,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
               onPointerCancel={endDrag}
               onDoubleClick={() => setRailWidth(RAIL_DEFAULT)}
               onKeyDown={handleRailKeyDown}
-              className="group relative hidden lg:block w-1.5 shrink-0 cursor-col-resize touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-[''] after:absolute after:inset-y-0 after:left-1/2 after:-translate-x-1/2 after:w-px after:bg-hairline hover:after:bg-magenta focus-visible:after:bg-magenta focus-visible:outline-none"
+              className="group relative hidden lg:block w-1.5 shrink-0 cursor-col-resize touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-[''] after:absolute after:inset-y-0 after:left-1/2 after:-translate-x-1/2 after:w-0.5 after:bg-transparent hover:after:bg-magenta focus-visible:after:bg-magenta focus-visible:outline-none"
             />
           )}
 

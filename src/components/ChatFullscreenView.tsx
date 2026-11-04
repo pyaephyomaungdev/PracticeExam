@@ -96,7 +96,7 @@ export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({
   return (
     <div className="h-screen flex overflow-hidden bg-sheet">
       {/* Desktop sidebar — persistent, ChatGPT-style. */}
-      <aside className="hidden lg:flex lg:flex-col w-80 shrink-0 border-r border-hairline bg-white">
+      <aside className="hidden lg:flex lg:flex-col w-80 shrink-0 border-r-2 border-ink bg-white">
         {rail}
       </aside>
 
