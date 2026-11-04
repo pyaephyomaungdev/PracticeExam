@@ -236,7 +236,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
       <ScrollArea className="flex-1 min-h-0">
         {threads.length === 0 ? (
           <div className="p-2.5">
-            <p className="p-3 bg-white border border-ink shadow-tack text-xs text-muted leading-relaxed">
+            <p className="p-3 bg-white border border-hairline text-xs text-muted leading-relaxed">
               No conversations yet. Ask the tutor something and it will be saved here, named by the
               tutor after your first question.
             </p>

@@ -69,7 +69,22 @@ const ChatMarkdownComponent: React.FC<{
   compact?: boolean;
   /** Renders `pe:` visual blocks (playground, diagram, flashcards) inline. */
   renderVisual?: (visual: ChatVisual) => React.ReactNode;
-}> = ({ text, className = '', compact = false, renderVisual }) => {
+  /**
+   * animate-text `soft-blur-in`: each Markdown block fades up out of a soft blur the first
+   * time it mounts. Used for tutor replies only — the blocks are appended as the reply
+   * streams, so a paragraph animates once and never re-runs on the next token.
+   */
+  animateBlocks?: boolean;
+  /** Shows a blinking caret after the final block while the reply is still arriving. */
+  streaming?: boolean;
+}> = ({
+  text,
+  className = '',
+  compact = false,
+  renderVisual,
+  animateBlocks = false,
+  streaming = false
+}) => {
   // Visual fences are pulled out first: they are structured data, not Markdown, and must not be
   // parsed as a code block.
   const { text: plainText, visuals } = parseChatVisuals(text);
@@ -88,7 +103,17 @@ const ChatMarkdownComponent: React.FC<{
           if (!visual || !renderVisual) return null;
           return <React.Fragment key={`v-${segIndex}`}>{renderVisual(visual)}</React.Fragment>;
         }
-        return <MarkdownBlocks key={`t-${segIndex}`} text={segment.value} compact={compact} />;
+        return (
+          <MarkdownBlocks
+            key={`t-${segIndex}`}
+            text={segment.value}
+            compact={compact}
+            animateBlocks={animateBlocks}
+            /* The caret belongs after the last thing rendered, so only the final segment
+               carries it — and only while text is still arriving. */
+            streaming={streaming && segIndex === segments.length - 1}
+          />
+        );
       })}
     </div>
   );
@@ -96,93 +121,122 @@ const ChatMarkdownComponent: React.FC<{
 
 export const ChatMarkdown = React.memo(ChatMarkdownComponent);
 
-const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = React.memo(
-  ({ text, compact }) => {
-    const blocks = parseMarkdownBlocks(text);
+const MarkdownBlocks: React.FC<{
+  text: string;
+  compact: boolean;
+  animateBlocks: boolean;
+  streaming: boolean;
+}> = React.memo(({ text, compact, animateBlocks, streaming }) => {
+  const blocks = parseMarkdownBlocks(text);
 
-    return (
-      <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
-        {blocks.map((block, i) => {
-          switch (block.kind) {
-            case 'heading': {
-              const size = compact
-                ? 'text-xs'
-                : block.level === 1
-                  ? 'text-base'
-                  : block.level === 2
-                    ? 'text-sm'
-                    : 'text-xs';
-              return (
-                <div
-                  key={i}
-                  className={`font-serif-exam font-bold text-ink ${size} ${
-                    block.level <= 2 && !compact ? 'pt-1' : ''
-                  }`}
-                >
-                  <Inline text={block.text} />
-                </div>
-              );
-            }
-            case 'list':
-              return block.ordered ? (
-                <ol
-                  key={i}
-                  className="pl-5 list-decimal space-y-1 marker:text-magenta marker:font-bold"
-                >
-                  {block.items.map((item, j) => (
-                    <li key={j} className="leading-relaxed">
-                      <Inline text={item} />
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <ul key={i} className="pl-4 list-disc space-y-1 marker:text-magenta">
-                  {block.items.map((item, j) => (
-                    <li key={j} className="leading-relaxed">
-                      <Inline text={item} />
-                    </li>
-                  ))}
-                </ul>
-              );
-            case 'code':
-              return (
-                <div key={i} className="border border-ink shadow-tack bg-booklet">
-                  <div className="flex items-center justify-between px-2.5 py-1 bg-panel border-b border-ink">
-                    <span className="font-mono-code text-caption font-bold text-ink uppercase">
-                      {block.language || 'code'}
-                    </span>
-                    <CopyButton text={block.code} label="Copy" title="Copy this code" />
-                  </div>
-                  <ScrollArea className="w-full">
-                    <pre className="p-2.5 font-mono-code text-caption leading-relaxed">
-                      <code>{block.code}</code>
-                    </pre>
-                  </ScrollArea>
-                </div>
-              );
-            case 'quote':
-              return (
-                <blockquote
-                  key={i}
-                  className="border-l-2 border-magenta pl-2.5 py-0.5 text-pencil italic"
-                >
-                  <Inline text={block.text} />
-                </blockquote>
-              );
-            case 'rule':
-              return <hr key={i} className="border-panel" />;
-            default:
-              return (
-                // Prose measure cap: tutor replies run long, and full-bubble-width lines
-                // (~95+ chars) lose the eye between lines. Artifacts (cards/tables) are
-                // NOT capped — only paragraphs.
-                <p key={i} className="leading-relaxed whitespace-pre-line max-w-[62ch]">
-                  <Inline text={block.text} />
-                </p>
-              );
+  return (
+    <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
+      {blocks.map((block, i) => {
+        const isLastBlock = i === blocks.length - 1;
+        // animate-text `soft-blur-in`: the block mounts once, so streaming appends to the
+        // same element and the reveal never replays mid-answer.
+        const entryClass = animateBlocks ? 'chat-block-in' : '';
+        const caret = streaming && isLastBlock ? <span className="chat-caret" aria-hidden="true" /> : null;
+
+        switch (block.kind) {
+          case 'heading': {
+            const size = compact
+              ? 'text-xs'
+              : block.level === 1
+                ? 'text-base'
+                : block.level === 2
+                  ? 'text-sm'
+                  : 'text-xs';
+            return (
+              <div
+                key={i}
+                className={`font-serif-exam font-bold text-ink ${size} ${
+                  block.level <= 2 && !compact ? 'pt-1' : ''
+                } ${entryClass}`}
+              >
+                <Inline text={block.text} />
+                {caret}
+              </div>
+            );
           }
-        })}
-      </div>
-    );
-  }
-);
+          case 'list':
+            return block.ordered ? (
+              <ol
+                key={i}
+                className={`pl-5 list-decimal space-y-1 marker:text-magenta marker:font-bold ${entryClass}`}
+              >
+                {block.items.map((item, j) => (
+                  <li key={j} className="leading-relaxed">
+                    <Inline text={item} />
+                    {caret && j === block.items.length - 1 ? caret : null}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <ul
+                key={i}
+                className={`pl-4 list-disc space-y-1 marker:text-magenta ${entryClass}`}
+              >
+                {block.items.map((item, j) => (
+                  <li key={j} className="leading-relaxed">
+                    <Inline text={item} />
+                    {caret && j === block.items.length - 1 ? caret : null}
+                  </li>
+                ))}
+              </ul>
+            );
+          case 'code':
+            return (
+              <div
+                key={i}
+                className={`border border-ink shadow-tack bg-booklet ${entryClass}`}
+              >
+                <div className="flex items-center justify-between px-2.5 py-1 bg-panel border-b border-ink">
+                  <span className="font-mono-code text-caption font-bold text-ink uppercase">
+                    {block.language || 'code'}
+                  </span>
+                  <CopyButton text={block.code} label="Copy" title="Copy this code" />
+                </div>
+                <ScrollArea className="w-full">
+                  <pre className="p-2.5 font-mono-code text-caption leading-relaxed">
+                    <code>{block.code}</code>
+                  </pre>
+                </ScrollArea>
+                {caret}
+              </div>
+            );
+          case 'quote':
+            return (
+              <blockquote
+                key={i}
+                className={`border-l-2 border-magenta pl-2.5 py-0.5 text-pencil italic ${entryClass}`}
+              >
+                <Inline text={block.text} />
+                {caret}
+              </blockquote>
+            );
+          case 'rule':
+            return (
+              <div key={i} className={entryClass}>
+                <hr className="border-panel" />
+                {caret}
+              </div>
+            );
+          default:
+            return (
+              // Prose measure cap: tutor replies run long, and full-bubble-width lines
+              // (~95+ chars) lose the eye between lines. Artifacts (cards/tables) are
+              // NOT capped — only paragraphs.
+              <p
+                key={i}
+                className={`leading-relaxed whitespace-pre-line max-w-[62ch] ${entryClass}`}
+              >
+                <Inline text={block.text} />
+                {caret}
+              </p>
+            );
+        }
+      })}
+    </div>
+  );
+});

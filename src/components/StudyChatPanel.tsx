@@ -293,6 +293,8 @@ const MessageEntry: React.FC<{
   /** animate-text: soft rise-in on mount — passed only for the latest row, so thread
    * switches replay a single bubble instead of the whole transcript. */
   animateEntry?: boolean;
+  /** True for the reply that is being written right now — drives the streaming caret. */
+  isLiveReply?: boolean;
   /** Present when this message has siblings: the ChatGPT-style `< 2/3 >` branch controls. */
   branch?: { index: number; count: number; onSwitch: (direction: -1 | 1) => void };
 }> = React.memo(
@@ -303,6 +305,7 @@ const MessageEntry: React.FC<{
     isEditing,
     editingDraft,
     animateEntry,
+    isLiveReply,
     bankId,
     bankTitle,
     onCommitEdit,
@@ -514,6 +517,13 @@ const MessageEntry: React.FC<{
             )}
             <ChatMarkdown
               text={displayMessageContent(entry.content, Boolean(entry.attachments?.length))}
+              /* animate-text: tutor replies reveal block-by-block as they stream; student
+                 messages and replayed history stay still so only new content moves. The
+                 newest row also animates when a reply arrives in one shot (no token stream). */
+              animateBlocks={
+                entry.role === 'assistant' && !entry.error && (isLiveReply || animateEntry)
+              }
+              streaming={isStreaming && isLiveReply && entry.role === 'assistant' && !entry.error}
               renderVisual={(visual) => {
                 if (visual.kind === 'playground') {
                   return (
@@ -2099,8 +2109,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
       <div
         className={cn(
           'flex flex-col h-full bg-white',
-          variant === 'fullscreen' ? 'flex-1 min-w-0' : '',
-          !hideHeader && 'border-ink border-t lg:border-t-0 lg:border-l'
+          variant === 'fullscreen' ? 'flex-1 min-w-0' : ''
         )}
       >
         {/* Conversation toolbar. Present whenever thread controls are enabled — including when the
@@ -2318,7 +2327,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
             how wide the chat column gets (with tools hidden it used to stretch past 120ch). */}
           <div className="py-4 px-4 sm:px-6 space-y-3.5 max-w-[760px] mx-auto w-full">
             {messages.length === 0 && (
-              <div className="bg-white border-2 border-ink shadow-lift p-4 sm:p-5 space-y-3">
+              <div className="bg-white p-4 sm:p-5 space-y-3">
                 <div className="flex items-start gap-2.5">
                   <span className="w-7 h-7 bg-magenta border border-ink shadow-tack text-white flex items-center justify-center shrink-0">
                     <MessageCircle className="w-3.5 h-3.5" />
@@ -2378,6 +2387,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                   key={entry.id}
                   entry={entry}
                   animateEntry={isLast}
+                  isLiveReply={isLast && entry.role === 'assistant' && isStreaming}
                   isPending={isPending}
                   isStreaming={isStreaming}
                   isEditing={isEditing}
@@ -2441,7 +2451,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         {hasKey === false ? (
           /* The key gate replaces the composer: one honest screen for the most common
            first-run state, instead of a send that errors and a saved error thread. */
-          <div className="p-4 border-t border-ink shrink-0 bg-amber-tint space-y-2">
+          <div className="p-4 border-t border-hairline shrink-0 bg-amber-tint space-y-2">
             <div className="font-mono-code text-xs font-bold text-amber">
               Add your OpenRouter key to start
             </div>
@@ -2498,7 +2508,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           </div>
         ) : (
           <div
-            className="relative p-2.5 border-t border-ink shrink-0 space-y-1.5"
+            className="relative p-2.5 border-t border-hairline shrink-0 space-y-1.5"
             /**
              * The whole composer is the drop target, not just the textarea: a file dropped a few pixels
              * above the box should attach, not navigate the browser to the file.

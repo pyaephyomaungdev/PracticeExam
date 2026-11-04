@@ -1344,7 +1344,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
           {!railHidden && (
             <nav
               aria-label="Study tools"
-              className="hidden lg:flex flex-col w-[var(--study-rail)] shrink-0 bg-booklet border-r border-ink min-h-0"
+              className="hidden lg:flex flex-col w-[var(--study-rail)] shrink-0 bg-booklet min-h-0"
             >
               {tool === 'tutor' ? (
                 // Tutor is open: the tools collapse to one-line rows that always fit, so there is
@@ -1442,7 +1442,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
               )}
 
               {tool === 'tutor' ? (
-                <div className="flex-1 min-h-0 border-t-2 border-ink">
+                <div className="flex-1 min-h-0 border-t border-hairline">
                   <StudyChatThreadsRail
                     bankId={bank.id}
                     bankTitle={bank.title}
@@ -1495,14 +1495,14 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
               onPointerCancel={endDrag}
               onDoubleClick={() => setRailWidth(RAIL_DEFAULT)}
               onKeyDown={handleRailKeyDown}
-              className="relative hidden lg:block w-1.5 shrink-0 cursor-col-resize bg-ink hover:bg-magenta transition-colors touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-['']"
+              className="group relative hidden lg:block w-1.5 shrink-0 cursor-col-resize touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-[''] after:absolute after:inset-y-0 after:left-1/2 after:-translate-x-1/2 after:w-px after:bg-hairline hover:after:bg-magenta focus-visible:after:bg-magenta focus-visible:outline-none"
             />
           )}
 
           {/* Right: the active view */}
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             {/* Mobile tool switcher — uses shadcn ScrollArea */}
-            <div className="lg:hidden shrink-0 px-2 py-2 border-b-2 border-ink bg-booklet">
+            <div className="lg:hidden shrink-0 px-2 py-2 border-b border-hairline bg-booklet">
               <ScrollArea className="w-full whitespace-nowrap">
                 <div className="flex gap-1.5 py-0.5 px-0.5">
                   {TOOLS.map((t) => {
@@ -1544,7 +1544,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
               )}
               {tool === 'tutor' && (
                 <div className="h-full flex flex-col">
-                  <div className="shrink-0 px-3 py-1.5 bg-white border-b border-hairline flex items-center justify-end gap-2">
+                  <div className="shrink-0 px-3 py-1.5 bg-white flex items-center justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => navigate(`/banks/${bank.id}/chat`)}
