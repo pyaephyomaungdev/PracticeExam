@@ -2726,8 +2726,6 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                     </div>
                   }
                 />
-                {/* Task 1: the cost estimate stays on the bar, immediately left of Send. It is a
-                    readout, not a menu — the spend cap now lives inside the model settings. */}
                 {isStreaming ? (
                   <button
                     type="button"

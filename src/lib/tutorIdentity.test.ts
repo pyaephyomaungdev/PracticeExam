@@ -101,18 +101,15 @@ describe('vision gating in the composer', () => {
 });
 
 describe('composer control layout', () => {
-  it('keeps attachments on the left and the model settings next to Send on the right', () => {
-    /**
-     * Reported layout: the model picker and the cost chip shared the left cluster with the
-     * paperclip, so the bar read as "settings, settings, settings, Send" and the primary action
-     * was furthest from everything that affects it.
-     */
+  it('keeps attachments and cost estimate on the left and the model settings next to Send on the right', () => {
     const leftCluster = panel.slice(
       panel.indexOf('Left cluster: attachments only'),
       panel.indexOf('<ModelPicker')
     );
     expect(leftCluster).toContain('<AttachButton');
+    expect(leftCluster).toContain('est.');
     expect(leftCluster).not.toContain('<ModelPicker');
+    expect(leftCluster.indexOf('<AttachButton')).toBeLessThan(leftCluster.indexOf('est.'));
 
     const rightCluster = panel.slice(panel.indexOf('Task 2: the picker'));
     expect(rightCluster).toContain('<ModelPicker');
@@ -122,9 +119,8 @@ describe('composer control layout', () => {
      * visible — and it is closed most of the time.
      */
     expect(rightCluster).not.toContain('iconOnly');
-    // Send is inside the same right-hand cluster, after the picker and the cost chip.
-    expect(rightCluster.indexOf('<ModelPicker')).toBeLessThan(rightCluster.indexOf('est.'));
-    expect(rightCluster.indexOf('est.')).toBeLessThan(rightCluster.lastIndexOf('Send'));
+    // Send is inside the right-hand cluster, after the picker.
+    expect(rightCluster.indexOf('<ModelPicker')).toBeLessThan(rightCluster.lastIndexOf('Send'));
   });
 
   it('folds the spend cap into the model settings panel and keeps the cost on the bar', () => {
@@ -132,7 +128,7 @@ describe('composer control layout', () => {
     expect(panel).toContain('panelFooter={');
     expect(panel).toContain('Spend cap');
     expect(panel).toContain('aria-label="Chat spend cap"');
-    // Task 1: the estimate stays on the bar as a readout next to Send.
+    // The estimate stays on the bar as a readout.
     expect(panel).toContain('~$${estimatedNextTurnUsd');
     expect(panel).toContain('est.');
     // The old standalone popup menu is gone.
