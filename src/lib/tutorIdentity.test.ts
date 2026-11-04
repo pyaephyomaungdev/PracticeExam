@@ -100,6 +100,58 @@ describe('vision gating in the composer', () => {
   });
 });
 
+describe('composer control layout', () => {
+  it('keeps attachments on the left and the model settings next to Send on the right', () => {
+    /**
+     * Reported layout: the model picker and the cost chip shared the left cluster with the
+     * paperclip, so the bar read as "settings, settings, settings, Send" and the primary action
+     * was furthest from everything that affects it.
+     */
+    const leftCluster = panel.slice(
+      panel.indexOf('Left cluster: attachments only'),
+      panel.indexOf('<ModelPicker')
+    );
+    expect(leftCluster).toContain('<AttachButton');
+    expect(leftCluster).not.toContain('<ModelPicker');
+
+    const rightCluster = panel.slice(panel.indexOf('Task 2: the model name leaves the bar'));
+    expect(rightCluster).toContain('<ModelPicker');
+    expect(rightCluster).toContain('iconOnly');
+    // Send is inside the same right-hand cluster, after the picker and the cost chip.
+    expect(rightCluster.indexOf('<ModelPicker')).toBeLessThan(rightCluster.indexOf('est.'));
+    expect(rightCluster.indexOf('est.')).toBeLessThan(rightCluster.lastIndexOf('Send'));
+  });
+
+  it('folds the spend cap into the model settings panel and keeps the cost on the bar', () => {
+    // Task 2: spend cap lives inside the model settings menu.
+    expect(panel).toContain('panelFooter={');
+    expect(panel).toContain('Spend cap');
+    expect(panel).toContain('aria-label="Chat spend cap"');
+    // Task 1: the estimate stays on the bar as a readout next to Send.
+    expect(panel).toContain('~$${estimatedNextTurnUsd');
+    expect(panel).toContain('est.');
+    // The old standalone popup menu is gone.
+    expect(panel).not.toContain('showSpendCapMenu');
+  });
+
+  it('caps the picker panel height and scrolls inside it', () => {
+    /**
+     * The recommendation section used to render outside the ScrollArea, so a long recommended
+     * list grew the panel past the composer and off the bottom of the window.
+     */
+    expect(picker).toContain('max-h-[min(65dvh,30rem)]');
+    expect(picker).toContain('overflow-hidden');
+
+    const scrolled = picker.slice(picker.indexOf('<ScrollArea className="flex-1 min-h-0"'));
+    expect(scrolled).toContain('<ModelRecommendationList');
+  });
+
+  it('keeps the trigger at one fixed height so the bar never grows', () => {
+    expect(picker).toContain("'h-7 px-2.5 bg-white hover:bg-magenta-tint border shadow-tack");
+    expect(picker).toContain("iconOnly ? 'w-7 justify-center px-0' : 'w-auto max-w-[220px]'");
+  });
+});
+
 describe('tutor identity', () => {
   const identity = read('src/lib/tutorIdentity.ts');
 

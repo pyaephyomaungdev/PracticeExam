@@ -9,7 +9,7 @@ import {
   Coins,
   Layers
 } from 'lucide-react';
-import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { useDismissableLayer } from '../../hooks/useUIPrimitives';
 import { cn } from '../../lib/utils';
 import { DropdownPanel } from './DropdownPanel';
@@ -61,6 +61,17 @@ interface ModelPickerProps {
    * and picking a model further down are the same action.
    */
   recommendation?: Omit<RecommendationRequest, 'catalog' | 'priority'>;
+  /**
+   * Compact-only: render the trigger as an icon with the model name hidden. Used in the chat
+   * composer, where the model is a setting rather than the point of the screen — the name stays
+   * available as a tooltip and inside the panel's header.
+   */
+  iconOnly?: boolean;
+  /**
+   * Rendered at the bottom of the open panel. Lets the composer keep its spend-cap controls inside
+   * the model settings surface instead of spending a second chip on the input bar.
+   */
+  panelFooter?: React.ReactNode;
 }
 
 export type ModelPickerBorderColor =
@@ -176,7 +187,9 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
   placement = 'down',
   bordered = false,
   borderColor = 'graphite',
-  recommendation
+  recommendation,
+  iconOnly = false,
+  panelFooter
 }) => {
   const compact = variant === 'compact';
   const [open, setOpen] = useState(false);
@@ -258,21 +271,30 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           type="button"
           aria-haspopup="listbox"
           aria-expanded={open}
-          aria-label={`Tutor model: ${selectedModel.name}. Change model.`}
+          aria-label={`Model settings: ${selectedModel.name}. Change model.`}
+          title={`Model settings — ${selectedModel.name}`}
           onClick={() => setOpen((v) => !v)}
           className={cn(
-            'h-7 w-auto max-w-[220px] px-2.5 bg-white hover:bg-magenta-tint border shadow-tack press-tack inline-flex items-center gap-1.5 cursor-pointer text-left text-ink truncate',
+            'h-7 px-2.5 bg-white hover:bg-magenta-tint border shadow-tack press-tack inline-flex items-center gap-1.5 cursor-pointer text-left text-ink',
+            iconOnly ? 'w-7 justify-center px-0' : 'w-auto max-w-[220px]',
             // Border colour is chosen, not layered: emitting `border-transparent` alongside a
             // real colour loses at CSS order, because Tailwind decides utility order internally.
-            bordered ? BORDER_CLASS[borderColor] : 'border-ink'
+            bordered ? BORDER_CLASS[borderColor] : 'border-ink',
+            open && 'bg-magenta-tint'
           )}
         >
-          <span className="font-mono-code text-caption font-bold text-ink truncate">
-            {selectedModel.name}
-          </span>
-          <ChevronDown
-            className={`w-3 h-3 text-ink shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
-          />
+          {iconOnly ? (
+            <Layers className="w-3.5 h-3.5 text-magenta shrink-0" />
+          ) : (
+            <span className="font-mono-code text-caption font-bold text-ink truncate">
+              {selectedModel.name}
+            </span>
+          )}
+          {!iconOnly && (
+            <ChevronDown
+              className={`w-3 h-3 text-ink shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+            />
+          )}
         </button>
       ) : (
         <button
@@ -299,13 +321,27 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
         open={open}
         align="left"
         className={cn(
-          'z-50',
-          compact ? 'w-[min(360px,calc(100vw-2rem))]' : 'right-0',
+          // The panel is height-capped and scrolls *inside* itself. Previously the recommended
+          // section rendered outside the ScrollArea, so a long list grew past the composer and off
+          // the bottom of the window.
+          'z-50 flex flex-col max-h-[min(65dvh,30rem)] overflow-hidden',
+          compact ? 'w-[min(380px,calc(100vw-2rem))]' : 'right-0',
           placement === 'up' ? 'bottom-full mb-1.5 mt-0' : 'mt-1.5'
         )}
       >
-        {/* Search & Filter Tabs */}
-        <div className="p-2.5 bg-booklet border-b border-hairline space-y-2">
+        {/* Search & Filter Tabs — fixed, so filtering never scrolls out of reach. */}
+        <div className="shrink-0 p-2 bg-booklet border-b border-hairline space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="font-mono-code text-caption font-bold text-pencil uppercase tracking-wider truncate"
+              title={selectedModel.name}
+            >
+              {selectedModel.name}
+            </span>
+            <span className="font-mono-code text-caption text-muted shrink-0">
+              {catalog.length} models
+            </span>
+          </div>
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -363,62 +399,66 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           )}
         </div>
 
-        {recommendationResult && tab === 'recommended' && !search && (
-          <ModelRecommendationList
-            result={recommendationResult}
-            priority={priority}
-            onPriorityChange={setPriority}
-            selectedModelId={value}
-            onSelect={(model) => {
-              onChange(model.id, catalog);
-              setOpen(false);
-            }}
-          />
-        )}
-
         {tab === 'custom' && !search ? (
-          <div className="p-4 space-y-3 bg-white">
-            <label className="block text-xs font-bold text-ink">
-              Enter any OpenRouter Model ID (`provider/model-name`)
-            </label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={customId}
-                onChange={(e) => setCustomId(e.target.value)}
-                placeholder="e.g. google/gemini-2.5-flash or anthropic/claude-3.7-sonnet"
-                className="flex-1 px-3 py-2 bg-white border border-ink font-mono-code text-xs font-bold text-ink"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const trimmed = customId.trim();
-                  if (trimmed) {
-                    const normalized = normalizeOpenRouterModelId(trimmed);
-                    onChange(normalized, catalog);
-                    setOpen(false);
-                  }
-                }}
-                className="px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold cursor-pointer"
-              >
-                Use
-              </button>
+          <ScrollArea className="flex-1 min-h-0" viewportClassName="max-h-full">
+            <div className="p-4 space-y-3 bg-white">
+              <label className="block text-xs font-bold text-ink">
+                Enter any OpenRouter Model ID (`provider/model-name`)
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={customId}
+                  onChange={(e) => setCustomId(e.target.value)}
+                  placeholder="e.g. google/gemini-2.5-flash or anthropic/claude-3.7-sonnet"
+                  className="flex-1 px-3 py-2 bg-white border border-ink font-mono-code text-xs font-bold text-ink"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const trimmed = customId.trim();
+                    if (trimmed) {
+                      const normalized = normalizeOpenRouterModelId(trimmed);
+                      onChange(normalized, catalog);
+                      setOpen(false);
+                    }
+                  }}
+                  className="px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold cursor-pointer"
+                >
+                  Use
+                </button>
+              </div>
+              <p className="text-xs text-muted">
+                Supports any live model slug from{' '}
+                <a
+                  href="https://openrouter.ai/models"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-magenta underline underline-offset-2"
+                >
+                  openrouter.ai/models
+                </a>
+                .
+              </p>
             </div>
-            <p className="text-xs text-muted">
-              Supports any live model slug from{' '}
-              <a
-                href="https://openrouter.ai/models"
-                target="_blank"
-                rel="noreferrer"
-                className="text-magenta underline underline-offset-2"
-              >
-                openrouter.ai/models
-              </a>
-              .
-            </p>
-          </div>
+          </ScrollArea>
         ) : (
-          <ScrollArea className={recommendationResult ? 'max-h-80' : 'max-h-64'}>
+          /* One scroll container for the whole list: recommendations sit *inside* it, so a long
+             recommended section scrolls with the rest instead of pushing the panel past the
+             viewport. */
+          <ScrollArea className="flex-1 min-h-0" viewportClassName="max-h-full">
+            {recommendationResult && tab === 'recommended' && !search && (
+              <ModelRecommendationList
+                result={recommendationResult}
+                priority={priority}
+                onPriorityChange={setPriority}
+                selectedModelId={value}
+                onSelect={(model) => {
+                  onChange(model.id, catalog);
+                  setOpen(false);
+                }}
+              />
+            )}
             {recommendationResult &&
               tab === 'recommended' &&
               !search &&
@@ -483,8 +523,11 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                   </li>
                 )}
             </ul>
-            <ScrollBar orientation="vertical" />
           </ScrollArea>
+        )}
+
+        {panelFooter && (
+          <div className="shrink-0 border-t border-hairline bg-booklet">{panelFooter}</div>
         )}
       </DropdownPanel>
     </div>

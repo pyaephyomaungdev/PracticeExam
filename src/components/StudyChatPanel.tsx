@@ -844,7 +844,6 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
       const parsed = raw ? Number(raw) : NaN;
       return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
     });
-    const [showSpendCapMenu, setShowSpendCapMenu] = useState(false);
     const currentBank = useLiveQuery(() => db.questionBanks.get(bankId), [bankId]);
     // Cross-thread learner memory: past misconceptions from every exam and checkpoint.
     const learnerMemoryRecord = useLiveQuery(() => db.learnerMemory.get(bankId), [bankId]);
@@ -904,7 +903,6 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
 
     const updateSpendCap = (nextCap: number | null) => {
       setSpendCapUsd(nextCap);
-      setShowSpendCapMenu(false);
       if (typeof window !== 'undefined' && window.localStorage) {
         try {
           if (nextCap === null) {
@@ -2614,20 +2612,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
               className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-[2px_2px_0px_#BE185D] focus:outline-none text-xs text-ink resize-none transition-shadow"
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
-                <ModelPicker
-                  value={model}
-                  onChange={(id) => setModel(id)}
-                  variant="compact"
-                  placement="up"
-                  bordered={true}
-                  recommendation={{
-                    bankTitle,
-                    subjectCode: subject,
-                    sourceText: topics.join(', '),
-                    imageCount: attachments.filter((a) => a.kind === 'image').length
-                  }}
-                />
+              {/* Left cluster: attachments only. The model picker and the cost estimate moved to the
+                  right so the primary action (Send) sits with the settings that affect it. */}
+              <div className="min-w-0 flex flex-wrap items-center gap-1.5">
                 <AttachButton
                   onFiles={(files) => void addFiles(files)}
                   acceptsImages={visionEnabled !== false}
@@ -2635,59 +2622,6 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                     isStreaming || isPreparing || attachments.length >= ATTACHMENT_LIMITS.maxCount
                   }
                 />
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowSpendCapMenu((v) => !v)}
-                    aria-haspopup="true"
-                    aria-expanded={showSpendCapMenu}
-                    title="Pre-send turn cost estimate & per-bank chat spend cap"
-                    className={cn(
-                      'h-7 px-2 border border-ink shadow-tack press-tack font-mono-code text-caption font-bold tabular-nums inline-flex items-center gap-1.5 cursor-pointer',
-                      showSpendCapMenu
-                        ? 'bg-magenta-tint text-magenta'
-                        : 'bg-white hover:bg-magenta-tint text-ink'
-                    )}
-                  >
-                    <Coins className="w-3.5 h-3.5 text-magenta shrink-0" />
-                    <span>
-                      {estimatedNextTurnUsd === 0
-                        ? 'Free'
-                        : `~$${estimatedNextTurnUsd < 0.001 ? estimatedNextTurnUsd.toFixed(4) : estimatedNextTurnUsd.toFixed(3)} est.`}
-                    </span>
-                    {spendCapUsd !== null && (
-                      <span className="text-magenta">· cap ${spendCapUsd.toFixed(2)}</span>
-                    )}
-                  </button>
-                  {showSpendCapMenu && (
-                    <div className="absolute bottom-full left-0 mb-1 z-30 w-48 bg-white border-2 border-ink shadow-[3px_3px_0px_#18181B] p-2 space-y-1.5">
-                      <div className="font-mono-code text-caption font-bold text-ink flex items-center justify-between">
-                        <span>SPEND CAP</span>
-                        <span className="text-muted">${bankChatSpendUsd.toFixed(3)} used</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-1">
-                        {SPEND_CAP_PRESETS.map((preset) => {
-                          const active = spendCapUsd === preset.value;
-                          return (
-                            <button
-                              key={preset.label}
-                              type="button"
-                              onClick={() => updateSpendCap(preset.value)}
-                              className={cn(
-                                'min-h-6 inline-flex items-center justify-center px-2 py-1 font-mono-code text-caption font-bold border cursor-pointer transition-colors',
-                                active
-                                  ? 'bg-magenta text-white border-ink'
-                                  : 'bg-booklet text-ink border-hairline hover:border-ink'
-                              )}
-                            >
-                              {preset.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
                 {visionEnabled === false && (
                   <span
                     className="font-mono-code text-caption text-muted leading-tight max-w-[120px]"
@@ -2703,28 +2637,106 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                   </span>
                 )}
               </div>
-              {isStreaming ? (
-                <button
-                  type="button"
-                  onClick={stopStreaming}
-                  className="px-3 py-1.5 bg-ink hover:bg-pencil border border-ink shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-                >
-                  <Square className="w-3 h-3 fill-current" /> Stop
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleSend()}
-                  // A pasted screenshot with no text is a valid question on its own.
-                  disabled={
-                    (!input.trim() && attachments.length === 0) || isPreparing || isOverSpendCap
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {/* Task 2: the model name leaves the bar. This icon *is* the model settings menu —
+                    the picker, the recommendation and the spend cap all live inside it. */}
+                <ModelPicker
+                  value={model}
+                  onChange={(id) => setModel(id)}
+                  variant="compact"
+                  placement="up"
+                  bordered={true}
+                  iconOnly
+                  recommendation={{
+                    bankTitle,
+                    subjectCode: subject,
+                    sourceText: topics.join(', '),
+                    imageCount: attachments.filter((a) => a.kind === 'image').length
+                  }}
+                  panelFooter={
+                    <div className="px-2.5 py-1.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2 font-mono-code text-caption font-bold text-ink">
+                        <span className="inline-flex items-center gap-1">
+                          <Coins className="w-3 h-3 text-magenta shrink-0" />
+                          Spend cap
+                        </span>
+                        <span className="text-muted tabular-nums">
+                          ${bankChatSpendUsd.toFixed(3)} used
+                        </span>
+                      </div>
+                      <div
+                        className="flex items-center gap-1"
+                        role="group"
+                        aria-label="Chat spend cap"
+                      >
+                        {SPEND_CAP_PRESETS.map((preset) => {
+                          const active = spendCapUsd === preset.value;
+                          return (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => updateSpendCap(preset.value)}
+                              aria-pressed={active}
+                              title={
+                                preset.value === null
+                                  ? 'No spend cap for this bank'
+                                  : `Stop sending once this bank's chat spend reaches $${preset.value.toFixed(2)}`
+                              }
+                              className={cn(
+                                'h-5 px-1.5 font-mono-code text-caption font-bold border cursor-pointer transition-colors',
+                                active
+                                  ? 'bg-magenta text-white border-ink'
+                                  : 'bg-white text-ink border-hairline hover:border-ink'
+                              )}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   }
-                  className="h-7 px-3 bg-magenta hover:bg-magenta-deep disabled:opacity-40 disabled:cursor-not-allowed border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0"
+                />
+                {/* Task 1: the cost estimate stays on the bar, immediately left of Send. It is a
+                    readout, not a menu — the spend cap now lives inside the model settings. */}
+                <span
+                  title="Estimated cost of the next message"
+                  className="h-7 px-2 border border-ink font-mono-code text-caption font-bold tabular-nums inline-flex items-center gap-1 bg-white text-ink shrink-0"
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  Send
-                </button>
-              )}
+                  <Coins className="w-3 h-3 text-magenta shrink-0" aria-hidden />
+                  <span>
+                    {estimatedNextTurnUsd === 0
+                      ? 'Free'
+                      : `~$${estimatedNextTurnUsd < 0.001 ? estimatedNextTurnUsd.toFixed(4) : estimatedNextTurnUsd.toFixed(3)} est.`}
+                  </span>
+                  {spendCapUsd !== null && (
+                    <span className="text-magenta">· ${spendCapUsd.toFixed(2)}</span>
+                  )}
+                </span>
+                {isStreaming ? (
+                  <button
+                    type="button"
+                    onClick={stopStreaming}
+                    className="h-7 px-3 bg-ink hover:bg-pencil border border-ink shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                  >
+                    <Square className="w-3 h-3 fill-current" /> Stop
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleSend()}
+                    // A pasted screenshot with no text is a valid question on its own.
+                    disabled={
+                      (!input.trim() && attachments.length === 0) || isPreparing || isOverSpendCap
+                    }
+                    className="h-7 px-3 bg-magenta hover:bg-magenta-deep disabled:opacity-40 disabled:cursor-not-allowed border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Send
+                  </button>
+                )}
+              </div>
             </div>
             {/* Follow-up actions share one row (wrapping on narrow panels) so they never stack as
             two full-width bars under the composer. */}
