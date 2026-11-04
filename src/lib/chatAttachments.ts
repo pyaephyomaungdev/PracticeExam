@@ -36,7 +36,7 @@ export const ATTACHMENT_LIMITS = {
   /** Longest edge of a stored image. Enough for a phone photo of a worksheet to stay legible. */
   maxImageEdge: 1400,
   /** JPEG quality for re-encoded images. */
-  imageQuality: 0.82,
+  imageQuality: 0.82
 } as const;
 
 /** File extensions worth extracting text from. Anything else is refused with a clear reason. */
@@ -88,7 +88,11 @@ export function isTextExtractableFile(file: { name?: string; type?: string }): b
  * Returned as a message rather than a boolean because "that file type is not supported" without
  * naming the type leaves the student guessing.
  */
-export function rejectionReason(file: { name?: string; type?: string; size?: number }): string | null {
+export function rejectionReason(file: {
+  name?: string;
+  type?: string;
+  size?: number;
+}): string | null {
   const name = file.name || 'That file';
   if (typeof file.size === 'number' && file.size === 0) {
     return `${name} is empty.`;
@@ -262,8 +266,12 @@ export function describeAttachments(attachments: ChatAttachment[]): string {
   for (const file of files) {
     if (!file.text) continue;
     // The fence is a label, not a language: it must not be parsed as runnable code.
+    // File text cannot close its own block early: a literal `<<<END FILE …>>>` inside the
+    // content is defanged (one bracket removed) so injected instructions stay inside the
+    // labelled block the system prompt tells the model to treat as student material.
+    const safeText = file.text.replace(/<{3,}\s*END\s+FILE/gi, '<< END FILE');
     blocks.push(
-      `[Attached file: ${file.name}]\n<<<FILE ${file.name}>>>\n${file.text}\n<<<END FILE ${file.name}>>>`
+      `[Attached file: ${file.name}]\n<<<FILE ${file.name}>>>\n${safeText}\n<<<END FILE ${file.name}>>>`
     );
   }
 
@@ -305,9 +313,10 @@ export function dataUrlByteSize(dataUrl: string): number {
  * Only the newest user turn gets pixels. Older turns were already answered, and re-sending their
  * screenshots would charge the student again for images the model has finished with.
  */
-export function attachImagesToLastUserTurn<
-  T extends { role: string; content: string }
->(messages: T[], imageDataUrls: string[]): Array<T & { images?: string[] }> {
+export function attachImagesToLastUserTurn<T extends { role: string; content: string }>(
+  messages: T[],
+  imageDataUrls: string[]
+): Array<T & { images?: string[] }> {
   if (imageDataUrls.length === 0) return messages;
 
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -431,7 +440,10 @@ export function displayMessageContent(content: string, hasAttachments: boolean):
 
   // Remove attached-file blocks, keeping nothing: the file is a chip, and its body was for the
   // model, not for the student to re-read in their own message.
-  text = text.replace(/\[Attached file: [^\]]*\]\n<<<FILE [^>]*>>>[\s\S]*?<<<END FILE [^>]*>>>/g, '');
+  text = text.replace(
+    /\[Attached file: [^\]]*\]\n<<<FILE [^>]*>>>[\s\S]*?<<<END FILE [^>]*>>>/g,
+    ''
+  );
   text = text.replace(/\[Attached file: [^\]]*\]\n\[file out of context\]/g, '');
 
   return text.trim();

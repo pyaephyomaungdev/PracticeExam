@@ -6,7 +6,6 @@ import type { QuestionBankRecord, QuestionRecord } from '../db/database';
  */
 const ANKI_NOTETYPE = 'Basic';
 
-
 /**
  * Clean and escape HTML and newlines for Anki TSV format.
  * In Anki TSV:
@@ -16,16 +15,18 @@ const ANKI_NOTETYPE = 'Basic';
  */
 function formatAnkiField(text: string): string {
   if (!text) return '';
-  return text
-    // Escape first: Anki renders every field as HTML, so a bare "<" in an inequality
-    // (e.g. "x < 5") would otherwise be parsed as a tag and silently swallow the text.
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\r\n/g, '<br>')
-    .replace(/\n/g, '<br>')
-    .replace(/\t/g, '    ')
-    .trim();
+  return (
+    text
+      // Escape first: Anki renders every field as HTML, so a bare "<" in an inequality
+      // (e.g. "x < 5") would otherwise be parsed as a tag and silently swallow the text.
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\r\n/g, '<br>')
+      .replace(/\n/g, '<br>')
+      .replace(/\t/g, '    ')
+      .trim()
+  );
 }
 
 /** Turns a free-text topic/code into a single Anki-safe tag (no spaces or tag separators). */
@@ -63,8 +64,12 @@ export function exportBankToAnki(bank: QuestionBankRecord, questions: QuestionRe
     // 1. Build Front of Card
     const frontParts: string[] = [];
     frontParts.push(`<div style="font-family: sans-serif; font-size: 15px;">`);
-    frontParts.push(`<div style="font-size: 11px; font-weight: bold; color: #BE185D; margin-bottom: 8px; text-transform: uppercase;">[${formatAnkiField(q.type.toUpperCase())}] ${formatAnkiField(q.topic)}</div>`);
-    frontParts.push(`<div style="line-height: 1.6; margin-bottom: 12px;">${formatAnkiField(q.questionText)}</div>`);
+    frontParts.push(
+      `<div style="font-size: 11px; font-weight: bold; color: #BE185D; margin-bottom: 8px; text-transform: uppercase;">[${formatAnkiField(q.type.toUpperCase())}] ${formatAnkiField(q.topic)}</div>`
+    );
+    frontParts.push(
+      `<div style="line-height: 1.6; margin-bottom: 12px;">${formatAnkiField(q.questionText)}</div>`
+    );
 
     if (q.options && q.options.length > 0) {
       frontParts.push(`<ul style="margin: 8px 0; padding-left: 20px; line-height: 1.5;">`);
@@ -89,21 +94,31 @@ export function exportBankToAnki(bank: QuestionBankRecord, questions: QuestionRe
     // 2. Build Back of Card
     const backParts: string[] = [];
     backParts.push(`<div style="font-family: sans-serif; font-size: 14px; text-align: left;">`);
-    
+
     // Correct Answer Header
-    const ansString = Array.isArray(q.correctAnswer) ? q.correctAnswer.join(', ') : String(q.correctAnswer);
-    backParts.push(`<div style="padding: 8px 12px; background: #F0FDF4; border: 1px solid #16A34A; color: #166534; font-weight: bold; margin-bottom: 12px; font-size: 16px;">✓ Correct Answer: ${formatAnkiField(ansString)}${q.unit ? ` ${q.unit}` : ''}</div>`);
+    const ansString = Array.isArray(q.correctAnswer)
+      ? q.correctAnswer.join(', ')
+      : String(q.correctAnswer);
+    backParts.push(
+      `<div style="padding: 8px 12px; background: #F0FDF4; border: 1px solid #16A34A; color: #166534; font-weight: bold; margin-bottom: 12px; font-size: 16px;">✓ Correct Answer: ${formatAnkiField(ansString)}${q.unit ? ` ${q.unit}` : ''}</div>`
+    );
 
     // Steps
     if (q.steps && q.steps.length > 0) {
-      backParts.push(`<div style="font-weight: bold; color: #374151; margin-bottom: 6px; font-size: 12px; text-transform: uppercase;">Step-by-Step Derivation:</div>`);
+      backParts.push(
+        `<div style="font-weight: bold; color: #374151; margin-bottom: 6px; font-size: 12px; text-transform: uppercase;">Step-by-Step Derivation:</div>`
+      );
       backParts.push(`<div style="margin-bottom: 12px;">`);
       for (let i = 0; i < q.steps.length; i++) {
         const step = q.steps[i];
-        backParts.push(`<div style="padding: 6px; background: #F9FAFB; border-left: 3px solid #6B7280; margin-bottom: 6px;">`);
+        backParts.push(
+          `<div style="padding: 6px; background: #F9FAFB; border-left: 3px solid #6B7280; margin-bottom: 6px;">`
+        );
         backParts.push(`<strong>${formatAnkiField(step.title || `Step ${i + 1}`)}</strong><br>`);
         if (step.formula) {
-          backParts.push(`<code style="color: #4F46E5;">${formatAnkiField(step.formula)}</code><br>`);
+          backParts.push(
+            `<code style="color: #4F46E5;">${formatAnkiField(step.formula)}</code><br>`
+          );
         }
         backParts.push(`${formatAnkiField(step.explanation)}`);
         backParts.push(`</div>`);
@@ -113,17 +128,27 @@ export function exportBankToAnki(bank: QuestionBankRecord, questions: QuestionRe
 
     // ELI5 Intuition & Trap
     if (q.eli5Spec) {
-      backParts.push(`<div style="padding: 8px; background: #FFFBEB; border: 1px solid #D97706; margin-bottom: 8px; font-size: 12px;">`);
-      backParts.push(`<strong style="color: #B45309;">Intuition:</strong> ${formatAnkiField(q.eli5Spec.analogyBody)}<br>`);
-      backParts.push(`<strong style="color: #DC2626;">#1 Exam Trap:</strong> ${formatAnkiField(q.eli5Spec.commonTrap)}`);
+      backParts.push(
+        `<div style="padding: 8px; background: #FFFBEB; border: 1px solid #D97706; margin-bottom: 8px; font-size: 12px;">`
+      );
+      backParts.push(
+        `<strong style="color: #B45309;">Intuition:</strong> ${formatAnkiField(q.eli5Spec.analogyBody)}<br>`
+      );
+      backParts.push(
+        `<strong style="color: #DC2626;">#1 Exam Trap:</strong> ${formatAnkiField(q.eli5Spec.commonTrap)}`
+      );
       backParts.push(`</div>`);
     }
 
     // Distractor Analysis
     if (q.distractorAnalysis && q.distractorAnalysis.length > 0) {
-      backParts.push(`<details style="font-size: 12px; color: #BE123C; margin-top: 6px;"><summary style="cursor: pointer; font-weight: bold;">Why other options are wrong</summary><ul style="padding-left: 18px; margin-top: 4px;">`);
+      backParts.push(
+        `<details style="font-size: 12px; color: #BE123C; margin-top: 6px;"><summary style="cursor: pointer; font-weight: bold;">Why other options are wrong</summary><ul style="padding-left: 18px; margin-top: 4px;">`
+      );
       for (const d of q.distractorAnalysis) {
-        backParts.push(`<li><strong>${formatAnkiField(d.option)}</strong>: ${formatAnkiField(d.explanation)}</li>`);
+        backParts.push(
+          `<li><strong>${formatAnkiField(d.option)}</strong>: ${formatAnkiField(d.explanation)}</li>`
+        );
       }
       backParts.push(`</ul></details>`);
     }

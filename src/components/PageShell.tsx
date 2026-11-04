@@ -29,7 +29,7 @@ export const PageShell: React.FC<PageShellProps> = ({ title, intro, children }) 
       <header className="space-y-3">
         <h1 className="font-serif-exam text-3xl sm:text-4xl font-bold text-balance">{title}</h1>
         {intro && (
-          <p className="text-base sm:text-lg text-pencil max-w-[62ch] leading-relaxed">{intro}</p>
+          <p className="text-base sm:text-lg text-pencil max-w-[56ch] leading-relaxed">{intro}</p>
         )}
       </header>
       {children}

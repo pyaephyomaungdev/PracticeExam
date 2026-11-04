@@ -23,7 +23,10 @@ interface ChatFullscreenViewProps {
   questions: QuestionRecord[];
 }
 
-export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({ bank, questions: initialQuestions }) => {
+export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({
+  bank,
+  questions: initialQuestions
+}) => {
   const navigate = useNavigate();
   const [questions, setQuestions] = useState<QuestionRecord[]>(initialQuestions);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -52,7 +55,10 @@ export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({ bank, qu
     };
   }, [bank.id]);
 
-  const topics = useMemo(() => Array.from(new Set(questions.map((q) => q.topic).filter(Boolean))), [questions]);
+  const topics = useMemo(
+    () => Array.from(new Set(questions.map((q) => q.topic).filter(Boolean))),
+    [questions]
+  );
   const mastery = useMemo(() => summarizeMastery(questions), [questions]);
   const masterySummary = useMemo(() => formatMasteryForPrompt(mastery), [mastery]);
   const recentWrongTopics = useMemo(() => mastery.weakestTopics, [mastery]);
@@ -146,9 +152,12 @@ export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({ bank, qu
               <MessageCircle className="w-3.5 h-3.5" />
             </span>
             <div className="min-w-0">
-              <div className="font-serif-exam text-sm font-bold truncate">Tutor Q — {bank.title}</div>
+              <div className="font-serif-exam text-sm font-bold truncate">
+                Tutor Q — {bank.title}
+              </div>
               <div className="font-mono-code text-caption text-border truncate">
-                {bank.code}{bank.subject ? ` · ${bank.subject}` : ''}
+                {bank.code}
+                {bank.subject ? ` · ${bank.subject}` : ''}
               </div>
             </div>
           </div>

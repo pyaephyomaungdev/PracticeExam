@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import JSZip from 'jszip';
 import type { QuestionBankRecord, QuestionRecord } from '../db/database';
 import {
   buildQtiItemXml,
@@ -108,7 +107,13 @@ describe('buildQtiItemXml', () => {
 
   it('builds a numerical item with absolute tolerance', () => {
     const built = buildQtiItemXml(
-      makeQuestion({ type: 'numerical', options: [], correctAnswer: '9.8', tolerance: 0.02, unit: 'm/s^2' }),
+      makeQuestion({
+        type: 'numerical',
+        options: [],
+        correctAnswer: '9.8',
+        tolerance: 0.02,
+        unit: 'm/s^2'
+      }),
       0
     )!;
     expect(built.xml).toContain('baseType="float"');
@@ -119,7 +124,11 @@ describe('buildQtiItemXml', () => {
 
   it('escapes XML-significant characters in stems and options', () => {
     const built = buildQtiItemXml(
-      makeQuestion({ questionText: 'If x < 5 & y > "3"', options: ['a < b', 'c & d'], correctAnswer: 'a < b' }),
+      makeQuestion({
+        questionText: 'If x < 5 & y > "3"',
+        options: ['a < b', 'c & d'],
+        correctAnswer: 'a < b'
+      }),
       0
     )!;
     expect(built.xml).toContain('x &lt; 5 &amp; y &gt; &quot;3&quot;');
@@ -129,7 +138,10 @@ describe('buildQtiItemXml', () => {
   it('returns null when the correct answer matches no option or is not numeric', () => {
     expect(buildQtiItemXml(makeQuestion({ correctAnswer: 'nope' }), 0)).toBeNull();
     expect(
-      buildQtiItemXml(makeQuestion({ type: 'numerical', options: [], correctAnswer: 'not a number' }), 0)
+      buildQtiItemXml(
+        makeQuestion({ type: 'numerical', options: [], correctAnswer: 'not a number' }),
+        0
+      )
     ).toBeNull();
     expect(
       buildQtiItemXml(makeQuestion({ type: 'mcq_multi', correctAnswer: ['±3 only'] }), 0)
@@ -175,7 +187,13 @@ describe('buildGiftLine', () => {
 
   it('writes a numeric line with tolerance and unit note', () => {
     const line = buildGiftLine(
-      makeQuestion({ type: 'numerical', options: [], correctAnswer: '9.8', tolerance: 0.02, unit: 'm/s^2' }),
+      makeQuestion({
+        type: 'numerical',
+        options: [],
+        correctAnswer: '9.8',
+        tolerance: 0.02,
+        unit: 'm/s^2'
+      }),
       0
     )!;
     expect(line).toContain('{#9.8:0.02}');
@@ -184,7 +202,11 @@ describe('buildGiftLine', () => {
 
   it('escapes GIFT special characters', () => {
     const line = buildGiftLine(
-      makeQuestion({ questionText: 'What is #1 ~ here = now?', options: ['a:b', 'c'], correctAnswer: 'a:b' }),
+      makeQuestion({
+        questionText: 'What is #1 ~ here = now?',
+        options: ['a:b', 'c'],
+        correctAnswer: 'a:b'
+      }),
       0
     )!;
     expect(line).toContain('\\#1 \\~ here \\= now');
@@ -222,9 +244,28 @@ describe('QTI XML well-formedness', () => {
   it('every produced item and the manifest have balanced tags', () => {
     const questions = [
       makeQuestion(),
-      makeQuestion({ id: 'q2', serialCode: 'Q02', type: 'mcq_multi', options: ['a', 'b', 'c'], correctAnswer: ['a', 'b'] }),
-      makeQuestion({ id: 'q3', serialCode: 'Q03', type: 'true_false', options: ['True', 'False'], correctAnswer: 'True' }),
-      makeQuestion({ id: 'q4', serialCode: 'Q04', type: 'numerical', options: [], correctAnswer: '42', tolerance: 0.5 })
+      makeQuestion({
+        id: 'q2',
+        serialCode: 'Q02',
+        type: 'mcq_multi',
+        options: ['a', 'b', 'c'],
+        correctAnswer: ['a', 'b']
+      }),
+      makeQuestion({
+        id: 'q3',
+        serialCode: 'Q03',
+        type: 'true_false',
+        options: ['True', 'False'],
+        correctAnswer: 'True'
+      }),
+      makeQuestion({
+        id: 'q4',
+        serialCode: 'Q04',
+        type: 'numerical',
+        options: [],
+        correctAnswer: '42',
+        tolerance: 0.5
+      })
     ];
     const ids: string[] = [];
     questions.forEach((q, i) => {

@@ -69,7 +69,7 @@ export const ChatCheckpoint: React.FC<{
     const nextSelected = { ...selected, [safeIndex]: optionIndex };
     const nextEliminated = {
       ...eliminated,
-      [safeIndex]: (eliminated[safeIndex] ?? []).filter((idx) => idx !== optionIndex),
+      [safeIndex]: (eliminated[safeIndex] ?? []).filter((idx) => idx !== optionIndex)
     };
     update((s) => ({ ...s, selected: nextSelected, eliminated: nextEliminated }));
 

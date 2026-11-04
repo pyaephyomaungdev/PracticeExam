@@ -19,12 +19,9 @@ export function sanitizeAcademicBurmeseTone(text: string | undefined): string {
     .replace(/လူပြိန်း/gi, 'အခြေခံ');
 }
 
-export const Eli5IntuitionCard: React.FC<Eli5IntuitionCardProps> = ({
-  spec
-}) => {
+export const Eli5IntuitionCard: React.FC<Eli5IntuitionCardProps> = ({ spec }) => {
   const cleanTitle =
-    sanitizeAcademicBurmeseTone(spec.analogyTitle) ||
-    'REAL-WORLD CONCEPT INTUITION';
+    sanitizeAcademicBurmeseTone(spec.analogyTitle) || 'REAL-WORLD CONCEPT INTUITION';
   const cleanBody = sanitizeAcademicBurmeseTone(spec.analogyBody);
   const cleanModel = sanitizeAcademicBurmeseTone(spec.mentalModel);
   const cleanTrap = sanitizeAcademicBurmeseTone(spec.commonTrap);
@@ -36,9 +33,7 @@ export const Eli5IntuitionCard: React.FC<Eli5IntuitionCardProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Lightbulb className="w-4 h-4 text-amber shrink-0" />
-            <span className="font-mono-code text-xs font-bold text-amber">
-              {cleanTitle}
-            </span>
+            <span className="font-mono-code text-xs font-bold text-amber">{cleanTitle}</span>
           </div>
           <span className="font-mono-code text-caption px-1.5 py-0.5 bg-sheet border border-amber text-amber font-bold">
             CONCEPT INTUITION
@@ -51,8 +46,7 @@ export const Eli5IntuitionCard: React.FC<Eli5IntuitionCardProps> = ({
 
         {cleanModel && (
           <div className="pt-2 border-t border-amber/30 font-mono-code text-xs text-ink">
-            <strong className="text-amber">Key Takeaway:</strong>{' '}
-            <MathText text={cleanModel} />
+            <strong className="text-amber">Key Takeaway:</strong> <MathText text={cleanModel} />
           </div>
         )}
       </div>

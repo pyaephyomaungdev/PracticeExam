@@ -22,7 +22,12 @@ import { Button, LogoLoader, ModelPicker, useAsyncLoading } from './ui';
 import { ForgeArtifactView } from './ForgeArtifactViews';
 import { getDisplayLang } from '../lib/lang';
 import { downloadTextFile } from '../lib/download';
-import { downloadBlob, openSlideDeckPrint, slideDeckFileBase, slideDeckToPptx } from '../lib/slideExport';
+import {
+  downloadBlob,
+  openSlideDeckPrint,
+  slideDeckFileBase,
+  slideDeckToPptx
+} from '../lib/slideExport';
 import { enumLabel } from '../lib/labels';
 
 interface ForgeStudioPanelProps {
@@ -97,9 +102,7 @@ export function artifactToMarkdown(artifact: ForgeArtifact): string {
       return [
         `# ${artifact.title}`,
         '',
-        ...artifact.nodes.map(
-          (n) => `${'  '.repeat(Math.min(n.level, 3))}- ${n.label}`
-        )
+        ...artifact.nodes.map((n) => `${'  '.repeat(Math.min(n.level, 3))}- ${n.label}`)
       ].join('\n');
     case 'report':
     case 'study_guide':
@@ -122,7 +125,9 @@ export function artifactToMarkdown(artifact: ForgeArtifact): string {
         `# ${artifact.title}`,
         '',
         '## Key figures',
-        ...artifact.stats.map((s) => `- **${s.label}:** ${s.value}${s.detail ? ` — ${s.detail}` : ''}`),
+        ...artifact.stats.map(
+          (s) => `- **${s.label}:** ${s.value}${s.detail ? ` — ${s.detail}` : ''}`
+        ),
         '',
         ...artifact.sections.flatMap((s) => [`## ${s.heading}`, s.body, ''])
       ].join('\n');
@@ -192,7 +197,11 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
           return;
         }
 
-        const { ok, data, error: err } = await safeFetchJson<{
+        const {
+          ok,
+          data,
+          error: err
+        } = await safeFetchJson<{
           artifact?: ForgeArtifact;
           costUsd?: number;
           modelUsed?: string;
@@ -237,9 +246,9 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
     });
   };
 
-    const [pdfNotice, setPdfNotice] = useState<string | null>(null);
+  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
 
-const handleDownload = () => {
+  const handleDownload = () => {
     if (!artifact) return;
     downloadTextFile(
       `${bankTitle.replace(/[^\w-]+/g, '-').toLowerCase()}-${artifact.kind}.md`,
@@ -431,14 +440,16 @@ const handleDownload = () => {
         {artifact && (
           <div className="space-y-2 pt-1 border-t border-hairline">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-serif-exam text-sm font-bold text-ink">
-                {artifact.title}
-              </span>
+              <span className="font-serif-exam text-sm font-bold text-ink">{artifact.title}</span>
               <span className="font-mono-code text-caption px-1.5 py-0.5 bg-emerald-tint border border-emerald text-emerald font-bold uppercase">
                 {enumLabel(artifact.kind)}
               </span>
             </div>
-            <ForgeArtifactView artifact={artifact} bankId={bankId} bankQuestions={usableQuestions} />
+            <ForgeArtifactView
+              artifact={artifact}
+              bankId={bankId}
+              bankQuestions={usableQuestions}
+            />
           </div>
         )}
       </div>

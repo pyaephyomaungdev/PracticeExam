@@ -17,10 +17,7 @@ import { join } from 'node:path';
  *
  * These guards keep the live transcript authoritative while a reply is in flight.
  */
-const panel = readFileSync(
-  join(process.cwd(), 'src/components/StudyChatPanel.tsx'),
-  'utf8'
-);
+const panel = readFileSync(join(process.cwd(), 'src/components/StudyChatPanel.tsx'), 'utf8');
 
 describe('streaming vs. thread reload', () => {
   it('the reload handler does not overwrite a transcript mid-stream', () => {

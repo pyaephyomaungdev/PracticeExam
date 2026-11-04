@@ -19,7 +19,12 @@ interface LessonQuizProps {
   onCompleted?: (result: { correct: number; total: number; missed: string[] }) => void;
 }
 
-export const LessonQuiz: React.FC<LessonQuizProps> = ({ title, questions, onAnswered, onCompleted }) => {
+export const LessonQuiz: React.FC<LessonQuizProps> = ({
+  title,
+  questions,
+  onAnswered,
+  onCompleted
+}) => {
   const [index, setIndex] = useState(0);
   /** Question index -> chosen option index. */
   const [answers, setAnswers] = useState<Map<number, number>>(new Map());
@@ -64,9 +69,7 @@ export const LessonQuiz: React.FC<LessonQuizProps> = ({ title, questions, onAnsw
   return (
     <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-sheet">
       <div className="px-3 py-2 bg-ink text-booklet flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono-code text-xs font-bold uppercase tracking-wide">
-          {title}
-        </span>
+        <span className="font-mono-code text-xs font-bold uppercase tracking-wide">{title}</span>
         <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-magenta text-sheet">
           {finished ? `${correctCount}/${questions.length}` : `${index + 1} / ${questions.length}`}
         </span>

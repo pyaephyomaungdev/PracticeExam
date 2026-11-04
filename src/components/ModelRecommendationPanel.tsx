@@ -87,7 +87,9 @@ const RecommendationRow: React.FC<{
               }
             >
               <Coins className="w-3 h-3" aria-hidden />
-              {isFree ? 'Free' : `${formatPrice(model.inputPer1M)} / ${formatPrice(model.outputPer1M)}`}
+              {isFree
+                ? 'Free'
+                : `${formatPrice(model.inputPer1M)} / ${formatPrice(model.outputPer1M)}`}
             </span>
             <span
               className="font-mono-code text-caption text-muted"
@@ -133,10 +135,7 @@ const RecommendationRow: React.FC<{
               {caveats.length > 0 && (
                 <ul className="space-y-0.5">
                   {caveats.map((caveat) => (
-                    <li
-                      key={caveat}
-                      className="flex items-start gap-1.5 text-xs text-amber"
-                    >
+                    <li key={caveat} className="flex items-start gap-1.5 text-xs text-amber">
                       <TriangleAlert className="w-3 h-3 shrink-0 mt-0.5" aria-hidden />
                       <span className="leading-snug">{caveat}</span>
                     </li>
@@ -211,10 +210,8 @@ export const ModelRecommendationList: React.FC<{
         <p className="text-xs text-pencil leading-snug">
           {hasSubject ? (
             <>
-              Treating this as{' '}
-              <strong className="text-ink">{result.familyLabel}</strong> —{' '}
-              {result.demand}.{' '}
-              <span className="text-muted">{result.familyEvidence}.</span>
+              Treating this as <strong className="text-ink">{result.familyLabel}</strong> —{' '}
+              {result.demand}. <span className="text-muted">{result.familyEvidence}.</span>
             </>
           ) : (
             <>

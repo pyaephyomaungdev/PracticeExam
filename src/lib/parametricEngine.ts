@@ -34,10 +34,7 @@ export function tryEvaluateFormula(
  * Safely evaluates a mathematical formula, falling back to 0 on error
  * so diagram rendering or preview charts never crash.
  */
-export function evaluateFormula(
-  formula: string,
-  vars: Record<string, number> = {}
-): number {
+export function evaluateFormula(formula: string, vars: Record<string, number> = {}): number {
   return tryEvaluateFormula(formula, vars) ?? 0;
 }
 
@@ -93,7 +90,11 @@ export function normalizeSolutionSteps(
         s.stepTitle ||
         s.name ||
         s.header ||
-        (s.step ? (typeof s.step === 'number' ? `Step ${s.step}` : String(s.step)) : `Step ${idx + 1}`);
+        (s.step
+          ? typeof s.step === 'number'
+            ? `Step ${s.step}`
+            : String(s.step)
+          : `Step ${idx + 1}`);
 
       const explanation =
         s.explanation ||
@@ -106,12 +107,7 @@ export function normalizeSolutionSteps(
         s.body ||
         '';
 
-      const formula =
-        s.formula ||
-        s.equation ||
-        s.latex ||
-        s.math ||
-        '';
+      const formula = s.formula || s.equation || s.latex || s.math || '';
 
       if (!explanation && title && title.length > 25) {
         return {
@@ -124,7 +120,9 @@ export function normalizeSolutionSteps(
       return {
         title: title || `Step ${idx + 1}`,
         formula,
-        explanation: explanation || (formula ? 'Evaluate the formula with given parameters.' : fallbackExplanation)
+        explanation:
+          explanation ||
+          (formula ? 'Evaluate the formula with given parameters.' : fallbackExplanation)
       };
     }
 
@@ -149,7 +147,8 @@ export function translationOptionsLookMisaligned(
   translationOptions: string[] | undefined
 ): boolean {
   if (!questionOptions || !translationOptions) return false;
-  if (questionOptions.length <= 1 || questionOptions.length !== translationOptions.length) return false;
+  if (questionOptions.length <= 1 || questionOptions.length !== translationOptions.length)
+    return false;
   return !translationOptions.some((translated) => questionOptions.includes(translated));
 }
 
@@ -163,7 +162,8 @@ export function buildRenderedTranslations(
   interp?: Record<string, number | string>
 ): Record<string, RenderedTranslation> | undefined {
   if (!q.translations) return undefined;
-  const fill = (t?: string) => (t === undefined ? undefined : interp ? interpolateTemplate(t, interp) : t);
+  const fill = (t?: string) =>
+    t === undefined ? undefined : interp ? interpolateTemplate(t, interp) : t;
   const out: Record<string, RenderedTranslation> = {};
 
   for (const [lang, tr] of Object.entries(q.translations)) {
@@ -226,7 +226,7 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
       const totalSteps = Math.max(Math.floor((range.max - range.min) / step + 1e-9), 1);
       const randomStep = Math.floor(Math.random() * (totalSteps + 1));
       const rawVal = Math.min(range.min + randomStep * step, range.max);
-      const decimals = step < 1 ? (String(step).split('.')[1]?.length || 2) : 0;
+      const decimals = step < 1 ? String(step).split('.')[1]?.length || 2 : 0;
       mutatedVars[varName] = Number(rawVal.toFixed(decimals));
     }
 
@@ -268,20 +268,25 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
           ...q.playgroundSpec,
           sliders: q.playgroundSpec.sliders.map((sl) => ({
             ...sl,
-            defaultValue:
-              mutatedVars[sl.key] !== undefined
-                ? mutatedVars[sl.key]
-                : sl.defaultValue
+            defaultValue: mutatedVars[sl.key] !== undefined ? mutatedVars[sl.key] : sl.defaultValue
           }))
         }
       : undefined;
 
     const interpolatedEli5 = q.eli5Spec
       ? {
-          analogyTitle: sanitizeAcademicBurmeseTone(interpolateTemplate(q.eli5Spec.analogyTitle, interpolationMap)),
-          analogyBody: sanitizeAcademicBurmeseTone(interpolateTemplate(q.eli5Spec.analogyBody, interpolationMap)),
-          mentalModel: sanitizeAcademicBurmeseTone(interpolateTemplate(q.eli5Spec.mentalModel || '', interpolationMap)),
-          commonTrap: sanitizeAcademicBurmeseTone(interpolateTemplate(q.eli5Spec.commonTrap, interpolationMap))
+          analogyTitle: sanitizeAcademicBurmeseTone(
+            interpolateTemplate(q.eli5Spec.analogyTitle, interpolationMap)
+          ),
+          analogyBody: sanitizeAcademicBurmeseTone(
+            interpolateTemplate(q.eli5Spec.analogyBody, interpolationMap)
+          ),
+          mentalModel: sanitizeAcademicBurmeseTone(
+            interpolateTemplate(q.eli5Spec.mentalModel || '', interpolationMap)
+          ),
+          commonTrap: sanitizeAcademicBurmeseTone(
+            interpolateTemplate(q.eli5Spec.commonTrap, interpolationMap)
+          )
         }
       : undefined;
 
@@ -292,7 +297,10 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
       ? {
           nudge: interpolateTemplate(q.socraticHints.nudge, interpolationMap),
           conceptClue: interpolateTemplate(q.socraticHints.conceptClue, interpolationMap),
-          derivationBlueprint: interpolateTemplate(q.socraticHints.derivationBlueprint, interpolationMap)
+          derivationBlueprint: interpolateTemplate(
+            q.socraticHints.derivationBlueprint,
+            interpolationMap
+          )
         }
       : undefined;
 
@@ -346,8 +354,8 @@ export function instantiateQuestionItem(rawQ: QuestionRecord): InstantiatedExamI
     q.type === 'true_false'
       ? ['True', 'False']
       : q.options && q.options.length > 0
-      ? shuffleArray(q.options)
-      : [];
+        ? shuffleArray(q.options)
+        : [];
 
   const cleanPrompt =
     (q.questionText || '').replace(/Question prompt missing\s*/gi, '').trim() ||
@@ -416,9 +424,7 @@ export function selectQuestionsForExam(
 
   const topicFilter = (options?.topics ?? []).map((t) => t.trim()).filter(Boolean);
   const topicPool =
-    topicFilter.length > 0
-      ? basePool.filter((q) => topicFilter.includes(q.topic))
-      : basePool;
+    topicFilter.length > 0 ? basePool.filter((q) => topicFilter.includes(q.topic)) : basePool;
   // Never hand back an empty exam because a topic name drifted; fall back to the whole bank.
   const scopedPool = topicPool.length > 0 ? topicPool : basePool;
 
@@ -447,10 +453,8 @@ export function selectQuestionsForExam(
       const aUnseen = (a.stats?.timesSeen || 0) === 0 ? 1 : 0;
       const bUnseen = (b.stats?.timesSeen || 0) === 0 ? 1 : 0;
       if (aUnseen !== bUnseen) return bUnseen - aUnseen;
-      const aWrongRate =
-        (a.stats?.timesWrong || 0) / Math.max(a.stats?.timesSeen || 1, 1);
-      const bWrongRate =
-        (b.stats?.timesWrong || 0) / Math.max(b.stats?.timesSeen || 1, 1);
+      const aWrongRate = (a.stats?.timesWrong || 0) / Math.max(a.stats?.timesSeen || 1, 1);
+      const bWrongRate = (b.stats?.timesWrong || 0) / Math.max(b.stats?.timesSeen || 1, 1);
       return bWrongRate - aWrongRate;
     });
   } else if (strategy === 'weak_topics') {

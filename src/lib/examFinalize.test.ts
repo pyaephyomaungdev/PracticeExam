@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExamSessionRecord, QuestionRecord } from '../db/database';
-import {
-  applyGradesToQuestions,
-  buildCompletedRecord,
-  canFinalize
-} from './examFinalize';
+import { applyGradesToQuestions, buildCompletedRecord, canFinalize } from './examFinalize';
 
 function makeQuestion(overrides: Partial<QuestionRecord> = {}): QuestionRecord {
   return {
@@ -108,10 +104,7 @@ describe('buildCompletedRecord', () => {
     const session = makeSession({ timeLimitSec: 600 });
     const record = buildCompletedRecord(
       session,
-      [
-        { isCorrect: true } as never,
-        { isCorrect: false } as never
-      ],
+      [{ isCorrect: true } as never, { isCorrect: false } as never],
       { autoTriggered: false, elapsedSec: 240, now: 5_000 }
     );
     expect(record).toMatchObject({
@@ -126,11 +119,11 @@ describe('buildCompletedRecord', () => {
 
   it('pins elapsed time to the limit when auto-submitted at 0:00', () => {
     const session = makeSession({ timeLimitSec: 90 });
-    const record = buildCompletedRecord(
-      session,
-      [{ isCorrect: false } as never],
-      { autoTriggered: true, elapsedSec: 999, now: 6_000 }
-    );
+    const record = buildCompletedRecord(session, [{ isCorrect: false } as never], {
+      autoTriggered: true,
+      elapsedSec: 999,
+      now: 6_000
+    });
     expect(record.autoSubmitted).toBe(true);
     expect(record.elapsedSec).toBe(90);
   });

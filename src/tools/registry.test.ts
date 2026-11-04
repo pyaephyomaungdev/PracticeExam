@@ -27,9 +27,7 @@ describe('autoRecommendTools', () => {
 
   it('only enables the YouTube transcriber when transcripts are actually loaded', () => {
     expect(autoRecommendTools(BASE)).not.toContain('youtube_transcribe');
-    expect(autoRecommendTools({ ...BASE, hasYoutubeLinks: true })).toContain(
-      'youtube_transcribe'
-    );
+    expect(autoRecommendTools({ ...BASE, hasYoutubeLinks: true })).toContain('youtube_transcribe');
   });
 
   it('does not enable the code sandbox for a non-programming subject', () => {

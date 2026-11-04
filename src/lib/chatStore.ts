@@ -265,7 +265,10 @@ function enqueueThreadWrite<T>(threadId: string, op: () => Promise<T>): Promise<
   const next = previous.then(op, op);
   // Swallow the rejection for the queue chain so one failed write cannot poison later writes;
   // the caller still observes the failure through the returned promise.
-  threadWriteQueues.set(threadId, next.catch(() => undefined));
+  threadWriteQueues.set(
+    threadId,
+    next.catch(() => undefined)
+  );
   return next;
 }
 
@@ -584,7 +587,11 @@ export function replayableToolAwareMessages(
       content: stored.content,
       ...(stored.toolCalls && stored.toolCalls.length > 0
         ? {
-            toolCalls: stored.toolCalls.map((c) => ({ id: c.id, name: c.name, argsJson: c.argsJson }))
+            toolCalls: stored.toolCalls.map((c) => ({
+              id: c.id,
+              name: c.name,
+              argsJson: c.argsJson
+            }))
           }
         : {})
     };
@@ -610,9 +617,7 @@ export function resolveActivePath(
   if (!isTree) return messages;
 
   const byId = new Map(messages.map((m) => [m.id, m]));
-  let leafId = activeLeafId && byId.has(activeLeafId)
-    ? activeLeafId
-    : deepestNodeId(messages);
+  const leafId = activeLeafId && byId.has(activeLeafId) ? activeLeafId : deepestNodeId(messages);
   const path: StoredChatMessage[] = [];
   let cursor = leafId ? byId.get(leafId) : undefined;
   const guard = new Set<string>();
@@ -660,12 +665,14 @@ export function pathAfterSwitchingBranch(
   return resolveActivePath(messages, cursor);
 }
 
-
 /**
  * Merges a visible path into the full node tree: new nodes join, existing ids are replaced
  * (streaming updates), and nothing off-path is dropped. Order is stable by creation time.
  */
-export function mergePathIntoTree(tree: StoredChatMessage[], path: StoredChatMessage[]): StoredChatMessage[] {
+export function mergePathIntoTree(
+  tree: StoredChatMessage[],
+  path: StoredChatMessage[]
+): StoredChatMessage[] {
   const byId = new Map(tree.map((m) => [m.id, m]));
   for (const m of path) byId.set(m.id, m);
   return Array.from(byId.values()).sort((a, b) => a.createdAt - b.createdAt);

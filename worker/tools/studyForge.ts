@@ -116,10 +116,7 @@ export function sanitizeForgeRequest(raw: unknown): ForgeRequest {
 
   const kind = b.kind as ForgeKind;
   if (!FORGE_KINDS.includes(kind)) {
-    throw new HttpError(
-      400,
-      `"kind" must be one of ${FORGE_KINDS.join(', ')}.`
-    );
+    throw new HttpError(400, `"kind" must be one of ${FORGE_KINDS.join(', ')}.`);
   }
 
   const rawQs = Array.isArray(b.questions) ? b.questions : [];
@@ -430,7 +427,10 @@ export function validateForgeArtifact(kind: ForgeKind, raw: unknown): ForgeArtif
   if (kind === 'report' || kind === 'study_guide') {
     const markdown = asString(r.markdown, 40_000);
     if (markdown.length < 40) {
-      throw new HttpError(502, `The ${kind === 'report' ? 'report' : 'study guide'} came back empty.`);
+      throw new HttpError(
+        502,
+        `The ${kind === 'report' ? 'report' : 'study guide'} came back empty.`
+      );
     }
     return { kind, title, markdown };
   }

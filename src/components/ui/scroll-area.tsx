@@ -1,15 +1,24 @@
-"use client"
+import * as React from 'react';
 
-import * as React from "react"
-import { ScrollArea as ScrollAreaPrimitive } from "radix-ui"
+import { cn } from '@/lib/utils';
 
-import { cn } from "@/lib/utils"
-
-interface ScrollAreaProps
-  extends React.ComponentProps<typeof ScrollAreaPrimitive.Root> {
-  viewportClassName?: string
-  viewportRef?: React.Ref<HTMLDivElement>
-  onViewportScroll?: React.UIEventHandler<HTMLDivElement>
+/**
+ * Hand-rolled scroll container — no Radix. The app themes native scrollbars
+ * globally (6px ink rails in `index.css`, `scrollbar-width: thin`), so the
+ * previous primitive's custom overlay scrollbars were a second, off-system
+ * look. Dropping `radix-ui` removes a whole-primitives dependency that this
+ * one component carried (DEPS-04).
+ *
+ * API-compatible with the previous Radix-backed implementation: `className`
+ * (outer box), `viewportClassName` / `viewportRef` / `onViewportScroll` (the
+ * scrolling element), and the `data-slot` attributes some consumers query for
+ * scroll resets. `ScrollBar` is kept as a no-op export for API compatibility —
+ * the native scrollbar renders inside the viewport.
+ */
+export interface ScrollAreaProps extends React.ComponentProps<'div'> {
+  viewportClassName?: string;
+  viewportRef?: React.Ref<HTMLDivElement>;
+  onViewportScroll?: React.UIEventHandler<HTMLDivElement>;
 }
 
 function ScrollArea({
@@ -21,54 +30,23 @@ function ScrollArea({
   ...props
 }: ScrollAreaProps) {
   return (
-    <ScrollAreaPrimitive.Root
-      data-slot="scroll-area"
-      className={cn("relative overflow-hidden", className)}
-      {...props}
-    >
-      <ScrollAreaPrimitive.Viewport
+    <div data-slot="scroll-area" className={cn('relative overflow-hidden', className)} {...props}>
+      <div
         ref={viewportRef}
         onScroll={onViewportScroll}
         data-slot="scroll-area-viewport"
         className={cn(
-          "size-full max-h-[inherit] rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 [&>div]:!block",
+          'size-full max-h-[inherit] overflow-auto rounded-[inherit]',
           viewportClassName
         )}
       >
         {children}
-      </ScrollAreaPrimitive.Viewport>
-      <ScrollBar orientation="vertical" />
-      <ScrollBar orientation="horizontal" />
-      <ScrollAreaPrimitive.Corner />
-    </ScrollAreaPrimitive.Root>
-  )
+      </div>
+    </div>
+  );
 }
 
-function ScrollBar({
-  className,
-  orientation = "vertical",
-  ...props
-}: React.ComponentProps<typeof ScrollAreaPrimitive.ScrollAreaScrollbar>) {
-  return (
-    <ScrollAreaPrimitive.ScrollAreaScrollbar
-      data-slot="scroll-area-scrollbar"
-      orientation={orientation}
-      className={cn(
-        "z-20 flex touch-none p-px transition-colors select-none",
-        orientation === "vertical" &&
-          "h-full w-2 border-l border-l-transparent",
-        orientation === "horizontal" &&
-          "h-2 flex-col border-t border-t-transparent",
-        className
-      )}
-      {...props}
-    >
-      <ScrollAreaPrimitive.ScrollAreaThumb
-        data-slot="scroll-area-thumb"
-        className="relative flex-1 bg-border hover:bg-magenta transition-colors"
-      />
-    </ScrollAreaPrimitive.ScrollAreaScrollbar>
-  )
-}
+/** No-op for API compatibility: native scrollbars are themed globally in index.css. */
+const ScrollBar = (_props: { orientation?: 'vertical' | 'horizontal'; className?: string }) => null;
 
-export { ScrollArea, ScrollBar }
+export { ScrollArea, ScrollBar };

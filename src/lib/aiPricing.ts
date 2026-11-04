@@ -171,7 +171,7 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
           cachedLiveModels = parsed;
         }
       }
-    } catch { }
+    } catch {}
   }
 
   try {
@@ -252,7 +252,7 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
     if (typeof window !== 'undefined' && window.localStorage) {
       try {
         localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(cachedLiveModels));
-      } catch { }
+      } catch {}
     }
 
     return cachedLiveModels;
@@ -382,8 +382,7 @@ export function estimateBankCompilationCost(params: {
   // Single-model baseline (everything runs on the main model)
   const singleInputTokens =
     sourceTokens + batchCount * systemPromptTokensPerBatch + webSearchInputTokens;
-  const singleOutputTokens =
-    coreOutputTokens + translationOutputTokens + webSearchOutputTokens;
+  const singleOutputTokens = coreOutputTokens + translationOutputTokens + webSearchOutputTokens;
   const singleModelCostUsd =
     (singleInputTokens / 1_000_000) * model.inputPer1M +
     (singleOutputTokens / 1_000_000) * model.outputPer1M +
@@ -497,11 +496,12 @@ export function estimateChatTurnCost(params: {
     return 0;
   }
   const systemPromptTokens = 550;
-  const textTokens = Math.ceil((Math.max(0, inputChars) + Math.max(0, historyChars) + Math.max(0, attachmentChars)) / 4);
+  const textTokens = Math.ceil(
+    (Math.max(0, inputChars) + Math.max(0, historyChars) + Math.max(0, attachmentChars)) / 4
+  );
   const imageTokens = Math.max(0, imageCount) * 850;
   const totalInputTokens = systemPromptTokens + textTokens + imageTokens;
   const inputCost = (totalInputTokens / 1_000_000) * model.inputPer1M;
   const outputCost = (expectedOutputTokens / 1_000_000) * model.outputPer1M;
   return inputCost + outputCost;
 }
-

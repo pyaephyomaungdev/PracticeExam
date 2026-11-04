@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  deriveUnits,
-  pickEasiestQuestion,
-  pickFollowUpQuestion
-} from './GuidedPrompts';
+import { deriveUnits, pickEasiestQuestion, pickFollowUpQuestion } from './GuidedPrompts';
 import type { QuestionRecord } from '../db/database';
 
 const q = (over: Partial<QuestionRecord> & { id: string }): QuestionRecord =>
@@ -65,7 +61,11 @@ describe('pickEasiestQuestion', () => {
 
   it('breaks ties by fewest attempts', () => {
     const easiest = pickEasiestQuestion([
-      q({ id: 'seen', difficulty: 'foundation', stats: { timesSeen: 5, timesCorrect: 1, timesWrong: 0, bookmarked: false } }),
+      q({
+        id: 'seen',
+        difficulty: 'foundation',
+        stats: { timesSeen: 5, timesCorrect: 1, timesWrong: 0, bookmarked: false }
+      }),
       q({ id: 'fresh', difficulty: 'foundation' })
     ]);
     expect(easiest?.id).toBe('fresh');

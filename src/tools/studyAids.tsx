@@ -33,7 +33,9 @@ export const MemoryAidCard: React.FC<{ spec: MemoryAidSpec }> = ({ spec }) => {
     <div className="p-3.5 bg-magenta-tint border-2 border-magenta shadow-[3px_3px_0px_#BE185D] space-y-1.5">
       <div className="flex items-center gap-1.5 text-magenta">
         <Brain className="w-4 h-4 shrink-0" />
-        <span className="font-mono-code text-xs font-bold uppercase tracking-wider">Memory Hook</span>
+        <span className="font-mono-code text-xs font-bold uppercase tracking-wider">
+          Memory Hook
+        </span>
       </div>
       <div className="text-sm font-bold text-ink">
         <MathText text={clean.mnemonic} />
@@ -58,7 +60,9 @@ export const ExamStrategyCard: React.FC<{ spec: ExamStrategySpec }> = ({ spec })
       <div className="flex flex-wrap items-center justify-between gap-2 text-amber">
         <span className="flex items-center gap-1.5">
           <Timer className="w-4 h-4 shrink-0" />
-          <span className="font-mono-code text-xs font-bold uppercase tracking-wider">Exam Strategy</span>
+          <span className="font-mono-code text-xs font-bold uppercase tracking-wider">
+            Exam Strategy
+          </span>
         </span>
         {clean.targetSeconds > 0 && (
           <span className="font-mono-code text-caption px-1.5 py-0.5 bg-sheet border border-amber font-bold">

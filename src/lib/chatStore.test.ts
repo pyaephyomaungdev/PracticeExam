@@ -17,7 +17,8 @@ import {
   type StoredChatMessage,
   mergePathIntoTree,
   pathAfterSwitchingBranch,
-  resolveActivePath,} from './chatStore';
+  resolveActivePath
+} from './chatStore';
 
 const msg = (over: Partial<StoredChatMessage> = {}): StoredChatMessage => ({
   id: 'm1',
@@ -339,8 +340,9 @@ function installFakeIndexedDb(): { written: ChatThread[] } {
     return req;
   };
 
-  (globalThis as unknown as { indexedDB: IDBFactory }).indexedDB =
-    { open } as unknown as IDBFactory;
+  (globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = {
+    open
+  } as unknown as IDBFactory;
   return { written };
 }
 
@@ -502,7 +504,13 @@ describe('conversation branching', () => {
 
   it('walks parents from the active leaf in tree mode', () => {
     // u1 → a1 → u2 → a2  and a SIBLING answer a1b under u1
-    const tree = [msg('u1'), msg('a1', 'u1'), msg('a1b', 'u1', 5), msg('u2', 'a1'), msg('a2', 'u2')];
+    const tree = [
+      msg('u1'),
+      msg('a1', 'u1'),
+      msg('a1b', 'u1', 5),
+      msg('u2', 'a1'),
+      msg('a2', 'u2')
+    ];
     expect(resolveActivePath(tree, 'a1b').map((m) => m.id)).toEqual(['u1', 'a1b']);
     expect(resolveActivePath(tree, 'a2').map((m) => m.id)).toEqual(['u1', 'a1', 'u2', 'a2']);
   });

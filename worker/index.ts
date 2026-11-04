@@ -1,10 +1,7 @@
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { ResearchPastExamsRequest } from './tools/types';
-import {
-  runYouTubePlaylistTool,
-  runYouTubeTranscribeTool
-} from './tools/youtubeTranscribeTool';
+import { runYouTubePlaylistTool, runYouTubeTranscribeTool } from './tools/youtubeTranscribeTool';
 import { runWebSearchPastExamsTool } from './tools/webSearchTool';
 import { runUrlWebpageReaderTool } from './tools/urlWebpageReaderTool';
 import {
@@ -12,26 +9,26 @@ import {
   runOrchestratedQuestionGeneration,
   runStandaloneTranslateEndpoint
 } from './tools/orchestrator';
-import { generateChatTitle, runStudyChat, sanitizeStudyChatRequest, streamStudyChat } from './tools/studyChat';
 import {
-  condenseLearnerMemory,
-  sanitizeCondenseMemoryRequest
-} from './tools/learnerMemory';
+  generateChatTitle,
+  runStudyChat,
+  sanitizeStudyChatRequest,
+  streamStudyChat
+} from './tools/studyChat';
+import { condenseLearnerMemory, sanitizeCondenseMemoryRequest } from './tools/learnerMemory';
 import { searchOnlinePastExamSources } from './tools/webSearchTool';
 import { sanitizeChatWebSearch } from './tools/chatTools';
 import { runStudyForge, sanitizeForgeRequest } from './tools/studyForge';
+import { DoRoomStoreClient, type RoomDoNamespace } from './tools/roomStore.do';
+import type { RoomStore } from './tools/studyRoom';
 import {
-  generateHostSecret,
   generateRoomCode,
   getSharedRoomStore,
-  hashRoomPassword,
   isValidRoomCode,
   normalizeRoomCode,
   ROOM_LIMITS,
   toRoomSummary,
-  verifyHostSecret,
-  verifyRoomPassword,
-  type StudyRoomRecord
+  verifyHostSecret
 } from './tools/studyRoom';
 import {
   checkRateLimit,
@@ -59,6 +56,11 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   /** Optional Cloudflare Workers rate-limit binding; an in-memory limiter is used when absent. */
   RATE_LIMITER?: RateLimiterBinding;
+  /**
+   * Production Study Room store: one Durable Object per room code (SECURITY-04). When absent
+   * (unit tests, `vite dev` middleware) the per-isolate MemoryRoomStore fallback is used.
+   */
+  ROOM_DO?: RoomDoNamespace;
 }
 
 export const DEFAULT_ALLOWED_MODELS = [
@@ -111,7 +113,8 @@ const CURATED_MODELS = [
     outputPer1M: 4.12,
     supportsVision: true,
     recommended: true,
-    description: 'The new default: fast derivations, native multimodal OCR, full tool-calling support.'
+    description:
+      'The new default: fast derivations, native multimodal OCR, full tool-calling support.'
   },
   {
     id: 'deepseek/deepseek-v4.1-flash',
@@ -122,7 +125,8 @@ const CURATED_MODELS = [
     outputPer1M: 0.5,
     supportsVision: true,
     recommended: true,
-    description: 'Best value by far — strong STEM reasoning and structured JSON at a fraction of a cent.'
+    description:
+      'Best value by far — strong STEM reasoning and structured JSON at a fraction of a cent.'
   },
   {
     id: 'openai/gpt-6-luna',
@@ -252,7 +256,11 @@ app.post('/api/youtube-transcript', async (c) => {
   } catch (err: unknown) {
     const fallback = 'Failed to transcribe YouTube video';
     const message = err instanceof Error ? err.message : fallback;
-    const { error, status } = failure(err, fallback, message.includes('Invalid YouTube') ? 400 : 500);
+    const { error, status } = failure(
+      err,
+      fallback,
+      message.includes('Invalid YouTube') ? 400 : 500
+    );
     return c.json({ error }, status);
   }
 });
@@ -411,7 +419,11 @@ app.post('/api/translate-questions', async (c) => {
 // Study Chat: grounded tutor conversation. `?stream=1` returns SSE deltas for live typing.
 app.post('/api/study-chat', async (c) => {
   try {
-    const limited = await checkRateLimit(c, 'study-chat', { max: 120, windowMs: HOUR_MS, shared: false });
+    const limited = await checkRateLimit(c, 'study-chat', {
+      max: 120,
+      windowMs: HOUR_MS,
+      shared: false
+    });
     if (limited) return limited;
 
     const userKey = c.req.header('X-OpenRouter-Key')?.trim();
@@ -465,9 +477,7 @@ app.post('/api/study-forge', async (c) => {
       );
     }
 
-    const body = sanitizeForgeRequest(
-      await readJsonBody<unknown>(c, MAX_GENERATE_BODY_BYTES)
-    );
+    const body = sanitizeForgeRequest(await readJsonBody<unknown>(c, MAX_GENERATE_BODY_BYTES));
     const chosenModel = normalizeOpenRouterModelId(body.model || DEFAULT_MODEL);
     const result = await runStudyForge({ req: body, ownKey: userKey, chosenModel });
     return c.json(result);
@@ -479,10 +489,10 @@ app.post('/api/study-forge', async (c) => {
 
 // --- Study Room (shared question bank over the same network) -----------------
 // Rooms are ephemeral: they expire after ROOM_LIMITS.ttlMs and hold only a bank snapshot.
-const roomStore = getSharedRoomStore();
-
-function roomError(code: number, message: string) {
-  return { error: message, status: code as ContentfulStatusCode };
+// Storage: one Durable Object per room code in production (serialized writes, no edge-cache
+// credential replication); per-isolate memory when the binding is absent (tests, vite dev).
+function getRoomStoreFor(c: { env?: { ROOM_DO?: RoomDoNamespace } }): RoomStore {
+  return c.env?.ROOM_DO ? new DoRoomStoreClient(c.env.ROOM_DO) : getSharedRoomStore();
 }
 
 app.post('/api/rooms', async (c) => {
@@ -498,7 +508,9 @@ app.post('/api/rooms', async (c) => {
       bank?: unknown;
     }>(c, MAX_GENERATE_BODY_BYTES);
 
-    const hostName = String(body.hostName || '').trim().slice(0, ROOM_LIMITS.maxNameChars);
+    const hostName = String(body.hostName || '')
+      .trim()
+      .slice(0, ROOM_LIMITS.maxNameChars);
     if (!hostName) throw new HttpError(400, 'Enter your name so others know who is hosting.');
 
     const rawPassword = typeof body.password === 'string' ? body.password : '';
@@ -506,7 +518,8 @@ app.post('/api/rooms', async (c) => {
       throw new HttpError(413, 'That password is too long.');
     }
 
-    const bank = body.bank as { title?: unknown; questionCount?: unknown; payload?: unknown } | undefined;
+    const bank = body.bank as
+      { title?: unknown; questionCount?: unknown; payload?: unknown } | undefined;
     if (!bank || typeof bank.payload !== 'string' || !bank.payload.trim()) {
       throw new HttpError(400, 'A question bank snapshot is required to open a room.');
     }
@@ -525,85 +538,47 @@ app.post('/api/rooms', async (c) => {
 
     const requestedCode =
       typeof body.preferredCode === 'string' ? normalizeRoomCode(body.preferredCode) : '';
-    let code = '';
-    let existingForReuse: StudyRoomRecord | null = null;
-
-    if (requestedCode && isValidRoomCode(requestedCode)) {
-      const existing = await roomStore.get(requestedCode);
-      if (!existing) {
-        // The code is free: claim it with a brand-new room.
-        code = requestedCode;
-        existingForReuse = null;
-      } else {
-        // A live room sits on this code, so the caller must prove hostship with the per-room host
-        // secret — a matching display name is public information and proves nothing.
-        const suppliedSecret = typeof body.hostSecret === 'string' ? body.hostSecret : '';
-        let authorized = suppliedSecret
-          ? await verifyHostSecret(suppliedSecret, existing.hostSecretHash)
-          : false;
-        if (
-          !authorized &&
-          !existing.hostSecretHash &&
-          !existing.password &&
-          existing.hostName.toLowerCase() === hostName.toLowerCase()
-        ) {
-          // Legacy room created before host secrets existed. Name-match is the only proof left;
-          // the first authorized reuse rotates the room onto a proper secret below.
-          console.warn(
-            `Room ${requestedCode} has no host secret hash; falling back to name-match for reuse.`
-          );
-          authorized = true;
-        }
-        if (!authorized) {
-          throw new HttpError(
-            403,
-            'This room code is already hosted. Ask the host for their host key, or pick another code.'
-          );
-        }
-        code = requestedCode;
-        existingForReuse = existing;
-      }
-    }
-
-    if (!code) {
-      // Collision-safe code allocation across the (small) possible set of live rooms.
-      code = generateRoomCode();
-      for (let attempt = 0; attempt < 8; attempt++) {
-        if (!(await roomStore.get(code))) break;
-        code = generateRoomCode();
-      }
-    }
-
     const now = Date.now();
-    const password = rawPassword
-      ? await hashRoomPassword(rawPassword)
-      : existingForReuse?.password ?? null;
-
-    // Every create/reuse issues a fresh secret (rotation on reuse), stored only as a digest.
-    const hostSecret = generateHostSecret();
-    const hostSecretHash = await hashRoomPassword(hostSecret);
-
-    const room: StudyRoomRecord = {
-      code,
-      createdAt: existingForReuse?.createdAt ?? now,
-      expiresAt: now + ROOM_LIMITS.ttlMs,
+    // The claim (host proof, secret rotation, record write) is ONE atomic RPC per code —
+    // two simultaneous hosts can no longer both win the same freshly generated code.
+    const claimInput = {
       hostName,
-      password,
-      hostSecretHash,
-      members:
-        existingForReuse && existingForReuse.members.length > 0
-          ? existingForReuse.members
-          : [{ id: crypto.randomUUID(), name: hostName, joinedAt: now }],
+      rawPassword,
+      suppliedHostSecret: typeof body.hostSecret === 'string' ? body.hostSecret : '',
       bank: {
         payload: bank.payload,
         title: String(bank.title || 'Shared bank').slice(0, 200),
         questionCount: Number(bank.questionCount) || 0,
         createdAt: now
-      }
+      },
+      now,
+      // Explicit preferred-code claims may revive legacy rooms via name-match.
+      allowLegacyNameMatch: true
     };
-    await roomStore.put(room);
-    // `hostSecret` is handed to the host exactly once, here; `toRoomSummary` never includes it.
-    return c.json({ room: toRoomSummary(room), hostSecret });
+
+    if (requestedCode && isValidRoomCode(requestedCode)) {
+      const result = await getRoomStoreFor(c).claim(requestedCode, claimInput);
+      if (result.action === 'taken') throw new HttpError(403, result.error);
+      // `hostSecret` is handed to the host exactly once, here; `toRoomSummary` never includes it.
+      return c.json({ room: toRoomSummary(result.room), hostSecret: result.hostSecret });
+    }
+
+    // Collision-safe code allocation across the (small) possible set of live rooms.
+    // Legacy name-match takeover is disabled here: allocation must never capture an
+    // existing room — a colliding code simply picks another code (CORRECTNESS-13).
+    let code = generateRoomCode();
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const result = await getRoomStoreFor(c).claim(code, {
+        ...claimInput,
+        allowLegacyNameMatch: false
+      });
+      if (result.action === 'taken') {
+        code = generateRoomCode();
+        continue;
+      }
+      return c.json({ room: toRoomSummary(result.room), hostSecret: result.hostSecret });
+    }
+    throw new HttpError(503, 'Could not allocate a free room code — please try again.');
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Could not open the study room', 500);
     return c.json({ error }, status);
@@ -622,35 +597,24 @@ app.post('/api/rooms/:code/join', async (c) => {
       c,
       MAX_SMALL_BODY_BYTES
     );
-    const name = String(body.name || '').trim().slice(0, ROOM_LIMITS.maxNameChars);
+    const name = String(body.name || '')
+      .trim()
+      .slice(0, ROOM_LIMITS.maxNameChars);
     if (!name) throw new HttpError(400, 'Enter your name to join.');
 
-    const room = await roomStore.get(code);
-    if (!room) throw new HttpError(404, 'That room has closed or the code is wrong.');
-
-    if (room.password) {
-      const supplied = typeof body.password === 'string' ? body.password : '';
-      if (!supplied) throw new HttpError(401, 'This room needs a password.');
-      if (!(await verifyRoomPassword(supplied, room.password))) {
-        throw new HttpError(401, 'That password is not correct.');
-      }
-    }
-
-    if (room.members.length >= ROOM_LIMITS.maxMembers) {
-      throw new HttpError(429, 'This room is full.');
-    }
-
-    // Re-joining with the same name keeps one seat instead of stacking duplicates.
-    const existing = room.members.find((m) => m.name.toLowerCase() === name.toLowerCase());
-    if (!existing) {
-      room.members.push({ id: crypto.randomUUID(), name, joinedAt: Date.now() });
-      await roomStore.put(room);
-    }
+    // One atomic RPC: password verify, member cap, dedupe and the write serialize inside
+    // the room's Durable Object — concurrent joins can no longer interleave and drop a seat.
+    const result = await getRoomStoreFor(c).join(
+      code,
+      name,
+      typeof body.password === 'string' ? body.password : null
+    );
+    if (!result.ok) throw new HttpError(result.status, result.error);
 
     return c.json({
-      room: toRoomSummary(room),
-      memberId: existing?.id ?? room.members[room.members.length - 1].id,
-      bank: room.bank ? { payload: room.bank.payload } : null
+      room: toRoomSummary(result.room),
+      memberId: result.memberId,
+      bank: result.room.bank ? { payload: result.room.bank.payload } : null
     });
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Could not join the study room', 500);
@@ -662,7 +626,7 @@ app.get('/api/rooms/:code', async (c) => {
   try {
     const code = normalizeRoomCode(c.req.param('code'));
     if (!isValidRoomCode(code)) throw new HttpError(404, 'That room code does not exist.');
-    const room = await roomStore.get(code);
+    const room = await getRoomStoreFor(c).get(code);
     if (!room) throw new HttpError(404, 'That room has closed or the code is wrong.');
     return c.json({ room: toRoomSummary(room) });
   } catch (err: unknown) {
@@ -675,7 +639,7 @@ app.get('/api/rooms/:code', async (c) => {
 app.delete('/api/rooms/:code', async (c) => {
   try {
     const code = normalizeRoomCode(c.req.param('code'));
-    const room = await roomStore.get(code);
+    const room = await getRoomStoreFor(c).get(code);
     if (!room) throw new HttpError(404, 'That room has already closed.');
 
     // The host proves ownership with the per-room host secret issued at creation — not with their
@@ -690,7 +654,7 @@ app.delete('/api/rooms/:code', async (c) => {
     }
     if (!ok) throw new HttpError(403, 'Only the host can close this room.');
 
-    await roomStore.delete(code);
+    await getRoomStoreFor(c).delete(code);
     return c.json({ closed: true });
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Could not close the study room', 500);
@@ -701,7 +665,11 @@ app.delete('/api/rooms/:code', async (c) => {
 // Study Chat: name a conversation from its first message (3-6 word topic title).
 app.post('/api/study-chat/title', async (c) => {
   try {
-    const limited = await checkRateLimit(c, 'chat-title', { max: 120, windowMs: HOUR_MS, shared: false });
+    const limited = await checkRateLimit(c, 'chat-title', {
+      max: 120,
+      windowMs: HOUR_MS,
+      shared: false
+    });
     if (limited) return limited;
 
     const userKey = c.req.header('X-OpenRouter-Key')?.trim();
@@ -796,3 +764,6 @@ app.post('/api/learner-memory/condense', async (c) => {
 });
 
 export default app;
+
+// Durable Object classes must be exported from the entry module to be bindable.
+export { RoomStoreDO } from './tools/roomStore.do';

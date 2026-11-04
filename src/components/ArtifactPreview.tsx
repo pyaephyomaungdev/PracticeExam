@@ -95,9 +95,7 @@ export const ArtifactSurface: React.FC<{
     case 'code_runner':
       return <CodeRunnerSandboxCard spec={visual.spec} />;
     case 'flashcards':
-      return (
-        <ChatFlashcards cards={visual.cards} bankId={bankId ?? ''} bankTitle="" />
-      );
+      return <ChatFlashcards cards={visual.cards} bankId={bankId ?? ''} bankTitle="" />;
     case 'checkpoint':
       return (
         <ChatCheckpoint title={visual.title} questions={visual.questions} hideTitle={inModal} />

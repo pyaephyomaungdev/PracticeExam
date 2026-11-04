@@ -17,9 +17,7 @@ const tree = (count: number) => {
 const overlaps = (
   a: { x: number; y: number; width: number; height: number },
   b: { x: number; y: number; width: number; height: number }
-) =>
-  Math.abs(a.x - b.x) * 2 < a.width + b.width &&
-  Math.abs(a.y - b.y) * 2 < a.height + b.height;
+) => Math.abs(a.x - b.x) * 2 < a.width + b.width && Math.abs(a.y - b.y) * 2 < a.height + b.height;
 
 describe('wrapLabel', () => {
   it('keeps short labels on one line', () => {
@@ -146,10 +144,7 @@ describe('layoutMindMap', () => {
         for (let j = i + 1; j < layout.nodes.length; j++) {
           const a = layout.nodes[i];
           const b = layout.nodes[j];
-          expect(
-            overlaps(a, b),
-            `"${a.label}" overlaps "${b.label}" (count=${count})`
-          ).toBe(false);
+          expect(overlaps(a, b), `"${a.label}" overlaps "${b.label}" (count=${count})`).toBe(false);
         }
       }
     }

@@ -238,12 +238,9 @@ export function autoRecommendTools(params: {
   const isPhysics = PHYSICS_RE.test(haystack);
   const isQuantitative = QUANT_RE.test(haystack);
   const types = params.questionTypes || [];
-  const hasMcq =
-    types.length === 0 || types.includes('mcq_single') || types.includes('mcq_multi');
+  const hasMcq = types.length === 0 || types.includes('mcq_single') || types.includes('mcq_multi');
   const hasNumericWork =
-    types.length === 0 ||
-    types.includes('numerical') ||
-    types.includes('parametric');
+    types.length === 0 || types.includes('numerical') || types.includes('parametric');
 
   const active = new Set<ToolId>([
     // Always useful: turn source material into questions, and explain every answer.

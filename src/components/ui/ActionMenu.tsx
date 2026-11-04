@@ -1,9 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { MoreVertical } from 'lucide-react';
-import {
-  useDismissableLayer,
-  type ContextMenuPosition
-} from '../../hooks/useUIPrimitives';
+import { useDismissableLayer, type ContextMenuPosition } from '../../hooks/useUIPrimitives';
 import { Button } from './Button';
 import { DropdownPanel } from './DropdownPanel';
 

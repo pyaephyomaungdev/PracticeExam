@@ -1,9 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import {
-  callOpenRouterJson,
-  isMaxTokensRejection,
-  isParameterRejection
-} from './openrouterJson';
+import { callOpenRouterJson, isMaxTokensRejection, isParameterRejection } from './openrouterJson';
 
 describe('isParameterRejection', () => {
   it('treats 404 as a parameter/routing rejection', () => {
@@ -98,7 +94,9 @@ describe('callOpenRouterJson degradation ladder', () => {
   it('retries without require_parameters when the first attempt 404s', async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(errResponse(404, 'No endpoints found that can handle the requested parameters.'))
+      .mockResolvedValueOnce(
+        errResponse(404, 'No endpoints found that can handle the requested parameters.')
+      )
       .mockResolvedValueOnce(okResponse('{"ok":true}'));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -158,7 +156,9 @@ describe('callOpenRouterJson degradation ladder', () => {
 
   it('gives a model-named error when every contract level fails', async () => {
     // Each attempt needs its own Response: a body can only be read once.
-    const fetchMock = vi.fn().mockImplementation(async () => errResponse(404, 'No endpoints found'));
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () => errResponse(404, 'No endpoints found'));
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(

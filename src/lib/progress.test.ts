@@ -96,7 +96,11 @@ describe('computeReadiness', () => {
   });
 
   it('summarizes attempts and recent average', () => {
-    const sessions = [makeSession(4, NOW - 3 * DAY), makeSession(6, NOW - 2 * DAY), makeSession(8, NOW - DAY)];
+    const sessions = [
+      makeSession(4, NOW - 3 * DAY),
+      makeSession(6, NOW - 2 * DAY),
+      makeSession(8, NOW - DAY)
+    ];
     const readiness = computeReadiness(sessions);
     expect(readiness.attempts).toBe(3);
     expect(readiness.recentAvgPct).toBeCloseTo(0.6);
@@ -145,7 +149,10 @@ describe('computeReadiness', () => {
 
 describe('examCountdown', () => {
   it('counts whole days until the exam and flags today and past', () => {
-    expect(examCountdown(NOW + 3 * DAY + 3600_000, NOW)).toEqual({ daysLeft: 4, state: 'upcoming' });
+    expect(examCountdown(NOW + 3 * DAY + 3600_000, NOW)).toEqual({
+      daysLeft: 4,
+      state: 'upcoming'
+    });
     expect(examCountdown(NOW + 3600_000, NOW)).toEqual({ daysLeft: 1, state: 'upcoming' });
     expect(examCountdown(NOW - 3600_000, NOW)).toEqual({ daysLeft: 0, state: 'today' });
     expect(examCountdown(NOW - 2 * DAY, NOW)).toEqual({ daysLeft: -2, state: 'past' });
@@ -206,8 +213,16 @@ describe('pickTodaySuggestion', () => {
   it('points at the weakest topic of the most recently practised bank', () => {
     const bank = makeBank({ id: 'b1' });
     const questions = [
-      makeQuestion({ id: 'q1', topic: 'Kinematics', stats: { timesSeen: 4, timesCorrect: 1, timesWrong: 3, bookmarked: false } }),
-      makeQuestion({ id: 'q2', topic: 'Optics', stats: { timesSeen: 4, timesCorrect: 4, timesWrong: 0, bookmarked: false } })
+      makeQuestion({
+        id: 'q1',
+        topic: 'Kinematics',
+        stats: { timesSeen: 4, timesCorrect: 1, timesWrong: 3, bookmarked: false }
+      }),
+      makeQuestion({
+        id: 'q2',
+        topic: 'Optics',
+        stats: { timesSeen: 4, timesCorrect: 4, timesWrong: 0, bookmarked: false }
+      })
     ];
     const suggestion = pickTodaySuggestion({
       banks: [bank],
@@ -223,7 +238,11 @@ describe('pickTodaySuggestion', () => {
     const practised = makeBank({ id: 'b1' });
     const fresh = makeBank({ id: 'b2', title: 'Chemistry Final' });
     const questions = [
-      makeQuestion({ id: 'q1', topic: 'Kinematics', stats: { timesSeen: 4, timesCorrect: 4, timesWrong: 0, bookmarked: false } })
+      makeQuestion({
+        id: 'q1',
+        topic: 'Kinematics',
+        stats: { timesSeen: 4, timesCorrect: 4, timesWrong: 0, bookmarked: false }
+      })
     ];
     const suggestion = pickTodaySuggestion({
       banks: [fresh, practised],
@@ -241,7 +260,10 @@ describe('pickTodaySuggestion', () => {
   it('stays silent (all_clear) when everything is healthy', () => {
     const bank = makeBank({ id: 'b1' });
     const questions = [
-      makeQuestion({ id: 'q1', stats: { timesSeen: 4, timesCorrect: 4, timesWrong: 0, bookmarked: false } })
+      makeQuestion({
+        id: 'q1',
+        stats: { timesSeen: 4, timesCorrect: 4, timesWrong: 0, bookmarked: false }
+      })
     ];
     const suggestion = pickTodaySuggestion({
       banks: [bank],
@@ -270,9 +292,21 @@ describe('review drills do not distort readiness', () => {
   it('ignores drill sessions when computing attempts and trend', async () => {
     const { buildScoreHistory, computeReadiness } = await import('./progress');
     const mk = (id: string, strategy: string, score: number, at: number) =>
-      ({ id, status: 'completed', selectionStrategy: strategy, mode: 'practice', score, totalQuestions: 10, startedAt: at, completedAt: at }) as any;
+      ({
+        id,
+        status: 'completed',
+        selectionStrategy: strategy,
+        mode: 'practice',
+        score,
+        totalQuestions: 10,
+        startedAt: at,
+        completedAt: at
+      }) as any;
     const sessions = [
-      mk('m1', 'random', 8, 1), mk('d1', 'review', 1, 2), mk('d2', 'review', 0, 3), mk('m2', 'random', 9, 4)
+      mk('m1', 'random', 8, 1),
+      mk('d1', 'review', 1, 2),
+      mk('d2', 'review', 0, 3),
+      mk('m2', 'random', 9, 4)
     ];
     expect(buildScoreHistory(sessions).map((p) => p.sessionId)).toEqual(['m1', 'm2']);
     expect(computeReadiness(sessions).attempts).toBe(2);

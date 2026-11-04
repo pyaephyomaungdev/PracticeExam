@@ -6,7 +6,10 @@ describe('withFreshBankId', () => {
   it('gives the bank and every question a new id, keeping the content', () => {
     const original = {
       bank: { id: 'bank-1', code: 'MATH', title: 'Algebra' } as any,
-      questions: [{ id: 'q-1', bankId: 'bank-1', serialCode: 'Q1' } as any, { id: 'q-2', bankId: 'bank-1', serialCode: 'Q2' } as any]
+      questions: [
+        { id: 'q-1', bankId: 'bank-1', serialCode: 'Q1' } as any,
+        { id: 'q-2', bankId: 'bank-1', serialCode: 'Q2' } as any
+      ]
     };
     const copy = withFreshBankId(original);
     expect(copy.bank.id).not.toBe('bank-1');

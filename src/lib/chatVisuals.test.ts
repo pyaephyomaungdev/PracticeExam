@@ -16,7 +16,9 @@ describe('parseChatVisuals — playground', () => {
   };
 
   it('extracts a playground block', () => {
-    const { text, visuals } = parseChatVisuals(`Try this:\n\n${fence('playground', playground)}\n\nThen ask me.`);
+    const { text, visuals } = parseChatVisuals(
+      `Try this:\n\n${fence('playground', playground)}\n\nThen ask me.`
+    );
     expect(visuals).toHaveLength(1);
     expect(visuals[0].kind).toBe('playground');
     if (visuals[0].kind === 'playground') {
@@ -140,7 +142,12 @@ describe('parseChatVisuals — flashcards', () => {
 
   it('drops cards missing a side', () => {
     const { visuals } = parseChatVisuals(
-      fence('flashcards', { cards: [{ front: 'Q', back: '' }, { front: 'Q2', back: 'A2' }] })
+      fence('flashcards', {
+        cards: [
+          { front: 'Q', back: '' },
+          { front: 'Q2', back: 'A2' }
+        ]
+      })
     );
     const cards = visuals[0].kind === 'flashcards' ? visuals[0].cards : [];
     expect(cards).toHaveLength(1);
@@ -373,7 +380,9 @@ describe('repairLooseJson — guardrail for malformed pe: blocks', () => {
   });
 
   it('repairs literal newlines inside strings', () => {
-    expect(repairLooseJson('{"body": "line one\nline two"}')).toEqual({ body: 'line one\nline two' });
+    expect(repairLooseJson('{"body": "line one\nline two"}')).toEqual({
+      body: 'line one\nline two'
+    });
   });
 
   it('repairs unclosed braces and brackets', () => {
@@ -428,11 +437,7 @@ describe('followup chips', () => {
   });
 
   it('caps suggestions at four and deduplicates', () => {
-    const md = [
-      '```pe:followups',
-      '{"suggestions":["a","a","b","c","d","e"]}',
-      '```'
-    ].join('\n');
+    const md = ['```pe:followups', '{"suggestions":["a","a","b","c","d","e"]}', '```'].join('\n');
     const { visuals } = parseChatVisuals(md);
     expect(visuals[0]).toEqual({ kind: 'followups', suggestions: ['a', 'b', 'c', 'd'] });
   });
@@ -577,13 +582,54 @@ describe('embed artifact (pe:embed)', () => {
   it('accepts a public HTTPS embed URL', () => {
     const md = '```pe:embed\n{"title":"H5P drag words","url":"https://h5p.com/app/12345678"}\n```';
     const { visuals, text } = parseChatVisuals(md);
-    expect(visuals[0]).toEqual({ kind: 'embed', title: 'H5P drag words', url: 'https://h5p.com/app/12345678' });
+    expect(visuals[0]).toEqual({
+      kind: 'embed',
+      title: 'H5P drag words',
+      url: 'https://h5p.com/app/12345678'
+    });
     expect(text).not.toContain('pe:embed');
   });
 
   it('rejects non-HTTPS and non-URL values instead of rendering them', () => {
-    expect(parseChatVisuals('```pe:embed\n{"url":"http://insecure.example"}\n```').visuals).toHaveLength(0);
-    expect(parseChatVisuals('```pe:embed\n{"url":"javascript:alert(1)"}\n```').visuals).toHaveLength(0);
+    expect(
+      parseChatVisuals('```pe:embed\n{"url":"http://insecure.example"}\n```').visuals
+    ).toHaveLength(0);
+    expect(
+      parseChatVisuals('```pe:embed\n{"url":"javascript:alert(1)"}\n```').visuals
+    ).toHaveLength(0);
     expect(parseChatVisuals('```pe:embed\n{"url":"not a url"}\n```').visuals).toHaveLength(0);
+  });
+});
+
+describe('embed host allowlist (SECURITY-06)', () => {
+  it('accepts allowlisted hosts and their subdomains', () => {
+    expect(
+      parseChatVisuals('```pe:embed\n{"url":"https://h5p.com/app/1"}\n```').visuals
+    ).toHaveLength(1);
+    expect(
+      parseChatVisuals('```pe:embed\n{"url":"https://www.geogebra.org/m/xyz"}\n```').visuals
+    ).toHaveLength(1);
+    expect(
+      parseChatVisuals('```pe:embed\n{"url":"https://www.youtube.com/embed/dQw4w9WgXcQ"}\n```')
+        .visuals
+    ).toHaveLength(1);
+    expect(
+      parseChatVisuals('```pe:embed\n{"url":"https://youtu.be/dQw4w9WgXcQ"}\n```').visuals
+    ).toHaveLength(1);
+    expect(
+      parseChatVisuals('```pe:embed\n{"url":"https://learning.h5p.com/app/9"}\n```').visuals
+    ).toHaveLength(1);
+  });
+
+  it('rejects arbitrary HTTPS origins (phishing lookalikes)', () => {
+    expect(
+      parseChatVisuals('```pe:embed\n{"url":"https://evil.example/login"}\n```').visuals
+    ).toHaveLength(0);
+    expect(
+      parseChatVisuals('```pe:embed\n{"url":"https://h5p.com.evil.example/app/1"}\n```').visuals
+    ).toHaveLength(0);
+    expect(
+      parseChatVisuals('```pe:embed\n{"url":"https://notyoutube.com/embed/x"}\n```').visuals
+    ).toHaveLength(0);
   });
 });

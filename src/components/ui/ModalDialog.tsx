@@ -81,59 +81,57 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-col max-h-[90dvh]">
-        {!hideHeader && (
-          <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {icon && (
-                <span
-                  className={cn(
-                    'w-6 h-6 text-white flex items-center justify-center shrink-0',
-                    variant === 'danger' ? 'bg-crimson' : 'bg-magenta'
-                  )}
-                  aria-hidden="true"
+          {!hideHeader && (
+            <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {icon && (
+                  <span
+                    className={cn(
+                      'w-6 h-6 text-white flex items-center justify-center shrink-0',
+                      variant === 'danger' ? 'bg-crimson' : 'bg-magenta'
+                    )}
+                    aria-hidden="true"
+                  >
+                    {icon}
+                  </span>
+                )}
+                <h2
+                  id={resolvedTitleId}
+                  className="font-serif-exam text-base sm:text-lg font-bold truncate"
                 >
-                  {icon}
-                </span>
-              )}
-              <h2
-                id={resolvedTitleId}
-                className="font-serif-exam text-base sm:text-lg font-bold truncate"
+                  {title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close modal"
+                title="Close"
+                className="text-panel hover:text-white cursor-pointer shrink-0"
               >
-                {title}
-              </h2>
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close modal"
-              title="Close"
-              className="text-panel hover:text-white cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Only the body scrolls: the footer (Save / Cancel) stays in view on short phone screens. */}
-        <ScrollArea className="flex-1 min-h-0">
-          {hideHeader ? (
-            children
-          ) : (
-            <div className={cn('p-5 space-y-3.5', bodyClassName)}>{children}</div>
           )}
-        </ScrollArea>
 
-        {footer && (
-          <div className="shrink-0 px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-            {footer}
-          </div>
-        )}
+          {/* Only the body scrolls: the footer (Save / Cancel) stays in view on short phone screens. */}
+          <ScrollArea className="flex-1 min-h-0">
+            {hideHeader ? (
+              children
+            ) : (
+              <div className={cn('p-5 space-y-3.5', bodyClassName)}>{children}</div>
+            )}
+          </ScrollArea>
+
+          {footer && (
+            <div className="shrink-0 px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+              {footer}
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 
-  return typeof document !== 'undefined'
-    ? createPortal(modalContent, document.body)
-    : modalContent;
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

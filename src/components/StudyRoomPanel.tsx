@@ -153,7 +153,9 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
   initialJoinCode,
   titleId
 }) => {
-  const normalizedInitialCode = initialJoinCode ? normalizeRoomCode(initialJoinCode).slice(0, 6) : '';
+  const normalizedInitialCode = initialJoinCode
+    ? normalizeRoomCode(initialJoinCode).slice(0, 6)
+    : '';
   const [mode, setMode] = useState<Tab>(() => {
     if (normalizedInitialCode) return 'join';
     return shareableBank ? 'host' : 'join';
@@ -229,21 +231,24 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       // If server returned 404 before expiry and we have the bank payload, rehydrate with same code
       if (status === 404 && shareableBank) {
         const cached = readLocalRoomCache()[createdRoom.code];
-        const rehydrate = await safeFetchJson<{ room?: RoomSummary; hostSecret?: string }>('/api/rooms', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            hostName: createdRoom.hostName,
-            preferredCode: createdRoom.code,
-            password: cached?.passwordPlain || undefined,
-            hostSecret: cached?.hostSecret,
-            bank: {
-              title: shareableBank.title,
-              questionCount: shareableBank.questionCount,
-              payload: shareableBank.payload
-            }
-          })
-        });
+        const rehydrate = await safeFetchJson<{ room?: RoomSummary; hostSecret?: string }>(
+          '/api/rooms',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              hostName: createdRoom.hostName,
+              preferredCode: createdRoom.code,
+              password: cached?.passwordPlain || undefined,
+              hostSecret: cached?.hostSecret,
+              bank: {
+                title: shareableBank.title,
+                questionCount: shareableBank.questionCount,
+                payload: shareableBank.payload
+              }
+            })
+          }
+        );
         if (!cancelled && rehydrate.ok && rehydrate.data?.room) {
           updateHostedRoomState(rehydrate.data.room);
           // Reuse rotates the host secret — persist the fresh one or the next close/rehydrate
@@ -266,7 +271,10 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       try {
         bc = new BroadcastChannel(ROOM_BROADCAST_CHANNEL);
         bc.onmessage = (ev) => {
-          if (ev.data?.type === 'room-updated' && ev.data?.entry?.summary?.code === createdRoom.code) {
+          if (
+            ev.data?.type === 'room-updated' &&
+            ev.data?.entry?.summary?.code === createdRoom.code
+          ) {
             updateHostedRoomState(ev.data.entry.summary);
           }
         };
@@ -280,7 +288,14 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       clearInterval(interval);
       bc?.close();
     };
-  }, [createdRoom?.code, createdRoom?.expiresAt, createdRoom?.hostName, shareableBank, updateHostedRoomState]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the room fields read below are listed; the whole createdRoom object gets a new identity on every 4s poll, which would tear down and restart the polling interval each tick
+  }, [
+    createdRoom?.code,
+    createdRoom?.expiresAt,
+    createdRoom?.hostName,
+    shareableBank,
+    updateHostedRoomState
+  ]);
 
   const handleHost = async () => {
     setError(null);
@@ -298,7 +313,11 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       const hostTrimmed = name.trim();
       persistName(hostTrimmed);
       const roomPassword = protectRoom && password ? password : undefined;
-      const { ok, data, error: err } = await safeFetchJson<{
+      const {
+        ok,
+        data,
+        error: err
+      } = await safeFetchJson<{
         room?: RoomSummary;
         error?: string;
       }>('/api/rooms', {
@@ -321,7 +340,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         summary: data.room,
         payload: shareableBank.payload,
         passwordPlain: roomPassword,
-        hostSecret: (data as { hostSecret?: string }).hostSecret,
+        hostSecret: (data as { hostSecret?: string }).hostSecret
       });
       onHost(
         {
@@ -368,7 +387,9 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
     setError(null);
     const normalized = normalizeRoomCode(code);
     if (!isValidRoomCode(normalized)) {
-      setError('Room codes are 6 characters (letters A–Z and digits 2–9). Check the code and try again.');
+      setError(
+        'Room codes are 6 characters (letters A–Z and digits 2–9). Check the code and try again.'
+      );
       return;
     }
     if (!name.trim()) {
@@ -379,7 +400,12 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
     setBusy(true);
     try {
       const memberTrimmed = name.trim();
-      const { ok, status, data, error: err } = await safeFetchJson<{
+      const {
+        ok,
+        status,
+        data,
+        error: err
+      } = await safeFetchJson<{
         room?: RoomSummary;
         memberId?: string;
         bank?: { payload: string } | null;
@@ -422,7 +448,11 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
             }
           }
           const existingMembers = localEntry.summary.members ?? [
-            { id: 'host', name: localEntry.summary.hostName, joinedAt: localEntry.summary.createdAt }
+            {
+              id: 'host',
+              name: localEntry.summary.hostName,
+              joinedAt: localEntry.summary.createdAt
+            }
           ];
           const alreadyIn = existingMembers.some(
             (m) => m.name.toLowerCase() === memberTrimmed.toLowerCase()
@@ -644,7 +674,10 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
                   const isHostMember =
                     idx === 0 || m.name.toLowerCase() === createdRoom.hostName.toLowerCase();
                   return (
-                    <li key={m.id || idx} className="px-3 py-2 flex items-center justify-between gap-2">
+                    <li
+                      key={m.id || idx}
+                      className="px-3 py-2 flex items-center justify-between gap-2"
+                    >
                       <span className="font-bold text-ink truncate">{m.name}</span>
                       {isHostMember ? (
                         <span className="text-caption px-1.5 py-0.5 bg-ink text-sheet font-bold">
@@ -663,8 +696,8 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
           </div>
 
           <p className="text-xs text-muted leading-relaxed">
-            Share the 6-character code or invite link with classmates. Closing this dialog keeps
-            the room open in the background.
+            Share the 6-character code or invite link with classmates. Closing this dialog keeps the
+            room open in the background.
           </p>
         </div>
 
@@ -765,7 +798,9 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         )}
 
         <div>
-          <label htmlFor="room-your-name" className="block text-xs font-bold text-ink mb-1">Your name</label>
+          <label htmlFor="room-your-name" className="block text-xs font-bold text-ink mb-1">
+            Your name
+          </label>
           <input
             id="room-your-name"
             type="text"
@@ -778,14 +813,14 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
 
         {mode === 'join' && (
           <div>
-            <label htmlFor="room-code" className="block text-xs font-bold text-ink mb-1">Room code</label>
+            <label htmlFor="room-code" className="block text-xs font-bold text-ink mb-1">
+              Room code
+            </label>
             <input
               id="room-code"
               type="text"
               value={code}
-              onChange={(e) =>
-                setCode(normalizeRoomCode(e.target.value).slice(0, 6))
-              }
+              onChange={(e) => setCode(normalizeRoomCode(e.target.value).slice(0, 6))}
               placeholder="ABC234"
               maxLength={6}
               autoCapitalize="characters"
@@ -842,17 +877,13 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         )}
 
         <p className="text-xs text-muted leading-relaxed">
-          Rooms are temporary and hold only a copy of the questions — never your API key or
-          answers. A room closes automatically after six hours, or when the host closes it.
+          Rooms are temporary and hold only a copy of the questions — never your API key or answers.
+          A room closes automatically after six hours, or when the host closes it.
         </p>
       </div>
 
       <div className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-        <Button
-          variant="secondary"
-          onClick={onClose}
-          className="hover:bg-booklet"
-        >
+        <Button variant="secondary" onClick={onClose} className="hover:bg-booklet">
           Cancel
         </Button>
         <Button
@@ -860,11 +891,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
           loading={busy}
           loadingText="Connecting…"
           leftIcon={
-            mode === 'host' ? (
-              <Home className="w-3.5 h-3.5" />
-            ) : (
-              <LogIn className="w-3.5 h-3.5" />
-            )
+            mode === 'host' ? <Home className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />
           }
           onClick={() => void (mode === 'host' ? handleHost() : handleJoin())}
         >

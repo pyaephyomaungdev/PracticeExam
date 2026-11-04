@@ -64,9 +64,7 @@ export function pickFollowUpQuestion(
   current: QuestionRecord | null
 ): QuestionRecord | null {
   if (!current) return null;
-  const sameTopic = questions.filter(
-    (q) => q.id !== current.id && q.topic === current.topic
-  );
+  const sameTopic = questions.filter((q) => q.id !== current.id && q.topic === current.topic);
   if (sameTopic.length > 0) return sameTopic[0];
   const sameDifficulty = questions.filter(
     (q) => q.id !== current.id && q.difficulty === current.difficulty

@@ -10,7 +10,7 @@
  * library is loaded); the popup only needs the KaTeX stylesheet and fonts — no scripts.
  */
 
-import katex from 'katex';
+import { getKatex, loadKatex } from './katexLoader';
 import type { InstantiatedExamItem, QuestionBankRecord } from '../db/database';
 import { normalizeInlineMath, sanitizeFormula, wrapBareLatex } from './mathSanitize';
 import { enumLabel } from './labels';
@@ -25,7 +25,10 @@ export function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function katexHtml(expr: string, displayMode: boolean): string {
+async function katexHtml(expr: string, displayMode: boolean): Promise<string> {
+  await loadKatex();
+  const katex = getKatex();
+  if (!katex) return `<code>${escapeHtml(expr)}</code>`;
   try {
     return katex.renderToString(expr, { displayMode, throwOnError: false });
   } catch {
@@ -34,25 +37,24 @@ function katexHtml(expr: string, displayMode: boolean): string {
 }
 
 /** Text (possibly containing $…$ / $$…$$ / bare LaTeX) → static HTML with rendered math. */
-export function renderMathToHtml(text: string): string {
+export async function renderMathToHtml(text: string): Promise<string> {
   const source = normalizeInlineMath(wrapBareLatex(String(text ?? '')));
-  return source
-    .split(MATH_SPLIT)
-    .map((part) => {
-      if (!part) return '';
-      if (part.startsWith('$$') && part.endsWith('$$')) {
-        return katexHtml(part.slice(2, -2), true);
-      }
-      if (part.startsWith('$') && part.endsWith('$')) {
-        return katexHtml(part.slice(1, -1), false);
-      }
-      return escapeHtml(part).replace(/\n/g, '<br>');
-    })
-    .join('');
+  const parts: string[] = [];
+  for (const part of source.split(MATH_SPLIT)) {
+    if (!part) continue;
+    if (part.startsWith('$$') && part.endsWith('$$')) {
+      parts.push(await katexHtml(part.slice(2, -2), true));
+    } else if (part.startsWith('$') && part.endsWith('$')) {
+      parts.push(await katexHtml(part.slice(1, -1), false));
+    } else {
+      parts.push(escapeHtml(part).replace(/\n/g, '<br>'));
+    }
+  }
+  return parts.join('');
 }
 
 /** A solution-step formula, cleaned the same way the booklet renders it. */
-function stepFormulaHtml(formula: string): string {
+async function stepFormulaHtml(formula: string): Promise<string> {
   return katexHtml(sanitizeFormula(formula), true);
 }
 
@@ -69,7 +71,7 @@ function correctAnswerText(item: InstantiatedExamItem): string {
     : String(item.resolvedCorrectAnswer ?? '');
 }
 
-function itemOptionsHtml(item: InstantiatedExamItem): string {
+async function itemOptionsHtml(item: InstantiatedExamItem): Promise<string> {
   const options = item.shuffledOptions ?? [];
   if (options.length === 0) {
     const unit = item.unit ? ` ${escapeHtml(item.unit)}` : '';
@@ -79,50 +81,55 @@ function itemOptionsHtml(item: InstantiatedExamItem): string {
         : 'Small differences in the last digit are accepted.';
     return `<p class="answer-space">Answer: <span class="answer-line"></span>${unit}<span class="hint">(${escapeHtml(toleranceHint)})</span></p>`;
   }
-  return `<ol class="options">${options
-    .map((opt) => `<li>${renderMathToHtml(opt)}</li>`)
-    .join('')}</ol>`;
+  const listItems: string[] = [];
+  for (const opt of options) {
+    listItems.push(`<li>${await renderMathToHtml(opt)}</li>`);
+  }
+  return `<ol class="options">${listItems.join('')}</ol>`;
 }
 
-function itemHtml(item: InstantiatedExamItem, index: number): string {
+async function itemHtml(item: InstantiatedExamItem, index: number): Promise<string> {
   return `<article class="item">
     <p class="item-head">ITEM ${index + 1} · [${escapeHtml(item.serialCode)}] · ${escapeHtml(item.topic)} · ${escapeHtml(enumLabel(item.type))}</p>
-    <div class="item-text">${renderMathToHtml(item.renderedQuestionText)}</div>
-    ${itemOptionsHtml(item)}
+    <div class="item-text">${await renderMathToHtml(item.renderedQuestionText)}</div>
+    ${await itemOptionsHtml(item)}
   </article>`;
 }
 
-function schemeItemHtml(item: InstantiatedExamItem, index: number): string {
-  const steps = (item.renderedSteps ?? [])
-    .map(
-      (step) => `<li>
+async function schemeItemHtml(item: InstantiatedExamItem, index: number): Promise<string> {
+  const steps: string[] = [];
+  for (const step of item.renderedSteps ?? []) {
+    steps.push(`<li>
         ${step.title ? `<p class="step-title">${escapeHtml(step.title)}</p>` : ''}
-        ${step.formula ? `<div class="step-formula">${stepFormulaHtml(step.formula)}</div>` : ''}
-        <p class="step-explanation">${renderMathToHtml(step.explanation)}</p>
-      </li>`
-    )
-    .join('');
+        ${step.formula ? `<div class="step-formula">${await stepFormulaHtml(step.formula)}</div>` : ''}
+        <p class="step-explanation">${await renderMathToHtml(step.explanation)}</p>
+      </li>`);
+  }
   return `<article class="scheme-item">
     <p class="item-head">ITEM ${index + 1} · [${escapeHtml(item.serialCode)}]</p>
-    <p class="scheme-answer"><span class="scheme-label">Answer:</span> ${renderMathToHtml(correctAnswerText(item))}</p>
-    ${steps ? `<ol class="steps">${steps}</ol>` : ''}
-    ${item.answerRemark ? `<p class="remark">${renderMathToHtml(item.answerRemark)}</p>` : ''}
+    <p class="scheme-answer"><span class="scheme-label">Answer:</span> ${await renderMathToHtml(correctAnswerText(item))}</p>
+    ${steps ? `<ol class="steps">${steps.join('')}</ol>` : ''}
+    ${item.answerRemark ? `<p class="remark">${await renderMathToHtml(item.answerRemark)}</p>` : ''}
   </article>`;
 }
 
 /** Builds the complete standalone print document. Pure string work, so it is unit-testable. */
-export function buildMockPaperHtml(
+export async function buildMockPaperHtml(
   bank: QuestionBankRecord,
   items: InstantiatedExamItem[],
   options: MockPaperOptions = {}
-): string {
+): Promise<string> {
   const includeScheme = options.includeMarkingScheme ?? false;
   const timeCell =
     options.timeLimitMin !== undefined
       ? escapeHtml(String(options.timeLimitMin))
       : '<span class="blank-line"></span>';
 
-  const papers = items.map((item, i) => itemHtml(item, i)).join('');
+  const paperParts: string[] = [];
+  for (const [i, item] of items.entries()) {
+    paperParts.push(await itemHtml(item, i));
+  }
+  const papers = paperParts.join('');
   const scheme =
     includeScheme && items.length > 0
       ? `<section class="scheme">
@@ -130,7 +137,7 @@ export function buildMockPaperHtml(
             <p class="kicker">FOR MARKING — KEEP FROM THE STUDENT</p>
             <h2>Marking Scheme</h2>
           </header>
-          ${items.map((item, i) => schemeItemHtml(item, i)).join('')}
+          ${(await Promise.all(items.map((item, i) => schemeItemHtml(item, i)))).join('')}
         </section>`
       : '';
 
@@ -201,15 +208,16 @@ export function buildMockPaperHtml(
  * Opens the paper in a new window and starts the print dialog, where "Save as PDF"
  * produces the file. Returns false when the browser blocked the popup.
  */
-export function openMockPaperPrint(
+export async function openMockPaperPrint(
   bank: QuestionBankRecord,
   items: InstantiatedExamItem[],
   options: MockPaperOptions = {}
-): boolean {
+): Promise<boolean> {
+  const html = await buildMockPaperHtml(bank, items, options);
   const win = window.open('', '_blank');
   if (!win) return false;
 
-  win.document.write(buildMockPaperHtml(bank, items, options));
+  win.document.write(html);
   win.document.close();
 
   // Wait for fonts so the printed pages carry the right Myanmar and serif glyphs.

@@ -35,9 +35,13 @@ export function sanitizeCondenseMemoryRequest(raw: unknown): CondenseMemoryReque
     .map((e: unknown) => {
       const entry = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>;
       const topic =
-        typeof entry.topic === 'string' ? entry.topic.slice(0, LEARNER_MEMORY_LIMITS.maxTopicChars).trim() : '';
+        typeof entry.topic === 'string'
+          ? entry.topic.slice(0, LEARNER_MEMORY_LIMITS.maxTopicChars).trim()
+          : '';
       const note =
-        typeof entry.note === 'string' ? entry.note.slice(0, LEARNER_MEMORY_LIMITS.maxEntryChars).trim() : '';
+        typeof entry.note === 'string'
+          ? entry.note.slice(0, LEARNER_MEMORY_LIMITS.maxEntryChars).trim()
+          : '';
       return topic && note ? { topic, note } : null;
     })
     .filter((e): e is { topic: string; note: string } => e !== null);
@@ -67,7 +71,7 @@ export function buildCondensePrompt(
   previousSummary?: string
 ): { systemPrompt: string; userPrompt: string } {
   const systemPrompt = [
-    'You maintain a tutor\'s memory of one student\'s recurring misconceptions for a single course.',
+    "You maintain a tutor's memory of one student's recurring misconceptions for a single course.",
     'Merge the given misconception entries (and any previous summary) into ONE compact running summary.',
     'Rules:',
     '- Group by topic; state the trap, not the whole question text.',
@@ -78,9 +82,7 @@ export function buildCondensePrompt(
     'Reply with JSON only: {"summary": "..."}'
   ].join('\n');
 
-  const entryLines = entries
-    .map((e) => `- [${e.topic}] ${e.note}`)
-    .join('\n');
+  const entryLines = entries.map((e) => `- [${e.topic}] ${e.note}`).join('\n');
 
   const userPrompt = previousSummary
     ? `<previous_summary>\n${previousSummary}\n</previous_summary>\n\n<new_entries>\n${entryLines}\n</new_entries>`

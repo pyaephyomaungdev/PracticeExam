@@ -71,7 +71,11 @@ describe('ForgeArtifactView covers every kind', () => {
       ],
       edges: [{ from: 'root', to: 'a' }]
     },
-    report: { kind: 'report', title: 'R', markdown: '## Heading\n\nBody text that is long enough.' },
+    report: {
+      kind: 'report',
+      title: 'R',
+      markdown: '## Heading\n\nBody text that is long enough.'
+    },
     study_guide: studyGuide,
     flashcards: { kind: 'flashcards', title: 'F', cards: [{ front: 'Q', back: 'A' }] },
     infographic: {
@@ -111,7 +115,11 @@ describe('each artefact renders its own content', () => {
           kind: 'slide_deck',
           title: 'Deck',
           slides: [
-            { title: 'Faraday Law', bullets: ['Flux changes', 'EMF induced'], notes: 'Say this slowly.' },
+            {
+              title: 'Faraday Law',
+              bullets: ['Flux changes', 'EMF induced'],
+              notes: 'Say this slowly.'
+            },
             { title: 'Summary', bullets: ['Revise Lenz'] }
           ]
         }}
@@ -223,7 +231,8 @@ describe('each artefact renders its own content', () => {
         artifact={{
           kind: 'study_guide',
           title: 'Guide',
-          markdown: '## Section\n\n1. **One-to-One and Inverse Functions:** check the horizontal line test'
+          markdown:
+            '## Section\n\n1. **One-to-One and Inverse Functions:** check the horizontal line test'
         }}
       />
     );

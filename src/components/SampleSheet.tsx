@@ -75,9 +75,7 @@ function Bubble({ letter, filled }: { letter: string; filled: boolean }) {
   return (
     <span
       className={`w-6 h-4 rounded-full border font-mono-code text-caption font-bold flex items-center justify-center transition-colors ${
-        filled
-          ? 'bg-magenta border-magenta text-white'
-          : 'bg-white border-pencil/60 text-pencil'
+        filled ? 'bg-magenta border-magenta text-white' : 'bg-white border-pencil/60 text-pencil'
       }`}
     >
       {letter}
@@ -200,12 +198,12 @@ export function SampleSheet() {
                     showCorrect
                       ? 'bg-emerald-tint border-emerald'
                       : showWrong
-                      ? 'bg-crimson-tint border-crimson'
-                      : isPicked
-                      ? 'bg-magenta-tint border-magenta'
-                      : revealed
-                      ? 'bg-booklet border-hairline opacity-70'
-                      : 'bg-booklet border-hairline hover:border-ink'
+                        ? 'bg-crimson-tint border-crimson'
+                        : isPicked
+                          ? 'bg-magenta-tint border-magenta'
+                          : revealed
+                            ? 'bg-booklet border-hairline opacity-70'
+                            : 'bg-booklet border-hairline hover:border-ink'
                   }`}
                 >
                   <span
@@ -241,9 +239,7 @@ export function SampleSheet() {
                       <XCircle className="w-5 h-5 text-crimson shrink-0" />
                     )}
                     <p
-                      className={`text-sm font-bold ${
-                        isCorrect ? 'text-emerald' : 'text-crimson'
-                      }`}
+                      className={`text-sm font-bold ${isCorrect ? 'text-emerald' : 'text-crimson'}`}
                     >
                       {isCorrect
                         ? 'Correct. Here is the working.'
@@ -305,7 +301,10 @@ export function SampleSheet() {
         <div className="px-4 py-2.5 bg-panel border-b border-hairline">
           <p className="text-xs font-bold">Same question, every attempt</p>
         </div>
-        <ul className="bg-white divide-y divide-hairline border-b border-hairline" aria-label="Attempts so far">
+        <ul
+          className="bg-white divide-y divide-hairline border-b border-hairline"
+          aria-label="Attempts so far"
+        >
           {ledger.map(({ v, i }) => {
             const result = results[i];
             const current = i === attemptIndex;
@@ -345,7 +344,10 @@ export function SampleSheet() {
         </div>
         <div className="flex-1 px-4 py-4 text-sm text-pencil leading-relaxed space-y-2">
           <p className="font-bold text-ink">Try it</p>
-          <p>Pick an answer to see the working. Then roll new numbers and answer the same question again.</p>
+          <p>
+            Pick an answer to see the working. Then roll new numbers and answer the same question
+            again.
+          </p>
           <p>Every attempt gets a new set of values, so a repeat is a fresh problem.</p>
         </div>
       </aside>

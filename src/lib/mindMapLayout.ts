@@ -93,7 +93,9 @@ export function wrapLabel(
   maxChars: number,
   maxLines: number = LAYOUT_CONSTANTS.maxLines
 ): string[] {
-  const text = String(label ?? '').replace(/\s+/g, ' ').trim();
+  const text = String(label ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!text) return [''];
 
   const words = text.split(' ');
@@ -128,7 +130,8 @@ export function wrapLabel(
   const rendered = lines.join(' ');
   if (rendered.length < text.length) {
     const last = lines[lines.length - 1];
-    lines[lines.length - 1] = last.length >= maxChars ? `${last.slice(0, maxChars - 1)}…` : `${last}…`;
+    lines[lines.length - 1] =
+      last.length >= maxChars ? `${last.slice(0, maxChars - 1)}…` : `${last}…`;
   }
 
   return lines;
@@ -215,10 +218,7 @@ export function buildTree(
   return { rootId, children };
 }
 
-export function layoutMindMap(
-  nodes: LayoutNodeInput[],
-  edges: LayoutEdgeInput[]
-): MindMapLayout {
+export function layoutMindMap(nodes: LayoutNodeInput[], edges: LayoutEdgeInput[]): MindMapLayout {
   if (nodes.length === 0) {
     return { nodes: [], edges: [], width: 320, height: 200 };
   }
@@ -236,7 +236,10 @@ export function layoutMindMap(
   assignDepth(rootId, 0);
 
   // 1. Size every box from its wrapped text.
-  const boxes = new Map<string, { lines: string[]; width: number; height: number; depth: number }>();
+  const boxes = new Map<
+    string,
+    { lines: string[]; width: number; height: number; depth: number }
+  >();
   for (const node of nodes) {
     const d = depth.get(node.id) ?? 0;
     // LaTeX is transliterated to Unicode first: an SVG <text> element cannot render KaTeX, and

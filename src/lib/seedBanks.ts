@@ -18,14 +18,16 @@ export async function loadExampleBank(): Promise<string> {
     description:
       'Synthetic demonstration Question Bank pre-compiled with Parametric Variable Templates, Numerical Calculations, Single & Multi-Select MCQs, and Bilingual Step-by-Step KaTeX Derivations.',
     outputLanguage: 'bilingual',
-    sourceSummary: '3 Textbook Chapters + 2 Past Midterm Quizzes + Discussion Threads (Demo Dataset)',
+    sourceSummary:
+      '3 Textbook Chapters + 2 Past Midterm Quizzes + Discussion Threads (Demo Dataset)',
     questionCount: 8,
     parametricCount: 3,
     formulaSheet: [
       {
         name: 'Work-Energy Theorem',
         latex: 'W_{\\text{net}} = \\Delta K = \\frac{1}{2}m(v^2 - u^2)',
-        whenToUse: 'Use when net force accelerates a rigid body of mass m from initial speed u to final speed v.',
+        whenToUse:
+          'Use when net force accelerates a rigid body of mass m from initial speed u to final speed v.',
         variablesMeaning: 'm = mass (kg), u = initial velocity (m/s), v = final velocity (m/s)'
       },
       {
@@ -36,33 +38,42 @@ export async function loadExampleBank(): Promise<string> {
       },
       {
         name: 'Knuth Linear Probing Expected Lookup Cost',
-        latex: '\\alpha = \\frac{N}{M}, \\quad C = \\frac{1}{2}\\left(1 + \\frac{1}{1 - \\alpha}\\right)',
-        whenToUse: 'Expected number of probes C for a successful lookup in an open-addressed hash table under uniform hashing.',
+        latex:
+          '\\alpha = \\frac{N}{M}, \\quad C = \\frac{1}{2}\\left(1 + \\frac{1}{1 - \\alpha}\\right)',
+        whenToUse:
+          'Expected number of probes C for a successful lookup in an open-addressed hash table under uniform hashing.',
         variablesMeaning: 'N = active keys, M = total bucket slots, α = load factor (0 ≤ α < 1)'
       },
       {
         name: 'Dijkstra Binary-Heap Complexity & Precondition',
         latex: 'T(V, E) = \\mathcal{O}((|V| + |E|)\\log |V|), \\quad w(u, v) \\ge 0',
-        whenToUse: 'Single-source shortest path asymptotic time complexity using an adjacency list and binary min-heap.',
+        whenToUse:
+          'Single-source shortest path asymptotic time complexity using an adjacency list and binary min-heap.',
         variablesMeaning: '|V| = vertices, |E| = directed edges, w(u,v) = non-negative edge weight'
       },
       {
         name: 'Faraday–Lenz Law of Electromagnetic Induction',
         latex: '\\Phi_B = B A \\cos\\theta, \\quad \\mathcal{E} = -\\frac{d\\Phi_B}{dt}',
-        whenToUse: 'Determines induced EMF in a conducting loop when magnetic field B, loop area A, or angle θ changes with time.',
-        variablesMeaning: 'Φ_B = magnetic flux (Wb), B = magnetic field (T), A = loop area (m²), θ = normal angle'
+        whenToUse:
+          'Determines induced EMF in a conducting loop when magnetic field B, loop area A, or angle θ changes with time.',
+        variablesMeaning:
+          'Φ_B = magnetic flux (Wb), B = magnetic field (T), A = loop area (m²), θ = normal angle'
       },
       {
         name: 'Shannon–Hartley Channel Capacity Theorem',
         latex: 'C = B \\log_2(1 + \\text{SNR})',
-        whenToUse: 'Maximum error-free data rate C (in bps) over an AWGN communication channel of bandwidth B and linear SNR.',
-        variablesMeaning: 'B = bandwidth (Hz), SNR = linear signal-to-noise ratio, C = capacity (divide bps by 1000 for kbps)'
+        whenToUse:
+          'Maximum error-free data rate C (in bps) over an AWGN communication channel of bandwidth B and linear SNR.',
+        variablesMeaning:
+          'B = bandwidth (Hz), SNR = linear signal-to-noise ratio, C = capacity (divide bps by 1000 for kbps)'
       },
       {
         name: 'First Law of Thermodynamics (Isothermal Ideal Gas)',
         latex: '\\Delta U = n C_v \\Delta T = Q - W \\implies Q = W \\text{ for } \\Delta T = 0',
-        whenToUse: 'Relates internal energy change ΔU, heat absorbed Q, and expansion work W for an ideal gas.',
-        variablesMeaning: 'ΔU = internal energy change (J), Q = heat transfer (J), W = expansion work (J)'
+        whenToUse:
+          'Relates internal energy change ΔU, heat absorbed Q, and expansion work W for an ideal gas.',
+        variablesMeaning:
+          'ΔU = internal energy change (J), Q = heat transfer (J), W = expansion work (J)'
       }
     ],
     createdAt: existing?.createdAt ?? now - 86400_000,
@@ -116,9 +127,12 @@ export async function loadExampleBank(): Promise<string> {
           'အမှားများတတ်သည့်အချက် — $(v - u)^2$ ဟု မှားတွက်မိတတ်ပါသည်။ အမှန်မှာ $v^2 - u^2$ (တစ်ခုချင်းစီ နှစ်ထပ်တင်ပြီးမှ နှုတ်ရန်) ဖြစ်ပါသည်။'
       },
       socraticHints: {
-        nudge: 'Consider how kinetic energy depends on speed. Does total work relate to the change in speed or the change in speed squared?',
-        conceptClue: 'Work-Energy Theorem: $W_{\\text{net}} = \\Delta K = \\frac{1}{2}m v^2 - \\frac{1}{2}m u^2$.',
-        derivationBlueprint: '1. Compute initial kinetic energy $K_i$. 2. Compute final kinetic energy $K_f$. 3. Subtract $K_i$ from $K_f$ to find net work in Joules.'
+        nudge:
+          'Consider how kinetic energy depends on speed. Does total work relate to the change in speed or the change in speed squared?',
+        conceptClue:
+          'Work-Energy Theorem: $W_{\\text{net}} = \\Delta K = \\frac{1}{2}m v^2 - \\frac{1}{2}m u^2$.',
+        derivationBlueprint:
+          '1. Compute initial kinetic energy $K_i$. 2. Compute final kinetic energy $K_f$. 3. Subtract $K_i$ from $K_f$ to find net work in Joules.'
       },
       unitAnalysis: {
         dimension: '[M][L]^2[T]^-2 (Work & Energy)',
@@ -134,8 +148,24 @@ export async function loadExampleBank(): Promise<string> {
           'Drag the mass (m), initial velocity (u), and final velocity (v) sliders to see how Kinetic Energy and Net Work scale quadratically.',
         sliders: [
           { key: 'm', label: 'Mass m', min: 2, max: 20, step: 1, defaultValue: 8, unit: 'kg' },
-          { key: 'u', label: 'Initial Speed u', min: 0, max: 10, step: 1, defaultValue: 4, unit: 'm/s' },
-          { key: 'v', label: 'Final Speed v', min: 10, max: 25, step: 1, defaultValue: 14, unit: 'm/s' }
+          {
+            key: 'u',
+            label: 'Initial Speed u',
+            min: 0,
+            max: 10,
+            step: 1,
+            defaultValue: 4,
+            unit: 'm/s'
+          },
+          {
+            key: 'v',
+            label: 'Final Speed v',
+            min: 10,
+            max: 25,
+            step: 1,
+            defaultValue: 14,
+            unit: 'm/s'
+          }
         ],
         outputFormula: '0.5 * m * (v * v - u * u)',
         outputLabel: 'Net Work W_net',
@@ -180,8 +210,7 @@ export async function loadExampleBank(): Promise<string> {
       tolerance: 0.03,
       unit: 'W',
       decimals: 2,
-      answerRemark:
-        'Express total power in Watts (W) rounded to 2 decimal places.',
+      answerRemark: 'Express total power in Watts (W) rounded to 2 decimal places.',
       parametricSpec: {
         variables: {
           R1: { min: 10, max: 40, step: 5, unit: 'Ω' },
@@ -201,7 +230,8 @@ export async function loadExampleBank(): Promise<string> {
         },
         {
           title: 'Step 2 — Apply Joule’s Power Law',
-          formula: 'P_{\\text{total}} = \\frac{V_s^2}{R_{\\text{eq}}} = \\frac{{{Vs}}^2}{{{R1}} + {{R2}}}',
+          formula:
+            'P_{\\text{total}} = \\frac{V_s^2}{R_{\\text{eq}}} = \\frac{{{Vs}}^2}{{{R1}} + {{R2}}}',
           explanation:
             'Total power dissipated across $R_{\\text{eq}}$ driven by voltage $V_s = {{Vs}}\\text{ V}$ is $V_s^2 / R_{\\text{eq}}$. (ဗို့အား $V_s = {{Vs}}\\text{ V}$ ကို နှစ်ထပ်တင်ပြီး စုစုပေါင်းလျှပ်ခံဖြင့် စားပါ။)'
         },
@@ -292,7 +322,8 @@ export async function loadExampleBank(): Promise<string> {
         },
         {
           option: 'O(|E| log |log V|) even when negative-weight cycles are reachable',
-          explanation: 'Shortest paths are undefined when negative cycles are reachable because distance diverges to -∞.',
+          explanation:
+            'Shortest paths are undefined when negative cycles are reachable because distance diverges to -∞.',
           misconception: 'Overlooking that negative cycles cause path lengths to diverge'
         }
       ],
@@ -388,7 +419,8 @@ def dijkstra(graph, start):
       steps: [
         {
           title: 'Step 1 — Evaluate the Logarithmic Factor',
-          formula: '\\log_2(1 + \\text{SNR}) = \\log_2(1 + 15) = \\log_2(16) = 4\\text{ bits/symbol}',
+          formula:
+            '\\log_2(1 + \\text{SNR}) = \\log_2(1 + 15) = \\log_2(16) = 4\\text{ bits/symbol}',
           explanation:
             'Since $2^4 = 16$, the spectral efficiency term $\\log_2(16)$ equals exactly $4$. ($1 + 15 = 16$ ဖြစ်ပြီး $\\log_2(16) = 4$ ရရှိပါသည်။)'
         },

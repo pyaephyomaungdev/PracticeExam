@@ -38,17 +38,6 @@ export interface OpenRouterJsonResult {
   degraded: boolean;
 }
 
-class OpenRouterCallError extends Error {
-  status: number;
-  body: string;
-  constructor(status: number, body: string) {
-    super(body);
-    this.name = 'OpenRouterCallError';
-    this.status = status;
-    this.body = body;
-  }
-}
-
 /** Detects the "this model/provider cannot accept those parameters" family of failures. */
 export function isParameterRejection(status: number, body: string): boolean {
   if (status === 404) return true;
@@ -151,9 +140,7 @@ export async function callOpenRouterJson(
 
       // Auth problems will not improve by retrying.
       if (status === 401 || status === 403) {
-        throw new Error(
-          `OpenRouter rejected your API key (${status}). Check the key in Settings.`
-        );
+        throw new Error(`OpenRouter rejected your API key (${status}). Check the key in Settings.`);
       }
 
       if (isParameterRejection(status, body)) {

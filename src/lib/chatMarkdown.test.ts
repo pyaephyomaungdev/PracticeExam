@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  hasMarkdownSyntax,
-  parseInlineSpans,
-  parseMarkdownBlocks
-} from './chatMarkdown';
+import { hasMarkdownSyntax, parseInlineSpans, parseMarkdownBlocks } from './chatMarkdown';
 
 describe('parseMarkdownBlocks', () => {
   it('parses headings at each level', () => {
@@ -28,7 +24,11 @@ describe('parseMarkdownBlocks', () => {
   it('accepts -, * and + as bullets', () => {
     for (const marker of ['-', '*', '+']) {
       const blocks = parseMarkdownBlocks(`${marker} item one\n${marker} item two`);
-      expect(blocks[0]).toMatchObject({ kind: 'list', ordered: false, items: ['item one', 'item two'] });
+      expect(blocks[0]).toMatchObject({
+        kind: 'list',
+        ordered: false,
+        items: ['item one', 'item two']
+      });
     }
   });
 
@@ -151,9 +151,7 @@ describe('parseInlineSpans', () => {
   });
 
   it('returns plain text unchanged when there is no markup', () => {
-    expect(parseInlineSpans('plain sentence')).toEqual([
-      { kind: 'text', text: 'plain sentence' }
-    ]);
+    expect(parseInlineSpans('plain sentence')).toEqual([{ kind: 'text', text: 'plain sentence' }]);
   });
 
   it('never throws', () => {

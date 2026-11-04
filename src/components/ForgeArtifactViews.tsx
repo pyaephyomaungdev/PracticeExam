@@ -12,10 +12,9 @@ import type {
 import { MathText } from './MathText';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { db, type QuestionRecord } from '../db/database';
+import type { QuestionRecord } from '../db/database';
 import { recordLessonAnswer } from '../lib/lessonProgress';
 import { parseChatVisuals, splitByVisualMarkers, type ChatVisual } from '../lib/chatVisuals';
-import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
 import { LessonQuiz } from '../tools/lessonQuiz';
 import { StepDiagramCard } from '../tools/stepDiagram';
 import { Eli5IntuitionCard } from '../tools/eli5Intuition';
@@ -38,12 +37,8 @@ export const SlideDeckView: React.FC<{ artifact: SlideDeckArtifact }> = ({ artif
     {artifact.slides.map((slide, idx) => (
       <div key={idx} className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white">
         <div className="px-3 py-2 bg-panel border-b border-ink flex items-center justify-between gap-2">
-          <span className="font-mono-code text-caption font-bold text-muted">
-            SLIDE {idx + 1}
-          </span>
-          <span className="font-serif-exam text-sm font-bold text-ink truncate">
-            {slide.title}
-          </span>
+          <span className="font-mono-code text-caption font-bold text-muted">SLIDE {idx + 1}</span>
+          <span className="font-serif-exam text-sm font-bold text-ink truncate">{slide.title}</span>
         </div>
         <div className="px-3 py-2.5 space-y-1.5">
           <ul className="space-y-1 pl-4 list-disc marker:text-magenta">
@@ -94,7 +89,10 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
         <span aria-hidden="true">·</span>
         <span>scroll to explore</span>
       </div>
-      <ScrollArea className="max-h-[min(70vh,640px)] bg-sheet" viewportClassName="max-h-[min(70vh,640px)] p-2">
+      <ScrollArea
+        className="max-h-[min(70vh,640px)] bg-sheet"
+        viewportClassName="max-h-[min(70vh,640px)] p-2"
+      >
         <svg
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           /*
@@ -139,8 +137,20 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
                   y={top}
                   width={n.width}
                   height={n.height}
-                  fill={isRoot ? 'var(--omr-magenta)' : isBranch ? 'var(--omr-magenta-tint)' : 'var(--surface-sheet)'}
-                  stroke={isRoot ? 'var(--omr-magenta)' : isBranch ? 'var(--omr-magenta)' : 'var(--rule-hairline)'}
+                  fill={
+                    isRoot
+                      ? 'var(--omr-magenta)'
+                      : isBranch
+                        ? 'var(--omr-magenta-tint)'
+                        : 'var(--surface-sheet)'
+                  }
+                  stroke={
+                    isRoot
+                      ? 'var(--omr-magenta)'
+                      : isBranch
+                        ? 'var(--omr-magenta)'
+                        : 'var(--rule-hairline)'
+                  }
                   strokeWidth={1}
                 />
                 {n.lines.map((line, li) => (
@@ -198,7 +208,10 @@ export const ReportView: React.FC<{ artifact: ReportArtifact }> = ({ artifact })
 export const FlashcardsView: React.FC<{ artifact: FlashcardArtifact }> = ({ artifact }) => (
   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
     {artifact.cards.map((card, i) => (
-      <div key={i} className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white flex flex-col">
+      <div
+        key={i}
+        className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white flex flex-col"
+      >
         <div className="px-3 py-2 border-b border-hairline bg-booklet space-y-1">
           {card.topic && (
             <span className="font-mono-code text-caption font-bold text-magenta uppercase">
@@ -228,7 +241,10 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
     {artifact.stats.length > 0 && (
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         {artifact.stats.map((stat, i) => (
-          <div key={i} className="border-2 border-magenta shadow-[3px_3px_0px_#BE185D] bg-magenta-tint p-3 space-y-1">
+          <div
+            key={i}
+            className="border-2 border-magenta shadow-[3px_3px_0px_#BE185D] bg-magenta-tint p-3 space-y-1"
+          >
             <div className="font-mono-code text-caption font-bold text-magenta-deep uppercase leading-tight">
               {stat.label}
             </div>
@@ -248,7 +264,10 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
     {artifact.sections.length > 0 && (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {artifact.sections.map((sec, i) => (
-          <div key={i} className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-3 space-y-1">
+          <div
+            key={i}
+            className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-3 space-y-1"
+          >
             <div className="font-serif-exam text-sm font-bold text-ink">
               <ChatMarkdown text={sec.heading} compact />
             </div>
@@ -296,7 +315,6 @@ const LessonVisual: React.FC<{
   }
 };
 
-
 export const LessonView: React.FC<{
   artifact: LessonArtifact;
   bankId: string;
@@ -320,7 +338,9 @@ export const LessonView: React.FC<{
               key={i}
               type="button"
               onClick={() =>
-                document.getElementById(`lesson-section-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                document
+                  .getElementById(`lesson-section-${i}`)
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }
               className="px-2 py-1 bg-white border border-hairline hover:border-ink font-mono-code text-caption font-bold text-ink cursor-pointer transition-colors"
             >
@@ -341,11 +361,7 @@ export const LessonView: React.FC<{
           </h3>
           {splitByVisualMarkers(section.parsed.text).map((part, pi) =>
             part.type === 'text' ? (
-              <ChatMarkdown
-                key={pi}
-                text={part.value}
-                className="text-sm text-ink"
-              />
+              <ChatMarkdown key={pi} text={part.value} className="text-sm text-ink" />
             ) : (
               <LessonVisual
                 key={pi}

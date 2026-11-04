@@ -8,8 +8,8 @@ const sections: LegalSection[] = [
     content: (
       <>
         <LegalP>
-          By using Practice Exam you agree to these terms. If you do not agree, please do not use the
-          app. These terms work together with the{' '}
+          By using Practice Exam you agree to these terms. If you do not agree, please do not use
+          the app. These terms work together with the{' '}
           <Link to="/privacy" className="text-magenta underline underline-offset-2">
             Privacy Policy
           </Link>
@@ -30,8 +30,8 @@ const sections: LegalSection[] = [
       <>
         <LegalP>
           Questions, answer keys, worked solutions and explanations are produced by AI models and by
-          the app&apos;s parametric engine. They can be wrong, incomplete or poorly worded, including
-          the marked correct answer.
+          the app&apos;s parametric engine. They can be wrong, incomplete or poorly worded,
+          including the marked correct answer.
         </LegalP>
         <LegalList>
           <li>Check important answers against your textbook, lecture notes or instructor.</li>
@@ -90,8 +90,8 @@ const sections: LegalSection[] = [
       <>
         <LegalP>
           Without your own key, generation uses a shared OpenRouter key operated for this app. It is
-          limited (currently 25 generation batches per hour per IP address) and may be changed, slowed
-          or turned off at any time.
+          limited (currently 25 generation batches per hour per IP address) and may be changed,
+          slowed or turned off at any time.
         </LegalP>
         <LegalP>
           If you add your own OpenRouter key, usage is billed to your OpenRouter account under its
@@ -142,9 +142,9 @@ const sections: LegalSection[] = [
     title: 'No warranty',
     content: (
       <LegalP>
-        The app is provided &quot;as is&quot; and &quot;as available&quot;, without warranties of any
-        kind, whether express or implied, including accuracy, fitness for a particular purpose and
-        non-infringement.
+        The app is provided &quot;as is&quot; and &quot;as available&quot;, without warranties of
+        any kind, whether express or implied, including accuracy, fitness for a particular purpose
+        and non-infringement.
       </LegalP>
     )
   },
@@ -153,8 +153,8 @@ const sections: LegalSection[] = [
     title: 'Limit of liability',
     content: (
       <LegalP>
-        To the extent the law allows, the operator of Practice Exam is not liable for any indirect or
-        consequential loss, lost data, lost marks or lost study time arising from your use of the
+        To the extent the law allows, the operator of Practice Exam is not liable for any indirect
+        or consequential loss, lost data, lost marks or lost study time arising from your use of the
         app or from reliance on generated content. Nothing in these terms limits liability that
         cannot be limited by law.
       </LegalP>

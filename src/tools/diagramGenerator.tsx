@@ -30,73 +30,101 @@ export function formatMathForSvg(raw: string | undefined): string {
 
   // Convert superscripts: ^2 -> ², ^3 -> ³, etc.
   const superscripts: Record<string, string> = {
-    '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
-    '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
-    '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾',
-    'n': 'ⁿ', 'x': 'ˣ', 't': 'ᵗ'
+    '0': '⁰',
+    '1': '¹',
+    '2': '²',
+    '3': '³',
+    '4': '⁴',
+    '5': '⁵',
+    '6': '⁶',
+    '7': '⁷',
+    '8': '⁸',
+    '9': '⁹',
+    '+': '⁺',
+    '-': '⁻',
+    '=': '⁼',
+    '(': '⁽',
+    ')': '⁾',
+    n: 'ⁿ',
+    x: 'ˣ',
+    t: 'ᵗ'
   };
   s = s.replace(/\^([0-9+\-=()nxt])/g, (_, ch) => superscripts[ch] || `^${ch}`);
   s = s.replace(/\^\{([0-9+\-=()nxt]+)\}/g, (_, chs) =>
-    chs.split('').map((c: string) => superscripts[c] || c).join('')
+    chs
+      .split('')
+      .map((c: string) => superscripts[c] || c)
+      .join('')
   );
   // Subscripts: x_2 -> x₂
   const subscripts: Record<string, string> = {
-    '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
-    '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
-    'n': 'ₙ', 'i': 'ᵢ', 'j': 'ⱼ', 'k': 'ₖ', 'm': 'ₘ', 't': 'ₜ'
+    '0': '₀',
+    '1': '₁',
+    '2': '₂',
+    '3': '₃',
+    '4': '₄',
+    '5': '₅',
+    '6': '₆',
+    '7': '₇',
+    '8': '₈',
+    '9': '₉',
+    n: 'ₙ',
+    i: 'ᵢ',
+    j: 'ⱼ',
+    k: 'ₖ',
+    m: 'ₘ',
+    t: 'ₜ'
   };
   s = s.replace(/_\{?([0-9nijkmt])\}?/g, (_, ch) => subscripts[ch] || `_${ch}`);
   // Common math symbols
-  s = s.replace(/\\le\b|\\leq\b/g, '≤')
-       .replace(/\\ge\b|\\geq\b/g, '≥')
-       .replace(/\\neq\b|\\ne\b/g, '≠')
-       .replace(/\\approx\b/g, '≈')
-       .replace(/\\times\b/g, '×')
-       .replace(/\\cdot\b/g, '·')
-       .replace(/\\pm\b/g, '±')
-       .replace(/\\infty\b/g, '∞')
-       // Set and relation symbols that appear in algebra topics.
-       .replace(/\\setminus\b/g, '∖')
-       .replace(/\\cup\b/g, '∪')
-       .replace(/\\cap\b/g, '∩')
-       .replace(/\\in\b/g, '∈')
-       .replace(/\\notin\b/g, '∉')
-       .replace(/\\subset\b/g, '⊂')
-       .replace(/\\subseteq\b/g, '⊆')
-       .replace(/\\forall\b/g, '∀')
-       .replace(/\\exists\b/g, '∃')
-       .replace(/\\to\b/g, '→')
-       .replace(/\\rightarrow\b/g, '→')
-       .replace(/\\Rightarrow\b/g, '⇒')
-       .replace(/\\implies\b/g, '⇒')
-       .replace(/\\iff\b/g, '⇔')
-       .replace(/\\circ\b/g, '∘')
-       .replace(/\\degree\b/g, '°')
-       // Greek letters beyond alpha/beta/theta.
-       .replace(/\\lambda\b/g, 'λ')
-       .replace(/\\mu\b/g, 'μ')
-       .replace(/\\sigma\b/g, 'σ')
-       .replace(/\\omega\b/g, 'ω')
-       .replace(/\\Delta\b/g, 'Δ')
-       .replace(/\\Sigma\b/g, 'Σ')
-       .replace(/\\alpha\b/g, 'α')
-       .replace(/\\beta\b/g, 'β')
-       .replace(/\\theta\b/g, 'θ')
-       .replace(/\\pi\b/g, 'π')
-       .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
-       .replace(/\\text\{([^}]+)\}/g, '$1')
-       .replace(/\\mathrm\{([^}]+)\}/g, '$1')
-       .replace(/\\left|\\right/g, '');
+  s = s
+    .replace(/\\le\b|\\leq\b/g, '≤')
+    .replace(/\\ge\b|\\geq\b/g, '≥')
+    .replace(/\\neq\b|\\ne\b/g, '≠')
+    .replace(/\\approx\b/g, '≈')
+    .replace(/\\times\b/g, '×')
+    .replace(/\\cdot\b/g, '·')
+    .replace(/\\pm\b/g, '±')
+    .replace(/\\infty\b/g, '∞')
+    // Set and relation symbols that appear in algebra topics.
+    .replace(/\\setminus\b/g, '∖')
+    .replace(/\\cup\b/g, '∪')
+    .replace(/\\cap\b/g, '∩')
+    .replace(/\\in\b/g, '∈')
+    .replace(/\\notin\b/g, '∉')
+    .replace(/\\subset\b/g, '⊂')
+    .replace(/\\subseteq\b/g, '⊆')
+    .replace(/\\forall\b/g, '∀')
+    .replace(/\\exists\b/g, '∃')
+    .replace(/\\to\b/g, '→')
+    .replace(/\\rightarrow\b/g, '→')
+    .replace(/\\Rightarrow\b/g, '⇒')
+    .replace(/\\implies\b/g, '⇒')
+    .replace(/\\iff\b/g, '⇔')
+    .replace(/\\circ\b/g, '∘')
+    .replace(/\\degree\b/g, '°')
+    // Greek letters beyond alpha/beta/theta.
+    .replace(/\\lambda\b/g, 'λ')
+    .replace(/\\mu\b/g, 'μ')
+    .replace(/\\sigma\b/g, 'σ')
+    .replace(/\\omega\b/g, 'ω')
+    .replace(/\\Delta\b/g, 'Δ')
+    .replace(/\\Sigma\b/g, 'Σ')
+    .replace(/\\alpha\b/g, 'α')
+    .replace(/\\beta\b/g, 'β')
+    .replace(/\\theta\b/g, 'θ')
+    .replace(/\\pi\b/g, 'π')
+    .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
+    .replace(/\\text\{([^}]+)\}/g, '$1')
+    .replace(/\\mathrm\{([^}]+)\}/g, '$1')
+    .replace(/\\left|\\right/g, '');
   // Strip any remaining backslashes
   s = s.replace(/\\/g, '');
   return s.trim();
 }
 
 /** Reads a balanced `{...}` group starting at `start` (which must be `{`). Returns [content, endIndex]. */
-function readBraceGroup(
-  text: string,
-  start: number
-): [content: string, end: number] | null {
+function readBraceGroup(text: string, start: number): [content: string, end: number] | null {
   if (text[start] !== '{') return null;
   let depth = 0;
   for (let i = start; i < text.length; i++) {
@@ -214,10 +242,8 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
 
-    const toSvgX = (x: number) =>
-      padL + ((x - xMin) / Math.max(xMax - xMin, 1e-6)) * plotW;
-    const toSvgY = (y: number) =>
-      padT + plotH - ((y - yMin) / Math.max(yMax - yMin, 1e-6)) * plotH;
+    const toSvgX = (x: number) => padL + ((x - xMin) / Math.max(xMax - xMin, 1e-6)) * plotW;
+    const toSvgY = (y: number) => padT + plotH - ((y - yMin) / Math.max(yMax - yMin, 1e-6)) * plotH;
 
     const points: string[] = [];
     const steps = 60;
@@ -310,7 +336,10 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
 
             // Clean unreplaced {{...}} template tags
             let lbl = interpolateTemplate(pt.label, interpolationVars);
-            lbl = lbl.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, '').replace(/\(\s*\)/g, '').trim();
+            lbl = lbl
+              .replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, '')
+              .replace(/\(\s*\)/g, '')
+              .trim();
             if (!lbl) continue;
 
             // If pt.xExpr was not '0' but evaluated to 0 because variables were missing, skip
@@ -415,7 +444,10 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
             fontWeight="700"
           >
             {formatMathForSvg(
-              interpolateTemplate(spec.labels.equation, interpolationVars).replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, '$1')
+              interpolateTemplate(spec.labels.equation, interpolationVars).replace(
+                /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g,
+                '$1'
+              )
             )}
           </text>
         )}
@@ -473,23 +505,10 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
         </defs>
 
         {/* Ground Reference Plane */}
-        <line
-          x1="50"
-          y1="130"
-          x2="410"
-          y2="130"
-          className="stroke-ink"
-          strokeWidth="2"
-        />
+        <line x1="50" y1="130" x2="410" y2="130" className="stroke-ink" strokeWidth="2" />
 
         {/* Central Block / Control Volume */}
-        <rect
-          x="175"
-          y="66"
-          width="110"
-          height="64"
-          className="fill-booklet stroke-ink"
-        />
+        <rect x="175" y="66" width="110" height="64" className="fill-booklet stroke-ink" />
         <text
           x="230"
           y="102"
@@ -683,19 +702,19 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
     const nodes = spec.nodes?.length
       ? spec.nodes
       : [
-        { id: 'n1', label: 'Start', x: 75, y: 90 },
-        { id: 'n2', label: 'Branch A', x: 220, y: 45 },
-        { id: 'n3', label: 'Branch B', x: 220, y: 135 },
-        { id: 'n4', label: 'Target', x: 365, y: 90 }
-      ];
+          { id: 'n1', label: 'Start', x: 75, y: 90 },
+          { id: 'n2', label: 'Branch A', x: 220, y: 45 },
+          { id: 'n3', label: 'Branch B', x: 220, y: 135 },
+          { id: 'n4', label: 'Target', x: 365, y: 90 }
+        ];
     const edges = spec.edges?.length
       ? spec.edges
       : [
-        { from: 'n1', to: 'n2', label: 'w₁' },
-        { from: 'n1', to: 'n3', label: 'w₂' },
-        { from: 'n2', to: 'n4', label: 'e₁' },
-        { from: 'n3', to: 'n4', label: 'e₂' }
-      ];
+          { from: 'n1', to: 'n2', label: 'w₁' },
+          { from: 'n1', to: 'n3', label: 'w₂' },
+          { from: 'n2', to: 'n4', label: 'e₁' },
+          { from: 'n3', to: 'n4', label: 'e₂' }
+        ];
 
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
@@ -718,14 +737,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
           const midY = (fy + ty) / 2;
           return (
             <g key={i}>
-              <line
-                x1={fx}
-                y1={fy}
-                x2={tx}
-                y2={ty}
-                className="stroke-pencil"
-                strokeWidth="1.8"
-              />
+              <line x1={fx} y1={fy} x2={tx} y2={ty} className="stroke-pencil" strokeWidth="1.8" />
               {e.label && (
                 <text
                   x={midX}
@@ -799,17 +811,12 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
   return (
     <figure className="p-3.5 bg-booklet border-2 border-ink shadow-[3px_3px_0px_#18181B] space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <figcaption className="text-xs font-bold text-ink inline-flex items-center gap-1.5 flex-wrap">
-          <span className="font-mono-code uppercase tracking-wider text-xs text-muted">FIGURE:</span>
+        <figcaption className="text-sm font-bold text-ink min-w-0">
           <MathText text={renderTitle} />
         </figcaption>
-        <span className="font-mono-code text-caption px-1.5 py-0.5 bg-sheet border border-hairline text-amber font-bold">
-          DIAGRAM
-        </span>
       </div>
       {equationSubtitle && (
         <div className="flex items-center gap-2 px-2.5 py-1 bg-sheet border border-hairline text-xs font-mono-code text-magenta">
-          <span className="text-caption text-muted uppercase font-bold tracking-wider">Governing Curve:</span>
           <MathText text={equationSubtitle} />
         </div>
       )}

@@ -9,7 +9,11 @@ import type { QuestionRecord, SelectionStrategy } from '../db/database';
  * between what the tutor said and what the bank stores would otherwise hand the student a
  * zero-question session with a Start button that does nothing.
  */
-const makeQuestion = (id: string, topic: string, over: Partial<QuestionRecord> = {}): QuestionRecord =>
+const makeQuestion = (
+  id: string,
+  topic: string,
+  over: Partial<QuestionRecord> = {}
+): QuestionRecord =>
   ({
     id,
     bankId: 'bank-1',
@@ -35,10 +39,8 @@ const bank = [
   makeQuestion('q4', 'Graph Algorithms')
 ];
 
-const select = (
-  topics: string[] | undefined,
-  strategy: SelectionStrategy = 'random'
-) => selectQuestionsForExam(bank, 10, strategy, undefined, topics ? { topics } : undefined);
+const select = (topics: string[] | undefined, strategy: SelectionStrategy = 'random') =>
+  selectQuestionsForExam(bank, 10, strategy, undefined, topics ? { topics } : undefined);
 
 describe('selectQuestionsForExam topic scoping', () => {
   it('returns only questions from the requested topic', () => {

@@ -40,9 +40,7 @@ export function parseNumericAnswer(raw: unknown): number | null {
 
   // Strip leading variable/function assignment or approximation prefixes:
   // e.g. "x = 5", "y = -3.5", "f(2) = 14", "f^{-1}(x) = 4", "≈ 3.14", "= 42"
-  s = s
-    .replace(/^\s*(?:[A-Za-z_][A-Za-z0-9_^\\{}]*(?:\s*\([^=]*\))?\s*)?[=≈≃≅]\s*/, '')
-    .trim();
+  s = s.replace(/^\s*(?:[A-Za-z_][A-Za-z0-9_^\\{}]*(?:\s*\([^=]*\))?\s*)?[=≈≃≅]\s*/, '').trim();
 
   // Replace unicode minuses with standard hyphen-minus
   s = s.replace(UNICODE_MINUS, '-');
@@ -64,7 +62,8 @@ export function parseNumericAnswer(raw: unknown): number | null {
   }
 
   // 1. Check for simple fraction format: e.g. "3/4", "-7/8", "12 / 5"
-  const fractionMatch = /^\s*([+-]?\d+(?:\.\d+)?)\s*\/\s*([+-]?\d+(?:\.\d+)?)\s*(?:[a-zA-Z%].*)?$/.exec(s);
+  const fractionMatch =
+    /^\s*([+-]?\d+(?:\.\d+)?)\s*\/\s*([+-]?\d+(?:\.\d+)?)\s*(?:[a-zA-Z%].*)?$/.exec(s);
   if (fractionMatch) {
     const num = Number(fractionMatch[1]);
     const denom = Number(fractionMatch[2]);
@@ -75,16 +74,28 @@ export function parseNumericAnswer(raw: unknown): number | null {
 
   // 2. Check for scientific notation with 10^e or 10**e:
   // e.g. "1.5 * 10^-3", "2.4 x 10^5", "3.2*10**4", "1.2 * 10³"
-  const sciSuperMatch = /^\s*([+-]?\d+(?:[.,]\d+)?)\s*(?:\*|[xX]|\b)\s*10\s*(?:\^|\*\*|\b)?\s*([+-]?\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)\s*(?:[a-zA-Z%].*)?$/.exec(s);
+  const sciSuperMatch =
+    /^\s*([+-]?\d+(?:[.,]\d+)?)\s*(?:\*|[xX]|\b)\s*10\s*(?:\^|\*\*|\b)?\s*([+-]?\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)\s*(?:[a-zA-Z%].*)?$/.exec(
+      s
+    );
   if (sciSuperMatch) {
     let coeffStr = sciSuperMatch[1];
     let expStr = sciSuperMatch[2];
 
     // Convert superscript exponent digits if present
     const superMap: Record<string, string> = {
-      '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
-      '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9',
-      '⁺': '+', '⁻': '-'
+      '⁰': '0',
+      '¹': '1',
+      '²': '2',
+      '³': '3',
+      '⁴': '4',
+      '⁵': '5',
+      '⁶': '6',
+      '⁷': '7',
+      '⁸': '8',
+      '⁹': '9',
+      '⁺': '+',
+      '⁻': '-'
     };
     expStr = expStr.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]/g, (ch) => superMap[ch] || ch);
 
@@ -228,10 +239,7 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
  * Resolves a raw correctAnswer into the exact string matching one of the options.
  * Handles letter representations ('B', 'B.', '(B)', 'Option B'), exact matches, and normalized matches.
  */
-export function resolveCorrectAnswerToOption(
-  correctAnswer: unknown,
-  options: string[]
-): string {
+export function resolveCorrectAnswerToOption(correctAnswer: unknown, options: string[]): string {
   if (!Array.isArray(options) || options.length === 0) {
     return String(correctAnswer ?? '').trim();
   }
@@ -361,7 +369,10 @@ export function gradeMultiSelectAnswer(
           /* ignore */
         }
       }
-      return trimmed.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+      return trimmed
+        .split(/[,;\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
     }
     return [];
   };

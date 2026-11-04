@@ -120,13 +120,12 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
       window.removeEventListener('study-chat-open-thread', onOpen);
       window.removeEventListener('study-chat-active-thread', onActive);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh closes over bankId (already a dep) but is re-created every render; listing it would re-dispatch study-chat-request-active on every render
   }, [bankId]);
 
   const openThread = async (threadId: string | null) => {
     // The transcript lives in the chat panel; announce the selection so it can switch.
-    window.dispatchEvent(
-      new CustomEvent('study-chat-open-thread', { detail: { threadId } })
-    );
+    window.dispatchEvent(new CustomEvent('study-chat-open-thread', { detail: { threadId } }));
     onOpenThread?.(threadId);
   };
 
@@ -259,11 +258,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
               const isEditing = editingId === t.id;
               const isActive = activeId === t.id;
               return (
-                <li
-                  key={t.id}
-                  className="group"
-                  aria-current={isActive ? 'true' : undefined}
-                >
+                <li key={t.id} className="group" aria-current={isActive ? 'true' : undefined}>
                   <div
                     className={`flex items-start gap-2 px-2.5 py-2 transition-colors ${
                       isActive
@@ -321,9 +316,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                           >
                             <span
                               className={`block text-xs break-words leading-snug ${
-                                isActive
-                                  ? 'font-bold text-ink'
-                                  : 'font-semibold text-pencil'
+                                isActive ? 'font-bold text-ink' : 'font-semibold text-pencil'
                               }`}
                             >
                               {t.title}

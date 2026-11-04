@@ -26,10 +26,7 @@ import {
   type RecommendationRequest,
   type RecommendationResult
 } from '../../lib/modelRecommender';
-import {
-  ModelRecommendationList,
-  type RecommendationPriority
-} from '../ModelRecommendationPanel';
+import { ModelRecommendationList, type RecommendationPriority } from '../ModelRecommendationPanel';
 
 /** Same price formatting as the rest of the app; re-exported so existing imports keep working. */
 export { formatPrice };
@@ -67,12 +64,7 @@ interface ModelPickerProps {
 }
 
 export type ModelPickerBorderColor =
-  | 'graphite'
-  | 'magenta'
-  | 'hairline'
-  | 'emerald'
-  | 'crimson'
-  | 'amber';
+  'graphite' | 'magenta' | 'hairline' | 'emerald' | 'crimson' | 'amber';
 
 /** Written as complete class names so Tailwind's scanner can see (and emit) every one. */
 const BORDER_CLASS: Record<ModelPickerBorderColor, string> = {
@@ -90,7 +82,6 @@ export function formatContext(tokens: number): string {
   if (tokens >= 1000) return `${Math.round(tokens / 1000)}k`;
   return String(tokens);
 }
-
 
 /**
  * One capability badge, icon-led.
@@ -131,9 +122,7 @@ const CapabilityBadge: React.FC<{
  * `dense` is used inside the dropdown list, where vertical space is scarce: the model id moves to
  * its own line instead of wrapping the badges.
  */
-const ModelCapabilities: React.FC<{ model: ModelPricingInfo; dense?: boolean }> = ({
-  model
-}) => {
+const ModelCapabilities: React.FC<{ model: ModelPricingInfo; dense?: boolean }> = ({ model }) => {
   const isFree = model.inputPer1M === 0 && model.outputPer1M === 0;
   const priceUnknown = model.priceKnown === false;
 
@@ -166,9 +155,7 @@ const ModelCapabilities: React.FC<{ model: ModelPricingInfo; dense?: boolean }> 
         <CapabilityBadge
           icon={Coins}
           label={
-            isFree
-              ? 'Free'
-              : `${formatPrice(model.inputPer1M)} / ${formatPrice(model.outputPer1M)}`
+            isFree ? 'Free' : `${formatPrice(model.inputPer1M)} / ${formatPrice(model.outputPer1M)}`
           }
           title={
             isFree
@@ -206,10 +193,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
   // an unrelated field does not re-sort the catalog.
   const recommendationKey = recommendation ? JSON.stringify(recommendation) : '';
   const recommendationResult: RecommendationResult | null = useMemo(
-    () =>
-      recommendation
-        ? recommendModels({ ...recommendation, catalog, priority })
-        : null,
+    () => (recommendation ? recommendModels({ ...recommendation, catalog, priority }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [recommendationKey, catalog, priority]
   );
@@ -256,9 +240,12 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
         if (tab === 'recommended') return Boolean(m.recommended) && !recommendedIds.has(m.id);
         if (tab === 'vision') return m.supportsVision;
         if (tab === 'free') return m.inputPer1M === 0 && m.outputPer1M === 0;
-        if (tab === 'google') return m.provider.toLowerCase().includes('google') || m.id.startsWith('google/');
-        if (tab === 'deepseek') return m.provider.toLowerCase().includes('deepseek') || m.id.startsWith('deepseek/');
-        if (tab === 'openai') return m.provider.toLowerCase().includes('openai') || m.id.startsWith('openai/');
+        if (tab === 'google')
+          return m.provider.toLowerCase().includes('google') || m.id.startsWith('google/');
+        if (tab === 'deepseek')
+          return m.provider.toLowerCase().includes('deepseek') || m.id.startsWith('deepseek/');
+        if (tab === 'openai')
+          return m.provider.toLowerCase().includes('openai') || m.id.startsWith('openai/');
         return true;
       })
       .slice(0, 300);
@@ -284,8 +271,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
             {selectedModel.name}
           </span>
           <ChevronDown
-            className={`w-3 h-3 text-ink shrink-0 transition-transform ${open ? 'rotate-180' : ''
-              }`}
+            className={`w-3 h-3 text-ink shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
           />
         </button>
       ) : (
@@ -300,14 +286,11 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           )}
         >
           <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
-            <span className="text-sm font-bold text-ink truncate">
-              {selectedModel.name}
-            </span>
+            <span className="text-sm font-bold text-ink truncate">{selectedModel.name}</span>
             <ModelCapabilities model={selectedModel} />
           </div>
           <ChevronDown
-            className={`w-4 h-4 text-ink shrink-0 transition-transform ${open ? 'rotate-180' : ''
-              }`}
+            className={`w-4 h-4 text-ink shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
           />
         </button>
       )}
@@ -355,10 +338,11 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                   setTab(t.id);
                   setSearch('');
                 }}
-                className={`px-2 py-0.5 border font-bold cursor-pointer text-xs ${tab === t.id && !search
-                  ? 'bg-ink border-ink text-white'
-                  : 'bg-white border-hairline text-pencil hover:border-ink'
-                  }`}
+                className={`px-2 py-0.5 border font-bold cursor-pointer text-xs ${
+                  tab === t.id && !search
+                    ? 'bg-ink border-ink text-white'
+                    : 'bg-white border-hairline text-pencil hover:border-ink'
+                }`}
               >
                 {t.label}
               </button>
@@ -369,7 +353,11 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
             <div className="p-2.5 bg-panel border border-hairline text-xs text-pencil flex items-start gap-1.5">
               <AlertCircle className="w-3.5 h-3.5 shrink-0 text-magenta mt-0.5" />
               <span className="leading-relaxed">
-                <strong>Free Tier Notice:</strong> OpenRouter allows 20 requests/minute and 50 requests/day (1,000/day after $10 lifetime credits); failed requests count too. Upstream providers may also return temporary 429s. For guaranteed 100-question compilation without rate limits, <strong>Google Gemini 2.5 Flash</strong> costs only ~$0.05.
+                <strong>Free Tier Notice:</strong> OpenRouter allows 20 requests/minute and 50
+                requests/day (1,000/day after $10 lifetime credits); failed requests count too.
+                Upstream providers may also return temporary 429s. For guaranteed 100-question
+                compilation without rate limits, <strong>Google Gemini 2.5 Flash</strong> costs only
+                ~$0.05.
               </span>
             </div>
           )}
@@ -431,15 +419,15 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           </div>
         ) : (
           <ScrollArea className={recommendationResult ? 'max-h-80' : 'max-h-64'}>
-            {recommendationResult && tab === 'recommended' && !search && filteredModels.length > 0 && (
-              <div className="px-3.5 py-1.5 bg-booklet border-b border-hairline font-mono-code text-caption font-bold text-muted">
-                OTHER POPULAR MODELS
-              </div>
-            )}
-            <ul
-              role="listbox"
-              className="divide-y divide-hairline"
-            >
+            {recommendationResult &&
+              tab === 'recommended' &&
+              !search &&
+              filteredModels.length > 0 && (
+                <div className="px-3.5 py-1.5 bg-booklet border-b border-hairline font-mono-code text-caption font-bold text-muted">
+                  OTHER POPULAR MODELS
+                </div>
+              )}
+            <ul role="listbox" className="divide-y divide-hairline">
               {filteredModels.map((opt) => {
                 const isSelected = opt.id === value;
                 return (
@@ -450,34 +438,30 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                         onChange(opt.id, catalog);
                         setOpen(false);
                       }}
-                      className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${isSelected ? 'bg-magenta-tint' : 'hover:bg-booklet'
-                        }`}
+                      className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${
+                        isSelected ? 'bg-magenta-tint' : 'hover:bg-booklet'
+                      }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span
-                            className={`text-xs sm:text-sm ${isSelected
-                              ? 'font-bold text-magenta'
-                              : 'font-semibold text-ink'
-                              }`}
+                            className={`text-xs sm:text-sm ${
+                              isSelected ? 'font-bold text-magenta' : 'font-semibold text-ink'
+                            }`}
                           >
                             {opt.name}
                           </span>
                           <ModelCapabilities model={opt} dense />
                         </div>
                       </div>
-                      {isSelected && (
-                        <Check className="w-4 h-4 text-magenta shrink-0 mt-0.5" />
-                      )}
+                      {isSelected && <Check className="w-4 h-4 text-magenta shrink-0 mt-0.5" />}
                     </button>
                   </li>
                 );
               })}
 
               {search.trim() &&
-                !filteredModels.some(
-                  (m) => m.id.toLowerCase() === search.trim().toLowerCase()
-                ) && (
+                !filteredModels.some((m) => m.id.toLowerCase() === search.trim().toLowerCase()) && (
                   <li>
                     <button
                       type="button"

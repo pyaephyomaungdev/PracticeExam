@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Layers,
   BookOpen,
-  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   GraduationCap,
@@ -46,7 +45,12 @@ import { loadArtifact, saveArtifact } from '../lib/artifactStore';
 import { formatMasteryForPrompt, summarizeMastery } from '../lib/mastery';
 import { cn, safeFetchJson } from '../lib/utils';
 import { downloadTextFile } from '../lib/download';
-import { downloadBlob, openSlideDeckPrint, slideDeckFileBase, slideDeckToPptx } from '../lib/slideExport';
+import {
+  downloadBlob,
+  openSlideDeckPrint,
+  slideDeckFileBase,
+  slideDeckToPptx
+} from '../lib/slideExport';
 import { DEFAULT_MODEL_ID } from '../lib/aiPricing';
 import { getDisplayLang } from '../lib/lang';
 import { ForgeArtifactView } from './ForgeArtifactViews';
@@ -119,7 +123,10 @@ const FlashcardsPane: React.FC<{
   // Chat-saved cards now live in Dexie with their own SM-2 schedule; the legacy localStorage
   // deck is lifted once on mount so nothing a student saved is lost.
   const savedChatRecords = useLiveQuery(
-    () => (bankId ? db.flashcards.where('bankId').equals(bankId).toArray() : Promise.resolve([] as FlashcardRecord[])),
+    () =>
+      bankId
+        ? db.flashcards.where('bankId').equals(bankId).toArray()
+        : Promise.resolve([] as FlashcardRecord[]),
     [bankId],
     []
   );
@@ -130,16 +137,14 @@ const FlashcardsPane: React.FC<{
     () =>
       (savedChatRecords ?? [])
         .filter((r) => r.source === 'chat')
-        .map(
-          (r): LocalFlashcard => ({
-            id: r.id,
-            topic: r.topic || 'Tutor Q',
-            front: r.front,
-            back: r.back,
-            kind: 'concept',
-            difficulty: 'Medium'
-          })
-        ),
+        .map((r): LocalFlashcard => ({
+          id: r.id,
+          topic: r.topic || 'Tutor Q',
+          front: r.front,
+          back: r.back,
+          kind: 'concept',
+          difficulty: 'Medium'
+        })),
     [savedChatRecords]
   );
   const [showReview, setShowReview] = useState(false);
@@ -148,7 +153,6 @@ const FlashcardsPane: React.FC<{
     [savedChatCards, questions]
   );
   const topics = useMemo(() => groupByTopic(cards), [cards]);
-
 
   const [topicFilter, setTopicFilter] = useState<string>('all');
   /**
@@ -286,233 +290,250 @@ const FlashcardsPane: React.FC<{
           }`}
         >
           Review due cards
-          <span className={`px-1.5 py-0.5 text-micro font-bold ${dueNow > 0 ? 'bg-magenta text-white' : 'bg-booklet text-muted'}`}>
+          <span
+            className={`px-1.5 py-0.5 text-micro font-bold ${dueNow > 0 ? 'bg-magenta text-white' : 'bg-booklet text-muted'}`}
+          >
             {dueNow}
           </span>
         </button>
-        <span className="font-mono-code text-caption text-muted">
-          SM-2 spaced repetition · again = tomorrow, good = further out
-        </span>
       </div>
       {showReview && <FlashcardReview records={savedChatRecords ?? []} />}
       <div className={showReview ? 'hidden flex-1 min-h-0' : 'flex-1 min-h-0 flex flex-col'}>
-    <div className="flex flex-col h-full min-h-0 bg-sheet">
-      {/* Toolbar — uses CustomSelect for topic filtering so topic names are never cut off */}
-      <div className="px-3 sm:px-6 py-2.5 border-b-2 border-ink shrink-0 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2">
-            <span className="hidden sm:inline-flex items-center h-8 px-2.5 bg-ink border border-ink shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-caption font-bold uppercase tracking-wider shrink-0">
-              Topic
-            </span>
-            <CustomSelect
-              size="sm"
-              align="left"
-              value={topicFilter}
-              options={topicOptions}
-              onChange={(val) => {
-                setTopicFilter(val);
-                setPosition(0);
-                setFlipped(false);
-              }}
-              className="shrink-0"
-              panelClassName="w-[320px] sm:w-[350px]"
-            />
-            {topicFilter !== 'all' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setTopicFilter('all');
-                  setPosition(0);
-                  setFlipped(false);
-                }}
-                title="Show all topics"
-                className="h-8 px-2.5 bg-magenta-tint hover:bg-magenta-tint-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
-              >
-                <X className="w-3.5 h-3.5" /> All
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={shuffle}
-              aria-label="Shuffle cards"
-              title="Shuffle cards"
-              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
-            >
-              <Shuffle className="w-3.5 h-3.5 text-magenta" />
-              <span className="hidden sm:inline">Shuffle</span>
-            </button>
-            <button
-              type="button"
-              onClick={reset}
-              aria-label="Reset progress"
-              title="Reset progress"
-              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-muted" />
-              <span className="hidden sm:inline">Reset</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                downloadTextFile(
-                  `${bankTitle.replace(/[^\w-]+/g, '-')}-flashcards.tsv`,
-                  flashcardsToAnkiTsv(cards)
-                )
-              }
-              aria-label="Export flashcards to Anki"
-              title="Export flashcards to Anki"
-              className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-emerald" />
-              <span className="hidden sm:inline">Anki</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Card stage — wrapped in shadcn ScrollArea */}
-      <ScrollArea className="flex-1 min-h-0" viewportClassName="h-full">
-        <div className="min-h-full flex flex-col items-center justify-center p-4 sm:p-8 gap-3.5 sm:gap-4">
-          {current && (
-            <>
-              {/* Card metadata & progress bar */}
-              <div className="w-full max-w-xl space-y-2 shrink-0">
-                <div className="flex items-center justify-between gap-2 font-mono-code text-xs">
-                  <span className="px-2.5 py-1 bg-magenta-tint border border-ink shadow-tack text-magenta font-bold uppercase truncate max-w-[60%]">
-                    {current.topic}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 bg-white border border-ink shadow-tack text-ink font-bold tabular-nums">
-                      {position + 1} / {visible.length}
-                    </span>
-                    <span className="px-2 py-0.5 bg-emerald-tint border border-ink shadow-tack text-emerald font-bold tabular-nums">
-                      ✓ {known.size}
-                    </span>
-                  </div>
-                </div>
-                <div className="w-full h-2 bg-white border border-ink overflow-hidden">
-                  <div
-                    className="h-full bg-magenta transition-[width] duration-300"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* The flip card itself: two faces on a shared 3D axis. */}
-              <div className="w-full max-w-xl [perspective:1600px] shrink-0">
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setFlipped((f) => !f)}
-                  onKeyDown={(e) => {
-                    if (e.key === ' ' || e.key === 'Enter') {
-                      e.preventDefault();
-                      setFlipped((f) => !f);
-                    }
+        <div className="flex flex-col h-full min-h-0 bg-sheet">
+          {/* Toolbar — uses CustomSelect for topic filtering so topic names are never cut off */}
+          <div className="px-3 sm:px-6 py-2.5 border-b-2 border-ink shrink-0 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <span className="hidden sm:inline-flex items-center h-8 px-2.5 bg-ink border border-ink shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-caption font-bold uppercase tracking-wider shrink-0">
+                  Topic
+                </span>
+                <CustomSelect
+                  size="sm"
+                  align="left"
+                  value={topicFilter}
+                  options={topicOptions}
+                  onChange={(val) => {
+                    setTopicFilter(val);
+                    setPosition(0);
+                    setFlipped(false);
                   }}
-                  aria-label={flipped ? 'Show the prompt again' : 'Flip to reveal the answer'}
-                  className="relative block w-full h-[min(52vh,350px)] min-h-[240px] cursor-pointer text-left [transform-style:preserve-3d] transition-transform duration-500 ease-out motion-reduce:transition-none"
-                  style={{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}
-                >
-                  {/* Front — prompt */}
-                  <div
-                    className="absolute inset-0 bg-white border-2 border-ink shadow-lift flex flex-col [backface-visibility:hidden] overflow-hidden"
-                    aria-hidden={flipped}
+                  className="shrink-0"
+                  panelClassName="w-[320px] sm:w-[350px]"
+                />
+                {topicFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTopicFilter('all');
+                      setPosition(0);
+                      setFlipped(false);
+                    }}
+                    title="Show all topics"
+                    className="h-8 px-2.5 bg-magenta-tint hover:bg-magenta-tint-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
                   >
-                    <div className="px-5 py-2.5 bg-booklet border-b-2 border-ink flex items-center justify-between gap-2 shrink-0">
+                    <X className="w-3.5 h-3.5" /> All
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={shuffle}
+                  aria-label="Shuffle cards"
+                  title="Shuffle cards"
+                  className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Shuffle className="w-3.5 h-3.5 text-magenta" />
+                  <span className="hidden sm:inline">Shuffle</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={reset}
+                  aria-label="Reset progress"
+                  title="Reset progress"
+                  className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-muted" />
+                  <span className="hidden sm:inline">Reset</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile(
+                      `${bankTitle.replace(/[^\w-]+/g, '-')}-flashcards.tsv`,
+                      flashcardsToAnkiTsv(cards)
+                    )
+                  }
+                  aria-label="Export flashcards to Anki"
+                  title="Export flashcards to Anki"
+                  className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald" />
+                  <span className="hidden sm:inline">Anki</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Card stage — wrapped in shadcn ScrollArea */}
+          <ScrollArea className="flex-1 min-h-0" viewportClassName="h-full">
+            <div className="min-h-full flex flex-col items-center justify-center p-4 sm:p-8 gap-3.5 sm:gap-4">
+              {current && (
+                <>
+                  {/* Card metadata & progress bar */}
+                  <div className="w-full max-w-xl space-y-2 shrink-0">
+                    <div className="flex items-center justify-between gap-2 font-mono-code text-xs">
+                      <span className="px-2.5 py-1 bg-magenta-tint border border-ink shadow-tack text-magenta font-bold uppercase truncate max-w-[60%]">
+                        {current.topic}
+                      </span>
                       <div className="flex items-center gap-2">
-                        <span className="w-5 h-5 bg-magenta border border-ink text-white flex items-center justify-center">
-                          <Layers className="w-3 h-3" />
+                        <span className="px-2 py-0.5 bg-white border border-ink shadow-tack text-ink font-bold tabular-nums">
+                          {position + 1} / {visible.length}
                         </span>
-                        <span className="font-mono-code text-caption font-bold text-ink tracking-wider uppercase">
-                          {current.kind === 'answer' ? 'RECALL THE ANSWER' : 'RECALL THE REASONING'}
+                        <span className="px-2 py-0.5 bg-emerald-tint border border-ink shadow-tack text-emerald font-bold tabular-nums">
+                          ✓ {known.size}
                         </span>
                       </div>
-                      <span className="px-2 py-0.5 bg-white border border-ink font-mono-code text-caption font-bold text-magenta inline-flex items-center gap-1">
-                        <Rotate3d className="w-3 h-3" /> FLIP
-                      </span>
                     </div>
-
-                    <ScrollArea className="flex-1 min-h-0 px-5 sm:px-7 py-4">
-                      <div className="font-serif-exam text-base sm:text-base leading-relaxed text-ink">
-                        <MathText text={current.front} />
-                      </div>
-                    </ScrollArea>
-
-                    <div className="px-5 py-2.5 bg-sheet border-t border-hairline flex items-center justify-between font-mono-code text-caption text-muted shrink-0">
-                      <span>Tap card or press <kbd className="px-1.5 py-0.5 bg-white border border-ink font-bold text-ink">Space</kbd> to flip</span>
-                      <span className="hidden sm:inline">Use <kbd className="px-1 py-0.5 bg-white border border-ink font-bold text-ink">←</kbd> <kbd className="px-1 py-0.5 bg-white border border-ink font-bold text-ink">→</kbd> keys</span>
+                    <div className="w-full h-2 bg-white border border-ink overflow-hidden">
+                      <div
+                        className="h-full bg-magenta transition-[width] duration-300"
+                        style={{ width: `${progressPct}%` }}
+                      />
                     </div>
                   </div>
 
-                  {/* Back — answer */}
-                  <div
-                    className="absolute inset-0 bg-emerald-tint border-2 border-ink shadow-[4px_4px_0px_#15803D] flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)] overflow-hidden"
-                    aria-hidden={!flipped}
-                  >
-                    <div className="px-5 py-2.5 bg-emerald-tint border-b-2 border-ink flex items-center justify-between gap-2 shrink-0">
-                      <div className="flex items-center gap-2 font-mono-code text-caption font-bold text-emerald uppercase tracking-wider">
-                        <span className="w-5 h-5 bg-emerald border border-ink text-white flex items-center justify-center">
-                          <Check className="w-3 h-3" />
-                        </span>
-                        VERIFIED ANSWER
-                      </div>
-                      <span className="px-2 py-0.5 bg-white border border-ink font-mono-code text-caption font-bold text-emerald inline-flex items-center gap-1">
-                        <Rotate3d className="w-3 h-3" /> QUESTION
-                      </span>
-                    </div>
+                  {/* The flip card itself: two faces on a shared 3D axis. */}
+                  <div className="w-full max-w-xl [perspective:1600px] shrink-0">
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setFlipped((f) => !f)}
+                      onKeyDown={(e) => {
+                        if (e.key === ' ' || e.key === 'Enter') {
+                          e.preventDefault();
+                          setFlipped((f) => !f);
+                        }
+                      }}
+                      aria-label={flipped ? 'Show the prompt again' : 'Flip to reveal the answer'}
+                      className="relative block w-full h-[min(52vh,350px)] min-h-[240px] cursor-pointer text-left [transform-style:preserve-3d] transition-transform duration-500 ease-out motion-reduce:transition-none"
+                      style={{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}
+                    >
+                      {/* Front — prompt */}
+                      <div
+                        className="absolute inset-0 bg-white border-2 border-ink shadow-lift flex flex-col [backface-visibility:hidden] overflow-hidden"
+                        aria-hidden={flipped}
+                      >
+                        <div className="px-5 py-2.5 bg-booklet border-b-2 border-ink flex items-center justify-between gap-2 shrink-0">
+                          <div className="flex items-center gap-2">
+                            <span className="w-5 h-5 bg-magenta border border-ink text-white flex items-center justify-center">
+                              <Layers className="w-3 h-3" />
+                            </span>
+                            <span className="font-mono-code text-caption font-bold text-ink tracking-wider uppercase">
+                              {current.kind === 'answer'
+                                ? 'RECALL THE ANSWER'
+                                : 'RECALL THE REASONING'}
+                            </span>
+                          </div>
+                          <span className="px-2 py-0.5 bg-white border border-ink font-mono-code text-caption font-bold text-magenta inline-flex items-center gap-1">
+                            <Rotate3d className="w-3 h-3" /> FLIP
+                          </span>
+                        </div>
 
-                    <ScrollArea className="flex-1 min-h-0 px-5 sm:px-7 py-4">
-                      <div className="text-sm sm:text-base leading-relaxed text-ink">
-                        <MathText text={current.back} />
-                      </div>
-                    </ScrollArea>
+                        <ScrollArea className="flex-1 min-h-0 px-5 sm:px-7 py-4">
+                          <div className="font-serif-exam text-base sm:text-base leading-relaxed text-ink">
+                            <MathText text={current.front} />
+                          </div>
+                        </ScrollArea>
 
-                    <div className="px-5 py-2.5 bg-emerald-tint/60 border-t border-emerald/30 font-mono-code text-caption text-emerald font-semibold shrink-0">
-                      Did you recall this accurately? Mark it below to track your session progress.
+                        <div className="px-5 py-2.5 bg-sheet border-t border-hairline flex items-center justify-between font-mono-code text-caption text-muted shrink-0">
+                          <span>
+                            Tap card or press{' '}
+                            <kbd className="px-1.5 py-0.5 bg-white border border-ink font-bold text-ink">
+                              Space
+                            </kbd>{' '}
+                            to flip
+                          </span>
+                          <span className="hidden sm:inline">
+                            Use{' '}
+                            <kbd className="px-1 py-0.5 bg-white border border-ink font-bold text-ink">
+                              ←
+                            </kbd>{' '}
+                            <kbd className="px-1 py-0.5 bg-white border border-ink font-bold text-ink">
+                              →
+                            </kbd>{' '}
+                            keys
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Back — answer */}
+                      <div
+                        className="absolute inset-0 bg-emerald-tint border-2 border-ink shadow-[4px_4px_0px_#15803D] flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)] overflow-hidden"
+                        aria-hidden={!flipped}
+                      >
+                        <div className="px-5 py-2.5 bg-emerald-tint border-b-2 border-ink flex items-center justify-between gap-2 shrink-0">
+                          <div className="flex items-center gap-2 font-mono-code text-caption font-bold text-emerald uppercase tracking-wider">
+                            <span className="w-5 h-5 bg-emerald border border-ink text-white flex items-center justify-center">
+                              <Check className="w-3 h-3" />
+                            </span>
+                            VERIFIED ANSWER
+                          </div>
+                          <span className="px-2 py-0.5 bg-white border border-ink font-mono-code text-caption font-bold text-emerald inline-flex items-center gap-1">
+                            <Rotate3d className="w-3 h-3" /> QUESTION
+                          </span>
+                        </div>
+
+                        <ScrollArea className="flex-1 min-h-0 px-5 sm:px-7 py-4">
+                          <div className="text-sm sm:text-base leading-relaxed text-ink">
+                            <MathText text={current.back} />
+                          </div>
+                        </ScrollArea>
+
+                        <div className="px-5 py-2.5 bg-emerald-tint/60 border-t border-emerald/30 font-mono-code text-caption text-emerald font-semibold shrink-0">
+                          Did you recall this accurately? Mark it below to track your session
+                          progress.
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </div>
 
-              {/* Controls — 44px tall on touch so they are easy to hit with a thumb. */}
-              <div className="w-full max-w-xl flex items-center justify-between gap-2.5 shrink-0 pt-1">
-                <button
-                  type="button"
-                  onClick={() => goTo(position - 1)}
-                  aria-label="Previous card"
-                  className="h-11 lg:h-10 px-4 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span className="hidden sm:inline">Back</span>
-                </button>
+                  {/* Controls — 44px tall on touch so they are easy to hit with a thumb. */}
+                  <div className="w-full max-w-xl flex items-center justify-between gap-2.5 shrink-0 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => goTo(position - 1)}
+                      aria-label="Previous card"
+                      className="h-11 lg:h-10 px-4 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      <span className="hidden sm:inline">Back</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={markKnown}
-                  className="flex-1 h-11 lg:h-10 px-4 bg-emerald hover:bg-emerald-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Check className="w-4 h-4" /> I knew this
-                </button>
+                    <button
+                      type="button"
+                      onClick={markKnown}
+                      className="flex-1 h-11 lg:h-10 px-4 bg-emerald hover:bg-emerald-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Check className="w-4 h-4" /> I knew this
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => goTo(position + 1)}
-                  aria-label="Next card"
-                  className="h-11 lg:h-10 px-4 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <span className="hidden sm:inline">Next</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            </>
-          )}
+                    <button
+                      type="button"
+                      onClick={() => goTo(position + 1)}
+                      aria-label="Next card"
+                      className="h-11 lg:h-10 px-4 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      <span className="hidden sm:inline">Next</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </ScrollArea>
         </div>
-      </ScrollArea>
-      </div>
       </div>
     </div>
   );
@@ -523,13 +544,48 @@ const FlashcardsPane: React.FC<{
 /* -------------------------------------------------------------------------- */
 
 const MAKE_KINDS: Array<{ kind: ForgeKind; label: string; button: string; hint: string }> = [
-  { kind: 'study_guide', label: 'Study Guide', button: 'Generate study guide', hint: 'Add questions to this bank to generate a study guide.' },
-  { kind: 'important_notes', label: 'Important Notes', button: 'Generate notes', hint: 'Add questions to this bank to generate important notes.' },
-  { kind: 'slide_deck', label: 'Slide Deck', button: 'Generate slides', hint: 'Add questions to this bank to generate a slide deck.' },
-  { kind: 'mind_map', label: 'Mind Map', button: 'Generate mind map', hint: 'Add questions to this bank to generate a mind map.' },
-  { kind: 'report', label: 'Report', button: 'Generate report', hint: 'Add questions to this bank to generate a report.' },
-  { kind: 'infographic', label: 'Infographic', button: 'Generate infographic', hint: 'Add questions to this bank to generate an infographic.' },
-  { kind: 'lesson', label: 'Interactive Lesson', button: 'Generate lesson', hint: 'Add questions to this bank to generate an interactive lesson with embedded quizzes.' }
+  {
+    kind: 'study_guide',
+    label: 'Study Guide',
+    button: 'Generate study guide',
+    hint: 'Add questions to this bank to generate a study guide.'
+  },
+  {
+    kind: 'important_notes',
+    label: 'Important Notes',
+    button: 'Generate notes',
+    hint: 'Add questions to this bank to generate important notes.'
+  },
+  {
+    kind: 'slide_deck',
+    label: 'Slide Deck',
+    button: 'Generate slides',
+    hint: 'Add questions to this bank to generate a slide deck.'
+  },
+  {
+    kind: 'mind_map',
+    label: 'Mind Map',
+    button: 'Generate mind map',
+    hint: 'Add questions to this bank to generate a mind map.'
+  },
+  {
+    kind: 'report',
+    label: 'Report',
+    button: 'Generate report',
+    hint: 'Add questions to this bank to generate a report.'
+  },
+  {
+    kind: 'infographic',
+    label: 'Infographic',
+    button: 'Generate infographic',
+    hint: 'Add questions to this bank to generate an infographic.'
+  },
+  {
+    kind: 'lesson',
+    label: 'Interactive Lesson',
+    button: 'Generate lesson',
+    hint: 'Add questions to this bank to generate an interactive lesson with embedded quizzes.'
+  }
 ];
 
 const MAKE_KIND_ICONS: Record<ForgeKind, React.ComponentType<{ className?: string }>> = {
@@ -554,7 +610,11 @@ const MakePane: React.FC<{
   subject?: string;
   questions: QuestionRecord[];
   artifacts: Record<string, ForgeArtifact>;
-  onArtifact: (kind: ForgeKind, artifact: ForgeArtifact, meta: { modelUsed?: string; repairNotice?: string | null }) => void;
+  onArtifact: (
+    kind: ForgeKind,
+    artifact: ForgeArtifact,
+    meta: { modelUsed?: string; repairNotice?: string | null }
+  ) => void;
 }> = ({ bankId, bankTitle, subject, questions, artifacts, onArtifact }) => {
   const [kind, setKind] = useState<ForgeKind>('study_guide');
   const current = MAKE_KINDS.find((k) => k.kind === kind) ?? MAKE_KINDS[0];
@@ -573,14 +633,22 @@ const MakePane: React.FC<{
                 role="tab"
                 aria-selected={active}
                 onClick={() => setKind(k)}
-                className={`shrink-0 h-9 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer ${active
-                  ? 'bg-ink text-white'
-                  : 'bg-white text-ink hover:bg-magenta-tint hover:text-magenta'
-                  }`}
+                className={`shrink-0 h-9 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                  active
+                    ? 'bg-ink text-white'
+                    : 'bg-white text-ink hover:bg-magenta-tint hover:text-magenta'
+                }`}
               >
-                <KindIcon className={`w-3.5 h-3.5 ${active ? 'text-magenta-bright' : 'text-magenta'}`} />
+                <KindIcon
+                  className={`w-3.5 h-3.5 ${active ? 'text-magenta-bright' : 'text-magenta'}`}
+                />
                 {label}
-                {artifacts[k] && <Check className={`w-3 h-3 ${active ? 'text-emerald-bright' : 'text-emerald'}`} aria-label="Saved" />}
+                {artifacts[k] && (
+                  <Check
+                    className={`w-3 h-3 ${active ? 'text-emerald-bright' : 'text-emerald'}`}
+                    aria-label="Saved"
+                  />
+                )}
               </button>
             );
           })}
@@ -612,7 +680,10 @@ const GeneratedPane: React.FC<{
   buttonLabel: string;
   /** Cached artefact for this bank+kind, owned by the workspace so it survives tool switches. */
   artifact: ForgeArtifact | null;
-  onArtifact: (artifact: ForgeArtifact, meta: { modelUsed?: string; repairNotice?: string | null }) => void;
+  onArtifact: (
+    artifact: ForgeArtifact,
+    meta: { modelUsed?: string; repairNotice?: string | null }
+  ) => void;
 }> = ({
   kind,
   bankId,
@@ -625,269 +696,274 @@ const GeneratedPane: React.FC<{
   onArtifact
 }) => {
   const [pdfNotice, setPdfNotice] = useState<string | null>(null);
-    const navigate = useNavigate();
-    const [repairNotice, setRepairNotice] = useState<string | null>(null);
-    const { isLoading: loading, runWithLoading } = useAsyncLoading();
-    const [error, setError] = useState<string | null>(null);
-    const [hasKey, setHasKey] = useState<boolean | null>(null);
-    const [model, setModel] = useState(DEFAULT_MODEL_ID);
+  const navigate = useNavigate();
+  const [repairNotice, setRepairNotice] = useState<string | null>(null);
+  const { isLoading: loading, runWithLoading } = useAsyncLoading();
+  const [error, setError] = useState<string | null>(null);
+  const [hasKey, setHasKey] = useState<boolean | null>(null);
+  const [model, setModel] = useState(DEFAULT_MODEL_ID);
 
-    useEffect(() => {
-      let cancelled = false;
-      (async () => {
-        const settings = await db.settings.get('default');
-        if (!cancelled && settings?.preferredModel) setModel(settings.preferredModel);
-        const key = await getDecryptedOpenRouterApiKey();
-        if (!cancelled) setHasKey(Boolean(key));
-      })();
-      return () => {
-        cancelled = true;
-      };
-    }, []);
-
-    const usable = useMemo(
-      () => questions.filter((q) => q.questionText && q.questionText.trim().length > 10),
-      [questions]
-    );
-
-    const generate = async () => {
-      setError(null);
-      await runWithLoading(async (waitMinDelay) => {
-        try {
-          const apiKey = await getDecryptedOpenRouterApiKey();
-          if (!apiKey) {
-            await waitMinDelay();
-            setHasKey(false);
-            setError('This needs your own OpenRouter API key. Add one in Settings.');
-            return;
-          }
-          const { ok, data, error: err } = await safeFetchJson<{
-            artifact?: ForgeArtifact;
-            costUsd?: number;
-            modelUsed?: string;
-            repaired?: boolean;
-            repairStrategy?: string;
-            degraded?: boolean;
-          }>('/api/study-forge', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
-            body: JSON.stringify({
-              kind,
-              model,
-              bankTitle,
-              subject,
-              outputLanguage: getDisplayLang() === 'both' ? 'both' : getDisplayLang(),
-              questions: usable.slice(0, 40).map((q) => ({
-                topic: q.topic,
-                difficulty: q.difficulty,
-                serialCode: q.serialCode,
-                questionText: q.questionText,
-                correctAnswer: q.correctAnswer,
-                formula: q.steps?.find((s) => s.formula)?.formula,
-                steps: q.steps?.map((s) => ({ title: s.title, explanation: s.explanation })),
-                eli5: q.eli5Spec?.analogyBody,
-                commonTrap: q.eli5Spec?.commonTrap
-              }))
-            })
-          });
-          if (!ok || !data?.artifact) throw new Error(err || 'The model returned nothing usable.');
-
-          if (data.costUsd && data.costUsd > 0) {
-            await addBankCost(bankId, data.costUsd);
-          }
-
-          await waitMinDelay();
-          // A salvaged reply is usually truncated, so the artefact may be missing its tail.
-          const notice =
-            data.repaired && data.repairStrategy === 'truncated'
-              ? 'The model stopped early, so this may be incomplete. Regenerate for the full version.'
-              : null;
-          setRepairNotice(notice);
-          onArtifact(data.artifact, {
-            modelUsed: data.modelUsed,
-            repairNotice: notice
-          });
-        } catch (err) {
-          await waitMinDelay();
-          setError(err instanceof Error ? err.message : 'Generation failed.');
-        }
-      });
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const settings = await db.settings.get('default');
+      if (!cancelled && settings?.preferredModel) setModel(settings.preferredModel);
+      const key = await getDecryptedOpenRouterApiKey();
+      if (!cancelled) setHasKey(Boolean(key));
+    })();
+    return () => {
+      cancelled = true;
     };
+  }, []);
 
-    if (usable.length === 0) {
-      return (
-        <div className="p-6 bg-sheet h-full flex items-center justify-center">
-          <div className="max-w-md w-full bg-white border-2 border-ink shadow-lift p-6 text-center space-y-2">
-            <div className="w-10 h-10 mx-auto bg-magenta-tint border border-ink shadow-tack flex items-center justify-center text-magenta">
-              <Wand2 className="w-5 h-5" />
-            </div>
-            <EmptyNote className="text-xs leading-relaxed">{emptyHint}</EmptyNote>
-          </div>
-        </div>
-      );
-    }
+  const usable = useMemo(
+    () => questions.filter((q) => q.questionText && q.questionText.trim().length > 10),
+    [questions]
+  );
 
-    const KindIcon = MAKE_KIND_ICONS[kind] ?? Wand2;
-    const kindLabel = MAKE_KINDS.find((k) => k.kind === kind)?.label ?? 'Study Material';
+  const generate = async () => {
+    setError(null);
+    await runWithLoading(async (waitMinDelay) => {
+      try {
+        const apiKey = await getDecryptedOpenRouterApiKey();
+        if (!apiKey) {
+          await waitMinDelay();
+          setHasKey(false);
+          setError('This needs your own OpenRouter API key. Add one in Settings.');
+          return;
+        }
+        const {
+          ok,
+          data,
+          error: err
+        } = await safeFetchJson<{
+          artifact?: ForgeArtifact;
+          costUsd?: number;
+          modelUsed?: string;
+          repaired?: boolean;
+          repairStrategy?: string;
+          degraded?: boolean;
+        }>('/api/study-forge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-OpenRouter-Key': apiKey },
+          body: JSON.stringify({
+            kind,
+            model,
+            bankTitle,
+            subject,
+            outputLanguage: getDisplayLang() === 'both' ? 'both' : getDisplayLang(),
+            questions: usable.slice(0, 40).map((q) => ({
+              topic: q.topic,
+              difficulty: q.difficulty,
+              serialCode: q.serialCode,
+              questionText: q.questionText,
+              correctAnswer: q.correctAnswer,
+              formula: q.steps?.find((s) => s.formula)?.formula,
+              steps: q.steps?.map((s) => ({ title: s.title, explanation: s.explanation })),
+              eli5: q.eli5Spec?.analogyBody,
+              commonTrap: q.eli5Spec?.commonTrap
+            }))
+          })
+        });
+        if (!ok || !data?.artifact) throw new Error(err || 'The model returned nothing usable.');
 
+        if (data.costUsd && data.costUsd > 0) {
+          await addBankCost(bankId, data.costUsd);
+        }
+
+        await waitMinDelay();
+        // A salvaged reply is usually truncated, so the artefact may be missing its tail.
+        const notice =
+          data.repaired && data.repairStrategy === 'truncated'
+            ? 'The model stopped early, so this may be incomplete. Regenerate for the full version.'
+            : null;
+        setRepairNotice(notice);
+        onArtifact(data.artifact, {
+          modelUsed: data.modelUsed,
+          repairNotice: notice
+        });
+      } catch (err) {
+        await waitMinDelay();
+        setError(err instanceof Error ? err.message : 'Generation failed.');
+      }
+    });
+  };
+
+  if (usable.length === 0) {
     return (
-      <div className="flex flex-col h-full min-h-0 bg-sheet">
-        <div className="px-4 sm:px-6 py-3 border-b border-hairline flex flex-wrap items-center gap-2 shrink-0 bg-white justify-between">
-          <div>
-            <ModelPicker value={model} onChange={(id) => setModel(id)} variant="compact" bordered />
+      <div className="p-6 bg-sheet h-full flex items-center justify-center">
+        <div className="max-w-md w-full bg-white border-2 border-ink shadow-lift p-6 text-center space-y-2">
+          <div className="w-10 h-10 mx-auto bg-magenta-tint border border-ink shadow-tack flex items-center justify-center text-magenta">
+            <Wand2 className="w-5 h-5" />
           </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              loading={loading}
-              loadingText="Generating…"
-              leftIcon={<Wand2 className="w-3.5 h-3.5" />}
-              disabled={hasKey === false}
-              title={hasKey === false ? 'Add your OpenRouter key first — the link below explains how.' : undefined}
-              onClick={() => void generate()}
-              className="px-3.5 py-2"
-            >
-              {artifact ? 'Regenerate' : buttonLabel}
-            </Button>
-            <Button
-              variant="secondary"
-              size="xs"
-              leftIcon={<Download className="w-3 h-3" />}
-              disabled={!artifact}
-              onClick={() =>
-                artifact &&
-                downloadTextFile(
-                  `${bankTitle.replace(/[^\w-]+/g, '-')}-${kind}.md`,
-                  artifactToMarkdown(artifact),
-                  'text/markdown;charset=utf-8'
-                )
-              }
-              className="px-2.5 py-2"
-            >
-              Markdown
-            </Button>
-            {artifact?.kind === 'slide_deck' && (
-              <>
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  leftIcon={<Download className="w-3 h-3" />}
-                  onClick={async () => {
-                    const blob = await slideDeckToPptx(artifact);
-                    downloadBlob(`${slideDeckFileBase(artifact.title)}.pptx`, blob);
-                  }}
-                  className="px-2.5 py-2"
-                >
-                  PPTX
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  leftIcon={<Download className="w-3 h-3" />}
-                  onClick={() => {
-                    setPdfNotice(
-                      openSlideDeckPrint(artifact)
-                        ? null
-                        : 'Pop-ups are blocked. Allow pop-ups for this site, then try PDF again.'
-                    );
-                  }}
-                  className="px-2.5 py-2"
-                >
-                  PDF
-                </Button>
-              </>
-            )}
-          </div>
-          {pdfNotice && (
-            <p role="alert" className="px-4 sm:px-5 pb-2.5 text-xs font-semibold text-crimson">
-              {pdfNotice}
-            </p>
-          )}
+          <EmptyNote className="text-xs leading-relaxed">{emptyHint}</EmptyNote>
         </div>
-
-        <ScrollArea className="flex-1 min-h-0">
-          <div className="p-4 sm:p-6 space-y-4">
-            {hasKey === false && (
-              <div className="p-3.5 bg-amber-tint border-2 border-ink shadow-[3px_3px_0px_#18181B] flex items-start gap-2.5">
-                <span className="w-6 h-6 bg-amber border border-ink text-white flex items-center justify-center shrink-0">
-                  <AlertCircle className="w-3.5 h-3.5" />
-                </span>
-                <div className="text-xs text-ink leading-relaxed">
-                  Generated material uses your own OpenRouter key.{' '}
-                  <button
-                    type="button"
-                    onClick={() => navigate('/settings')}
-                    className="underline font-bold text-amber cursor-pointer inline-flex items-center gap-1"
-                  >
-                    <SettingsIcon className="w-3 h-3" /> Add a key
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {error && (
-              <div className="p-3.5 bg-crimson-tint border-2 border-ink shadow-[3px_3px_0px_#B91C1C] text-xs text-ink leading-relaxed flex items-start gap-2.5">
-                <span className="w-6 h-6 bg-crimson border border-ink text-white flex items-center justify-center shrink-0">
-                  <AlertCircle className="w-3.5 h-3.5" />
-                </span>
-                <span>{error}</span>
-              </div>
-            )}
-
-            {!artifact && !loading && !error && (
-              <div className="bg-white border-2 border-ink shadow-lift p-6 max-w-xl">
-                <div className="flex items-start gap-3">
-                  <span className="w-9 h-9 bg-magenta-tint border border-ink shadow-tack text-magenta flex items-center justify-center shrink-0">
-                    <KindIcon className="w-4 h-4" />
-                  </span>
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="font-serif-exam font-bold text-base text-ink">
-                      {kindLabel}
-                    </div>
-                    <p className="text-xs text-muted leading-relaxed">
-                      Generated from the{' '}
-                      <strong className="text-ink">{usable.length} questions</strong> in this
-                      bank.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {loading && (
-              <div className="border-2 border-ink shadow-lift bg-white">
-                <LogoLoader
-                  size={40}
-                  label={`Forging ${MAKE_KINDS.find((k) => k.kind === kind)?.label ?? 'material'}`}
-                />
-              </div>
-            )}
-
-            {repairNotice && (
-              <div className="p-3 bg-amber-tint border-2 border-ink shadow-[3px_3px_0px_#18181B] text-xs text-ink leading-relaxed flex items-start justify-between gap-2">
-                <span className="flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-amber shrink-0 mt-0.5" />
-                  <span>{repairNotice}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setRepairNotice(null)}
-                  className="min-h-6 inline-flex items-center font-mono-code text-caption font-bold px-2 py-0.5 bg-white border border-ink shadow-press shrink-0 cursor-pointer"
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
-
-            {!loading && artifact && (
-              <ForgeArtifactView artifact={artifact} bankId={bankId} bankQuestions={questions} />
-            )}
-          </div>
-        </ScrollArea>
       </div>
     );
-  };
+  }
+
+  const KindIcon = MAKE_KIND_ICONS[kind] ?? Wand2;
+  const kindLabel = MAKE_KINDS.find((k) => k.kind === kind)?.label ?? 'Study Material';
+
+  return (
+    <div className="flex flex-col h-full min-h-0 bg-sheet">
+      <div className="px-4 sm:px-6 py-3 border-b border-hairline flex flex-wrap items-center gap-2 shrink-0 bg-white justify-between">
+        <div>
+          <ModelPicker value={model} onChange={(id) => setModel(id)} variant="compact" bordered />
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="primary"
+            size="sm"
+            loading={loading}
+            loadingText="Generating…"
+            leftIcon={<Wand2 className="w-3.5 h-3.5" />}
+            disabled={hasKey === false}
+            title={
+              hasKey === false
+                ? 'Add your OpenRouter key first — the link below explains how.'
+                : undefined
+            }
+            onClick={() => void generate()}
+            className="px-3.5 py-2"
+          >
+            {artifact ? 'Regenerate' : buttonLabel}
+          </Button>
+          <Button
+            variant="secondary"
+            size="xs"
+            leftIcon={<Download className="w-3 h-3" />}
+            disabled={!artifact}
+            onClick={() =>
+              artifact &&
+              downloadTextFile(
+                `${bankTitle.replace(/[^\w-]+/g, '-')}-${kind}.md`,
+                artifactToMarkdown(artifact),
+                'text/markdown;charset=utf-8'
+              )
+            }
+            className="px-2.5 py-2"
+          >
+            Markdown
+          </Button>
+          {artifact?.kind === 'slide_deck' && (
+            <>
+              <Button
+                variant="secondary"
+                size="xs"
+                leftIcon={<Download className="w-3 h-3" />}
+                onClick={async () => {
+                  const blob = await slideDeckToPptx(artifact);
+                  downloadBlob(`${slideDeckFileBase(artifact.title)}.pptx`, blob);
+                }}
+                className="px-2.5 py-2"
+              >
+                PPTX
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                leftIcon={<Download className="w-3 h-3" />}
+                onClick={() => {
+                  setPdfNotice(
+                    openSlideDeckPrint(artifact)
+                      ? null
+                      : 'Pop-ups are blocked. Allow pop-ups for this site, then try PDF again.'
+                  );
+                }}
+                className="px-2.5 py-2"
+              >
+                PDF
+              </Button>
+            </>
+          )}
+        </div>
+        {pdfNotice && (
+          <p role="alert" className="px-4 sm:px-5 pb-2.5 text-xs font-semibold text-crimson">
+            {pdfNotice}
+          </p>
+        )}
+      </div>
+
+      <ScrollArea className="flex-1 min-h-0">
+        <div className="p-4 sm:p-6 space-y-4">
+          {hasKey === false && (
+            <div className="p-3.5 bg-amber-tint border-2 border-ink shadow-[3px_3px_0px_#18181B] flex items-start gap-2.5">
+              <span className="w-6 h-6 bg-amber border border-ink text-white flex items-center justify-center shrink-0">
+                <AlertCircle className="w-3.5 h-3.5" />
+              </span>
+              <div className="text-xs text-ink leading-relaxed">
+                Generated material uses your own OpenRouter key.{' '}
+                <button
+                  type="button"
+                  onClick={() => navigate('/settings')}
+                  className="underline font-bold text-amber cursor-pointer inline-flex items-center gap-1"
+                >
+                  <SettingsIcon className="w-3 h-3" /> Add a key
+                </button>
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="p-3.5 bg-crimson-tint border-2 border-ink shadow-[3px_3px_0px_#B91C1C] text-xs text-ink leading-relaxed flex items-start gap-2.5">
+              <span className="w-6 h-6 bg-crimson border border-ink text-white flex items-center justify-center shrink-0">
+                <AlertCircle className="w-3.5 h-3.5" />
+              </span>
+              <span>{error}</span>
+            </div>
+          )}
+
+          {!artifact && !loading && !error && (
+            <div className="bg-white border-2 border-ink shadow-lift p-6 max-w-xl">
+              <div className="flex items-start gap-3">
+                <span className="w-9 h-9 bg-magenta-tint border border-ink shadow-tack text-magenta flex items-center justify-center shrink-0">
+                  <KindIcon className="w-4 h-4" />
+                </span>
+                <div className="space-y-1.5 min-w-0">
+                  <div className="font-serif-exam font-bold text-base text-ink">{kindLabel}</div>
+                  <p className="text-xs text-muted leading-relaxed">
+                    Generated from the{' '}
+                    <strong className="text-ink">{usable.length} questions</strong> in this bank.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {loading && (
+            <div className="border-2 border-ink shadow-lift bg-white">
+              <LogoLoader
+                size={40}
+                label={`Forging ${MAKE_KINDS.find((k) => k.kind === kind)?.label ?? 'material'}`}
+              />
+            </div>
+          )}
+
+          {repairNotice && (
+            <div className="p-3 bg-amber-tint border-2 border-ink shadow-[3px_3px_0px_#18181B] text-xs text-ink leading-relaxed flex items-start justify-between gap-2">
+              <span className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-amber shrink-0 mt-0.5" />
+                <span>{repairNotice}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setRepairNotice(null)}
+                className="min-h-6 inline-flex items-center font-mono-code text-caption font-bold px-2 py-0.5 bg-white border border-ink shadow-press shrink-0 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {!loading && artifact && (
+            <ForgeArtifactView artifact={artifact} bankId={bankId} bankQuestions={questions} />
+          )}
+        </div>
+      </ScrollArea>
+    </div>
+  );
+};
 
 /** Markdown serialiser shared by the generated panes. */
 function artifactToMarkdown(artifact: ForgeArtifact): string {
@@ -930,7 +1006,9 @@ function artifactToMarkdown(artifact: ForgeArtifact): string {
         `# ${artifact.title}`,
         '',
         '## Key figures',
-        ...artifact.stats.map((s) => `- **${s.label}:** ${s.value}${s.detail ? ` — ${s.detail}` : ''}`),
+        ...artifact.stats.map(
+          (s) => `- **${s.label}:** ${s.value}${s.detail ? ` — ${s.detail}` : ''}`
+        ),
         '',
         ...artifact.sections.flatMap((s) => [`## ${s.heading}`, s.body, ''])
       ].join('\n');
@@ -947,11 +1025,7 @@ const RAIL_MIN = 240;
 const RAIL_MAX = 380;
 const RAIL_DEFAULT = 280;
 
-export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
-  bank,
-  questions,
-  onBack
-}) => {
+export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questions, onBack }) => {
   const navigate = useNavigate();
   const [tool, setTool] = useState<StudyTool>('flashcards');
   /** The tutor's "close" returns to whatever tool the student came from, not a hard-coded one. */
@@ -967,7 +1041,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
    * threw the result away, so the student paid for a generation that then vanished.
    */
   const [artifacts, setArtifacts] = useState<Record<string, ForgeArtifact>>({});
-  const [artifactNotices, setArtifactNotices] = useState<Record<string, string | null>>({});
+  const [, setArtifactNotices] = useState<Record<string, string | null>>({});
 
   /**
    * Title of the tutor conversation currently open, shown in the section header.
@@ -991,9 +1065,8 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
     // active thread (with its title) on every switch and every save. Reading the event detail
     // avoids a redundant IndexedDB round-trip per message.
     const onActive = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{ threadId?: string | null; title?: string | null }>
-      ).detail;
+      const detail = (event as CustomEvent<{ threadId?: string | null; title?: string | null }>)
+        .detail;
       setActiveThreadTitle(detail?.threadId ? (detail.title ?? null) : null);
     };
 
@@ -1030,7 +1103,11 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
   }, [bank.id]);
 
   const handleArtifact = useCallback(
-    (kind: ForgeKind, artifact: ForgeArtifact, meta: { modelUsed?: string; repairNotice?: string | null }) => {
+    (
+      kind: ForgeKind,
+      artifact: ForgeArtifact,
+      meta: { modelUsed?: string; repairNotice?: string | null }
+    ) => {
       setArtifacts((prev) => ({ ...prev, [kind]: artifact }));
       setArtifactNotices((prev) => ({ ...prev, [kind]: meta.repairNotice ?? null }));
       // Persist so reopening the tab does not require (or pay for) another generation.
@@ -1056,9 +1133,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
   const onDrag = (e: React.PointerEvent) => {
     const d = dragRef.current;
     if (!d) return;
-    setRailWidth(
-      Math.min(RAIL_MAX, Math.max(RAIL_MIN, d.startWidth + (e.clientX - d.startX)))
-    );
+    setRailWidth(Math.min(RAIL_MAX, Math.max(RAIL_MIN, d.startWidth + (e.clientX - d.startX))));
   };
   const endDrag = () => {
     dragRef.current = null;
@@ -1105,7 +1180,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
         .then((rows) => {
           if (rows && rows.length > 0) setLiveQuestions(rows);
         })
-        .catch(() => { });
+        .catch(() => {});
     };
     window.addEventListener('study-chat-mastery-updated', onMasteryUpdated);
     return () => window.removeEventListener('study-chat-mastery-updated', onMasteryUpdated);
@@ -1155,8 +1230,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
     const overlay = drawer?.parentElement ?? null;
     // Whatever was focused when the drawer opened is the trigger that opened it (the title
     // bar's Chats button). Keep it so closing can hand focus back if it still exists.
-    const opener =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     drawer?.focus();
 
     const focusableSelector =
@@ -1191,14 +1265,13 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
     };
   }, [mobileThreadsOpen]);
 
-
   const ActiveHeaderIcon = activeTool.icon;
   const accuracyPct =
     mastery.totals.accuracy !== null ? Math.round(mastery.totals.accuracy * 100) : null;
   const attemptedQuestions = Math.max(0, mastery.totals.questions - mastery.totals.unseen);
 
   return (
-    <div
+    <main
       className="p-2 sm:p-3 lg:p-5 h-dvh flex flex-col"
       style={{ ['--study-rail' as string]: `${railWidth}px` }}
     >
@@ -1263,7 +1336,6 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                 </button>
               </div>
             </div>
-
           </div>
         </div>
 
@@ -1296,13 +1368,18 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                             onClick={() => openTool(t.id)}
                             aria-current={active ? 'true' : undefined}
                             title={t.blurb}
-                            className={`w-full h-9 px-2 border flex items-center gap-2 text-left cursor-pointer transition-colors ${active
-                              ? 'bg-magenta-tint border-magenta text-magenta'
-                              : 'bg-white border-ink text-ink hover:bg-magenta-tint'
-                              }`}
+                            className={`w-full h-9 px-2 border flex items-center gap-2 text-left cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-magenta-tint border-magenta text-magenta'
+                                : 'bg-white border-ink text-ink hover:bg-magenta-tint'
+                            }`}
                           >
-                            <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-magenta' : 'text-ink'}`} />
-                            <span className="font-mono-code text-xs font-bold truncate">{t.label}</span>
+                            <Icon
+                              className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-magenta' : 'text-ink'}`}
+                            />
+                            <span className="font-mono-code text-xs font-bold truncate">
+                              {t.label}
+                            </span>
                           </button>
                         );
                       })}
@@ -1310,55 +1387,61 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                   ))}
                 </div>
               ) : (
-              <ScrollArea className="flex-1 min-h-0">
-                <div className="p-3 space-y-4">
-                  {grouped.map(({ group, tools }) => (
-                    <div key={group} className="space-y-1.5">
-                      <div className="px-1 flex items-center gap-2 font-mono-code text-caption font-bold text-pencil uppercase tracking-wider">
-                        <span>{GROUP_LABEL[group]}</span>
-                        <span className="flex-1 h-px bg-hairline" aria-hidden="true" />
-                      </div>
-                      <div className="space-y-2">
-                        {tools.map((t) => {
-                          const Icon = t.icon;
-                          const active = tool === t.id;
-                          return (
-                            <button
-                              key={t.id}
-                              type="button"
-                              onClick={() => openTool(t.id)}
-                              aria-current={active ? 'true' : undefined}
-                              title={t.blurb}
-                              className={`group w-full text-left border p-2.5 flex items-center gap-2.5 cursor-pointer transition-colors ${active
-                                ? 'bg-magenta-tint border-ink border-l-magenta shadow-[3px_3px_0px_#18181B]'
-                                : 'bg-white border-ink border-l-ink shadow-tack hover:bg-magenta-tint hover:border-l-magenta'
+                <ScrollArea className="flex-1 min-h-0">
+                  <div className="p-3 space-y-4">
+                    {grouped.map(({ group, tools }) => (
+                      <div key={group} className="space-y-1.5">
+                        <div className="px-1 flex items-center gap-2 font-mono-code text-caption font-bold text-pencil uppercase tracking-wider">
+                          <span>{GROUP_LABEL[group]}</span>
+                          <span className="flex-1 h-px bg-hairline" aria-hidden="true" />
+                        </div>
+                        <div className="space-y-2">
+                          {tools.map((t) => {
+                            const Icon = t.icon;
+                            const active = tool === t.id;
+                            return (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => openTool(t.id)}
+                                aria-current={active ? 'true' : undefined}
+                                title={t.blurb}
+                                className={`group w-full text-left border p-2.5 flex items-center gap-2.5 cursor-pointer transition-colors ${
+                                  active
+                                    ? 'bg-magenta-tint border-ink border-l-magenta shadow-[3px_3px_0px_#18181B]'
+                                    : 'bg-white border-ink border-l-ink shadow-tack hover:bg-magenta-tint hover:border-l-magenta'
                                 }`}
-                            >
-                              <span
-                                className={`w-7 h-7 shrink-0 border border-ink flex items-center justify-center transition-colors ${active
-                                  ? 'bg-magenta text-white'
-                                  : 'bg-booklet text-ink group-hover:bg-magenta group-hover:text-white'
-                                  }`}
                               >
-                                <Icon className="w-3.5 h-3.5" />
-                              </span>
-                              <span
-                                className={`flex-1 min-w-0 flex items-center justify-between gap-1 font-mono-code text-xs font-bold ${active ? 'text-magenta' : 'text-ink'
+                                <span
+                                  className={`w-7 h-7 shrink-0 border border-ink flex items-center justify-center transition-colors ${
+                                    active
+                                      ? 'bg-magenta text-white'
+                                      : 'bg-booklet text-ink group-hover:bg-magenta group-hover:text-white'
                                   }`}
-                              >
-                                <span className="truncate">{t.label}</span>
-                                {active && (
-                                  <span className="w-2 h-2 bg-magenta border border-ink shrink-0" aria-hidden="true" />
-                                )}
-                              </span>
-                            </button>
-                          );
-                        })}
+                                >
+                                  <Icon className="w-3.5 h-3.5" />
+                                </span>
+                                <span
+                                  className={`flex-1 min-w-0 flex items-center justify-between gap-1 font-mono-code text-xs font-bold ${
+                                    active ? 'text-magenta' : 'text-ink'
+                                  }`}
+                                >
+                                  <span className="truncate">{t.label}</span>
+                                  {active && (
+                                    <span
+                                      className="w-2 h-2 bg-magenta border border-ink shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              </ScrollArea>
+                    ))}
+                  </div>
+                </ScrollArea>
               )}
 
               {tool === 'tutor' ? (
@@ -1373,8 +1456,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
               ) : (
                 <div className="p-3 border-t border-hairline shrink-0">
                   <div className="bg-white border border-ink shadow-tack p-2.5 space-y-2">
-                    <div className="flex items-center justify-between font-mono-code text-caption font-bold">
-                      <span className="text-ink uppercase tracking-wider">Bank Progress</span>
+                    <div className="flex items-center justify-end gap-2 font-mono-code text-caption font-bold">
                       <span className="px-1.5 py-0.5 bg-magenta-tint border border-ink text-magenta tabular-nums">
                         {accuracyPct !== null ? `${accuracyPct}% acc` : 'Not practised'}
                       </span>
@@ -1388,7 +1470,9 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                       />
                     </div>
                     <div className="flex items-center justify-between font-mono-code text-caption text-muted tabular-nums">
-                      <span>{attemptedQuestions}/{mastery.totals.questions} seen</span>
+                      <span>
+                        {attemptedQuestions}/{mastery.totals.questions} seen
+                      </span>
                       <span>{Object.keys(artifacts).length}/6 forged</span>
                     </div>
                   </div>
@@ -1432,12 +1516,14 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                         key={t.id}
                         type="button"
                         onClick={() => setTool(t.id)}
-                        className={`shrink-0 h-10 px-3 border border-ink shadow-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${active
-                          ? 'bg-ink text-white'
-                          : 'bg-white text-ink hover:bg-magenta-tint'
-                          }`}
+                        className={`shrink-0 h-10 px-3 border border-ink shadow-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          active ? 'bg-ink text-white' : 'bg-white text-ink hover:bg-magenta-tint'
+                        }`}
                       >
-                        <Icon className={`w-3.5 h-3.5 ${active ? 'text-magenta-bright' : 'text-magenta'}`} /> {t.label}
+                        <Icon
+                          className={`w-3.5 h-3.5 ${active ? 'text-magenta-bright' : 'text-magenta'}`}
+                        />{' '}
+                        {t.label}
                       </button>
                     );
                   })}
@@ -1447,11 +1533,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
 
             <div className="flex-1 min-h-0">
               {tool === 'flashcards' && (
-                <FlashcardsPane
-                  questions={liveQuestions}
-                  bankTitle={bank.title}
-                  bankId={bank.id}
-                />
+                <FlashcardsPane questions={liveQuestions} bankTitle={bank.title} bankId={bank.id} />
               )}
               {tool === 'make' && (
                 <MakePane
@@ -1465,10 +1547,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
               )}
               {tool === 'tutor' && (
                 <div className="h-full flex flex-col">
-                  <div className="shrink-0 px-3 py-1.5 bg-white border-b border-hairline flex items-center justify-between gap-2">
-                    <span className="font-mono-code text-caption font-bold text-muted uppercase">
-                      Study chat
-                    </span>
+                  <div className="shrink-0 px-3 py-1.5 bg-white border-b border-hairline flex items-center justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => navigate(`/banks/${bank.id}/chat`)}
@@ -1479,36 +1558,34 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
                     </button>
                   </div>
                   <div className="flex-1 min-h-0">
-                <StudyChatPanel
-                  item={null}
-                  bankId={bank.id}
-                  bankTitle={bank.title}
-                  subject={bank.subject}
-                  topics={topics}
-                  recentWrongTopics={recentWrongTopics}
-                  masterySummary={masterySummary}
-                  displayLanguage={getDisplayLang()}
-                  answerRevealed={false}
-                  onClose={() => openTool(lastToolRef.current)}
-                  hideHeader
-                  hideThreadControls
-                  bankQuestions={liveQuestions}
-                  onPractiseTopic={(topics) => {
-
-                    // Hand the topics to the setup screen through the URL so the flow survives a
-                    // reload, and so the student can adjust the exam before starting it.
-                    const params = new URLSearchParams();
-                    params.set('topics', topics.join('|'));
-                    navigate(`/banks/${bank.id}/setup?${params.toString()}`);
-                  }}
-                />
+                    <StudyChatPanel
+                      item={null}
+                      bankId={bank.id}
+                      bankTitle={bank.title}
+                      subject={bank.subject}
+                      topics={topics}
+                      recentWrongTopics={recentWrongTopics}
+                      masterySummary={masterySummary}
+                      displayLanguage={getDisplayLang()}
+                      answerRevealed={false}
+                      onClose={() => openTool(lastToolRef.current)}
+                      hideHeader
+                      hideThreadControls
+                      bankQuestions={liveQuestions}
+                      onPractiseTopic={(topics) => {
+                        // Hand the topics to the setup screen through the URL so the flow survives a
+                        // reload, and so the student can adjust the exam before starting it.
+                        const params = new URLSearchParams();
+                        params.set('topics', topics.join('|'));
+                        navigate(`/banks/${bank.id}/setup?${params.toString()}`);
+                      }}
+                    />
                   </div>
                 </div>
               )}
             </div>
           </div>
         </div>
-
       </div>
 
       {/*
@@ -1566,9 +1643,9 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({
           />
         </div>
       )}
-    </div>
+    </main>
   );
 };
 
 /** Kept for the generated panes that render inside a scroll container. */
-export { };
+export {};

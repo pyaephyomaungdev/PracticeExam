@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { ChevronDown, ChevronRight, Eye, RotateCcw } from 'lucide-react';
+import { ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
 import type { StepDiagramSpec } from '../db/database';
 import { MathText } from '../components/MathText';
 
@@ -22,20 +22,15 @@ const CanvasFallback: React.FC = () => (
 export const StepDiagramCard: React.FC<{ spec: StepDiagramSpec }> = ({ spec }) => {
   // Sequential mode starts with only the first step on the board; graph mode shows all.
   const [revealed, setRevealed] = useState(1);
-  const revealedCount = spec.mode === 'graph' ? spec.steps.length : Math.min(revealed, spec.steps.length);
+  const revealedCount =
+    spec.mode === 'graph' ? spec.steps.length : Math.min(revealed, spec.steps.length);
 
   return (
     <figure className="p-3.5 bg-booklet border-2 border-ink shadow-[3px_3px_0px_#18181B] space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <figcaption className="text-xs font-bold text-ink inline-flex items-center gap-1.5 flex-wrap min-w-0">
-          <span className="font-mono-code uppercase tracking-wider text-xs text-muted">
-            {spec.mode === 'graph' ? 'DIAGRAM:' : 'WALKTHROUGH:'}
-          </span>
+        <figcaption className="text-sm font-bold text-ink min-w-0">
           <MathText text={spec.title} />
         </figcaption>
-        <span className="font-mono-code text-caption px-1.5 py-0.5 bg-sheet border border-hairline text-amber font-bold shrink-0">
-          {spec.steps.length} STEP{spec.steps.length === 1 ? '' : 'S'}
-        </span>
       </div>
 
       <Suspense fallback={<CanvasFallback />}>
@@ -44,7 +39,7 @@ export const StepDiagramCard: React.FC<{ spec: StepDiagramSpec }> = ({ spec }) =
 
       {spec.mode === 'sequential' && (
         <div className="flex flex-wrap items-center gap-2">
-          {revealedCount < spec.steps.length ? (
+          {revealedCount < spec.steps.length && (
             <button
               type="button"
               onClick={() => setRevealed((n) => Math.min(n + 1, spec.steps.length))}
@@ -53,10 +48,6 @@ export const StepDiagramCard: React.FC<{ spec: StepDiagramSpec }> = ({ spec }) =
               <ChevronDown className="w-3.5 h-3.5" />
               Reveal step {revealedCount + 1} of {spec.steps.length}
             </button>
-          ) : (
-            <span className="font-mono-code text-xs font-bold text-emerald inline-flex items-center gap-1.5">
-              <Eye className="w-3.5 h-3.5" /> Full walkthrough revealed
-            </span>
           )}
           <button
             type="button"
@@ -73,9 +64,6 @@ export const StepDiagramCard: React.FC<{ spec: StepDiagramSpec }> = ({ spec }) =
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
-          <span className="font-mono-code text-caption text-muted">
-            Try each step yourself before revealing the next one.
-          </span>
         </div>
       )}
     </figure>

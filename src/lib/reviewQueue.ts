@@ -15,11 +15,7 @@
  * (localStorage decks) can adopt the same schedule later by carrying their own ids.
  */
 
-import type {
-  InstantiatedExamItem,
-  QuestionRecord,
-  ReviewItemRecord
-} from '../db/database';
+import type { InstantiatedExamItem, QuestionRecord, ReviewItemRecord } from '../db/database';
 import { db } from '../db/database';
 import { instantiateQuestionItem } from './parametricEngine';
 import { isQuestionHealthy } from './questionQuality';
@@ -70,7 +66,11 @@ export function applyReviewResult(
   existing: ReviewItemRecord | undefined,
   correct: boolean,
   now: number,
-  ref: { bankId: string; questionId: string; /** Overrides the `${bankId}:${questionId}` id (flashcards carry their own). */ id?: string }
+  ref: {
+    bankId: string;
+    questionId: string;
+    /** Overrides the `${bankId}:${questionId}` id (flashcards carry their own). */ id?: string;
+  }
 ): ReviewItemRecord | null {
   // Tolerate legacy/foreign records missing SM-2 fields (e.g. written by a stale tab).
   const prevEase =
@@ -119,8 +119,10 @@ export function applyReviewResult(
 }
 
 /** A v3 Leitner record: box 1–3 retried after the fixed 1/3/7-day intervals. */
-export interface LegacyLeitnerReviewItem
-  extends Omit<ReviewItemRecord, 'ease' | 'intervalDays' | 'repetitions'> {
+export interface LegacyLeitnerReviewItem extends Omit<
+  ReviewItemRecord,
+  'ease' | 'intervalDays' | 'repetitions'
+> {
   box: number;
 }
 
@@ -223,8 +225,7 @@ export async function updateReviewQueueAfterExam(
     const deletes: string[] = [];
     for (const questionId of seen) {
       const key = reviewItemId(bankId, questionId);
-      const correct =
-        gradedItems.find((it) => it.questionId === questionId)?.isCorrect === true;
+      const correct = gradedItems.find((it) => it.questionId === questionId)?.isCorrect === true;
       const next = applyReviewResult(byId.get(key), correct, now, { bankId, questionId });
       if (next) puts.push(next);
       else if (byId.has(key)) deletes.push(key);
@@ -252,7 +253,9 @@ export function groupDueByTopic(
   questions: QuestionRecord[],
   now: number
 ): Array<{ topic: string; count: number }> {
-  const topicById = new Map(questions.map((q) => [q.id, (q.topic || 'General').trim() || 'General']));
+  const topicById = new Map(
+    questions.map((q) => [q.id, (q.topic || 'General').trim() || 'General'])
+  );
   const counts = new Map<string, number>();
   for (const entry of dueReviewItems(reviewItems, now)) {
     const topic = topicById.get(entry.questionId) ?? 'General';

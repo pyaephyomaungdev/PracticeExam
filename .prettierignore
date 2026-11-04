@@ -1,0 +1,20 @@
+# Build output & dependencies
+dist/
+node_modules/
+.wrangler/
+
+# Docs & reports (prose, not code)
+plans/
+reports/
+*.md
+!README.md
+
+# Static assets & platform files (not Prettier's job)
+public/
+index.html
+package-lock.json
+
+# Skill/tool state
+.zcode/
+.agents/
+skills-lock.json

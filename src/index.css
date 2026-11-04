@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 /* Myanmar Unicode first-class script fallback (@font-face) */
 @font-face {
@@ -6,7 +6,9 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: local('Noto Sans Myanmar'), local('Padauk'), local('Pyidaungsu'), local('Myanmar Text'), local('Myanmar MN');
+  src:
+    local('Noto Sans Myanmar'), local('Padauk'), local('Pyidaungsu'), local('Myanmar Text'),
+    local('Myanmar MN');
   unicode-range: U+1000-109F, U+AA60-AA7F, U+A9E0-A9FF;
 }
 
@@ -61,37 +63,43 @@
 
 @layer base {
   :root {
-    --surface-booklet: #F4F4F6;
-    --surface-sheet: #FFFFFF;
-    --surface-panel: #E4E4E7;
-    --ink-primary: #18181B;
-    --ink-raised: #27272A;
-    --ink-secondary: #3F3F46;
-    --ink-muted: #52525B;
-    --rule-hairline: #D4D4D8;
-    --rule-strong: #18181B;
-    --omr-magenta: #BE185D;
-    --omr-magenta-dark: #9D174D;
-    --omr-magenta-bright: #F472B6;
-    --omr-magenta-tint: #FDF2F8;
-    --omr-magenta-tint-deep: #FCE7F3;
-    --grade-emerald: #15803D;
+    --surface-booklet: #f4f4f6;
+    --surface-sheet: #ffffff;
+    --surface-panel: #e4e4e7;
+    --ink-primary: #18181b;
+    --ink-raised: #27272a;
+    --ink-secondary: #3f3f46;
+    --ink-muted: #52525b;
+    --rule-hairline: #d4d4d8;
+    --rule-strong: #18181b;
+    --omr-magenta: #be185d;
+    --omr-magenta-dark: #9d174d;
+    --omr-magenta-bright: #f472b6;
+    --omr-magenta-tint: #fdf2f8;
+    --omr-magenta-tint-deep: #fce7f3;
+    --grade-emerald: #15803d;
     --grade-emerald-deep: #166534;
-    --grade-emerald-bright: #4ADE80;
-    --grade-emerald-tint: #F0FDF4;
-    --grade-crimson: #B91C1C;
-    --grade-crimson-deep: #991B1B;
-    --grade-crimson-bright: #F87171;
-    --grade-crimson-tint: #FEF2F2;
-    --stamp-amber: #B45309;
-    --stamp-amber-deep: #92400E;
-    --stamp-amber-tint: #FFFBEB;
-    --border: #A1A1AA;
-    --ring: #BE185D;
-    --scrollbar-thumb: #A1A1AA;
-    --scrollbar-track: #E4E4E7;
+    --grade-emerald-bright: #4ade80;
+    --grade-emerald-tint: #f0fdf4;
+    --grade-crimson: #b91c1c;
+    --grade-crimson-deep: #991b1b;
+    --grade-crimson-bright: #f87171;
+    --grade-crimson-tint: #fef2f2;
+    --stamp-amber: #b45309;
+    --stamp-amber-deep: #92400e;
+    --stamp-amber-tint: #fffbeb;
+    --border: #a1a1aa;
+    --ring: #be185d;
+    --scrollbar-thumb: #a1a1aa;
+    --scrollbar-track: #e4e4e7;
 
-    font-family: 'Atkinson Hyperlegible', 'Noto Sans Myanmar', 'Padauk', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family:
+      'Atkinson Hyperlegible',
+      'Noto Sans Myanmar',
+      'Padauk',
+      -apple-system,
+      BlinkMacSystemFont,
+      sans-serif;
     color: var(--ink-primary);
     background-color: var(--surface-booklet);
     caret-color: var(--omr-magenta);
@@ -165,11 +173,58 @@
   animation: roll-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Text entrance moments (animate-text catalog translations)                  */
+/* -------------------------------------------------------------------------- */
+
+/* animate-text: soft-blur-in (per-word variant for long titles) — the landing hero's
+   one authored moment. From { opacity 0, y 16px, blur 10px } to full. */
+@keyframes soft-blur-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+    filter: blur(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+/* animate-text: shared-axis rise — subtle 8px settle for chat bubbles and list items. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Per-word hero reveal: delay is set per word via inline animationDelay (15ms/word). */
+.hero-word {
+  display: inline-block;
+  animation: soft-blur-in 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Short fade-up for supporting copy and stamped boxes (stagger via inline delay). */
+.fade-up {
+  animation: rise-in 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Chat bubble entry: one-shot on mount (latest message only), never re-triggered by
+   streaming updates — the bubble element persists across flushes. */
+.bubble-enter {
+  animation: rise-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Tactile press: the app-wide "stamp" feedback for tappable chrome.
    Pairs with `shadow-tack` at rest; swaps to --shadow-press while held. */
 @utility press-tack {
-  transition-property:
-    box-shadow, transform, background-color, color, border-color;
+  transition-property: box-shadow, transform, background-color, color, border-color;
   transition-duration: 150ms;
   transition-timing-function: ease-out;
 
@@ -337,6 +392,24 @@
   .press-tack:active {
     transition: none;
     transform: none;
+  }
+
+  /* animate-text entrances: render the final state immediately. */
+  .hero-word,
+  .fade-up,
+  .bubble-enter {
+    animation: none;
+  }
+
+  /* Accent shimmer (pulse) conveys nothing under reduced motion — stop it. The busy
+     spinners keep spinning but slower, following the same rationale as the logo loop
+     above: the user must still see that work is in progress. */
+  .animate-pulse {
+    animation: none;
+  }
+
+  .animate-spin {
+    animation-duration: 2.5s;
   }
 
   /* Slow down the animation significantly rather than stopping it entirely,

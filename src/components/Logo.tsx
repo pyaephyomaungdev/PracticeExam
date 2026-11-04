@@ -6,12 +6,7 @@ import {
   waitMinLoadingDuration
 } from '../hooks/useUIPrimitives';
 
-export {
-  MIN_LOGO_LOAD_MS,
-  useAsyncLoading,
-  useMinLoadingDuration,
-  waitMinLoadingDuration
-};
+export { MIN_LOGO_LOAD_MS, useAsyncLoading, useMinLoadingDuration, waitMinLoadingDuration };
 
 export interface LogoProps {
   size?: number;
@@ -34,15 +29,38 @@ export function Logo({ size = 28, animated = false, className = '' }: LogoProps)
       <rect width="32" height="32" className="fill-magenta" />
       {/* Bottom oval disc — drops first and forms the foundation */}
       <g className="logo-block logo-block--bottom">
-        <ellipse cx="16" cy="24" rx="9" ry="3.2" fill="none" className="stroke-sheet" strokeWidth="1.8" />
+        <ellipse
+          cx="16"
+          cy="24"
+          rx="9"
+          ry="3.2"
+          fill="none"
+          className="stroke-sheet"
+          strokeWidth="1.8"
+        />
       </g>
       {/* Middle solid oval disc — drops second and locks into the core */}
       <g className="logo-block logo-block--middle">
-        <ellipse cx="16" cy="16" rx="9" ry="3.2" className="fill-sheet stroke-sheet" strokeWidth="1.8" />
+        <ellipse
+          cx="16"
+          cy="16"
+          rx="9"
+          ry="3.2"
+          className="fill-sheet stroke-sheet"
+          strokeWidth="1.8"
+        />
       </g>
       {/* Top oval disc — drops third to crown the stack */}
       <g className="logo-block logo-block--top">
-        <ellipse cx="16" cy="8" rx="9" ry="3.2" fill="none" className="stroke-sheet" strokeWidth="1.8" />
+        <ellipse
+          cx="16"
+          cy="8"
+          rx="9"
+          ry="3.2"
+          fill="none"
+          className="stroke-sheet"
+          strokeWidth="1.8"
+        />
       </g>
     </svg>
   );
@@ -87,9 +105,7 @@ export const LogoLoader: React.FC<LogoLoaderProps> = ({
           {label}
         </span>
         {sublabel && (
-          <span className="block font-mono-code text-xs text-muted max-w-xs">
-            {sublabel}
-          </span>
+          <span className="block font-mono-code text-xs text-muted max-w-xs">{sublabel}</span>
         )}
       </div>
       <span className="block w-24 h-0.5 bg-magenta animate-pulse" aria-hidden="true" />

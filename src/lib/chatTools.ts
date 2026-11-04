@@ -9,7 +9,6 @@
  */
 
 import type { FormulaSheetItem, QuestionRecord } from '../db/database';
-import { db } from '../db/database';
 import { tryEvaluateFormula } from './parametricEngine';
 import { runJavaScript } from './jsSandbox';
 import { parseChatVisuals, type ChatVisual } from './chatVisuals';
@@ -73,7 +72,10 @@ async function webSearch(query: string): Promise<ChatToolOutcome> {
       summary: `Searched the web — ${results.length} result${results.length === 1 ? '' : 's'}`
     };
   } catch {
-    return { resultJson: JSON.stringify({ error: 'network error' }), summary: 'Search failed (network)' };
+    return {
+      resultJson: JSON.stringify({ error: 'network error' }),
+      summary: 'Search failed (network)'
+    };
   }
 }
 
@@ -93,7 +95,9 @@ function calculator(expression: string): ChatToolOutcome {
     };
   } catch (err) {
     return {
-      resultJson: JSON.stringify({ error: err instanceof Error ? err.message : 'invalid expression' }),
+      resultJson: JSON.stringify({
+        error: err instanceof Error ? err.message : 'invalid expression'
+      }),
       summary: `Invalid expression: ${expression}`
     };
   }
@@ -119,7 +123,8 @@ function lookupBank(query: string, bankQuestions: QuestionRecord[]): ChatToolOut
   const q = query.toLowerCase();
   const matches = bankQuestions
     .map((question) => {
-      const haystack = `${question.serialCode} ${question.topic} ${question.questionText}`.toLowerCase();
+      const haystack =
+        `${question.serialCode} ${question.topic} ${question.questionText}`.toLowerCase();
       // Count substring hits so multi-term queries rank the most relevant first.
       const hits = q
         .split(/\s+/)
@@ -131,7 +136,10 @@ function lookupBank(query: string, bankQuestions: QuestionRecord[]): ChatToolOut
     .slice(0, 5);
 
   if (matches.length === 0) {
-    return { resultJson: JSON.stringify({ results: [] }), summary: `No bank matches for "${query}"` };
+    return {
+      resultJson: JSON.stringify({ results: [] }),
+      summary: `No bank matches for "${query}"`
+    };
   }
   const results = matches.map(({ question }) => ({
     serialCode: question.serialCode,
@@ -180,7 +188,10 @@ function createArtifact(
 /** Fetches readable text of a public course page through the worker's reader. */
 async function readWebpage(url: string): Promise<ChatToolOutcome> {
   if (!/^https:\/\//i.test(url)) {
-    return { resultJson: JSON.stringify({ error: 'only https:// URLs can be read' }), summary: 'Rejected non-HTTPS URL' };
+    return {
+      resultJson: JSON.stringify({ error: 'only https:// URLs can be read' }),
+      summary: 'Rejected non-HTTPS URL'
+    };
   }
   try {
     const response = await fetch('/api/read-webpage', {
@@ -189,19 +200,28 @@ async function readWebpage(url: string): Promise<ChatToolOutcome> {
       body: JSON.stringify({ url })
     });
     if (!response.ok) {
-      return { resultJson: JSON.stringify({ error: `read failed (${response.status})` }), summary: `Could not read ${url.slice(0, 60)}` };
+      return {
+        resultJson: JSON.stringify({ error: `read failed (${response.status})` }),
+        summary: `Could not read ${url.slice(0, 60)}`
+      };
     }
     const data = (await response.json()) as { title?: string; extractedText?: string };
     const text = (data.extractedText || '').slice(0, 6000);
     if (!text) {
-      return { resultJson: JSON.stringify({ error: 'the page had no readable text' }), summary: `No readable text on ${url.slice(0, 60)}` };
+      return {
+        resultJson: JSON.stringify({ error: 'the page had no readable text' }),
+        summary: `No readable text on ${url.slice(0, 60)}`
+      };
     }
     return {
       resultJson: JSON.stringify({ title: data.title, url, text }),
       summary: `Read page: ${(data.title || url).slice(0, 70)}`
     };
   } catch {
-    return { resultJson: JSON.stringify({ error: 'network error' }), summary: 'Page read failed (network)' };
+    return {
+      resultJson: JSON.stringify({ error: 'network error' }),
+      summary: 'Page read failed (network)'
+    };
   }
 }
 
@@ -214,7 +234,10 @@ async function youtubeTranscript(url: string): Promise<ChatToolOutcome> {
       body: JSON.stringify({ videoInput: url })
     });
     if (!response.ok) {
-      return { resultJson: JSON.stringify({ error: `transcript failed (${response.status})` }), summary: `No transcript for ${url.slice(0, 60)}` };
+      return {
+        resultJson: JSON.stringify({ error: `transcript failed (${response.status})` }),
+        summary: `No transcript for ${url.slice(0, 60)}`
+      };
     }
     const data = (await response.json()) as {
       title?: string;
@@ -223,14 +246,20 @@ async function youtubeTranscript(url: string): Promise<ChatToolOutcome> {
     };
     const transcript = (data.fullTranscript || '').slice(0, 8000);
     if (!transcript) {
-      return { resultJson: JSON.stringify({ error: 'the video has no transcript' }), summary: `No transcript: ${(data.title || url).slice(0, 60)}` };
+      return {
+        resultJson: JSON.stringify({ error: 'the video has no transcript' }),
+        summary: `No transcript: ${(data.title || url).slice(0, 60)}`
+      };
     }
     return {
       resultJson: JSON.stringify({ title: data.title, transcript }),
       summary: `Pulled lecture transcript: ${(data.title || '').slice(0, 60)} (${data.segmentCount ?? '?'} segments)`
     };
   } catch {
-    return { resultJson: JSON.stringify({ error: 'network error' }), summary: 'Transcript failed (network)' };
+    return {
+      resultJson: JSON.stringify({ error: 'network error' }),
+      summary: 'Transcript failed (network)'
+    };
   }
 }
 
@@ -240,14 +269,19 @@ function formulaSheetLookup(query: string, sheet: FormulaSheetItem[]): ChatToolO
   const matches = sheet
     .map((item) => {
       const haystack = `${item.name} ${item.whenToUse} ${item.variablesMeaning}`.toLowerCase();
-      const hits = q.split(/\s+/).filter((term) => term.length > 1 && haystack.includes(term)).length;
+      const hits = q
+        .split(/\s+/)
+        .filter((term) => term.length > 1 && haystack.includes(term)).length;
       return { item, hits };
     })
     .filter(({ hits }) => hits > 0)
     .sort((a, b) => b.hits - a.hits)
     .slice(0, 5);
   if (matches.length === 0) {
-    return { resultJson: JSON.stringify({ results: [] }), summary: `No formula matches for "${query}"` };
+    return {
+      resultJson: JSON.stringify({ results: [] }),
+      summary: `No formula matches for "${query}"`
+    };
   }
   return {
     resultJson: JSON.stringify({
@@ -271,22 +305,39 @@ async function saveFlashcard(
 ): Promise<ChatToolOutcome> {
   const bankId = ctx.bankId;
   if (!bankId) {
-    return { resultJson: JSON.stringify({ error: 'no bank context to save into' }), summary: 'No deck available' };
+    return {
+      resultJson: JSON.stringify({ error: 'no bank context to save into' }),
+      summary: 'No deck available'
+    };
   }
   if (!front.trim() || !back.trim()) {
-    return { resultJson: JSON.stringify({ error: 'front and back are required' }), summary: 'Card needs both sides' };
+    return {
+      resultJson: JSON.stringify({ error: 'front and back are required' }),
+      summary: 'Card needs both sides'
+    };
   }
   try {
     const added = await ensureFlashcards([
-      makeFlashcardRecord({ bankId, front: front.slice(0, 400), back: back.slice(0, 1200), topic, source: 'chat' })
+      makeFlashcardRecord({
+        bankId,
+        front: front.slice(0, 400),
+        back: back.slice(0, 1200),
+        topic,
+        source: 'chat'
+      })
     ]);
-    window.dispatchEvent(new CustomEvent('study-chat-flashcards-saved', { detail: { bankId, addedCount: added } }));
+    window.dispatchEvent(
+      new CustomEvent('study-chat-flashcards-saved', { detail: { bankId, addedCount: added } })
+    );
     return {
       resultJson: JSON.stringify({ ok: true, added }),
       summary: added > 0 ? 'Saved to your review deck (due now)' : 'Already in your deck'
     };
   } catch {
-    return { resultJson: JSON.stringify({ error: 'storage failure' }), summary: 'Could not save the card' };
+    return {
+      resultJson: JSON.stringify({ error: 'storage failure' }),
+      summary: 'Could not save the card'
+    };
   }
 }
 
@@ -297,7 +348,10 @@ async function saveFlashcard(
  */
 const EXECUTORS: Record<
   string,
-  (args: Record<string, unknown>, ctx: ChatToolContext) => Promise<ChatToolOutcome> | ChatToolOutcome
+  (
+    args: Record<string, unknown>,
+    ctx: ChatToolContext
+  ) => Promise<ChatToolOutcome> | ChatToolOutcome
 > = {
   web_search: (args) => webSearch(str(args.query, 200) || 'general academic search'),
   calculator: (args) => calculator(str(args.expression, 300)),
@@ -307,7 +361,10 @@ const EXECUTORS: Record<
     createArtifact(
       str(args.title, 120) || 'Artifact',
       str(args.kind, 40),
-      (args.payload && typeof args.payload === 'object' ? args.payload : {}) as Record<string, unknown>,
+      (args.payload && typeof args.payload === 'object' ? args.payload : {}) as Record<
+        string,
+        unknown
+      >,
       ctx.openArtifact
     ),
   read_webpage: (args) => readWebpage(str(args.url, 2048)),
@@ -326,28 +383,25 @@ export async function executeChatTool(
   const args = safeJsonParse(argsJson);
   const executor = EXECUTORS[name];
   if (!executor) {
-    return { resultJson: JSON.stringify({ error: `unknown tool "${name}"` }), summary: `Unknown tool: ${name}` };
+    return {
+      resultJson: JSON.stringify({ error: `unknown tool "${name}"` }),
+      summary: `Unknown tool: ${name}`
+    };
   }
   try {
     return await executor(args, ctx);
   } catch (err) {
     return {
-      resultJson: JSON.stringify({ error: err instanceof Error ? err.message : 'execution failed' }),
+      resultJson: JSON.stringify({
+        error: err instanceof Error ? err.message : 'execution failed'
+      }),
       summary: `${name} failed`
     };
   }
 }
 
 export type ToolChipIcon =
-  | 'search'
-  | 'calc'
-  | 'code'
-  | 'bank'
-  | 'artifact'
-  | 'page'
-  | 'video'
-  | 'formula'
-  | 'card';
+  'search' | 'calc' | 'code' | 'bank' | 'artifact' | 'page' | 'video' | 'formula' | 'card';
 
 export function toolChipMeta(name: string): { icon: ToolChipIcon; label: string } {
   switch (name) {

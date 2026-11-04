@@ -11,11 +11,7 @@
  * and never blocks the student.
  */
 
-import type {
-  LearnerMemoryRecord,
-  MisconceptionEntry,
-  QuestionRecord
-} from '../db/database';
+import type { LearnerMemoryRecord, MisconceptionEntry, QuestionRecord } from '../db/database';
 import { db } from '../db/database';
 
 /** Hard cap on raw entries per bank; oldest entries are evicted first. */
@@ -83,7 +79,10 @@ export function mergeMisconceptions(
   for (const entry of existing) byKey.set(keyOf(entry), entry);
   for (const entry of additions) {
     const prev = byKey.get(keyOf(entry));
-    byKey.set(keyOf(entry), prev ? { ...prev, updatedAt: Math.max(prev.updatedAt, entry.updatedAt) } : entry);
+    byKey.set(
+      keyOf(entry),
+      prev ? { ...prev, updatedAt: Math.max(prev.updatedAt, entry.updatedAt) } : entry
+    );
   }
 
   const merged = Array.from(byKey.values()).sort((a, b) => b.updatedAt - a.updatedAt);
@@ -96,7 +95,11 @@ export function mergeMisconceptions(
  */
 export async function updateLearnerMemoryAfterExam(
   bankId: string,
-  graded: ReadonlyArray<{ questionId: string; isCorrect?: boolean; userAnswer?: string | string[] }>,
+  graded: ReadonlyArray<{
+    questionId: string;
+    isCorrect?: boolean;
+    userAnswer?: string | string[];
+  }>,
   questionsById: Map<string, QuestionRecord>,
   now = Date.now()
 ): Promise<void> {

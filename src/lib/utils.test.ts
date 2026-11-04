@@ -13,16 +13,11 @@ describe('cn (tailwind-merge)', () => {
   });
 
   it('keeps the last of two conflicting hover border colours', () => {
-    expect(cn('hover:border-[#BE185D]', 'hover:border-[#18181B]')).toBe(
-      'hover:border-[#18181B]'
-    );
+    expect(cn('hover:border-[#BE185D]', 'hover:border-[#18181B]')).toBe('hover:border-[#18181B]');
   });
 
   it('preserves non-conflicting utilities so layout is not lost', () => {
-    const result = cn(
-      'px-1.5 py-0.5 bg-transparent border flex items-center',
-      'border-[#BE185D]'
-    );
+    const result = cn('px-1.5 py-0.5 bg-transparent border flex items-center', 'border-[#BE185D]');
     expect(result).toContain('px-1.5');
     expect(result).toContain('flex');
     expect(result).toContain('border-[#BE185D]');

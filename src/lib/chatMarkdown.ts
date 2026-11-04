@@ -27,7 +27,9 @@ const FENCE = /^\s*```(\w*)\s*$/;
  * for example) is not worth the complexity. Anything ambiguous becomes a paragraph.
  */
 export function parseMarkdownBlocks(markdown: string): MdBlock[] {
-  const lines = String(markdown ?? '').replace(/\r\n/g, '\n').split('\n');
+  const lines = String(markdown ?? '')
+    .replace(/\r\n/g, '\n')
+    .split('\n');
   const blocks: MdBlock[] = [];
 
   let i = 0;

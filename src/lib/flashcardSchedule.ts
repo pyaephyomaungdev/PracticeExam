@@ -104,9 +104,7 @@ export async function migrateLegacyChatFlashcards(bankId: string): Promise<void>
 
 /** Cards due for review, most overdue first. */
 export function dueFlashcards(cards: FlashcardRecord[], now: number): FlashcardRecord[] {
-  return cards
-    .filter((c) => c.dueAt <= now)
-    .sort((a, b) => a.dueAt - b.dueAt);
+  return cards.filter((c) => c.dueAt <= now).sort((a, b) => a.dueAt - b.dueAt);
 }
 
 /**
@@ -118,12 +116,11 @@ export function applyFlashcardResult(
   correct: boolean,
   now: number
 ): FlashcardRecord {
-  const next = applyReviewResult(
-    existing as unknown as ReviewItemRecord,
-    correct,
-    now,
-    { bankId: existing.bankId, questionId: existing.id, id: existing.id }
-  );
+  const next = applyReviewResult(existing as unknown as ReviewItemRecord, correct, now, {
+    bankId: existing.bankId,
+    questionId: existing.id,
+    id: existing.id
+  });
   if (!next) {
     // Graduated by the shared scheduler: pin the card at the horizon instead of dropping it.
     return {
@@ -142,7 +139,11 @@ export function applyFlashcardResult(
 }
 
 /** Persists one graded review (advisory: storage failures never break the review flow). */
-export async function saveFlashcardReview(card: FlashcardRecord, correct: boolean, now = Date.now()): Promise<FlashcardRecord> {
+export async function saveFlashcardReview(
+  card: FlashcardRecord,
+  correct: boolean,
+  now = Date.now()
+): Promise<FlashcardRecord> {
   const next = applyFlashcardResult(card, correct, now);
   try {
     await db.flashcards.put(next);

@@ -2,13 +2,7 @@ import React from 'react';
 import { cn } from '../../lib/utils';
 import { Logo } from '../Logo';
 
-export type ButtonVariant =
-  | 'primary'
-  | 'secondary'
-  | 'danger'
-  | 'warning'
-  | 'dark'
-  | 'ghost';
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'warning' | 'dark' | 'ghost';
 
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
@@ -54,16 +48,14 @@ export function getButtonClasses({
     'inline-flex items-center justify-center font-mono-code font-bold border cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
     VARIANT_CLASSES[variant],
     SIZE_CLASSES[size],
-    showTactile &&
-      'shadow-tack press-tack',
+    showTactile && 'shadow-tack press-tack',
     fullWidth && 'w-full',
     className
   );
 }
 
 export interface ButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
-    ButtonStyleOptions {
+  extends React.ButtonHTMLAttributes<HTMLButtonElement>, ButtonStyleOptions {
   /** When true, displays the animated falling-blocks Logo and disables the button. */
   loading?: boolean;
   /** Optional text to replace `children` while `loading` is true. */

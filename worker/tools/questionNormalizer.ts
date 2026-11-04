@@ -8,7 +8,19 @@ export function extractWorkerCleanString(val: unknown): string {
   if (typeof val === 'number' || typeof val === 'boolean') return String(val);
   if (typeof val === 'object' && !Array.isArray(val)) {
     const obj = val as Record<string, unknown>;
-    for (const k of ['text', 'value', 'option', 'choice', 'statement', 'content', 'answer', 'latex', 'math', 'title', 'label']) {
+    for (const k of [
+      'text',
+      'value',
+      'option',
+      'choice',
+      'statement',
+      'content',
+      'answer',
+      'latex',
+      'math',
+      'title',
+      'label'
+    ]) {
       const c = obj[k];
       if (typeof c === 'string' && c.trim() && c.trim() !== '[object Object]') {
         if (k === 'label' && /^[A-Ha-h]$/.test(c.trim())) continue;
@@ -80,7 +92,7 @@ export function safeParseQuestionsJson(rawContent: string): {
 
   // 2. Structural Recovery for cut-off / truncated JSON:
   const recoveredQuestions: any[] = [];
-  let recoveredFormulaSheet: any[] = [];
+  const recoveredFormulaSheet: any[] = [];
 
   const questionsKeyIdx = cleaned.indexOf('"questions"');
   if (questionsKeyIdx !== -1) {
@@ -145,9 +157,18 @@ export function safeParseQuestionsJson(rawContent: string): {
 
       for (let i = formulaStart + 1; i < cleaned.length; i++) {
         const ch = cleaned[i];
-        if (escape) { escape = false; continue; }
-        if (ch === '\\') { escape = true; continue; }
-        if (ch === '"') { inString = !inString; continue; }
+        if (escape) {
+          escape = false;
+          continue;
+        }
+        if (ch === '\\') {
+          escape = true;
+          continue;
+        }
+        if (ch === '"') {
+          inString = !inString;
+          continue;
+        }
         if (inString) continue;
 
         if (ch === '{') {
@@ -161,7 +182,7 @@ export function safeParseQuestionsJson(rawContent: string): {
               if (fObj && fObj.name && fObj.latex) {
                 recoveredFormulaSheet.push(fObj);
               }
-            } catch { }
+            } catch {}
             objStart = -1;
           }
         }

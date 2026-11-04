@@ -30,11 +30,7 @@ import {
 
 export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [settings, setSettings] = useState<AppSettings | null>(null);
-  const showLoading = useMinLoadingDuration(
-    settings === null,
-    MIN_LOGO_LOAD_MS,
-    'settings'
-  );
+  const showLoading = useMinLoadingDuration(settings === null, MIN_LOGO_LOAD_MS, 'settings');
   const [newApiKeyInput, setNewApiKeyInput] = useState('');
   const [saved, setSaved] = useState(false);
   /**
@@ -66,24 +62,29 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     });
     if (typeof navigator !== 'undefined' && navigator.storage) {
       if (navigator.storage.persisted) {
-        navigator.storage.persisted().then(setIsPersisted).catch(() => { });
+        navigator.storage
+          .persisted()
+          .then(setIsPersisted)
+          .catch(() => {});
       }
       if (navigator.storage.estimate) {
-        navigator.storage.estimate().then((est) => {
-          if (est.usage !== undefined && est.quota !== undefined) {
-            setStorageEstimate({
-              usageMb: Number((est.usage / (1024 * 1024)).toFixed(1)),
-              quotaGb: Number((est.quota / (1024 * 1024 * 1024)).toFixed(1))
-            });
-          }
-        }).catch(() => { });
+        navigator.storage
+          .estimate()
+          .then((est) => {
+            if (est.usage !== undefined && est.quota !== undefined) {
+              setStorageEstimate({
+                usageMb: Number((est.usage / (1024 * 1024)).toFixed(1)),
+                quotaGb: Number((est.quota / (1024 * 1024 * 1024)).toFixed(1))
+              });
+            }
+          })
+          .catch(() => {});
       }
     }
     return () => {
       cancelled = true;
     };
     // Re-run on settings identity change even though the body reads the DB directly.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings]);
 
   const handleRequestPersistence = async () => {
@@ -289,7 +290,9 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
 
           <div>
-            <label htmlFor="lang" className="block text-sm font-bold mb-2">Question language</label>
+            <label htmlFor="lang" className="block text-sm font-bold mb-2">
+              Question language
+            </label>
             <CustomSelect
               id="lang"
               value={settings.defaultOutputLanguage}
@@ -350,19 +353,21 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <div className="flex items-start gap-1.5 text-xs font-mono-code text-muted">
                   <HardDrive className="w-3.5 h-3.5 text-muted" />
                   <span>
-                    <strong>{storageEstimate.usageMb} MB</strong> used of ~{storageEstimate.quotaGb} GB
+                    <strong>{storageEstimate.usageMb} MB</strong> used of ~{storageEstimate.quotaGb}{' '}
+                    GB
                   </span>
                 </div>
               )}
 
               {persistenceFeedback && (
                 <div
-                  className={`p-2.5 border text-xs flex items-start gap-2 ${persistenceFeedback.type === 'success'
-                    ? 'bg-emerald-tint border-emerald text-emerald'
-                    : persistenceFeedback.type === 'error'
-                      ? 'bg-crimson-tint border-crimson text-crimson-deep'
-                      : 'bg-booklet border-muted text-ink-raised'
-                    }`}
+                  className={`p-2.5 border text-xs flex items-start gap-2 ${
+                    persistenceFeedback.type === 'success'
+                      ? 'bg-emerald-tint border-emerald text-emerald'
+                      : persistenceFeedback.type === 'error'
+                        ? 'bg-crimson-tint border-crimson text-crimson-deep'
+                        : 'bg-booklet border-muted text-ink-raised'
+                  }`}
                 >
                   {persistenceFeedback.type === 'success' ? (
                     <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald" />
@@ -376,9 +381,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               )}
 
               <div className="pt-2 border-t border-hairline flex items-center justify-between">
-                <span className="font-mono-code text-xs text-muted">
-                  Full Archive
-                </span>
+                <span className="font-mono-code text-xs text-muted">Full Archive</span>
                 <Button
                   variant="dark"
                   size="sm"
@@ -405,11 +408,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             )}
           </div>
           <div className="flex items-center gap-2.5 ml-auto">
-            <Button
-              variant="secondary"
-              onClick={onBack}
-              className="hover:bg-booklet"
-            >
+            <Button variant="secondary" onClick={onBack} className="hover:bg-booklet">
               Cancel
             </Button>
             <Button type="submit" variant="primary" className="px-5">

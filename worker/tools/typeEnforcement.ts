@@ -23,8 +23,7 @@ export interface TypeFilterResult<T = any> {
   coerced: Array<{ question: T; from: string; to: string }>;
 }
 
-const isNonEmptyString = (v: unknown): v is string =>
-  typeof v === 'string' && v.trim().length > 0;
+const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 
 const hasOptions = (q: any): boolean => Array.isArray(q?.options) && q.options.length >= 2;
 

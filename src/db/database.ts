@@ -1,12 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import { migrateLeitnerReviewItem, seedReviewItemsFromSessions } from '../lib/reviewQueue';
 
-export type QuestionType =
-  | 'mcq_single'
-  | 'mcq_multi'
-  | 'true_false'
-  | 'numerical'
-  | 'parametric';
+export type QuestionType = 'mcq_single' | 'mcq_multi' | 'true_false' | 'numerical' | 'parametric';
 
 export type DifficultyLevel = 'foundation' | 'exam_level' | 'challenging';
 export type OutputLanguage = 'en' | 'my' | 'bilingual';
@@ -348,12 +343,7 @@ export interface InstantiatedExamItem {
   checkedInPractice?: boolean;
 }
 
-export type SelectionStrategy =
-  | 'random'
-  | 'unseen_wrong'
-  | 'weak_topics'
-  | 'bookmarked'
-  | 'review';
+export type SelectionStrategy = 'random' | 'unseen_wrong' | 'weak_topics' | 'bookmarked' | 'review';
 
 /** A question scheduled for spaced-repetition retry (SM-2). Leaves the queue once mastered. */
 export interface ReviewItemRecord {
@@ -539,8 +529,7 @@ export const db = new PracticeExamDB();
 
 export async function getOrCreateSettings(): Promise<AppSettings> {
   const existing = (await db.settings.get('default')) as
-    | (AppSettings & { openRouterApiKey?: string })
-    | undefined;
+    (AppSettings & { openRouterApiKey?: string }) | undefined;
 
   if (existing) {
     // Migrate legacy plaintext openRouterApiKey field out of IndexedDB if present

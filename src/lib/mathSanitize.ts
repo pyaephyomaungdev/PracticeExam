@@ -8,11 +8,66 @@
  *  - Unbalanced curly braces
  */
 
-const PROSE_WORDS = new Set(['for', 'and', 'the', 'if', 'so', 'at', 'by', 'is', 'or', 'to', 'of', 'we', 'are', 'not', 'has', 'any', 'all', 'now', 'let', 'get', 'use', 'try', 'but', 'as', 'be', 'on', 'it', 'no', 'yes', 'when', 'then', 'with', 'from', 'thus', 'hence']);
+const PROSE_WORDS = new Set([
+  'for',
+  'and',
+  'the',
+  'if',
+  'so',
+  'at',
+  'by',
+  'is',
+  'or',
+  'to',
+  'of',
+  'we',
+  'are',
+  'not',
+  'has',
+  'any',
+  'all',
+  'now',
+  'let',
+  'get',
+  'use',
+  'try',
+  'but',
+  'as',
+  'be',
+  'on',
+  'it',
+  'no',
+  'yes',
+  'when',
+  'then',
+  'with',
+  'from',
+  'thus',
+  'hence'
+]);
 
 const MATH_WORDS = new Set([
-  'sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'log', 'ln', 'lim', 'max', 'min',
-  'exp', 'det', 'gcd', 'mod', 'sup', 'inf', 'arg', 'dim', 'ker', 'deg'
+  'sin',
+  'cos',
+  'tan',
+  'cot',
+  'sec',
+  'csc',
+  'log',
+  'ln',
+  'lim',
+  'max',
+  'min',
+  'exp',
+  'det',
+  'gcd',
+  'mod',
+  'sup',
+  'inf',
+  'arg',
+  'dim',
+  'ker',
+  'deg'
 ]);
 
 /** Fix over-escaped backslashes before letters: `\\frac` -> `\frac` (keeps `\\` line breaks). */
@@ -171,6 +226,7 @@ export function wrapBareLatex(text: string): string {
 
   const spans = findBareMathRuns(masked);
   if (spans.length === 0) {
+    // eslint-disable-next-line no-control-regex -- input sanitization: matching/stripping control chars is intentional
     return masked.replace(/\u0002(\d+)\u0002/g, (_, i) => existing[Number(i)]);
   }
 
@@ -183,6 +239,7 @@ export function wrapBareLatex(text: string): string {
   }
   out += masked.slice(cursor);
 
+  // eslint-disable-next-line no-control-regex -- input sanitization: matching/stripping control chars is intentional
   return out.replace(/\u0002(\d+)\u0002/g, (_, i) => existing[Number(i)]);
 }
 export function normalizeInlineMath(raw: unknown): string {
@@ -190,9 +247,7 @@ export function normalizeInlineMath(raw: unknown): string {
   let text = fixDoubleEscapes(raw);
 
   // Convert standard LaTeX \(...\) and \[...\] delimiters to $...$ and $$...$$
-  text = text
-    .replace(/\\\[([\s\S]+?)\\\]/g, '$$$$$1$$$$')
-    .replace(/\\\(([\s\S]+?)\\\)/g, '$$$1$$');
+  text = text.replace(/\\\[([\s\S]+?)\\\]/g, '$$$$$1$$$$').replace(/\\\(([\s\S]+?)\\\)/g, '$$$1$$');
 
   // Protect existing $$...$$ and $...$ math segments while normalizing bare math in prose
   const mathSegments: string[] = [];
@@ -201,12 +256,9 @@ export function normalizeInlineMath(raw: unknown): string {
     return `\u0002${mathSegments.length - 1}\u0002`;
   });
 
-  let processed = masked
+  const processed = masked
     // Convert plain function equations like "f(x) = sqrt(x - 3)" -> "$f(x) = \sqrt{x - 3}$"
-    .replace(
-      /\b([fghpFGH]\s*\(\s*[a-zA-Z]\s*\)\s*=\s*)sqrt\s*\(([^()]+)\)/g,
-      '$$$1\\sqrt{$2}$$'
-    )
+    .replace(/\b([fghpFGH]\s*\(\s*[a-zA-Z]\s*\)\s*=\s*)sqrt\s*\(([^()]+)\)/g, '$$$1\\sqrt{$2}$$')
     // Convert standalone plain "sqrt(x - 3)" -> "$\sqrt{x - 3}$"
     .replace(/\bsqrt\s*\(([^()]+)\)/g, '$\\sqrt{$1}$')
     // Wrap bare \frac{...}{...} and \sqrt{...} outside $...$
@@ -215,6 +267,7 @@ export function normalizeInlineMath(raw: unknown): string {
       (m) => `$${m}$`
     );
 
+  // eslint-disable-next-line no-control-regex -- input sanitization: matching/stripping control chars is intentional
   return processed.replace(/\u0002(\d+)\u0002/g, (_, idx) => {
     // Restored `$...$` segments; bare LaTeX around them is wrapped in a second pass below.
     return mathSegments[Number(idx)];
@@ -268,17 +321,20 @@ function wrapProseInText(expr: string): string {
     }
   );
 
-  const wordRun = /([ \t]*)(?<![\\A-Za-z0-9_{])([A-Za-z]{2,}(?:[ \t]+[A-Za-z]{2,})*)(?![A-Za-z0-9_{])([ \t]*)/g;
+  const wordRun =
+    /([ \t]*)(?<![\\A-Za-z0-9_{])([A-Za-z]{2,}(?:[ \t]+[A-Za-z]{2,})*)(?![A-Za-z0-9_{])([ \t]*)/g;
   const wrapped = masked.replace(wordRun, (match, lead: string, words: string, trail: string) => {
     const parts = words.split(/\s+/);
     // A lone known math function (sin, log, ...) stays untouched
     if (parts.length === 1 && MATH_WORDS.has(parts[0].toLowerCase())) return match;
     // Short single tokens like "dx" / "ab" are most likely variable products
-    if (parts.length === 1 && parts[0].length <= 3 && !PROSE_WORDS.has(parts[0].toLowerCase())) return match;
+    if (parts.length === 1 && parts[0].length <= 3 && !PROSE_WORDS.has(parts[0].toLowerCase()))
+      return match;
     // Spaces are kept inside \text so words stay separated from the surrounding math.
     return `\\text{${lead}${words}${trail}}`;
   });
 
+  // eslint-disable-next-line no-control-regex -- input sanitization: matching/stripping control chars is intentional
   return wrapped.replace(/\u0000(\d+)\u0000/g, (_, i) => protectedGroups[Number(i)]);
 }
 
@@ -299,8 +355,6 @@ export function sanitizeExplanation(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   let out = normalizeInlineMath(raw);
   // Break inline bullet points like ". - $g(x)$" onto separate lines for readability
-  out = out
-    .replace(/^\s*-\s+/, '• ')
-    .replace(/([.!?])\s+-\s+(?=\$|[A-Za-z`])/g, '$1\n• ');
+  out = out.replace(/^\s*-\s+/, '• ').replace(/([.!?])\s+-\s+(?=\$|[A-Za-z`])/g, '$1\n• ');
   return out;
 }

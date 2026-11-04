@@ -15,13 +15,21 @@ export const STANDARD_REFERENCE_CONSTANTS: Array<{
   name: string;
   value: string;
 }> = [
-    { symbol: '$g$', name: 'Standard gravity', value: '$9.81\\text{ m/s}^2$' },
-    { symbol: '$R$', name: 'Universal gas constant', value: '$8.314\\text{ J/(mol}\\cdot\\text{K)}$' },
-    { symbol: '$c$', name: 'Speed of light in vacuum', value: '$3.00 \\times 10^8\\text{ m/s}$' },
-    { symbol: '$k_B$', name: 'Boltzmann constant', value: '$1.38 \\times 10^{-23}\\text{ J/K}$' },
-    { symbol: '$\\varepsilon_0$', name: 'Vacuum permittivity', value: '$8.854 \\times 10^{-12}\\text{ F/m}$' },
-    { symbol: '$\\mu_0$', name: 'Vacuum permeability', value: '$4\\pi \\times 10^{-7}\\text{ H/m}$' }
-  ];
+  { symbol: '$g$', name: 'Standard gravity', value: '$9.81\\text{ m/s}^2$' },
+  {
+    symbol: '$R$',
+    name: 'Universal gas constant',
+    value: '$8.314\\text{ J/(mol}\\cdot\\text{K)}$'
+  },
+  { symbol: '$c$', name: 'Speed of light in vacuum', value: '$3.00 \\times 10^8\\text{ m/s}$' },
+  { symbol: '$k_B$', name: 'Boltzmann constant', value: '$1.38 \\times 10^{-23}\\text{ J/K}$' },
+  {
+    symbol: '$\\varepsilon_0$',
+    name: 'Vacuum permittivity',
+    value: '$8.854 \\times 10^{-12}\\text{ F/m}$'
+  },
+  { symbol: '$\\mu_0$', name: 'Vacuum permeability', value: '$4\\pi \\times 10^{-7}\\text{ H/m}$' }
+];
 
 /**
  * Returns the Question Bank's explicit formulaSheet if available, or synthesizes
@@ -41,10 +49,7 @@ export function synthesizeFormulaSheet(
 
       const steps = 'renderedSteps' in q ? q.renderedSteps : q.steps;
       const firstFormulaStep = steps?.find(
-        (s) =>
-          s.formula &&
-          !s.formula.includes('{{ans}}') &&
-          s.formula.trim().length > 2
+        (s) => s.formula && !s.formula.includes('{{ans}}') && s.formula.trim().length > 2
       );
 
       if (firstFormulaStep && firstFormulaStep.formula) {
@@ -58,11 +63,11 @@ export function synthesizeFormulaSheet(
         const varMeaning =
           'mutatedVariables' in q && q.mutatedVariables
             ? Object.keys(q.mutatedVariables).join(', ') +
-            (q.unit ? ` (Output unit: ${q.unit})` : '')
+              (q.unit ? ` (Output unit: ${q.unit})` : '')
             : 'parametricSpec' in q && q.parametricSpec
               ? Object.entries(q.parametricSpec.variables)
-                .map(([k, v]) => `${k}${v.unit ? ` (${v.unit})` : ''}`)
-                .join(', ')
+                  .map(([k, v]) => `${k}${v.unit ? ` (${v.unit})` : ''}`)
+                  .join(', ')
               : 'Standard SI & domain variables';
 
         seenNames.add(topic.toLowerCase());
@@ -114,11 +119,7 @@ export const FormulaCheatSheetPanel: React.FC<FormulaCheatSheetPanelProps> = ({
         </div>
         <div className="flex items-center gap-1 font-mono-code text-xs font-bold text-magenta shrink-0">
           <span>{open ? 'Hide' : 'Show'}</span>
-          {open ? (
-            <ChevronUp className="w-4 h-4" />
-          ) : (
-            <ChevronDown className="w-4 h-4" />
-          )}
+          {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </div>
       </button>
 
@@ -130,15 +131,12 @@ export const FormulaCheatSheetPanel: React.FC<FormulaCheatSheetPanelProps> = ({
               className="p-3.5 bg-sheet border border-hairline flex flex-col justify-between space-y-2.5"
             >
               <div className="space-y-2">
-                <div className="font-bold text-xs text-ink font-mono-code">
-                  {f.name}
-                </div>
+                <div className="font-bold text-xs text-ink font-mono-code">{f.name}</div>
                 <ScrollArea className="px-3 py-2 bg-magenta-tint border border-magenta text-sm">
                   <MathText text={`$${sanitizeFormula(f.latex)}$`} />
                 </ScrollArea>
                 <p className="text-xs text-pencil leading-relaxed">
-                  <strong className="text-ink">When to use:</strong>{' '}
-                  <MathText text={f.whenToUse} />
+                  <strong className="text-ink">When to use:</strong> <MathText text={f.whenToUse} />
                 </p>
               </div>
               <div className="pt-2 border-t border-panel font-mono-code text-xs text-muted">
@@ -161,9 +159,13 @@ interface ExamFormulaReferenceDrawerProps {
   currentTopic?: string;
 }
 
-export const ExamFormulaReferenceDrawer: React.FC<
-  ExamFormulaReferenceDrawerProps
-> = ({ open, onClose, bankTitle, formulas, currentTopic }) => {
+export const ExamFormulaReferenceDrawer: React.FC<ExamFormulaReferenceDrawerProps> = ({
+  open,
+  onClose,
+  bankTitle,
+  formulas,
+  currentTopic
+}) => {
   const [search, setSearch] = useState('');
   const [showConstants, setShowConstants] = useState(true);
 
@@ -212,10 +214,11 @@ export const ExamFormulaReferenceDrawer: React.FC<
           <button
             type="button"
             onClick={() => setShowConstants((v) => !v)}
-            className={`px-2.5 py-1.5 border font-mono-code text-xs font-bold cursor-pointer ${showConstants
-              ? 'bg-ink border-ink text-sheet'
-              : 'bg-sheet border-hairline text-pencil'
-              }`}
+            className={`px-2.5 py-1.5 border font-mono-code text-xs font-bold cursor-pointer ${
+              showConstants
+                ? 'bg-ink border-ink text-sheet'
+                : 'bg-sheet border-hairline text-pencil'
+            }`}
           >
             Constants
           </button>
@@ -266,16 +269,13 @@ export const ExamFormulaReferenceDrawer: React.FC<
             return (
               <div
                 key={idx}
-                className={`p-3.5 bg-sheet border flex flex-col justify-between space-y-2 ${isRelevant
-                  ? 'border-2 border-magenta bg-magenta-tint/30'
-                  : 'border-hairline'
-                  }`}
+                className={`p-3.5 bg-sheet border flex flex-col justify-between space-y-2 ${
+                  isRelevant ? 'border-2 border-magenta bg-magenta-tint/30' : 'border-hairline'
+                }`}
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono-code text-xs font-bold text-ink">
-                      {f.name}
-                    </span>
+                    <span className="font-mono-code text-xs font-bold text-ink">{f.name}</span>
                     {isRelevant && (
                       <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-magenta text-sheet">
                         CURRENT TOPIC

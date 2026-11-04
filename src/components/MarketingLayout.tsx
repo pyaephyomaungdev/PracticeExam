@@ -100,11 +100,7 @@ function MobileMenu({
       <nav aria-label="Primary" className="flex-1 px-5 pt-4 pb-6 flex flex-col">
         <ul className="flex flex-col">
           {SECTION_LINKS.map((s, i) => (
-            <li
-              key={s.id}
-              className={cn('border-b border-white/10', rise)}
-              style={stagger(i)}
-            >
+            <li key={s.id} className={cn('border-b border-white/10', rise)} style={stagger(i)}>
               <button type="button" onClick={() => onNavigateSection(s.id)} className={linkClass}>
                 {s.label}
               </button>
@@ -125,7 +121,10 @@ function MobileMenu({
           </li>
         </ul>
 
-        <div className={cn('mt-auto pt-8 space-y-6', rise)} style={stagger(SECTION_LINKS.length + 1)}>
+        <div
+          className={cn('mt-auto pt-8 space-y-6', rise)}
+          style={stagger(SECTION_LINKS.length + 1)}
+        >
           <Link
             to="/app"
             onClick={onClose}
@@ -134,10 +133,18 @@ function MobileMenu({
             Open app <ArrowRight className="w-5 h-5" aria-hidden />
           </Link>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-border">
-            <Link to="/privacy" onClick={onClose} className="min-h-11 inline-flex items-center hover:text-white">
+            <Link
+              to="/privacy"
+              onClick={onClose}
+              className="min-h-11 inline-flex items-center hover:text-white"
+            >
               Privacy Policy
             </Link>
-            <Link to="/terms" onClick={onClose} className="min-h-11 inline-flex items-center hover:text-white">
+            <Link
+              to="/terms"
+              onClick={onClose}
+              className="min-h-11 inline-flex items-center hover:text-white"
+            >
               Terms &amp; Conditions
             </Link>
           </div>
@@ -214,7 +221,11 @@ function MarketingHeader({
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             className="md:hidden h-10 w-10 inline-flex items-center justify-center border border-muted bg-ink-raised text-white cursor-pointer"
           >
-            {menuOpen ? <X className="w-5 h-5" aria-hidden /> : <Menu className="w-5 h-5" aria-hidden />}
+            {menuOpen ? (
+              <X className="w-5 h-5" aria-hidden />
+            ) : (
+              <Menu className="w-5 h-5" aria-hidden />
+            )}
           </button>
         </div>
       </div>

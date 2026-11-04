@@ -55,7 +55,9 @@ describe('translationOptionsLookMisaligned', () => {
 
   for (const c of cases) {
     it(c.name, () => {
-      expect(translationOptionsLookMisaligned(c.questionOptions, c.translationOptions)).toBe(c.expected);
+      expect(translationOptionsLookMisaligned(c.questionOptions, c.translationOptions)).toBe(
+        c.expected
+      );
     });
   }
 });

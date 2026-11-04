@@ -1,11 +1,8 @@
 # Dependencies
 node_modules/
 
-# Impeccable/
+# Impeccable skill state (surface briefs, critique snapshots)
 .impeccable/
-
-# Plans
-plans/
 
 # Production build outputs
 dist/

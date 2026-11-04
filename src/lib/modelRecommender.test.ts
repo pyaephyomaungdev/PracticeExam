@@ -158,9 +158,7 @@ describe('estimateReasoningStrength', () => {
 
 describe('estimateCompileCost', () => {
   it('is zero for a free model', () => {
-    expect(
-      estimateCompileCost(model({ inputPer1M: 0, outputPer1M: 0 }))
-    ).toBe(0);
+    expect(estimateCompileCost(model({ inputPer1M: 0, outputPer1M: 0 }))).toBe(0);
   });
 
   it('scales with the question count', () => {
@@ -192,21 +190,13 @@ describe('scoreModel hard requirements', () => {
 
   it('excludes a model whose context cannot hold the material', () => {
     // 8k tokens of material into a 4k window can never work.
-    const out = scoreModel(
-      model({ contextLength: 4_000 }),
-      { sourceChars: 32_000 },
-      maths
-    );
+    const out = scoreModel(model({ contextLength: 4_000 }), { sourceChars: 32_000 }, maths);
     expect(out.excluded).toBe(true);
-    expect(out.caveats.join(" ")).toContain('Context window too small');
+    expect(out.caveats.join(' ')).toContain('Context window too small');
   });
 
   it('keeps a model whose context comfortably holds the material', () => {
-    const out = scoreModel(
-      model({ contextLength: 1_000_000 }),
-      { sourceChars: 100_000 },
-      maths
-    );
+    const out = scoreModel(model({ contextLength: 1_000_000 }), { sourceChars: 100_000 }, maths);
     expect(out.excluded).toBe(false);
   });
 
@@ -237,7 +227,7 @@ describe('scoreModel for mathematics', () => {
       {},
       'mathematics'
     );
-    expect(out.caveats.join(" ")).toMatch(/multi-step derivation/i);
+    expect(out.caveats.join(' ')).toMatch(/multi-step derivation/i);
   });
 
   it('calls out a free model as free', () => {
@@ -250,12 +240,8 @@ describe('scoreModel for mathematics', () => {
   });
 
   it('calls out an expensive model honestly', () => {
-    const out = scoreModel(
-      model({ inputPer1M: 15, outputPer1M: 60 }),
-      {},
-      'mathematics'
-    );
-    expect(out.caveats.join(" ")).toMatch(/expensive/i);
+    const out = scoreModel(model({ inputPer1M: 15, outputPer1M: 60 }), {}, 'mathematics');
+    expect(out.caveats.join(' ')).toMatch(/expensive/i);
   });
 });
 
@@ -268,8 +254,12 @@ describe('subject weighting changes the ranking', () => {
   });
 
   it('for literature, cheap writing models are competitive', () => {
-    const mathsResult = recommendModels(request({ subjectCode: 'MATH 1201', priority: 'cheapest' }));
-    const litResult = recommendModels(request({ subjectCode: 'English Literature', priority: 'cheapest' }));
+    const mathsResult = recommendModels(
+      request({ subjectCode: 'MATH 1201', priority: 'cheapest' })
+    );
+    const litResult = recommendModels(
+      request({ subjectCode: 'English Literature', priority: 'cheapest' })
+    );
     expect(litResult.family).toBe('language');
     // Reasoning dominates maths far more than literature, so the top pick can differ.
     expect(mathsResult.family).not.toBe(litResult.family);
@@ -311,11 +301,17 @@ describe('provenance', () => {
   });
 
   it('demotes a preview build below a released model of similar size', () => {
-    const released = model({ id: 'google/gemini-2.5-flash', name: 'Gemini 2.5 Flash', provider: 'Google' });
-    const preview = model({ id: 'acme/thing-preview', name: 'Acme Thing Preview', provider: 'Acme' });
-    expect(estimateReasoningStrength(released)).toBeGreaterThan(
-      estimateReasoningStrength(preview)
-    );
+    const released = model({
+      id: 'google/gemini-2.5-flash',
+      name: 'Gemini 2.5 Flash',
+      provider: 'Google'
+    });
+    const preview = model({
+      id: 'acme/thing-preview',
+      name: 'Acme Thing Preview',
+      provider: 'Acme'
+    });
+    expect(estimateReasoningStrength(released)).toBeGreaterThan(estimateReasoningStrength(preview));
   });
 
   it('warns that a free model is rate-limited', () => {
@@ -324,7 +320,7 @@ describe('provenance', () => {
       {},
       'mathematics'
     );
-    expect(out.caveats.join(" ")).toMatch(/rate-limited|free tier/i);
+    expect(out.caveats.join(' ')).toMatch(/rate-limited|free tier/i);
   });
 
   it('warns that a preview model may be withdrawn', () => {
@@ -333,7 +329,7 @@ describe('provenance', () => {
       {},
       'mathematics'
     );
-    expect(out.caveats.join(" ")).toMatch(/preview|withdrawn/i);
+    expect(out.caveats.join(' ')).toMatch(/preview|withdrawn/i);
   });
 
   it('notes in the result when the top pick is not a familiar provider', () => {
@@ -367,8 +363,20 @@ describe('provenance', () => {
 describe('batch endpoints', () => {
   it('never recommends a batch model, even when it is the cheapest', () => {
     const withBatch = [
-      model({ id: 'openai/gpt-5-pro-batch', name: 'GPT-5 Pro (batch)', provider: 'Openai', inputPer1M: 0.01, outputPer1M: 0.02 }),
-      model({ id: 'google/gemini-2.5-flash', name: 'Gemini 2.5 Flash', provider: 'Google', inputPer1M: 0.3, outputPer1M: 2.5 })
+      model({
+        id: 'openai/gpt-5-pro-batch',
+        name: 'GPT-5 Pro (batch)',
+        provider: 'Openai',
+        inputPer1M: 0.01,
+        outputPer1M: 0.02
+      }),
+      model({
+        id: 'google/gemini-2.5-flash',
+        name: 'Gemini 2.5 Flash',
+        provider: 'Google',
+        inputPer1M: 0.3,
+        outputPer1M: 2.5
+      })
     ];
     const result = recommendModels(request({ catalog: withBatch, subjectCode: 'MATH 1201' }));
     expect(result.recommendations.map((r) => r.model.id)).not.toContain('openai/gpt-5-pro-batch');
@@ -385,7 +393,11 @@ describe('batch endpoints', () => {
   });
 
   it('does not flag an ordinary model whose name merely contains "batch"-like letters', () => {
-    const out = scoreModel(model({ id: 'acme/batchless-model', name: 'Acme Batchless' }), {}, 'mathematics');
+    const out = scoreModel(
+      model({ id: 'acme/batchless-model', name: 'Acme Batchless' }),
+      {},
+      'mathematics'
+    );
     // "batchless" is not a delimited "batch" token.
     expect(out.excluded).toBe(false);
   });
@@ -405,7 +417,9 @@ describe('recommendModels contract', () => {
   });
 
   it('respects the limit', () => {
-    expect(recommendModels(request({ subjectCode: 'MATH 1201' }), 2).recommendations).toHaveLength(2);
+    expect(recommendModels(request({ subjectCode: 'MATH 1201' }), 2).recommendations).toHaveLength(
+      2
+    );
   });
 
   it('gives every recommendation at least one reason', () => {

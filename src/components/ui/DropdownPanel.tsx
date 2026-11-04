@@ -1,8 +1,5 @@
 import React from 'react';
-import {
-  getContextPositionStyle,
-  type ContextMenuPosition
-} from '../../hooks/useUIPrimitives';
+import { getContextPositionStyle, type ContextMenuPosition } from '../../hooks/useUIPrimitives';
 import { cn } from '../../lib/utils';
 
 export interface DropdownPanelProps extends React.HTMLAttributes<HTMLDivElement> {

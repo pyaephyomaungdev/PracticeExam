@@ -14,7 +14,10 @@ export function SiteFooter() {
     <footer className="bg-white pb-[env(safe-area-inset-bottom)]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row sm:items-start justify-between gap-6">
         <div className="space-y-2">
-          <Link to="/" className="inline-flex items-center gap-2.5 font-serif-exam font-bold text-lg">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2.5 font-serif-exam font-bold text-lg"
+          >
             <Logo size={22} />
             Practice Exam
           </Link>
@@ -22,7 +25,10 @@ export function SiteFooter() {
             Practice exams built from your own notes. Your question banks stay in this browser.
           </p>
         </div>
-        <nav aria-label="Footer" className="grid grid-cols-2 sm:flex sm:flex-wrap gap-x-6 gap-y-1 text-sm font-medium">
+        <nav
+          aria-label="Footer"
+          className="grid grid-cols-2 sm:flex sm:flex-wrap gap-x-6 gap-y-1 text-sm font-medium"
+        >
           {FOOTER_LINKS.map((l) => (
             <Link
               key={l.to}

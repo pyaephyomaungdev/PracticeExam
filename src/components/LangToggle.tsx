@@ -14,9 +14,7 @@ export const LangToggle: React.FC<LangToggleProps> = ({ languages, className = '
   // Banks created before translations existed mix Burmese + English in one string,
   // so they get the legacy 'my' / 'both' filter options.
   const options =
-    languages.length > 0
-      ? Array.from(new Set(['en', ...languages, 'both']))
-      : ['en', 'my', 'both'];
+    languages.length > 0 ? Array.from(new Set(['en', ...languages, 'both'])) : ['en', 'my', 'both'];
   const active = options.includes(lang) ? lang : 'en';
 
   return (

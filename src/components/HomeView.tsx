@@ -2,13 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, FolderOpen, Plus, Trash2 } from 'lucide-react';
 import { Logo } from './Logo';
 import { db, type QuestionBankRecord } from '../db/database';
-import {
-  ActionMenu,
-  Button,
-  ConfirmModal,
-  ModalDialog,
-  useContextMenu
-} from './ui';
+import { ActionMenu, Button, ConfirmModal, ModalDialog, useContextMenu } from './ui';
 import {
   parseBankImportJson,
   withFreshBankId,
@@ -23,7 +17,7 @@ import { TodaySuggestionCard } from './TodaySuggestionCard';
 import { deleteThreadsForBank } from '../lib/chatStore';
 import { takeFlashNotice, type FlashNotice } from '../lib/flashNotice';
 import { deleteArtifactsForBank } from '../lib/artifactStore';
-import { downloadBankJson } from '../lib/bankFile';
+import { downloadBankJson, saveSharedBankBundles, deleteBankCascade } from '../lib/bankFile';
 import { isValidRoomCode, normalizeRoomCode } from '../../worker/tools/studyRoom';
 
 interface HomeViewProps {
@@ -146,9 +140,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   const handleExportBank = (bank: QuestionBankRecord) => {
-    void db.questions.where('bankId').equals(bank.id).toArray().then((questions) => {
-      downloadBankJson(bank, questions);
-    });
+    void db.questions
+      .where('bankId')
+      .equals(bank.id)
+      .toArray()
+      .then((questions) => {
+        downloadBankJson(bank, questions);
+      });
   };
 
   /** Saves a bank received from a study room into this device's library. */
@@ -160,25 +158,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       return;
     }
     try {
-      let firstNewBankId: string | null = null;
-      for (const bundle of bundles) {
-        const newBankId = `bank-room-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        if (!firstNewBankId) firstNewBankId = newBankId;
-        await db.questionBanks.put({
-          ...bundle.bank,
-          id: newBankId,
-          title: `${bundle.bank.title} (shared)`,
-          createdAt: Date.now(),
-          updatedAt: Date.now()
-        });
-        await db.questions.bulkPut(
-          bundle.questions.map((q) => ({
-            ...q,
-            id: `q-${newBankId}-${Math.random().toString(36).slice(2, 9)}`,
-            bankId: newBankId
-          }))
-        );
-      }
+      const firstNewBankId = await saveSharedBankBundles(bundles);
       clearRoomQueryParam();
       setJoinOpen(false);
       onRefresh();
@@ -195,12 +175,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     if (!deleteTarget) return;
     const id = deleteTarget.id;
     try {
-      await db.transaction('rw', db.reviewItems, db.questionBanks, db.questions, db.examSessions, async () => {
-        await db.questionBanks.delete(id);
-        await db.questions.where('bankId').equals(id).delete();
-        await db.reviewItems.where('bankId').equals(id).delete();
-        await db.examSessions.where('bankId').equals(id).delete();
-      });
+      await deleteBankCascade(id);
       // Study Chat threads and generated artefacts live in their own databases, so the Dexie
       // transaction above cannot reach them. Without this they outlive the bank and are orphaned
       // forever — the student pays to generate a guide that no screen can ever show again.
@@ -208,7 +183,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     } catch (err: any) {
       // Keep the dialog open with the reason, so a failed delete is never silent.
       setErrorTitle('Delete failed');
-      setErrorMessage(`The bank could not be deleted: ${err?.message || 'Database error'}. Try again, or reload the page.`);
+      setErrorMessage(
+        `The bank could not be deleted: ${err?.message || 'Database error'}. Try again, or reload the page.`
+      );
       return;
     }
     setDeleteTarget(null);

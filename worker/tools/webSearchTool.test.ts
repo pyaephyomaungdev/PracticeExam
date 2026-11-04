@@ -12,7 +12,12 @@ describe('extractResponsesOutput', () => {
               type: 'output_text',
               text: '{"digest":"x","sources":[]}',
               annotations: [
-                { type: 'url_citation', url: 'https://math.libretexts.org/a', title: 'LibreTexts', content: 'excerpt' }
+                {
+                  type: 'url_citation',
+                  url: 'https://math.libretexts.org/a',
+                  title: 'LibreTexts',
+                  content: 'excerpt'
+                }
               ]
             }
           ]
@@ -35,7 +40,12 @@ describe('extractResponsesOutput', () => {
             {
               type: 'output_text',
               text: 'ignored',
-              annotations: [{ type: 'url_citation', url_citation: { url: 'https://openstax.org/x', title: 'OpenStax' } }]
+              annotations: [
+                {
+                  type: 'url_citation',
+                  url_citation: { url: 'https://openstax.org/x', title: 'OpenStax' }
+                }
+              ]
             }
           ]
         }
@@ -49,7 +59,10 @@ describe('extractResponsesOutput', () => {
     const { citations } = extractResponsesOutput({
       output: [
         { type: 'web_search_call' },
-        { type: 'message', content: [{ type: 'output_text', annotations: [{ type: 'file_citation', url: 'x' }] }] }
+        {
+          type: 'message',
+          content: [{ type: 'output_text', annotations: [{ type: 'file_citation', url: 'x' }] }]
+        }
       ]
     });
     expect(citations).toEqual([]);

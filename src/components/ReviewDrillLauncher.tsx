@@ -50,10 +50,7 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
     db.questions.where('bankId').equals(bank.id).toArray().then(setQuestions);
   }, [bank.id]);
 
-  const due = useMemo(
-    () => dueReviewItems(reviewItems, now, bank.id),
-    [reviewItems, now, bank.id]
-  );
+  const due = useMemo(() => dueReviewItems(reviewItems, now, bank.id), [reviewItems, now, bank.id]);
   /** Due items that can actu be drilled. Reported or unhealthy questions are skipped by the builder. */
   const playable = useMemo(
     () => (questions ? playableDrillQuestions(questions, reviewItems, now) : []),
@@ -143,12 +140,18 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
             <p className="text-sm font-semibold text-pencil break-words">{bank.title}</p>
 
             {playable.length === 0 && (
-              <div role="status" className="p-3 bg-amber-tint border border-amber text-sm text-amber-deep leading-relaxed">
+              <div
+                role="status"
+                className="p-3 bg-amber-tint border border-amber text-sm text-amber-deep leading-relaxed"
+              >
                 Due questions are reported or broken — fix them in the bank first.
               </div>
             )}
             {startError && (
-              <div role="alert" className="p-3 bg-crimson-tint border border-crimson text-sm text-crimson">
+              <div
+                role="alert"
+                className="p-3 bg-crimson-tint border border-crimson text-sm text-crimson"
+              >
                 {startError}
               </div>
             )}
@@ -184,7 +187,9 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
                 max={Math.max(playable.length, 1)}
                 value={count}
                 onChange={(e) => setCount(Number(e.target.value))}
-                onBlur={() => setCount(Math.min(Math.max(1, count || 1), Math.max(playable.length, 1)))}
+                onBlur={() =>
+                  setCount(Math.min(Math.max(1, count || 1), Math.max(playable.length, 1)))
+                }
                 className={field}
               />
             </div>

@@ -2,11 +2,7 @@ import React, { useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, CalendarClock, RefreshCw } from 'lucide-react';
 import { db } from '../db/database';
-import {
-  buildScoreHistory,
-  computeReadiness,
-  examCountdown
-} from '../lib/progress';
+import { buildScoreHistory, computeReadiness, examCountdown } from '../lib/progress';
 import { summarizeMastery } from '../lib/mastery';
 import { dueReviewItems } from '../lib/reviewQueue';
 import { EmptyNote, LogoLoader } from './ui';
@@ -54,8 +50,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         readiness: computeReadiness(bankSessions),
         mastery: summarizeMastery(bankQuestions),
         dueCount: dueReviewItems(data.reviewItems, now, bank.id).length,
-        countdown:
-          bank.examDate !== undefined ? examCountdown(bank.examDate, now) : null
+        countdown: bank.examDate !== undefined ? examCountdown(bank.examDate, now) : null
       };
     });
   }, [data, now]);
@@ -180,8 +175,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       <>
                         <div className="flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs font-bold text-muted">
                           <span>
-                            {entry.readiness.attempts} attempt{entry.readiness.attempts === 1 ? '' : 's'} ·
-                            recent avg {Math.round((entry.readiness.recentAvgPct ?? 0) * 100)}%
+                            {entry.readiness.attempts} attempt
+                            {entry.readiness.attempts === 1 ? '' : 's'} · recent avg{' '}
+                            {Math.round((entry.readiness.recentAvgPct ?? 0) * 100)}%
                           </span>
                           <span>
                             {entry.readiness.trend === 'up'

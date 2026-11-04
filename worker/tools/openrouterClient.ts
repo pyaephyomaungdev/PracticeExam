@@ -316,7 +316,7 @@ export async function callOpenRouterWithRetry(
     } else if (jsonErr?.error?.message) {
       parsedErrorMsg = jsonErr.error.message;
     }
-  } catch { }
+  } catch {}
 
   throw new Error(`OpenRouter API error (${lastStatus}) for model '${model}': ${parsedErrorMsg}`);
 }

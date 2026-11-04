@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  formatDimension,
-  parseUnitExpression,
-  resolveUnit,
-  verifyUnitAnalysis
-} from './units';
+import { formatDimension, parseUnitExpression, resolveUnit, verifyUnitAnalysis } from './units';
 
 describe('resolveUnit', () => {
   it('resolves SI base units', () => {

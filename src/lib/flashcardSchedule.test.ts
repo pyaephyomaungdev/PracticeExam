@@ -38,7 +38,13 @@ describe('makeFlashcardRecord', () => {
 
 describe('applyFlashcardResult', () => {
   it('walks the same SM-2 ladder as questions', () => {
-    let card = makeFlashcardRecord({ bankId: 'b', front: 'f', back: 'x', source: 'chat', now: NOW });
+    let card = makeFlashcardRecord({
+      bankId: 'b',
+      front: 'f',
+      back: 'x',
+      source: 'chat',
+      now: NOW
+    });
     card = applyFlashcardResult(card, true, NOW + DAY_MS);
     expect(card.repetitions).toBe(1);
     expect(card.intervalDays).toBe(1);
@@ -66,7 +72,13 @@ describe('applyFlashcardResult', () => {
   });
 
   it('never graduates: a mastered card caps at the horizon and stays in the deck', () => {
-    let card = makeFlashcardRecord({ bankId: 'b', front: 'f', back: 'x', source: 'bank', now: NOW });
+    let card = makeFlashcardRecord({
+      bankId: 'b',
+      front: 'f',
+      back: 'x',
+      source: 'bank',
+      now: NOW
+    });
     for (let i = 0; i < 8; i++) {
       card = applyFlashcardResult(card, true, NOW + i * DAY_MS);
     }

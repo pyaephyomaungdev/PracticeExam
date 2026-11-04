@@ -9,11 +9,11 @@ export interface LegalSection {
 }
 
 export const LegalP: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <p className="text-pencil leading-relaxed max-w-[68ch]">{children}</p>
+  <p className="text-pencil leading-relaxed max-w-[56ch]">{children}</p>
 );
 
 export const LegalList: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <ul className="list-disc pl-5 space-y-2 text-pencil leading-relaxed max-w-[68ch] marker:text-magenta">
+  <ul className="list-disc pl-5 space-y-2 text-pencil leading-relaxed max-w-[56ch] marker:text-magenta">
     {children}
   </ul>
 );
@@ -77,8 +77,7 @@ export const LegalDocument: React.FC<LegalDocumentProps> = ({ title, intro, sect
         const el = document.getElementById(s.id);
         if (el && el.getBoundingClientRect().top - top <= READING_LINE) current = s.id;
       }
-      const atBottom =
-        viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 4;
+      const atBottom = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 4;
       setActiveId(atBottom ? all[all.length - 1].id : current);
     };
 

@@ -72,7 +72,11 @@ describe('parseOpenRouterStreamLine', () => {
 /* Reply language                                                             */
 /* -------------------------------------------------------------------------- */
 
-import { detectMessageLanguage, resolveReplyLanguage, buildStudyChatSystemPrompt } from './studyChat';
+import {
+  detectMessageLanguage,
+  resolveReplyLanguage,
+  buildStudyChatSystemPrompt
+} from './studyChat';
 
 describe('detectMessageLanguage', () => {
   it('detects Burmese', () => {
@@ -95,7 +99,7 @@ describe('detectMessageLanguage', () => {
 });
 
 describe('resolveReplyLanguage', () => {
-  it('lets the student\'s own language win over the UI language (the reported bug)', () => {
+  it("lets the student's own language win over the UI language (the reported bug)", () => {
     // UI is English, but the student asked in Burmese: the reply must be Burmese.
     expect(resolveReplyLanguage('en', 'ဒီမေးခွန်းကို ရှင်းပြပါ')).toBe('my');
   });
@@ -141,18 +145,30 @@ describe('system prompt language rule', () => {
 describe('parseOpenRouterStreamLine — tool calls', () => {
   it('extracts tool_call deltas, ids, names and argument chunks', () => {
     const first = parseOpenRouterStreamLine(
-      'data: ' + JSON.stringify({
-        choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_9', function: { name: 'calculator', arguments: '{"expr' } }] } }]
-      })
+      'data: ' +
+        JSON.stringify({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  { index: 0, id: 'call_9', function: { name: 'calculator', arguments: '{"expr' } }
+                ]
+              }
+            }
+          ]
+        })
     );
     expect(first?.toolDeltas).toEqual([
       { index: 0, id: 'call_9', name: 'calculator', argsChunk: '{"expr' }
     ]);
 
     const second = parseOpenRouterStreamLine(
-      'data: ' + JSON.stringify({
-        choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'ession":"2+2"}' } }] } }]
-      })
+      'data: ' +
+        JSON.stringify({
+          choices: [
+            { delta: { tool_calls: [{ index: 0, function: { arguments: 'ession":"2+2"}' } }] } }
+          ]
+        })
     );
     expect(second?.toolDeltas).toEqual([
       { index: 0, id: undefined, name: undefined, argsChunk: 'ession":"2+2"}' }
@@ -161,9 +177,10 @@ describe('parseOpenRouterStreamLine — tool calls', () => {
 
   it('flags the tool_calls finish reason', () => {
     const parsed = parseOpenRouterStreamLine(
-      'data: ' + JSON.stringify({
-        choices: [{ delta: {}, finish_reason: 'tool_calls' }]
-      })
+      'data: ' +
+        JSON.stringify({
+          choices: [{ delta: {}, finish_reason: 'tool_calls' }]
+        })
     );
     expect(parsed?.done).toBe(true);
     expect(parsed?.finishReason).toBe('tool_calls');

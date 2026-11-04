@@ -212,12 +212,148 @@ export function isRoomExpired(room: StudyRoomRecord, now = Date.now()): boolean 
 
 /**
  * Storage abstraction so the same room logic runs against a Durable Object in production and an
- * in-memory map during local development (`vite dev` has no bindings).
+ * in-memory map during local development (`vite dev` has no bindings). The `join`/`claim`
+ * methods bundle their read-modify-write cycle into ONE call: on the Durable Object that cycle
+ * runs inside a single input gate, which is what actually kills the concurrent-join split-brain.
  */
 export interface RoomStore {
   get(code: string): Promise<StudyRoomRecord | null>;
   put(room: StudyRoomRecord): Promise<void>;
   delete(code: string): Promise<void>;
+  join(code: string, name: string, password: string | null): Promise<RoomJoinResult>;
+  claim(code: string, claim: RoomClaimInput): Promise<RoomClaimResult>;
+}
+
+export type RoomJoinResult =
+  | { ok: true; room: StudyRoomRecord; memberId: string }
+  | { ok: false; status: number; error: string };
+
+export interface RoomClaimInput {
+  hostName: string;
+  rawPassword: string;
+  suppliedHostSecret: string;
+  /** Already-validated bank snapshot (the route owns HTTP-level validation). */
+  bank: RoomBankSnapshot | null;
+  now: number;
+  /**
+   * Legacy rooms (pre-host-secret) may be reused on a matching display name alone. True for
+   * explicit preferred-code claims; MUST be false during random code allocation — the
+   * allocation loop's job is collision avoidance, never takeover (CORRECTNESS-13).
+   */
+  allowLegacyNameMatch: boolean;
+}
+
+export type RoomClaimResult =
+  | { action: 'created' | 'reused'; room: StudyRoomRecord; hostSecret: string }
+  | { action: 'taken'; error: string };
+
+/**
+ * Shared join logic: verify password, enforce the member cap, dedupe by display name, and add
+ * the member — one record read + one write. Called inside the DO's input-gated `join` RPC in
+ * production (atomic); directly by MemoryRoomStore in dev (best-effort, documented).
+ */
+export async function joinRoomVia(
+  store: Pick<RoomStore, 'get' | 'put' | 'delete'>,
+  code: string,
+  name: string,
+  password: string | null
+): Promise<RoomJoinResult> {
+  const room = await store.get(code);
+  if (!room) return { ok: false, status: 404, error: 'That room has closed or the code is wrong.' };
+
+  if (room.password) {
+    if (!password) return { ok: false, status: 401, error: 'This room needs a password.' };
+    if (!(await verifyRoomPassword(password, room.password))) {
+      return { ok: false, status: 401, error: 'That password is not correct.' };
+    }
+  }
+
+  if (room.members.length >= ROOM_LIMITS.maxMembers) {
+    return { ok: false, status: 429, error: 'This room is full.' };
+  }
+
+  // Re-joining with the same name keeps one seat instead of stacking duplicates.
+  const existing = room.members.find((m) => m.name.toLowerCase() === name.toLowerCase());
+  if (!existing) {
+    room.members.push({ id: crypto.randomUUID(), name, joinedAt: Date.now() });
+    await store.put(room);
+  }
+
+  return {
+    ok: true,
+    room,
+    memberId: existing?.id ?? room.members[room.members.length - 1].id
+  };
+}
+
+/**
+ * Shared claim logic for POST /api/rooms against one room code: create fresh when the code is
+ * free (or its room expired), else require host proof to reuse (rotating the host secret).
+ * Host-secret verification runs here so the digest and the mutation are one atomic step.
+ */
+export async function claimRoomVia(
+  store: Pick<RoomStore, 'get' | 'put' | 'delete'>,
+  code: string,
+  claim: RoomClaimInput
+): Promise<RoomClaimResult> {
+  const existing = await store.get(code);
+
+  if (existing) {
+    // A live room sits on this code, so the caller must prove hostship with the per-room host
+    // secret — a matching display name is public information and proves nothing.
+    let authorized = claim.suppliedHostSecret
+      ? await verifyHostSecret(claim.suppliedHostSecret, existing.hostSecretHash)
+      : false;
+    if (
+      !authorized &&
+      claim.allowLegacyNameMatch &&
+      !existing.hostSecretHash &&
+      !existing.password &&
+      existing.hostName.toLowerCase() === claim.hostName.toLowerCase()
+    ) {
+      // Legacy room created before host secrets existed. Name-match is the only proof left;
+      // the first authorized reuse rotates the room onto a proper secret below.
+      console.warn(`Room ${code} has no host secret hash; falling back to name-match for reuse.`);
+      authorized = true;
+    }
+    if (!authorized) {
+      return {
+        action: 'taken',
+        error:
+          'This room code is already hosted. Ask the host for their host key, or pick another code.'
+      };
+    }
+
+    // Authorized reuse: rotate the secret, keep members, refresh the TTL.
+    const hostSecret = generateHostSecret();
+    const room: StudyRoomRecord = {
+      ...existing,
+      hostName: claim.hostName,
+      password: claim.rawPassword
+        ? await hashRoomPassword(claim.rawPassword)
+        : (existing.password ?? null),
+      hostSecretHash: await hashRoomPassword(hostSecret),
+      expiresAt: claim.now + ROOM_LIMITS.ttlMs,
+      bank: claim.bank ?? existing.bank
+    };
+    await store.put(room);
+    return { action: 'reused', room, hostSecret };
+  }
+
+  // Free code: claim it with a brand-new room.
+  const hostSecret = generateHostSecret();
+  const room: StudyRoomRecord = {
+    code,
+    createdAt: claim.now,
+    expiresAt: claim.now + ROOM_LIMITS.ttlMs,
+    hostName: claim.hostName,
+    password: claim.rawPassword ? await hashRoomPassword(claim.rawPassword) : null,
+    hostSecretHash: await hashRoomPassword(hostSecret),
+    members: [{ id: crypto.randomUUID(), name: claim.hostName, joinedAt: claim.now }],
+    bank: claim.bank
+  };
+  await store.put(room);
+  return { action: 'created', room, hostSecret };
 }
 
 interface EdgeCacheLike {
@@ -266,6 +402,15 @@ export class MemoryRoomStore implements RoomStore {
   async delete(code: string): Promise<void> {
     this.rooms.delete(code);
     await this.deleteFromEdgeCache(code);
+  }
+
+  async join(code: string, name: string, password: string | null): Promise<RoomJoinResult> {
+    // Dev fallback: NOT atomic across isolates (documented) — the DO path is the production one.
+    return joinRoomVia(this, code, name, password);
+  }
+
+  async claim(code: string, claim: RoomClaimInput): Promise<RoomClaimResult> {
+    return claimRoomVia(this, code, claim);
   }
 
   private getEdgeCache(): EdgeCacheLike | null {

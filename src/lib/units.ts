@@ -21,15 +21,8 @@ export interface UnitDefinition {
   dim: DimensionVector;
 }
 
-const dim = (
-  M = 0,
-  L = 0,
-  T = 0,
-  I = 0,
-  Th = 0,
-  N = 0,
-  J = 0
-): DimensionVector => [M, L, T, I, Th, N, J] as const;
+const dim = (M = 0, L = 0, T = 0, I = 0, Th = 0, N = 0, J = 0): DimensionVector =>
+  [M, L, T, I, Th, N, J] as const;
 
 /* -------------------------------------------------------------------------- */
 /* Unit table                                                                 */
@@ -98,10 +91,27 @@ export const UNITS: Record<string, UnitDefinition> = {
 /** Prefixes, longest first so "da" is matched before "d". */
 const PREFIXES: Array<[string, number]> = [
   ['da', 1e1],
-  ['Y', 1e24], ['Z', 1e21], ['E', 1e18], ['P', 1e15], ['T', 1e12], ['G', 1e9],
-  ['M', 1e6], ['k', 1e3], ['h', 1e2], ['d', 1e-1], ['c', 1e-2], ['m', 1e-3],
-  ['µ', 1e-6], ['μ', 1e-6], ['u', 1e-6], ['n', 1e-9], ['p', 1e-12], ['f', 1e-15],
-  ['a', 1e-18], ['z', 1e-21], ['y', 1e-24]
+  ['Y', 1e24],
+  ['Z', 1e21],
+  ['E', 1e18],
+  ['P', 1e15],
+  ['T', 1e12],
+  ['G', 1e9],
+  ['M', 1e6],
+  ['k', 1e3],
+  ['h', 1e2],
+  ['d', 1e-1],
+  ['c', 1e-2],
+  ['m', 1e-3],
+  ['µ', 1e-6],
+  ['μ', 1e-6],
+  ['u', 1e-6],
+  ['n', 1e-9],
+  ['p', 1e-12],
+  ['f', 1e-15],
+  ['a', 1e-18],
+  ['z', 1e-21],
+  ['y', 1e-24]
 ];
 
 /** Units where a prefix is not meaningful in school physics; keeps "m" from matching "mm" wrongly. */
@@ -194,9 +204,7 @@ export function resolveUnit(symbol: string): ParsedUnit | null {
 /* Expression parsing: "kg*m/s^2" -> factor + dimension                       */
 /* -------------------------------------------------------------------------- */
 
-type Tok =
-  | { kind: 'unit'; text: string }
-  | { kind: 'op'; text: string };
+type Tok = { kind: 'unit'; text: string } | { kind: 'op'; text: string };
 
 function tokenizeUnitExpr(expr: string): Tok[] | null {
   const toks: Tok[] = [];

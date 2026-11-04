@@ -123,17 +123,22 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
       ) : (
         <div className="space-y-2">
           {spec.testCases?.map((tc, idx) => (
-            <div key={idx} className="p-2.5 bg-sheet border border-ink shadow-tack font-mono-code text-xs space-y-1">
+            <div
+              key={idx}
+              className="p-2.5 bg-sheet border border-ink shadow-tack font-mono-code text-xs space-y-1"
+            >
               <div className="flex items-center gap-1 text-ink font-bold text-xs">
                 <ChevronRight className="w-3 h-3" />
                 <span>Example {idx + 1}</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-pencil pl-4">
                 <div>
-                  <span className="text-muted">Input:</span> <code className="text-ink font-bold">{tc.input}</code>
+                  <span className="text-muted">Input:</span>{' '}
+                  <code className="text-ink font-bold">{tc.input}</code>
                 </div>
                 <div>
-                  <span className="text-muted">Expected:</span> <code className="text-emerald font-bold">{tc.output}</code>
+                  <span className="text-muted">Expected:</span>{' '}
+                  <code className="text-emerald font-bold">{tc.output}</code>
                 </div>
               </div>
             </div>

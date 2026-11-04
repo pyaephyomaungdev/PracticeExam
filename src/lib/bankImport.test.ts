@@ -6,9 +6,9 @@ describe('bankImport parser', () => {
     const result = parseBankImportJson('[]');
     expect(result.bundles).toHaveLength(0);
     expect(result.report.totalBanks).toBe(0);
-    expect(
-      result.report.errors.some((e) => e.toLowerCase().includes('empty question list'))
-    ).toBe(true);
+    expect(result.report.errors.some((e) => e.toLowerCase().includes('empty question list'))).toBe(
+      true
+    );
   });
 
   it('still imports a valid single-question array', () => {
@@ -30,7 +30,14 @@ describe('bankImport parser', () => {
   });
 
   it('preserves the learner profile and rejects invalid levels', () => {
-    const q = [{ questionText: 'What is 2 + 2?', type: 'mcq_single', options: ['3', '4'], correctAnswer: '4' }];
+    const q = [
+      {
+        questionText: 'What is 2 + 2?',
+        type: 'mcq_single',
+        options: ['3', '4'],
+        correctAnswer: '4'
+      }
+    ];
     const good = parseBankImportJson(
       JSON.stringify({
         bank: { title: 'T', studentFamiliarity: 'beginner', studentHobby: '  Chess   club ' },
@@ -41,7 +48,10 @@ describe('bankImport parser', () => {
     expect(good.bundles[0].bank.studentHobby).toBe('Chess club');
 
     const bad = parseBankImportJson(
-      JSON.stringify({ bank: { title: 'T', studentFamiliarity: 'wizard', studentHobby: 5 }, questions: q })
+      JSON.stringify({
+        bank: { title: 'T', studentFamiliarity: 'wizard', studentHobby: 5 },
+        questions: q
+      })
     );
     expect(bad.bundles[0].bank.studentFamiliarity).toBeUndefined();
     expect(bad.bundles[0].bank.studentHobby).toBeUndefined();

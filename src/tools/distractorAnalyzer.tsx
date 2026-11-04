@@ -34,7 +34,8 @@ export const DistractorAnalysisCard: React.FC<DistractorAnalysisCardProps> = ({
       </div>
 
       <p className="text-xs text-crimson-deep leading-relaxed">
-        Examiners design wrong options based on common student calculation mistakes and false assumptions:
+        Examiners design wrong options based on common student calculation mistakes and false
+        assumptions:
       </p>
 
       <div className="space-y-2 pt-1">
@@ -46,10 +47,7 @@ export const DistractorAnalysisCard: React.FC<DistractorAnalysisCardProps> = ({
           const cleanMisc = sanitizeAcademicBurmeseTone(item.misconception);
 
           return (
-            <div
-              key={idx}
-              className="p-3 bg-sheet border border-hairline space-y-1.5"
-            >
+            <div key={idx} className="p-3 bg-sheet border border-hairline space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <span className="font-mono-code text-xs font-bold text-crimson-deep">
                   Choice: <MathText text={item.option} />

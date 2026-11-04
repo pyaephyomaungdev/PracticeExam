@@ -29,7 +29,11 @@ function makeQuestion(overrides: Partial<QuestionRecord> = {}): QuestionRecord {
     options: ['1', '1/2', '2'],
     correctAnswer: '1',
     steps: [
-      { title: 'Add the fractions', formula: '\\frac{1}{2}+\\frac{1}{2}=1', explanation: 'Substitute $u = 0$.' }
+      {
+        title: 'Add the fractions',
+        formula: '\\frac{1}{2}+\\frac{1}{2}=1',
+        explanation: 'Substitute $u = 0$.'
+      }
     ],
     stats: { timesSeen: 0, timesCorrect: 0, timesWrong: 0, bookmarked: false },
     createdAt: 0,
@@ -37,14 +41,35 @@ function makeQuestion(overrides: Partial<QuestionRecord> = {}): QuestionRecord {
   };
 }
 
-function paper(questions: QuestionRecord[], options?: Parameters<typeof buildMockPaperHtml>[2]) {
-  const items: InstantiatedExamItem[] = selectQuestionsForExam(questions, questions.length, 'random');
-  return { items, html: buildMockPaperHtml(bank, items, options) };
+async function paper(
+  questions: QuestionRecord[],
+  options?: Parameters<typeof buildMockPaperHtml>[2]
+) {
+  const items: InstantiatedExamItem[] = selectQuestionsForExam(
+    questions,
+    questions.length,
+    'random'
+  );
+  return { items, html: await buildMockPaperHtml(bank, items, options) };
 }
 
 describe('buildMockPaperHtml', () => {
-  it('builds a booklet header, numbered items and a marking scheme', () => {
-    const { items, html } = paper([makeQuestion(), makeQuestion({ id: 'q2', serialCode: 'Q2', questionText: 'Give the magnitude in newtons.', options: [], correctAnswer: '10', type: 'numerical', unit: 'N' })], { includeMarkingScheme: true });
+  it('builds a booklet header, numbered items and a marking scheme', async () => {
+    const { items, html } = await paper(
+      [
+        makeQuestion(),
+        makeQuestion({
+          id: 'q2',
+          serialCode: 'Q2',
+          questionText: 'Give the magnitude in newtons.',
+          options: [],
+          correctAnswer: '10',
+          type: 'numerical',
+          unit: 'N'
+        })
+      ],
+      { includeMarkingScheme: true }
+    );
     expect(html).toContain('PRACTICE EXAMINATION');
     expect(html).toContain('Physics &lt;Final&gt; Revision');
     expect(html).toContain('TOTAL MARKS: 2');
@@ -56,56 +81,75 @@ describe('buildMockPaperHtml', () => {
     expect(html).toContain('Add the fractions');
   });
 
-  it('renders MCQ options and answer spaces for numerical items', () => {
-    const { html } = paper([
+  it('renders MCQ options and answer spaces for numerical items', async () => {
+    const { html } = await paper([
       makeQuestion(),
-      makeQuestion({ id: 'q2', serialCode: 'Q2', type: 'numerical', options: [], correctAnswer: '9.8', unit: 'm/s^2', questionText: 'Give g.' })
+      makeQuestion({
+        id: 'q2',
+        serialCode: 'Q2',
+        type: 'numerical',
+        options: [],
+        correctAnswer: '9.8',
+        unit: 'm/s^2',
+        questionText: 'Give g.'
+      })
     ]);
     expect(html).toContain('class="options"');
     expect(html).toContain('answer-line');
     expect(html).toContain('m/s^2');
   });
 
-  it('renders LaTeX with KaTeX in the main window', () => {
-    const { html } = paper([makeQuestion()]);
+  it('renders LaTeX with KaTeX in the main window', async () => {
+    const { html } = await paper([makeQuestion()]);
     expect(html).toContain('class="katex"');
     expect(html).toContain('katex.min.css');
   });
 
-  it('escapes hostile markup in bank content', () => {
-    const { html } = paper([makeQuestion({ questionText: '<script>alert(1)</script> What is 2+2?', options: ['<b>2</b>', '3'] })]);
+  it('escapes hostile markup in bank content', async () => {
+    const { html } = await paper([
+      makeQuestion({
+        questionText: '<script>alert(1)</script> What is 2+2?',
+        options: ['<b>2</b>', '3']
+      })
+    ]);
     expect(html).not.toContain('<script>alert(1)');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('&lt;b&gt;2&lt;/b&gt;');
   });
 
-  it('keeps Myanmar question text intact for the printed page', () => {
-    const { html } = paper([makeQuestion({ questionText: 'အမြန်နှုန်းကို ရှာပါ။ $v = u + at$', topic: 'အခြေခံ ရူပေဗိ' })]);
+  it('keeps Myanmar question text intact for the printed page', async () => {
+    const { html } = await paper([
+      makeQuestion({ questionText: 'အမြန်နှုန်းကို ရှာပါ။ $v = u + at$', topic: 'အခြေခံ ရူပေဗိ' })
+    ]);
     expect(html).toContain('အမြန်နှုန်းကို ရှာပါ။');
     expect(html).toContain('Noto+Sans+Myanmar');
   });
 
-  it('omits the marking scheme when asked to', () => {
-    const { html } = paper([makeQuestion()], { includeMarkingScheme: false });
+  it('omits the marking scheme when asked to', async () => {
+    const { html } = await paper([makeQuestion()], { includeMarkingScheme: false });
     expect(html).not.toContain('Marking Scheme');
   });
 
-  it('prints a blank time line when no limit is given, and the minutes when given', () => {
-    const { html } = paper([makeQuestion()]);
+  it('prints a blank time line when no limit is given, and the minutes when given', async () => {
+    const { html } = await paper([makeQuestion()]);
     expect(html).toContain('blank-line');
     expect(html).not.toContain('30 min');
 
-    const timed = buildMockPaperHtml(bank, selectQuestionsForExam([makeQuestion()], 1, 'random'), {
-      timeLimitMin: 45
-    });
+    const timed = await buildMockPaperHtml(
+      bank,
+      selectQuestionsForExam([makeQuestion()], 1, 'random'),
+      {
+        timeLimitMin: 45
+      }
+    );
     expect(timed).toContain('45 min');
   });
 });
 
 describe('marking scheme default', () => {
-  it('omits the answers unless explicitly requested', () => {
-    const withAnswers = paper([makeQuestion()], { includeMarkingScheme: true }).html;
-    const studentCopy = paper([makeQuestion()]).html;
+  it('omits the answers unless explicitly requested', async () => {
+    const withAnswers = (await paper([makeQuestion()], { includeMarkingScheme: true })).html;
+    const studentCopy = (await paper([makeQuestion()])).html;
     expect(withAnswers).toContain('Marking Scheme');
     expect(studentCopy).not.toContain('Marking Scheme');
   });

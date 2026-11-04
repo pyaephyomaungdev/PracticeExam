@@ -139,9 +139,7 @@ export function formatMasteryForPrompt(summary: MasterySummary): string {
   if (attempted.length > 0) {
     lines.push(
       'Topic accuracy (weakest first): ' +
-        attempted
-          .map((t) => `${t.topic} ${pct(t.accuracy)} (${t.correct}/${t.seen})`)
-          .join('; ')
+        attempted.map((t) => `${t.topic} ${pct(t.accuracy)} (${t.correct}/${t.seen})`).join('; ')
     );
   }
 

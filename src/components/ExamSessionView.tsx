@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MessageCircle,
-  Clock,
   Bookmark,
   ChevronLeft,
   ChevronRight,
@@ -34,7 +33,9 @@ import { formatMasteryForPrompt, summarizeMastery } from '../lib/mastery';
 import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
 import { condenseLearnerMemory, updateLearnerMemoryAfterExam } from '../lib/learnerMemory';
 import { applyGradesToQuestions, buildCompletedRecord, canFinalize } from '../lib/examFinalize';
-import { addBankCost, updateQuestionStats } from '../lib/bankStats';
+import { createExamClock, type ExamClock } from '../lib/examClock';
+import { ExamClockAnnouncer, ExamClockGlyph, ExamClockTimeText } from './ExamClockReadouts';
+import { updateQuestionStats } from '../lib/bankStats';
 
 import {
   buildRenderedTranslations,
@@ -44,8 +45,6 @@ import {
   normalizeSolutionSteps
 } from '../lib/parametricEngine';
 import { normalizeQuestionRecord } from '../lib/questionQuality';
-import { languageInfo } from '../lib/languages';
-import { safeFetchJson } from '../lib/utils';
 import { loadExampleBank } from '../lib/seedBanks';
 import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { MathText } from './MathText';
@@ -61,11 +60,9 @@ import { DistractorAnalysisCard } from '../tools/distractorAnalyzer';
 import { CodeRunnerSandboxCard } from '../tools/codeRunnerSandbox';
 import { UnitDimensionCard } from '../tools/unitDimensionChecker';
 import { StudyChatPanel } from './StudyChatPanel';
+import { useOnDemandTranslations } from '../hooks/useOnDemandTranslations';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import {
-  ExamFormulaReferenceDrawer,
-  synthesizeFormulaSheet
-} from '../tools/formulaCheatSheet';
+import { ExamFormulaReferenceDrawer, synthesizeFormulaSheet } from '../tools/formulaCheatSheet';
 
 interface ExamSessionViewProps {
   session: ExamSessionRecord;
@@ -135,29 +132,29 @@ const OptionRow: React.FC<OptionRowProps> = ({
   children
 }) => (
   <div
-    className={`w-full border flex items-stretch transition-colors ${isSelected
-      ? 'bg-magenta-tint border-magenta'
-      : 'bg-booklet border-hairline hover:border-ink'
-      }`}
+    className={`w-full border flex items-stretch transition-colors ${
+      isSelected ? 'bg-magenta-tint border-magenta' : 'bg-booklet border-hairline hover:border-ink'
+    }`}
   >
     <button
       type="button"
       onClick={onSelect}
-      className={`flex-1 min-w-0 text-left p-4 flex items-start gap-4 cursor-pointer transition-opacity ${isEliminated ? 'opacity-40' : ''
-        }`}
+      className={`flex-1 min-w-0 text-left p-4 flex items-start gap-4 cursor-pointer transition-opacity ${
+        isEliminated ? 'opacity-40' : ''
+      }`}
     >
       {/* Scantron OMR Oval Bubble */}
       <span
-        className={`w-8 h-6 rounded-full border-2 font-mono-code text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${isSelected
-          ? 'bg-magenta border-magenta text-white'
-          : 'bg-white border-pencil text-pencil'
-          }`}
+        className={`w-8 h-6 rounded-full border-2 font-mono-code text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${
+          isSelected ? 'bg-magenta border-magenta text-white' : 'bg-white border-pencil text-pencil'
+        }`}
       >
         {letter}
       </span>
       <span
-        className={`text-sm sm:text-base text-ink leading-snug ${isEliminated ? 'line-through decoration-2' : ''
-          }`}
+        className={`text-sm sm:text-base text-ink leading-snug ${
+          isEliminated ? 'line-through decoration-2' : ''
+        }`}
       >
         {children}
       </span>
@@ -168,12 +165,17 @@ const OptionRow: React.FC<OptionRowProps> = ({
       aria-pressed={isEliminated}
       aria-label={isEliminated ? `Restore option ${letter}` : `Cross out option ${letter}`}
       title={isEliminated ? 'Restore this option' : 'Cross out this option'}
-      className={`shrink-0 min-w-14 px-1.5 flex flex-col items-center justify-center gap-0.5 border-l cursor-pointer transition-colors ${isEliminated
-        ? 'border-magenta text-magenta bg-magenta-tint'
-        : 'border-hairline text-muted hover:text-magenta hover:bg-white'
-        }`}
+      className={`shrink-0 min-w-14 px-1.5 flex flex-col items-center justify-center gap-0.5 border-l cursor-pointer transition-colors ${
+        isEliminated
+          ? 'border-magenta text-magenta bg-magenta-tint'
+          : 'border-hairline text-muted hover:text-magenta hover:bg-white'
+      }`}
     >
-      {isEliminated ? <Undo2 className="w-4 h-4" aria-hidden /> : <Strikethrough className="w-4 h-4" aria-hidden />}
+      {isEliminated ? (
+        <Undo2 className="w-4 h-4" aria-hidden />
+      ) : (
+        <Strikethrough className="w-4 h-4" aria-hidden />
+      )}
       <span className="font-mono-code text-xs font-bold leading-none sm:hidden">
         {isEliminated ? 'Restore' : 'Cross out'}
       </span>
@@ -194,10 +196,6 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     session.mode === 'timed'
       ? Math.max(session.elapsedSec, Math.floor((Date.now() - session.startedAt) / 1000))
       : session.elapsedSec;
-  const [remainingSec, setRemainingSec] = useState(
-    Math.max(session.timeLimitSec - wallClockElapsedSec, 0)
-  );
-  const [elapsedSec, setElapsedSec] = useState(wallClockElapsedSec);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [finalizeError, setFinalizeError] = useState<string | null>(null);
   const [formulas, setFormulas] = useState<FormulaSheetItem[]>([]);
@@ -206,10 +204,37 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const [showFormulaSheet, setShowFormulaSheet] = useState(false);
   const [showScratchpad, setShowScratchpad] = useState(false);
   const [eliminated, setEliminated] = useState<Record<number, string[]>>({});
+  // Bumps on every parametric re-roll so the stem remounts with the settle-in animation
+  // (the SampleSheet pattern — the exam booklet finally speaks the same motion language).
+  const [reRollCount, setReRollCount] = useState(0);
 
   const startTimeRef = useRef(Date.now() - wallClockElapsedSec * 1000);
-  const handleFinalizeExamRef = useRef<(auto?: boolean) => void>(() => { });
+  const handleFinalizeExamRef = useRef<(auto?: boolean) => void>(() => {});
   const isSubmittingRef = useRef(false);
+
+  // External exam clock (PERF-04): timer state lives OUTSIDE React, so per-second ticks
+  // re-render only the ExamClockReadouts leaves — never this 2,000-line tree. Creation is
+  // side-effect-free; start()/stop() happen in the effect below.
+  const clockRef = useRef<ExamClock | null>(null);
+  if (!clockRef.current) {
+    clockRef.current = createExamClock({
+      mode: session.mode,
+      timeLimitSec: session.timeLimitSec,
+      anchorStartedAtMs: startTimeRef.current,
+      onTimeout: () => handleFinalizeExamRef.current(true)
+    });
+  }
+  const clock = clockRef.current;
+
+  // Defensive parity with the old interval effect's dep array: reconfigure if the session
+  // record's mode/limit ever change, and re-anchor when the session is refetched.
+  useEffect(() => {
+    clock.configure(session.mode, session.timeLimitSec);
+  }, [clock, session.mode, session.timeLimitSec]);
+  useEffect(() => {
+    clock.start();
+    return () => clock.stop();
+  }, [clock]);
 
   useEffect(() => {
     setItems(session.items);
@@ -218,15 +243,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       session.mode === 'timed'
         ? Math.max(session.elapsedSec, Math.floor((Date.now() - session.startedAt) / 1000))
         : session.elapsedSec;
-    setRemainingSec(Math.max(session.timeLimitSec - wallElapsed, 0));
-    setElapsedSec(wallElapsed);
     startTimeRef.current = Date.now() - wallElapsed * 1000;
+    clock.reanchor(startTimeRef.current);
     setIsSubmitting(false);
 
     // Load bank formula sheet & hydrate any missing item metadata (unit, decimals, answerRemark, diagramSpec)
     (async () => {
       if (session.bankId === 'bank-stem-final-2026') {
-        await loadExampleBank().catch(() => { });
+        await loadExampleBank().catch(() => {});
       }
       const [bankRecord, loadedQuestions] = await Promise.all([
         db.questionBanks.get(session.bankId),
@@ -237,7 +261,6 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       const qMap = new Map(loadedQuestions.map((q) => [q.id, q]));
       const repairedDbQuestions: typeof loadedQuestions = [];
 
-
       setItems((prev) =>
         prev.map((it) => {
           const rawQ = qMap.get(it.questionId);
@@ -245,20 +268,20 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           const normQ = rawQ
             ? normalizeQuestionRecord(rawQ, session.bankId)
             : normalizeQuestionRecord(
-              {
-                id: it.questionId,
-                bankId: session.bankId,
-                serialCode: it.serialCode,
-                type: it.type,
-                topic: it.topic,
-                difficulty: it.difficulty,
-                questionText: it.renderedQuestionText,
-                options: it.shuffledOptions,
-                correctAnswer: it.resolvedCorrectAnswer,
-                steps: it.renderedSteps
-              },
-              session.bankId
-            );
+                {
+                  id: it.questionId,
+                  bankId: session.bankId,
+                  serialCode: it.serialCode,
+                  type: it.type,
+                  topic: it.topic,
+                  difficulty: it.difficulty,
+                  questionText: it.renderedQuestionText,
+                  options: it.shuffledOptions,
+                  correctAnswer: it.resolvedCorrectAnswer,
+                  steps: it.renderedSteps
+                },
+                session.bankId
+              );
 
           if (
             rawQ &&
@@ -296,7 +319,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           let cleanText = it.renderedQuestionText || '';
           if (cleanText.includes('Question prompt missing')) {
             cleanText = cleanText.replace(/Question prompt missing\s*/gi, '').trim();
-            if (!cleanText.startsWith('Given:') && !cleanText.startsWith('In ') && !cleanText.startsWith('Based ')) {
+            if (
+              !cleanText.startsWith('Given:') &&
+              !cleanText.startsWith('In ') &&
+              !cleanText.startsWith('Based ')
+            ) {
               cleanText = `In the quantitative modeling of ${it.topic || 'the system'}, calculate the result: ${cleanText}`;
             }
           }
@@ -329,9 +356,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             decimals: it.decimals ?? normQ.parametricSpec?.decimals ?? normQ.decimals,
             answerRemark:
               it.answerRemark ??
-              (normQ.answerRemark
-                ? interpolateTemplate(normQ.answerRemark, interpMap)
-                : undefined),
+              (normQ.answerRemark ? interpolateTemplate(normQ.answerRemark, interpMap) : undefined),
             diagramSpec: it.diagramSpec ?? normQ.diagramSpec,
             playgroundSpec: it.playgroundSpec ?? normQ.playgroundSpec,
             eli5Spec: it.eli5Spec ?? normQ.eli5Spec,
@@ -342,7 +367,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       );
 
       if (repairedDbQuestions.length > 0) {
-        db.questions.bulkPut(repairedDbQuestions).catch(() => { });
+        db.questions.bulkPut(repairedDbQuestions).catch(() => {});
       }
 
       setFormulas(
@@ -352,6 +377,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         )
       );
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hydrate exactly once per session.id; re-running on session identity churn would reset currentIndex and re-anchor the clock
   }, [session.id]);
 
   useEffect(() => {
@@ -369,16 +395,19 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     return () => window.removeEventListener('study-chat-mastery-updated', onMasteryUpdated);
   }, [session.bankId]);
 
-
   // Persist in-progress answers to IndexedDB so route refreshes preserve state
   useEffect(() => {
     if (session.status === 'in_progress' && !isSubmitting) {
-      db.examSessions.put({
-        ...session,
-        items,
-        elapsedSec
-      }).catch(() => { });
+      db.examSessions
+        .put({
+          ...session,
+          items,
+          // Read straight from the clock: fresher than a render-closure value (PERF-04).
+          elapsedSec: clock.getElapsedSec()
+        })
+        .catch(() => {});
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- persist keyed on answers only; elapsedSec is read live off the clock (fresher than any dep) and adding session/isSubmitting would change when writes fire
   }, [items]);
 
   // Guard against an accidental tab close or reload mid-paper. Answers survive in IndexedDB and
@@ -421,191 +450,17 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const displayLang = useDisplayLang();
   const translationLangs = availableTranslationLanguages(items);
   const currentItem = localizeItem(items[currentIndex], displayLang);
-  const [isTranslatingOnDemand, setIsTranslatingOnDemand] = useState(false);
-  /** One-line transient failure notice shown near the "Translating via Sub-Agent…" chip. */
-  const [translationNotice, setTranslationNotice] = useState<string | null>(null);
-  const attemptedTranslationIdsRef = useRef<Set<string>>(new Set());
-  /** Number of on-demand translation requests currently running across effect instances. */
-  const translationInFlightRef = useRef(0);
-
-  // On-demand Translation Sub-Agent for existing banks that were compiled before translations were stored
-  useEffect(() => {
-    if (!displayLang || displayLang === 'en') return;
-    const targetCode = displayLang === 'both' ? (translationLangs[0] || 'my') : displayLang;
-    const curr = items[currentIndex];
-    if (!curr) return;
-
-    const alreadyHasTr = Boolean(curr.renderedTranslations?.[targetCode]?.questionText);
-    const hasMyanmarInStem = /[\u1000-\u109F]/.test(curr.renderedQuestionText || '');
-    const attemptKey = `${curr.questionId}:${targetCode}`;
-    if (alreadyHasTr || (targetCode === 'my' && hasMyanmarInStem) || attemptedTranslationIdsRef.current.has(attemptKey)) {
-      return;
-    }
-
-    // Collect up to 4 items starting from currentIndex that lack this translation
-    const batchToTranslate = items
-      .slice(currentIndex, currentIndex + 4)
-      .filter((it) => {
-        const key = `${it.questionId}:${targetCode}`;
-        return !it.renderedTranslations?.[targetCode]?.questionText && !attemptedTranslationIdsRef.current.has(key);
-      });
-
-    if (batchToTranslate.length === 0) return;
-
-    let cancelled = false;
-    translationInFlightRef.current += 1;
-    setIsTranslatingOnDemand(true);
-    setTranslationNotice(null);
-
-    (async () => {
-      try {
-        const apiKey = await getDecryptedOpenRouterApiKey();
-        if (!apiKey) {
-          console.warn('Translation sub-agent requires an OpenRouter API key (add it in Settings).');
-          return;
-        }
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          'X-OpenRouter-Key': apiKey
-        };
-
-        const langName = languageInfo(targetCode)?.name || 'Burmese';
-        // Record the exact option array sent per item: the response options come back in that
-        // order, and the session displays a different (shuffled) order that the labels must be
-        // re-mapped onto.
-        const originalOptionsById = new Map<string, string[]>();
-        const { ok, status, data } = await safeFetchJson<{ translationsById?: Record<string, any>; costUsd?: number; modelUsed?: string }>(
-          '/api/translate-questions',
-          {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-              targetLanguageCode: targetCode,
-              targetLanguageName: langName,
-              // The persisted translation contract (QuestionTranslation.options) is "same
-              // length/order as QuestionRecord.options" and every read side maps persisted
-              // options positionally against the original list, so we must translate the
-              // unshuffled bank options — never the per-attempt shuffle.
-              items: await Promise.all(batchToTranslate.map(async (it) => {
-                const q = await db.questions.get(it.questionId);
-                const sentOptions =
-                  q?.options && q.options.length === it.shuffledOptions.length
-                    ? q.options
-                    : it.shuffledOptions;
-                originalOptionsById.set(it.questionId, sentOptions);
-                return {
-                  id: it.questionId,
-                  questionText: it.renderedQuestionText,
-                  options: sentOptions,
-                  steps: normalizeSolutionSteps(it.renderedSteps).map((s) => ({
-                    title: s.title,
-                    explanation: s.explanation
-                  })),
-                  answerRemark: it.answerRemark
-                };
-              }))
-            })
-          }
-        );
-
-        if (cancelled) return;
-        if (!ok) {
-          if (status >= 400 && status < 500) {
-            // Definitive rejection (bad key, malformed request): retrying won't help, so treat
-            // these items as attempted for the rest of the session.
-            batchToTranslate.forEach((it) => attemptedTranslationIdsRef.current.add(`${it.questionId}:${targetCode}`));
-          } else {
-            // Network failure or server-side error: leave the items unmarked (the effect
-            // retries) and surface the failure instead of silently swallowing it.
-            setTranslationNotice('Translation is temporarily unavailable — will retry.');
-          }
-          return;
-        }
-        if (!data?.translationsById) return;
-        const trMap = data.translationsById;
-        // Mark attempted only once the request definitively succeeded — and only the ids the
-        // server actually translated.
-        Object.keys(trMap).forEach((qId) => attemptedTranslationIdsRef.current.add(`${qId}:${targetCode}`));
-
-        setItems((prev) =>
-          prev.map((it) => {
-            const tr = trMap[it.questionId];
-            if (!tr) return it;
-            // The response options are in the question's ORIGINAL order (that is what we sent),
-            // but this session displays the shuffled order. Key the labels by option text —
-            // mapping positionally against the shuffle used to misattach them.
-            const optionLabels: Record<string, string> = {};
-            const sentOptions = originalOptionsById.get(it.questionId);
-            if (Array.isArray(tr.options) && sentOptions) {
-              const byOriginalText = new Map<string, string>();
-              sentOptions.forEach((opt, i) => {
-                if (tr.options[i]) byOriginalText.set(opt, String(tr.options[i]));
-              });
-              it.shuffledOptions.forEach((opt) => {
-                const label = byOriginalText.get(opt);
-                if (label) optionLabels[opt] = label;
-              });
-            }
-            const renderedSteps = Array.isArray(tr.steps)
-              ? normalizeSolutionSteps(it.renderedSteps).map((enStep, i) => ({
-                title: tr.steps[i]?.title || enStep.title,
-                formula: enStep.formula,
-                explanation: tr.steps[i]?.explanation || enStep.explanation
-              }))
-              : undefined;
-
-            return {
-              ...it,
-              renderedTranslations: {
-                ...(it.renderedTranslations || {}),
-                [targetCode]: {
-                  questionText: tr.questionText || it.renderedQuestionText,
-                  steps: renderedSteps,
-                  answerRemark: tr.answerRemark || it.answerRemark,
-                  optionLabels: Object.keys(optionLabels).length > 0 ? optionLabels : undefined
-                }
-              }
-            };
-          })
-        );
-
-        // Persist the generated translations in one transactional bulk pass
-        // (was a sequential get+put per question — 2 round-trips each).
-        await db.transaction('rw', db.questions, async () => {
-          const qIds = Object.keys(trMap);
-          const existing = await db.questions.bulkGet(qIds);
-          const updates: QuestionRecord[] = [];
-          existing.forEach((q, i) => {
-            if (!q) return;
-            const tr = trMap[qIds[i]];
-            updates.push({
-              ...q,
-              translations: {
-                ...(q.translations ?? {}),
-                [targetCode]: tr
-              }
-            });
-          });
-          if (updates.length > 0) await db.questions.bulkPut(updates);
-        });
-
-        // Accumulate on-demand translation cost into the bank's actualCostUsd
-        if (typeof data.costUsd === 'number' && data.costUsd > 0 && session.bankId) {
-          await addBankCost(session.bankId, data.costUsd);
-        }
-      } catch {
-        // Transient failure: leave the items unmarked (retryable) and surface it.
-        setTranslationNotice('Translation is temporarily unavailable — will retry.');
-      } finally {
-        translationInFlightRef.current = Math.max(0, translationInFlightRef.current - 1);
-        if (translationInFlightRef.current === 0) setIsTranslatingOnDemand(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [displayLang, currentIndex, items]);
+  // DEBT-07: the on-demand translation sub-agent (batching, in-flight guard, retry semantics,
+  // transactional bulk persist, cost accumulation) moved verbatim into
+  // src/hooks/useOnDemandTranslations.ts — this view only consumes its UI state.
+  const { isTranslatingOnDemand, notice: translationNotice } = useOnDemandTranslations({
+    session,
+    items,
+    setItems,
+    displayLang,
+    currentIndex,
+    translationLangs
+  });
 
   const RAIL_MIN = 340;
   const RAIL_MAX = 520;
@@ -624,10 +479,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   // Collapses Scratchpad / Mutate / language toggle into one popover on phones so the question
   // stem starts near the top of the viewport instead of below four rows of chrome.
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
-  // Visually-hidden polite announcements for the final countdown. The visible clock must NOT
-  // use aria-live: a polite announcement every second for five minutes makes the exam
-  // unusable with a screen reader, so only whole-minute milestones are announced instead.
-  const [timeAnnouncement, setTimeAnnouncement] = useState('');
+  // Visually-hidden minute-milestone announcements moved into <ExamClockAnnouncer> — the
+  // visible clock must NOT use aria-live: a polite announcement every second for five
+  // minutes makes the exam unusable with a screen reader, so only whole-minute milestones
+  // are announced instead.
   const [highlightUnanswered, setHighlightUnanswered] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   /** True when the rail was hidden by opening chat, so closing chat can restore it. */
@@ -716,57 +571,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     handleFinalizeExamRef.current = handleFinalizeExam;
   });
 
-  // Countdown / Elapsed Timer with Drift-Resistant Ref & Visibility Handling
-  useEffect(() => {
-    const updateTime = () => {
-      if (isSubmittingRef.current) return;
-      const elapsed = Math.max(0, Math.floor((Date.now() - startTimeRef.current) / 1000));
-      setElapsedSec(elapsed);
-
-      if (session.mode === 'timed') {
-        const remaining = Math.max(0, session.timeLimitSec - elapsed);
-        setRemainingSec(remaining);
-        if (remaining <= 0) {
-          handleFinalizeExamRef.current(true);
-        }
-      }
-    };
-
-    const interval = setInterval(updateTime, 1000);
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        updateTime();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [session.mode, session.timeLimitSec]);
-
-  const formatClock = (totalSeconds: number) => {
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  };
-
-  useEffect(() => {
-    if (session.mode !== 'timed') return;
-    if (remainingSec <= 0 || remainingSec > 300 || remainingSec % 60 !== 0) return;
-    setTimeAnnouncement(
-      `${remainingSec / 60} minute${remainingSec === 60 ? '' : 's'} remaining`
-    );
-  }, [remainingSec, session.mode]);
-
   const handleSelectSingleAnswer = (val: string) => {
     setFinalizeError(null);
     setItems((prev) =>
       prev.map((it, idx) =>
-        idx === currentIndex
-          ? { ...it, userAnswer: val, checkedInPractice: false }
-          : it
+        idx === currentIndex ? { ...it, userAnswer: val, checkedInPractice: false } : it
       )
     );
   };
@@ -809,7 +618,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         if (idx !== currentIndex) return it;
         if (Array.isArray(it.userAnswer)) {
           return it.userAnswer.includes(val)
-            ? { ...it, userAnswer: it.userAnswer.filter((v) => v !== val), checkedInPractice: false }
+            ? {
+                ...it,
+                userAnswer: it.userAnswer.filter((v) => v !== val),
+                checkedInPractice: false
+              }
             : it;
         }
         return it.userAnswer === val
@@ -822,9 +635,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const handleToggleFlag = async () => {
     const nextFlag = !currentItem.flagged;
     setItems((prev) =>
-      prev.map((it, idx) =>
-        idx === currentIndex ? { ...it, flagged: nextFlag } : it
-      )
+      prev.map((it, idx) => (idx === currentIndex ? { ...it, flagged: nextFlag } : it))
     );
     // Transactional stats patch: cannot revert concurrent finalize increments.
     await updateQuestionStats(currentItem.questionId, (q) => ({
@@ -837,16 +648,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     const qRecord = await db.questions.get(currentItem.questionId);
     if (!qRecord) return;
     const freshlyMutated = instantiateQuestionItem(qRecord);
-    setItems((prev) =>
-      prev.map((it, idx) => (idx === currentIndex ? freshlyMutated : it))
-    );
+    setItems((prev) => prev.map((it, idx) => (idx === currentIndex ? freshlyMutated : it)));
+    setReRollCount((n) => n + 1);
   };
 
   const handleMutateCurrentParametric = async () => {
     // Re-rolling replaces the instantiated item, which silently discards the typed answer and
     // any scratchpad notes — ask before destroying that work, mutate freely when there is none.
-    const hasWork =
-      isItemAnswered(currentItem) || Boolean(currentItem.scratchpad?.trim());
+    const hasWork = isItemAnswered(currentItem) || Boolean(currentItem.scratchpad?.trim());
     if (hasWork) {
       setShowMutateConfirm(true);
       return;
@@ -887,33 +696,27 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     let completedRecord: ExamSessionRecord | null = null;
     let questionsForMemory: Map<string, QuestionRecord> | null = null;
     try {
-      await db.transaction(
-        'rw',
-        db.questions,
-        db.examSessions,
-        db.reviewItems,
-        async () => {
-          const questionIds = gradedItems.map((it) => it.questionId);
-          const questions = await db.questions.bulkGet(questionIds);
-          questionsForMemory = new Map(
-            questions.filter((q): q is QuestionRecord => q !== null).map((q) => [q.id, q])
-          );
-          const updated = applyGradesToQuestions(questions, gradedItems);
-          if (updated.length > 0) await db.questions.bulkPut(updated);
+      await db.transaction('rw', db.questions, db.examSessions, db.reviewItems, async () => {
+        const questionIds = gradedItems.map((it) => it.questionId);
+        const questions = await db.questions.bulkGet(questionIds);
+        questionsForMemory = new Map(
+          questions.filter((q): q is QuestionRecord => q !== null).map((q) => [q.id, q])
+        );
+        const updated = applyGradesToQuestions(questions, gradedItems);
+        if (updated.length > 0) await db.questions.bulkPut(updated);
 
-          completedRecord = buildCompletedRecord(session, gradedItems, {
-            autoTriggered,
-            elapsedSec
-          });
+        completedRecord = buildCompletedRecord(session, gradedItems, {
+          autoTriggered,
+          elapsedSec: clock.getElapsedSec()
+        });
 
-          await db.examSessions.put(completedRecord);
+        await db.examSessions.put(completedRecord);
 
-          // Spaced-repetition queue: wrong answers (re)enter the drill queue, correct
-          // answers advance entries that already exist. Same transaction as grading so
-          // a crash can never desync the queue from the results it was derived from.
-          await updateReviewQueueAfterExam(session.bankId, gradedItems);
-        }
-      );
+        // Spaced-repetition queue: wrong answers (re)enter the drill queue, correct
+        // answers advance entries that already exist. Same transaction as grading so
+        // a crash can never desync the queue from the results it was derived from.
+        await updateReviewQueueAfterExam(session.bankId, gradedItems);
+      });
       if (completedRecord) onSessionCompleted(completedRecord);
 
       // Learner memory is advisory and must never block or fail the submission: record the
@@ -967,7 +770,6 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     ])
   );
 
-
   /**
    * Exam keyboard shortcuts. Only active on the exam screen, and never while the student is typing
    * in the scratchpad or a numeric answer box.
@@ -982,10 +784,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       if (!el) return false;
       const tag = el.tagName;
       return (
-        tag === 'INPUT' ||
-        tag === 'TEXTAREA' ||
-        tag === 'SELECT' ||
-        el.isContentEditable === true
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable === true
       );
     };
 
@@ -1041,6 +840,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the answer handlers are re-created every render; items/currentIndex (listed) already cover everything they observe, and listing them would re-bind the keydown listener on every keystroke
   }, [
     items,
     currentIndex,
@@ -1051,43 +851,31 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   ]);
 
   return (
-    <div className="p-2 pr-4 sm:p-3 sm:pr-5 lg:p-5 min-h-dvh lg:h-dvh" style={{ ['--rail' as string]: `${railWidth}px` }}>
-      <span className="sr-only" role="status" aria-live="polite">
-        {timeAnnouncement}
-      </span>
+    <main
+      className="p-2 pr-4 sm:p-3 sm:pr-5 lg:p-5 min-h-dvh lg:h-dvh"
+      style={{ ['--rail' as string]: `${railWidth}px` }}
+    >
+      <ExamClockAnnouncer clock={clock} mode={session.mode} />
       <div className="flex flex-col lg:flex-row bg-white border-2 border-ink shadow-lift min-h-[calc(100dvh-16px)] sm:min-h-[calc(100dvh-24px)] lg:min-h-0 lg:h-full lg:overflow-hidden">
         {/* Mobile Sticky Top Exam Bar (<lg) */}
         <div className="lg:hidden sticky top-0 z-20 px-4 py-2.5 bg-ink text-booklet border-b border-pencil flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Clock
-              className={`w-4 h-4 shrink-0 ${session.mode === 'timed' && remainingSec < 120
-                ? 'text-crimson-bright animate-pulse'
-                : 'text-magenta-bright'
-                }`}
-            />
-            <span
+            <ExamClockGlyph clock={clock} mode={session.mode} className="w-4 h-4 shrink-0" />
+            <ExamClockTimeText
+              clock={clock}
+              mode={session.mode}
               className="font-mono-code text-base font-bold tabular-nums"
-              role="timer"
-              aria-label={
-                session.mode === 'timed'
-                  ? `${Math.floor(remainingSec / 60)} minutes ${remainingSec % 60} seconds remaining`
-                  : `${Math.floor(elapsedSec / 60)} minutes elapsed`
-              }
-            >
-              {session.mode === 'timed'
-                ? formatClock(remainingSec)
-                : formatClock(elapsedSec)}
-            </span>
+              detailedAria
+            />
           </div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setShowFormulaSheet((v) => !v)}
               aria-label="Formula sheet"
-              className={`min-h-11 sm:min-h-0 px-2 py-1 font-mono-code text-xs font-bold cursor-pointer flex items-center gap-1 ${showFormulaSheet
-                ? 'bg-magenta-bright text-ink'
-                : 'bg-pencil text-booklet'
-                }`}
+              className={`min-h-11 sm:min-h-0 px-2 py-1 font-mono-code text-xs font-bold cursor-pointer flex items-center gap-1 ${
+                showFormulaSheet ? 'bg-magenta-bright text-ink' : 'bg-pencil text-booklet'
+              }`}
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Formulas</span>
@@ -1112,7 +900,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         </div>
 
         {/* Left / Main Exam Booklet Sheet (8 cols) */}
-        <div className={`${mobileSheetOpen ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 flex-col justify-between lg:min-h-0`}>
+        <div
+          className={`${mobileSheetOpen ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 flex-col justify-between lg:min-h-0`}
+        >
           {/* Booklet Subheader Bar — Always Sticky at Top */}
           <div className="relative bg-panel border-b border-ink shrink-0 z-10">
             <div className="px-4 sm:px-6 pt-3 pb-3 flex flex-col gap-3">
@@ -1138,14 +928,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 <div className="flex items-center gap-2">
                   {railHidden && (
                     <div className="hidden lg:flex items-center gap-2">
-                      <span className="font-mono-code text-sm font-bold tabular-nums px-2">
-                        {session.mode === 'timed' ? formatClock(remainingSec) : formatClock(elapsedSec)}
-                      </span>
-                      <ToolButton
-                        onClick={() => setShowExitConfirm(true)}
-                      >
-                        Exit
-                      </ToolButton>
+                      <ExamClockTimeText
+                        clock={clock}
+                        mode={session.mode}
+                        className="font-mono-code text-sm font-bold tabular-nums px-2"
+                      />
+                      <ToolButton onClick={() => setShowExitConfirm(true)}>Exit</ToolButton>
                     </div>
                   )}
                   <ToolButton
@@ -1153,10 +941,18 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     onClick={handleToggleFlag}
                     pressed={Boolean(currentItem.flagged)}
                     title="Flag this item to review later (shortcut: F)"
-                    ariaLabel={currentItem.flagged ? 'Flagged — select to unflag' : 'Flag this item for review'}
+                    ariaLabel={
+                      currentItem.flagged
+                        ? 'Flagged — select to unflag'
+                        : 'Flag this item for review'
+                    }
                   >
-                    <Bookmark className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-crimson' : ''}`} />
-                    <span className="hidden sm:inline">{currentItem.flagged ? 'Flagged' : 'Flag'}</span>
+                    <Bookmark
+                      className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-crimson' : ''}`}
+                    />
+                    <span className="hidden sm:inline">
+                      {currentItem.flagged ? 'Flagged' : 'Flag'}
+                    </span>
                   </ToolButton>
                 </div>
               </div>
@@ -1262,7 +1058,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       onClick={() => setRailHidden((h) => !h)}
                       title={railHidden ? 'Show answer sheet' : 'Hide answer sheet'}
                     >
-                      {railHidden ? <PanelRightOpen className="w-3.5 h-3.5" /> : <PanelRightClose className="w-3.5 h-3.5" />}
+                      {railHidden ? (
+                        <PanelRightOpen className="w-3.5 h-3.5" />
+                      ) : (
+                        <PanelRightClose className="w-3.5 h-3.5" />
+                      )}
                       {railHidden ? 'Show sheet' : 'Hide sheet'}
                     </ToolButton>
                   </div>
@@ -1315,8 +1115,16 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
             {/* Question Prompt & Answer Controls */}
             <div className="p-4 sm:p-8 lg:p-10 space-y-6 max-w-3xl mx-auto w-full">
-              <div className="font-serif-exam text-lg sm:text-xl leading-relaxed text-ink max-w-[70ch] whitespace-pre-line">
-                <MathText text={currentItem.renderedQuestionText.replace(/Question prompt missing\s*/gi, '')} />
+              <div
+                key={`stem-${reRollCount}`}
+                className="roll-in font-serif-exam text-lg sm:text-xl leading-relaxed text-ink max-w-[70ch] whitespace-pre-line"
+              >
+                <MathText
+                  text={currentItem.renderedQuestionText.replace(
+                    /Question prompt missing\s*/gi,
+                    ''
+                  )}
+                />
               </div>
 
               {currentItem.diagramSpec && (
@@ -1328,44 +1136,41 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               )}
 
               {/* Single-Select MCQ or True/False */}
-              {(currentItem.type === 'mcq_single' ||
-                currentItem.type === 'true_false') && (
-                  <div className="space-y-3 pt-2">
-                    {currentItem.shuffledOptions.map((optionText, optIdx) => {
-                      // True/False items carry T/F ovals everywhere — the rail already does, so
-                      // the booklet must not label the same question A/B.
-                      const letter =
-                        currentItem.type === 'true_false'
-                          ? optionText === 'True'
-                            ? 'T'
-                            : 'F'
-                          : OPTION_LETTERS[optIdx] || String(optIdx + 1);
-                      const isSelected = currentItem.userAnswer === optionText;
-                      return (
-                        <OptionRow
-                          key={optIdx}
-                          letter={letter}
-                          isSelected={isSelected}
-                          isEliminated={eliminatedForCurrent.includes(optionText)}
-                          onSelect={() => {
-                            restoreOption(optionText);
-                            handleSelectSingleAnswer(optionText);
-                          }}
-                          onToggleEliminate={() => handleToggleEliminate(optionText)}
-                        >
-                          <MathText text={currentItem.optionLabels?.[optionText] ?? optionText} />
-                        </OptionRow>
-                      );
-                    })}
-                  </div>
-                )}
+              {(currentItem.type === 'mcq_single' || currentItem.type === 'true_false') && (
+                <div className="space-y-3 pt-2">
+                  {currentItem.shuffledOptions.map((optionText, optIdx) => {
+                    // True/False items carry T/F ovals everywhere — the rail already does, so
+                    // the booklet must not label the same question A/B.
+                    const letter =
+                      currentItem.type === 'true_false'
+                        ? optionText === 'True'
+                          ? 'T'
+                          : 'F'
+                        : OPTION_LETTERS[optIdx] || String(optIdx + 1);
+                    const isSelected = currentItem.userAnswer === optionText;
+                    return (
+                      <OptionRow
+                        key={optIdx}
+                        letter={letter}
+                        isSelected={isSelected}
+                        isEliminated={eliminatedForCurrent.includes(optionText)}
+                        onSelect={() => {
+                          restoreOption(optionText);
+                          handleSelectSingleAnswer(optionText);
+                        }}
+                        onToggleEliminate={() => handleToggleEliminate(optionText)}
+                      >
+                        <MathText text={currentItem.optionLabels?.[optionText] ?? optionText} />
+                      </OptionRow>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Multi-Select MCQ */}
               {currentItem.type === 'mcq_multi' && (
                 <div className="space-y-3 pt-2">
-                  <p className="text-sm font-bold text-magenta">
-                    Select all that apply
-                  </p>
+                  <p className="text-sm font-bold text-magenta">Select all that apply</p>
                   {currentItem.shuffledOptions.map((optionText, optIdx) => {
                     const letter = OPTION_LETTERS[optIdx] || String(optIdx + 1);
                     const currArr = Array.isArray(currentItem.userAnswer)
@@ -1392,50 +1197,50 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               )}
 
               {/* Numerical or Parametric Calculation Input */}
-              {(currentItem.type === 'numerical' ||
-                currentItem.type === 'parametric') && (
-                  <div className="p-5 bg-booklet border border-ink max-w-lg">
-                    <label
-                      htmlFor="numeric-exam-answer"
-                      className="text-sm font-bold text-ink flex items-center gap-2 mb-2"
-                    >
-                      <Calculator className="w-4 h-4 text-magenta" />
-                      Your calculated result
-                    </label>
-                    <div className="flex items-stretch gap-2">
-                      <input
-                        id="numeric-exam-answer"
-                        type="text"
-                        inputMode="decimal"
-                        value={String(currentItem.userAnswer ?? '')}
-                        onChange={(e) => handleSelectSingleAnswer(e.target.value)}
-                        placeholder="e.g. 42.5"
-                        className="flex-1 min-w-0 px-3.5 py-2.5 bg-white border border-ink font-mono-code text-base font-bold text-ink"
-                      />
-                      {currentItem.unit && (
-                        <span className="px-3.5 flex items-center bg-panel border border-hairline font-mono-code text-sm font-bold text-pencil">
-                          {currentItem.unit}
-                        </span>
-                      )}
-                    </div>
-                    <div className="space-y-2 mt-2">
-                      <p className="font-mono-code text-xs text-muted">
-                        Precision tolerance: ±
-                        {Math.round((currentItem.tolerance ?? 0.05) * 100)}% accepted.
-                        {currentItem.decimals !== undefined
-                          ? ` • Round to ${currentItem.decimals} decimal place${currentItem.decimals === 1 ? '' : 's'
-                          }.`
-                          : ''}
-                      </p>
-                      {currentItem.answerRemark && (
-                        <p className="text-xs text-pencil bg-white px-2.5 py-1.5 border border-hairline leading-snug">
-                          <strong className="text-magenta">Remark:</strong>{' '}
-                          <MathText text={currentItem.answerRemark} />
-                        </p>
-                      )}
-                    </div>
+              {(currentItem.type === 'numerical' || currentItem.type === 'parametric') && (
+                <div className="p-5 bg-booklet border border-ink max-w-lg">
+                  <label
+                    htmlFor="numeric-exam-answer"
+                    className="text-sm font-bold text-ink flex items-center gap-2 mb-2"
+                  >
+                    <Calculator className="w-4 h-4 text-magenta" />
+                    Your calculated result
+                  </label>
+                  <div className="flex items-stretch gap-2">
+                    <input
+                      id="numeric-exam-answer"
+                      type="text"
+                      inputMode="decimal"
+                      value={String(currentItem.userAnswer ?? '')}
+                      onChange={(e) => handleSelectSingleAnswer(e.target.value)}
+                      placeholder="e.g. 42.5"
+                      className="flex-1 min-w-0 px-3.5 py-2.5 bg-white border border-ink font-mono-code text-base font-bold text-ink"
+                    />
+                    {currentItem.unit && (
+                      <span className="px-3.5 flex items-center bg-panel border border-hairline font-mono-code text-sm font-bold text-pencil">
+                        {currentItem.unit}
+                      </span>
+                    )}
                   </div>
-                )}
+                  <div className="space-y-2 mt-2">
+                    <p className="font-mono-code text-xs text-muted">
+                      Precision tolerance: ±{Math.round((currentItem.tolerance ?? 0.05) * 100)}%
+                      accepted.
+                      {currentItem.decimals !== undefined
+                        ? ` • Round to ${currentItem.decimals} decimal place${
+                            currentItem.decimals === 1 ? '' : 's'
+                          }.`
+                        : ''}
+                    </p>
+                    {currentItem.answerRemark && (
+                      <p className="text-xs text-pencil bg-white px-2.5 py-1.5 border border-hairline leading-relaxed max-w-[64ch]">
+                        <strong className="text-magenta">Remark:</strong>{' '}
+                        <MathText text={currentItem.answerRemark} />
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Toggleable Per-Question Rough Work / Scratchpad */}
               {(showScratchpad || Boolean(currentItem.scratchpad?.trim())) && (
@@ -1447,9 +1252,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     >
                       <FileText className="w-4 h-4 text-magenta" />
                       Scratchpad
-                      <span className="font-normal text-xs text-muted">
-                        Saved automatically
-                      </span>
+                      <span className="font-normal text-xs text-muted">Saved automatically</span>
                     </label>
                     <button
                       type="button"
@@ -1478,196 +1281,205 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               )}
 
               {/* Untimed Practice Mode: Instant Step-by-Step Verification */}
-              {session.mode === 'practice' && (() => {
-                const hasAnswer =
-                  currentItem.userAnswer !== undefined &&
-                  currentItem.userAnswer !== '' &&
-                  (!Array.isArray(currentItem.userAnswer) || currentItem.userAnswer.length > 0);
+              {session.mode === 'practice' &&
+                (() => {
+                  const hasAnswer =
+                    currentItem.userAnswer !== undefined &&
+                    currentItem.userAnswer !== '' &&
+                    (!Array.isArray(currentItem.userAnswer) || currentItem.userAnswer.length > 0);
 
-                return (
-                  <div className="pt-2 space-y-4">
-                    {currentItem.socraticHints && !currentItem.checkedInPractice && (
-                      <SocraticHintLadderCard
-                        key={`hints-${currentItem.questionId}-${currentIndex}`}
-                        hints={currentItem.socraticHints}
-                      />
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={handleCheckInPractice}
-                      className="px-4 py-2 bg-ink hover:bg-pencil text-white font-mono-code text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
-                    >
-                      {currentItem.checkedInPractice ? (
-                        <>
-                          <EyeOff className="w-4 h-4 text-magenta-bright" />
-                          Hide Derivation
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="w-4 h-4 text-magenta-bright" />
-                          Check Answer & Reveal Derivation
-                        </>
+                  return (
+                    <div className="pt-2 space-y-4">
+                      {currentItem.socraticHints && !currentItem.checkedInPractice && (
+                        <SocraticHintLadderCard
+                          key={`hints-${currentItem.questionId}-${currentIndex}`}
+                          hints={currentItem.socraticHints}
+                        />
                       )}
-                    </button>
 
-                    {currentItem.checkedInPractice && (
-                      <div className="space-y-4 pt-1">
-                        {/* Detailed User vs Verified Answer Comparison Grid */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3 border-b border-hairline">
-                          <div
-                            className={`p-3.5 border ${currentItem.isCorrect
-                                ? 'bg-emerald-tint border-emerald'
-                                : 'bg-crimson-tint border-crimson'
-                              }`}
-                          >
-                            <span className="text-xs font-bold text-muted block">
-                              Your answer
-                            </span>
+                      <button
+                        type="button"
+                        onClick={handleCheckInPractice}
+                        className="px-4 py-2 bg-ink hover:bg-pencil text-white font-mono-code text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        {currentItem.checkedInPractice ? (
+                          <>
+                            <EyeOff className="w-4 h-4 text-magenta-bright" />
+                            Hide Derivation
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-4 h-4 text-magenta-bright" />
+                            Check Answer & Reveal Derivation
+                          </>
+                        )}
+                      </button>
+
+                      {currentItem.checkedInPractice && (
+                        <div className="space-y-4 pt-1">
+                          {/* Detailed User vs Verified Answer Comparison Grid */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3 border-b border-hairline">
                             <div
-                              className={`font-mono-code text-sm font-bold mt-1 break-words ${currentItem.isCorrect ? 'text-emerald' : 'text-crimson'
-                                }`}
+                              className={`p-3.5 border ${
+                                currentItem.isCorrect
+                                  ? 'bg-emerald-tint border-emerald'
+                                  : 'bg-crimson-tint border-crimson'
+                              }`}
                             >
-                              {!hasAnswer ? (
-                                <span className="text-crimson">[No Answer Submitted Yet]</span>
-                              ) : Array.isArray(currentItem.userAnswer) ? (
-                                <div className="space-y-1">
-                                  {currentItem.userAnswer.map((ans, aIdx) => (
-                                    <div key={aIdx}>
-                                      • <MathText text={currentItem.optionLabels?.[ans] ?? ans} />
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <MathText
-                                  text={`${currentItem.optionLabels?.[String(currentItem.userAnswer)] ?? currentItem.userAnswer}${currentItem.unit ? ` ${currentItem.unit}` : ''
-                                    }`}
-                                />
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="p-3.5 bg-emerald-tint border border-emerald">
-                            <span className="text-xs font-bold text-emerald block">
-                              Correct answer
-                            </span>
-                            <div className="font-mono-code text-sm font-bold text-ink mt-1 break-words">
-                              {Array.isArray(currentItem.resolvedCorrectAnswer) ? (
-                                <div className="space-y-1">
-                                  {currentItem.resolvedCorrectAnswer.map((ans, aIdx) => (
-                                    <div key={aIdx}>
-                                      • <MathText text={currentItem.optionLabels?.[ans] ?? ans} />
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <MathText
-                                  text={`${currentItem.optionLabels?.[String(currentItem.resolvedCorrectAnswer)] ?? currentItem.resolvedCorrectAnswer}${currentItem.unit ? ` ${currentItem.unit}` : ''
-                                    }`}
-                                />
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Status & Tolerance Details */}
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            {currentItem.isCorrect ? (
-                              <CheckCircle2 className="w-5 h-5 text-emerald" />
-                            ) : (
-                              <XCircle className="w-5 h-5 text-crimson" />
-                            )}
-                            <span
-                              className={`font-bold text-sm ${currentItem.isCorrect ? 'text-emerald' : 'text-crimson'
-                                }`}
-                            >
-                              {currentItem.isCorrect
-                                ? 'Correct — verified against the derivation'
-                                : hasAnswer
-                                  ? 'Incorrect — review the steps below'
-                                  : 'Unanswered — review the steps below'}
-                            </span>
-                          </div>
-                          {currentItem.tolerance !== undefined &&
-                            (currentItem.type === 'parametric' || currentItem.type === 'numerical') && (
-                              <span className="font-mono-code text-xs text-muted">
-                                Tolerance: ±{((currentItem.tolerance ?? 0.05) * 100).toFixed(0)}% accepted
+                              <span className="text-xs font-bold text-muted block">
+                                Your answer
                               </span>
-                            )}
-                        </div>
-
-                        <div className="space-y-3">
-                          {normalizeSolutionSteps(currentItem.renderedSteps).map((step, sIdx) => {
-                            const stepTitle = step.title?.trim() || `Step ${sIdx + 1}`;
-                            const stepExpl = step.explanation?.trim();
-                            const stepFormula = step.formula?.trim();
-                            return (
                               <div
-                                key={sIdx}
-                                className="p-3.5 bg-white border border-hairline space-y-1.5"
+                                className={`font-mono-code text-sm font-bold mt-1 break-words ${
+                                  currentItem.isCorrect ? 'text-emerald' : 'text-crimson'
+                                }`}
                               >
-                                <div className="font-bold text-xs text-ink font-mono-code">
-                                  {stepTitle}
-                                </div>
-                                {stepFormula && (
-                                  <div className="px-3 py-1.5 bg-booklet border border-hairline text-sm">
-                                    <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
+                                {!hasAnswer ? (
+                                  <span className="text-crimson">[No Answer Submitted Yet]</span>
+                                ) : Array.isArray(currentItem.userAnswer) ? (
+                                  <div className="space-y-1">
+                                    {currentItem.userAnswer.map((ans, aIdx) => (
+                                      <div key={aIdx}>
+                                        • <MathText text={currentItem.optionLabels?.[ans] ?? ans} />
+                                      </div>
+                                    ))}
                                   </div>
-                                )}
-                                {stepExpl && (
-                                  <p className="text-sm text-pencil leading-relaxed whitespace-pre-line">
-                                    <MathText text={sanitizeExplanation(stepExpl)} />
-                                  </p>
+                                ) : (
+                                  <MathText
+                                    text={`${currentItem.optionLabels?.[String(currentItem.userAnswer)] ?? currentItem.userAnswer}${
+                                      currentItem.unit ? ` ${currentItem.unit}` : ''
+                                    }`}
+                                  />
                                 )}
                               </div>
-                            );
-                          })}
+                            </div>
+
+                            <div className="p-3.5 bg-emerald-tint border border-emerald">
+                              <span className="text-xs font-bold text-emerald block">
+                                Correct answer
+                              </span>
+                              <div className="font-mono-code text-sm font-bold text-ink mt-1 break-words">
+                                {Array.isArray(currentItem.resolvedCorrectAnswer) ? (
+                                  <div className="space-y-1">
+                                    {currentItem.resolvedCorrectAnswer.map((ans, aIdx) => (
+                                      <div key={aIdx}>
+                                        • <MathText text={currentItem.optionLabels?.[ans] ?? ans} />
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <MathText
+                                    text={`${currentItem.optionLabels?.[String(currentItem.resolvedCorrectAnswer)] ?? currentItem.resolvedCorrectAnswer}${
+                                      currentItem.unit ? ` ${currentItem.unit}` : ''
+                                    }`}
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Status & Tolerance Details */}
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              {currentItem.isCorrect ? (
+                                <CheckCircle2 className="w-5 h-5 text-emerald" />
+                              ) : (
+                                <XCircle className="w-5 h-5 text-crimson" />
+                              )}
+                              <span
+                                className={`font-bold text-sm ${
+                                  currentItem.isCorrect ? 'text-emerald' : 'text-crimson'
+                                }`}
+                              >
+                                {currentItem.isCorrect
+                                  ? 'Correct — verified against the derivation'
+                                  : hasAnswer
+                                    ? 'Incorrect — review the steps below'
+                                    : 'Unanswered — review the steps below'}
+                              </span>
+                            </div>
+                            {currentItem.tolerance !== undefined &&
+                              (currentItem.type === 'parametric' ||
+                                currentItem.type === 'numerical') && (
+                                <span className="font-mono-code text-xs text-muted">
+                                  Tolerance: ±{((currentItem.tolerance ?? 0.05) * 100).toFixed(0)}%
+                                  accepted
+                                </span>
+                              )}
+                          </div>
+
+                          <div className="space-y-3">
+                            {normalizeSolutionSteps(currentItem.renderedSteps).map((step, sIdx) => {
+                              const stepTitle = step.title?.trim() || `Step ${sIdx + 1}`;
+                              const stepExpl = step.explanation?.trim();
+                              const stepFormula = step.formula?.trim();
+                              return (
+                                <div
+                                  key={sIdx}
+                                  className="p-3.5 bg-white border border-hairline space-y-1.5"
+                                >
+                                  <div className="font-bold text-xs text-ink font-mono-code">
+                                    {stepTitle}
+                                  </div>
+                                  {stepFormula && (
+                                    <div className="px-3 py-1.5 bg-booklet border border-hairline text-sm">
+                                      <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
+                                    </div>
+                                  )}
+                                  {stepExpl && (
+                                    <p className="text-sm text-pencil leading-relaxed max-w-[56ch] whitespace-pre-line">
+                                      <MathText text={sanitizeExplanation(stepExpl)} />
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {currentItem.socraticHints && (
+                            <SocraticHintLadderCard
+                              key={`hints-${currentItem.questionId}-${currentIndex}`}
+                              hints={currentItem.socraticHints}
+                            />
+                          )}
+
+                          {currentItem.distractorAnalysis &&
+                            currentItem.distractorAnalysis.length > 0 && (
+                              <DistractorAnalysisCard
+                                items={currentItem.distractorAnalysis}
+                                correctAnswer={currentItem.resolvedCorrectAnswer}
+                              />
+                            )}
+
+                          {currentItem.codeRunnerSpec && (
+                            <CodeRunnerSandboxCard spec={currentItem.codeRunnerSpec} />
+                          )}
+
+                          {currentItem.unitAnalysis && (
+                            <UnitDimensionCard spec={currentItem.unitAnalysis} />
+                          )}
+
+                          {currentItem.eli5Spec && (
+                            <Eli5IntuitionCard spec={currentItem.eli5Spec} />
+                          )}
+
+                          {currentItem.memoryAid && <MemoryAidCard spec={currentItem.memoryAid} />}
+
+                          {currentItem.examStrategy && (
+                            <ExamStrategyCard spec={currentItem.examStrategy} />
+                          )}
+
+                          {currentItem.playgroundSpec && (
+                            <InteractivePlaygroundCanvas
+                              spec={currentItem.playgroundSpec}
+                              initialVariables={currentItem.mutatedVariables}
+                            />
+                          )}
                         </div>
-
-                        {currentItem.socraticHints && (
-                          <SocraticHintLadderCard
-                            key={`hints-${currentItem.questionId}-${currentIndex}`}
-                            hints={currentItem.socraticHints}
-                          />
-                        )}
-
-                        {currentItem.distractorAnalysis && currentItem.distractorAnalysis.length > 0 && (
-                          <DistractorAnalysisCard
-                            items={currentItem.distractorAnalysis}
-                            correctAnswer={currentItem.resolvedCorrectAnswer}
-                          />
-                        )}
-
-                        {currentItem.codeRunnerSpec && (
-                          <CodeRunnerSandboxCard spec={currentItem.codeRunnerSpec} />
-                        )}
-
-                        {currentItem.unitAnalysis && (
-                          <UnitDimensionCard spec={currentItem.unitAnalysis} />
-                        )}
-
-                        {currentItem.eli5Spec && (
-                          <Eli5IntuitionCard spec={currentItem.eli5Spec} />
-                        )}
-
-                        {currentItem.memoryAid && <MemoryAidCard spec={currentItem.memoryAid} />}
-
-                        {currentItem.examStrategy && (
-                          <ExamStrategyCard spec={currentItem.examStrategy} />
-                        )}
-
-                        {currentItem.playgroundSpec && (
-                          <InteractivePlaygroundCanvas
-                            spec={currentItem.playgroundSpec}
-                            initialVariables={currentItem.mutatedVariables}
-                          />
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
+                      )}
+                    </div>
+                  );
+                })()}
             </div>
           </ScrollArea>
 
@@ -1705,9 +1517,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             {currentIndex < items.length - 1 ? (
               <button
                 type="button"
-                onClick={() =>
-                  setCurrentIndex((i) => Math.min(items.length - 1, i + 1))
-                }
+                onClick={() => setCurrentIndex((i) => Math.min(items.length - 1, i + 1))}
                 className="px-3.5 py-2.5 bg-ink hover:bg-pencil text-white border border-ink shadow-[2px_2px_0px_#BE185D] font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <span>Next</span>
@@ -1765,180 +1575,187 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         {/* While the tutor panel is open, the answer sheet is only reachable on mobile via the
             OMR button; showing it here as well would leave three cramped columns. */}
         {(mobileSheetOpen || (!railHidden && !chatOpen)) && (
-        <div
-          className={`${mobileSheetOpen ? 'flex' : 'hidden'} ${railHidden ? 'lg:hidden' : 'lg:flex'
+          <div
+            className={`${mobileSheetOpen ? 'flex' : 'hidden'} ${
+              railHidden ? 'lg:hidden' : 'lg:flex'
             } lg:w-[var(--rail)] shrink-0 bg-booklet flex-col justify-between lg:min-h-0 border-t lg:border-t-0 border-ink`}
-        >
-          <div className="flex flex-col lg:flex-1 lg:min-h-0">
-            {/* Timer & Session Mode Box (Desktop only, since Mobile has sticky top clock) */}
-            <div className="hidden lg:flex px-5 py-4 bg-ink text-booklet border-b border-pencil items-center justify-between">
-              <div>
-                <span className="font-mono-code text-xs text-panel block">
-                  {session.mode === 'timed'
-                    ? 'Time remaining'
-                    : 'Time elapsed'}
-                </span>
-                <span
-                  className="font-mono-code text-2xl font-bold tabular-nums tracking-tight"
-                  role="timer"
-                >
-                  {session.mode === 'timed'
-                    ? formatClock(remainingSec)
-                    : formatClock(elapsedSec)}
-                </span>
-              </div>
-              <Clock
-                className={`w-6 h-6 ${session.mode === 'timed' && remainingSec < 120
-                  ? 'text-crimson-bright animate-pulse'
-                  : 'text-magenta-bright'
-                  }`}
-              />
-            </div>
-
-            {/* Optical Answer Sheet (OMR) Header */}
-            <div className="px-4 sm:px-5 py-2.5 bg-panel border-b border-hairline flex items-center justify-between">
-              <span className="font-mono-code text-xs font-bold text-ink">
-                Answer sheet ({answeredCount}/{items.length})
-              </span>
-              <button
-                type="button"
-                onClick={() => setMobileSheetOpen(false)}
-                className="min-h-6 lg:hidden inline-flex items-center font-mono-code text-xs text-magenta font-bold cursor-pointer"
-              >
-                Hide
-              </button>
-            </div>
-
-            {/* High-Density Scantron Bubble Rows */}
-            <ScrollArea className="max-h-[360px] lg:max-h-none lg:flex-1 lg:min-h-0 bg-white border-b border-hairline">
-              {unansweredIdx.length > 0 && (
-                <div className="sticky top-0 z-10 px-4 py-2 bg-amber-tint border-b border-amber flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono-code text-xs font-bold text-amber">
-                    {unansweredIdx.length} unanswered
+          >
+            <div className="flex flex-col lg:flex-1 lg:min-h-0">
+              {/* Timer & Session Mode Box (Desktop only, since Mobile has sticky top clock) */}
+              <div className="hidden lg:flex px-5 py-4 bg-ink text-booklet border-b border-pencil items-center justify-between">
+                <div>
+                  <span className="font-mono-code text-xs text-panel block">
+                    {session.mode === 'timed' ? 'Time remaining' : 'Time elapsed'}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCurrentIndex(unansweredIdx[0]);
-                      setMobileSheetOpen(false);
-                    }}
-                    className="min-h-6 inline-flex items-center font-mono-code text-xs font-bold text-amber underline cursor-pointer"
-                  >
-                    Jump to first
-                  </button>
+                  <ExamClockTimeText
+                    clock={clock}
+                    mode={session.mode}
+                    className="font-mono-code text-2xl font-bold tabular-nums tracking-tight"
+                  />
                 </div>
-              )}
-              <div className="divide-y divide-hairline">
-                {items.map((item, idx) => {
-                  const isCurrent = idx === currentIndex;
-                  const hasAnswer = isItemAnswered(item);
-                  const isMissing = highlightUnanswered && !hasAnswer;
+                <ExamClockGlyph clock={clock} mode={session.mode} className="w-6 h-6" />
+              </div>
 
-                  return (
+              {/* Optical Answer Sheet (OMR) Header */}
+              <div className="px-4 sm:px-5 py-2.5 bg-panel border-b border-hairline flex items-center justify-between">
+                <span className="font-mono-code text-xs font-bold text-ink">
+                  Answer sheet ({answeredCount}/{items.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileSheetOpen(false)}
+                  className="min-h-6 lg:hidden inline-flex items-center font-mono-code text-xs text-magenta font-bold cursor-pointer"
+                >
+                  Hide
+                </button>
+              </div>
+
+              {/* High-Density Scantron Bubble Rows */}
+              <ScrollArea className="max-h-[360px] lg:max-h-none lg:flex-1 lg:min-h-0 bg-white border-b border-hairline">
+                {unansweredIdx.length > 0 && (
+                  <div className="sticky top-0 z-10 px-4 py-2 bg-amber-tint border-b border-amber flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono-code text-xs font-bold text-amber">
+                      {unansweredIdx.length} unanswered
+                    </span>
                     <button
                       type="button"
-                      key={item.questionId + '-' + idx}
-                      aria-current={isCurrent ? 'true' : undefined}
                       onClick={() => {
-                        setCurrentIndex(idx);
+                        setCurrentIndex(unansweredIdx[0]);
                         setMobileSheetOpen(false);
                       }}
-                      className={`w-full text-left px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${isCurrent
-                          ? 'bg-magenta-tint'
-                          : isMissing
-                            ? 'bg-amber-tint hover:bg-amber-tint'
-                            : 'hover:bg-booklet'
-                        }`}
+                      className="min-h-6 inline-flex items-center font-mono-code text-xs font-bold text-amber underline cursor-pointer"
                     >
-                      <span className="flex items-center gap-2.5">
-                        <span
-                          className={`font-mono-code text-xs font-bold w-6 text-right ${isCurrent ? 'text-magenta' : 'text-ink'
-                            }`}
-                        >
-                          {String(idx + 1).padStart(2, '0')}.
-                        </span>
-                        {item.flagged && (
-                          <Bookmark className="w-3.5 h-3.5 text-crimson fill-crimson" />
-                        )}
-                      </span>
-
-                      {/* Render OMR Bubbles for MCQ / TF or Numeric Value Pill */}
-                      {item.type === 'numerical' || item.type === 'parametric' ? (
-                        <span
-                          className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold ${hasAnswer
-                            ? 'bg-magenta border-magenta text-white'
-                            : 'bg-booklet border-hairline text-muted'
-                            }`}
-                        >
-                          {hasAnswer ? String(item.userAnswer) : '—'}
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1.5">
-                          {item.shuffledOptions.map((opt, oIdx) => {
-                            const letter =
-                              item.type === 'true_false'
-                                ? opt === 'True'
-                                  ? 'T'
-                                  : 'F'
-                                : OPTION_LETTERS[oIdx] || String(oIdx + 1);
-                            const filled = Array.isArray(item.userAnswer)
-                              ? item.userAnswer.includes(opt)
-                              : item.userAnswer === opt;
-                            return (
-                              <span
-                                key={oIdx}
-                                className={`w-6 h-4 rounded-full border font-mono-code text-caption font-bold flex items-center justify-center ${filled
-                                  ? 'bg-magenta border-magenta text-white'
-                                  : 'bg-white border-pencil/60 text-pencil'
-                                  }`}
-                              >
-                                {letter}
-                              </span>
-                            );
-                          })}
-                        </span>
-                      )}
+                      Jump to first
                     </button>
-                  );
-                })}
-              </div>
-            </ScrollArea>
-          </div>
+                  </div>
+                )}
+                <div className="divide-y divide-hairline">
+                  {items.map((item, idx) => {
+                    const isCurrent = idx === currentIndex;
+                    const hasAnswer = isItemAnswered(item);
+                    const isMissing = highlightUnanswered && !hasAnswer;
 
-          {/* Submit & Exit Controls */}
-          <div className="p-4 space-y-2 bg-panel">
-            <button
-              type="button"
-              onClick={() => setShowSubmitConfirm(true)}
-              disabled={isSubmitting}
-              className="w-full py-2.5 px-4 bg-magenta hover:bg-magenta-deep disabled:opacity-60 disabled:cursor-not-allowed text-white border border-ink shadow-tack font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-            >
-              <Send className="w-4 h-4" />
-              Submit exam ({answeredCount}/{items.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowExitConfirm(true)}
-              className="w-full py-2 px-4 bg-white border border-ink shadow-tack font-mono-code text-xs font-semibold text-pencil hover:text-ink cursor-pointer transition-colors"
-            >
-              Exit exam
-            </button>
-            {/* The exam shortcuts were real but undiscoverable — one quiet disclosure fixes it. */}
-            <details className="pt-1">
-              <summary className="font-mono-code text-xs font-semibold text-pencil hover:text-ink cursor-pointer select-none">
-                Keyboard shortcuts
-              </summary>
-              <ul className="mt-2 space-y-1 font-mono-code text-xs text-muted">
-                <li><span className="font-bold text-ink">A–F / 1–6</span> — select answer</li>
-                <li><span className="font-bold text-ink">N / →</span> — next question</li>
-                <li><span className="font-bold text-ink">P / ←</span> — previous question</li>
-                <li><span className="font-bold text-ink">F</span> — flag for review</li>
-                <li><span className="font-bold text-ink">S</span> — open submit review</li>
-                <li><span className="font-bold text-ink">Esc</span> — close any dialog</li>
-              </ul>
-            </details>
+                    return (
+                      <button
+                        type="button"
+                        key={item.questionId + '-' + idx}
+                        aria-current={isCurrent ? 'true' : undefined}
+                        onClick={() => {
+                          setCurrentIndex(idx);
+                          setMobileSheetOpen(false);
+                        }}
+                        className={`w-full text-left px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${
+                          isCurrent
+                            ? 'bg-magenta-tint'
+                            : isMissing
+                              ? 'bg-amber-tint hover:bg-amber-tint'
+                              : 'hover:bg-booklet'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <span
+                            className={`font-mono-code text-xs font-bold w-6 text-right ${
+                              isCurrent ? 'text-magenta' : 'text-ink'
+                            }`}
+                          >
+                            {String(idx + 1).padStart(2, '0')}.
+                          </span>
+                          {item.flagged && (
+                            <Bookmark className="w-3.5 h-3.5 text-crimson fill-crimson" />
+                          )}
+                        </span>
+
+                        {/* Render OMR Bubbles for MCQ / TF or Numeric Value Pill */}
+                        {item.type === 'numerical' || item.type === 'parametric' ? (
+                          <span
+                            className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold ${
+                              hasAnswer
+                                ? 'bg-magenta border-magenta text-white'
+                                : 'bg-booklet border-hairline text-muted'
+                            }`}
+                          >
+                            {hasAnswer ? String(item.userAnswer) : '—'}
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1.5">
+                            {item.shuffledOptions.map((opt, oIdx) => {
+                              const letter =
+                                item.type === 'true_false'
+                                  ? opt === 'True'
+                                    ? 'T'
+                                    : 'F'
+                                  : OPTION_LETTERS[oIdx] || String(oIdx + 1);
+                              const filled = Array.isArray(item.userAnswer)
+                                ? item.userAnswer.includes(opt)
+                                : item.userAnswer === opt;
+                              return (
+                                <span
+                                  key={oIdx}
+                                  className={`w-6 h-4 rounded-full border font-mono-code text-caption font-bold flex items-center justify-center ${
+                                    filled
+                                      ? 'bg-magenta border-magenta text-white'
+                                      : 'bg-white border-pencil/60 text-pencil'
+                                  }`}
+                                >
+                                  {letter}
+                                </span>
+                              );
+                            })}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </ScrollArea>
+            </div>
+
+            {/* Submit & Exit Controls */}
+            <div className="p-4 space-y-2 bg-panel">
+              <button
+                type="button"
+                onClick={() => setShowSubmitConfirm(true)}
+                disabled={isSubmitting}
+                className="w-full py-2.5 px-4 bg-magenta hover:bg-magenta-deep disabled:opacity-60 disabled:cursor-not-allowed text-white border border-ink shadow-tack font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <Send className="w-4 h-4" />
+                Submit exam ({answeredCount}/{items.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowExitConfirm(true)}
+                className="w-full py-2 px-4 bg-white border border-ink shadow-tack font-mono-code text-xs font-semibold text-pencil hover:text-ink cursor-pointer transition-colors"
+              >
+                Exit exam
+              </button>
+              {/* The exam shortcuts were real but undiscoverable — one quiet disclosure fixes it. */}
+              <details className="pt-1">
+                <summary className="font-mono-code text-xs font-semibold text-pencil hover:text-ink cursor-pointer select-none">
+                  Keyboard shortcuts
+                </summary>
+                <ul className="mt-2 space-y-1 font-mono-code text-xs text-muted">
+                  <li>
+                    <span className="font-bold text-ink">A–F / 1–6</span> — select answer
+                  </li>
+                  <li>
+                    <span className="font-bold text-ink">N / →</span> — next question
+                  </li>
+                  <li>
+                    <span className="font-bold text-ink">P / ←</span> — previous question
+                  </li>
+                  <li>
+                    <span className="font-bold text-ink">F</span> — flag for review
+                  </li>
+                  <li>
+                    <span className="font-bold text-ink">S</span> — open submit review
+                  </li>
+                  <li>
+                    <span className="font-bold text-ink">Esc</span> — close any dialog
+                  </li>
+                </ul>
+              </details>
+            </div>
           </div>
-        </div>
         )}
       </div>
 
@@ -1965,14 +1782,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             {unansweredIdx.length > 0 && (
               <div className="text-crimson">
                 Unanswered: {unansweredIdx.length} (Q
-                {unansweredIdx.slice(0, 8).map((i) => i + 1).join(', Q')}
+                {unansweredIdx
+                  .slice(0, 8)
+                  .map((i) => i + 1)
+                  .join(', Q')}
                 {unansweredIdx.length > 8 ? '…' : ''})
               </div>
             )}
             {flaggedIdx.length > 0 && (
-              <div className="text-amber">
-                Flagged for review: {flaggedIdx.length}
-              </div>
+              <div className="text-amber">Flagged for review: {flaggedIdx.length}</div>
             )}
           </div>
         }
@@ -2025,6 +1843,6 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         }}
         onCancel={() => setShowExitConfirm(false)}
       />
-    </div>
+    </main>
   );
 };

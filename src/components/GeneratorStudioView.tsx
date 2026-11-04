@@ -13,13 +13,11 @@ import {
   Layers,
   Trash2,
   Play,
-  Sliders,
   AlertCircle,
   CheckCircle2,
   FileText,
   Image as ImageIcon,
   Coins,
-  Search,
   ExternalLink,
   Video,
   Eye,
@@ -57,18 +55,13 @@ import {
   extractYouTubeVideoIds,
   filterSupportedStudyFiles,
   parseUploadedFile,
-  pickDirectoryFilesViaFileSystemAccess,
   readWebpageUrl,
   resolveYouTubePlaylist,
   slicePdfPageRange,
   type ParsedSourceMaterial,
   type StratifiedSourceInput
 } from '../tools/documentIngestor';
-import {
-  ALL_TOOL_IDS,
-  TOOL_REGISTRY,
-  autoRecommendTools
-} from '../tools/registry';
+import { ALL_TOOL_IDS, TOOL_REGISTRY, autoRecommendTools } from '../tools/registry';
 import { normalizeSolutionSteps } from '../lib/parametricEngine';
 import { normalizeQuestionRecord, validateQuestionRecord } from '../lib/questionQuality';
 import {
@@ -85,7 +78,6 @@ import { CustomSelect, type SelectOption } from './ui/CustomSelect';
 import { ModelPicker } from './ui/ModelPicker';
 import { Spinner } from './ui';
 import { safeFetchJson } from '../lib/utils';
-
 
 /** Numbered section heading so a long configuration form reads as ordered, titled steps. */
 const ConfigSection: React.FC<{ index: number; title: string; hint: string; first?: boolean }> = ({
@@ -135,32 +127,32 @@ const QUESTION_TYPE_OPTIONS: Array<{
   label: string;
   desc: string;
 }> = [
-    {
-      id: 'parametric',
-      label: 'Parametric Variable Templates',
-      desc: 'Generates formula-driven templates ({{var}}) that mutate numbers and recompute steps on every retry without AI.'
-    },
-    {
-      id: 'mcq_single',
-      label: 'Multiple Choice (Single Select)',
-      desc: 'Standard 4-option exam items with shuffled distractors and step-by-step rationale.'
-    },
-    {
-      id: 'mcq_multi',
-      label: 'Multiple Choice (Multi-Select)',
-      desc: 'Rigorous analytical questions requiring 2–3 exact valid statements.'
-    },
-    {
-      id: 'numerical',
-      label: 'Numerical / Calculation Input',
-      desc: 'Direct numeric entry graded within ±3–5% precision tolerance with full formula derivation.'
-    },
-    {
-      id: 'true_false',
-      label: 'True / False Verification',
-      desc: 'Rapid conceptual verification against core theorems and definitions.'
-    }
-  ];
+  {
+    id: 'parametric',
+    label: 'Parametric Variable Templates',
+    desc: 'Generates formula-driven templates ({{var}}) that mutate numbers and recompute steps on every retry without AI.'
+  },
+  {
+    id: 'mcq_single',
+    label: 'Multiple Choice (Single Select)',
+    desc: 'Standard 4-option exam items with shuffled distractors and step-by-step rationale.'
+  },
+  {
+    id: 'mcq_multi',
+    label: 'Multiple Choice (Multi-Select)',
+    desc: 'Rigorous analytical questions requiring 2–3 exact valid statements.'
+  },
+  {
+    id: 'numerical',
+    label: 'Numerical / Calculation Input',
+    desc: 'Direct numeric entry graded within ±3–5% precision tolerance with full formula derivation.'
+  },
+  {
+    id: 'true_false',
+    label: 'True / False Verification',
+    desc: 'Rapid conceptual verification against core theorems and definitions.'
+  }
+];
 
 // Cheap, specialised sub-agent models. `label` stays short so the trigger never truncates in a
 // narrow column. Prices are NOT stored here: they come from the live OpenRouter catalog at render
@@ -199,7 +191,9 @@ function subAgentOptions(
 
 /** Short display name for a sub-agent model id; falls back to the raw id for custom values. */
 function subAgentShortName(modelId: string): string {
-  const option = [...SUB_AGENT_TEXT_MODELS, ...SUB_AGENT_VISION_MODELS].find((o) => o.value === modelId);
+  const option = [...SUB_AGENT_TEXT_MODELS, ...SUB_AGENT_VISION_MODELS].find(
+    (o) => o.value === modelId
+  );
   return option?.label ?? normalizeOpenRouterModelId(modelId);
 }
 
@@ -243,20 +237,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     'mcq_single',
     'numerical'
   ]);
-  const [targetQuestionCount, setTargetQuestionCount] = useState<number>(
-    appendToBank ? 50 : 100
-  );
-  const [customCountInput, setCustomCountInput] = useState<string>(
-    appendToBank ? '50' : '100'
-  );
+  const [targetQuestionCount, setTargetQuestionCount] = useState<number>(appendToBank ? 50 : 100);
+  const [customCountInput, setCustomCountInput] = useState<string>(appendToBank ? '50' : '100');
   const [difficulty, setDifficulty] = useState<DifficultyLevel | 'mixed'>('mixed');
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>(
     appendToBank?.outputLanguage || 'bilingual'
   );
   const [selectedLanguages, setSelectedLanguages] = useState<string[]>(
-    appendToBank?.languages && appendToBank.languages.length > 0
-      ? appendToBank.languages
-      : ['my']
+    appendToBank?.languages && appendToBank.languages.length > 0 ? appendToBank.languages : ['my']
   );
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_ID);
   const [agentRoutingMode, setAgentRoutingMode] = useState<'multi_agent' | 'single_model'>(
@@ -282,20 +270,21 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [enableWebSearch, setEnableWebSearch] = useState<boolean>(
     appendToBank ? Boolean(appendToBank.webSearchEnabled) : false
   );
-  const [customSearchQuery, setCustomSearchQuery] = useState<string>('');
+  const [customSearchQuery] = useState<string>('');
   const [pastExamBlendRatio, setPastExamBlendRatio] = useState<number>(50);
   const [discoveredWebSources, setDiscoveredWebSources] = useState<WebSearchSourceItem[]>(
     appendToBank?.webSources || []
   );
   const [cachedPastExamDigest, setCachedPastExamDigest] = useState<string>('');
-  const [previewResearchCostUsd, setPreviewResearchCostUsd] = useState<number>(0);
+  const [previewResearchCostUsd] = useState<number>(0);
   const [hasUserKey, setHasUserKey] = useState<boolean>(true);
-  const [isSearchingWeb, setIsSearchingWeb] = useState<boolean>(false);
 
   // Inline OpenRouter key entry — lets the student fix the missing sub-agent key without
   // abandoning the wizard (wizard state lives in component state, so leaving loses progress).
   const [inlineKeyInput, setInlineKeyInput] = useState('');
-  const [inlineKeyState, setInlineKeyState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [inlineKeyState, setInlineKeyState] = useState<'idle' | 'saving' | 'saved' | 'error'>(
+    'idle'
+  );
 
   // YouTube Lecture Transcripts state (auto-extracted from HTML/files or added directly)
   const [youtubeTranscripts, setYoutubeTranscripts] = useState<
@@ -313,9 +302,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   >([]);
   const [youtubeUrlInput, setYoutubeUrlInput] = useState<string>('');
   const [isTranscribingYt, setIsTranscribingYt] = useState<boolean>(false);
-  const [ytProgress, setYtProgress] = useState<{ done: number; total: number } | null>(
-    null
-  );
+  const [ytProgress, setYtProgress] = useState<{ done: number; total: number } | null>(null);
   const [expandedYtIds, setExpandedYtIds] = useState<Record<string, boolean>>({});
 
   // Direct Webpage & Syllabus Reader tool state
@@ -332,9 +319,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [studentFamiliarity, setStudentFamiliarity] = useState<StudentFamiliarity | undefined>(
     appendToBank?.studentFamiliarity
   );
-  const [studentHobby, setStudentHobby] = useState<string>(
-    appendToBank?.studentHobby || ''
-  );
+  const [studentHobby, setStudentHobby] = useState<string>(appendToBank?.studentHobby || '');
 
   const folderInputRef = useRef<HTMLInputElement>(null);
   const [isParsing, setIsParsing] = useState(false);
@@ -445,24 +430,18 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       }
     });
     fetchOpenRouterModelCatalog().then(setModelCatalog);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only settings/catalog hydration; re-running on appendToBank would re-fetch the catalog and clobber a language the user already picked
   }, []);
 
   const totalSourceChars =
     pastedText.trim().length +
-    parsedFiles
-      .filter((f) => f.fileType !== 'image')
-      .reduce((acc, f) => acc + f.charCount, 0) +
+    parsedFiles.filter((f) => f.fileType !== 'image').reduce((acc, f) => acc + f.charCount, 0) +
     youtubeTranscripts.reduce((acc, yt) => acc + yt.charCount, 0);
   const totalImages = parsedFiles.filter((f) => f.fileType === 'image').length;
-  const safeQuestionCount = Math.max(
-    minAllowedQuestions,
-    targetQuestionCount || 100
-  );
+  const safeQuestionCount = Math.max(minAllowedQuestions, targetQuestionCount || 100);
 
   const finalTitle =
-    bankTitle.trim() ||
-    customSearchQuery.trim() ||
-    'Custom Course Final Question Bank';
+    bankTitle.trim() || customSearchQuery.trim() || 'Custom Course Final Question Bank';
 
   const step1Status: 'done' | 'active' | 'pending' =
     compileProgress.stage === 'balancing'
@@ -503,7 +482,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       const questionPortion = (compileProgress.generatedCount / total) * 80;
       const batchPortion =
         compileProgress.totalBatches > 0
-          ? ((compileProgress.currentBatch - 1) / compileProgress.totalBatches) * (80 / compileProgress.totalBatches)
+          ? ((compileProgress.currentBatch - 1) / compileProgress.totalBatches) *
+            (80 / compileProgress.totalBatches)
           : 0;
       return Math.min(95, Math.max(15, Math.round(14 + questionPortion + batchPortion)));
     }
@@ -553,24 +533,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     return 'Compiling questions, formula cheat sheets, and offline assets into local browser storage...';
   };
 
-  const handleUpdatePdfPageRange = (
-    fileId: string,
-    startPage: number,
-    endPage: number
-  ) => {
+  const handleUpdatePdfPageRange = (fileId: string, startPage: number, endPage: number) => {
     setParsedFiles((prev) =>
       prev.map((f) => (f.id === fileId ? slicePdfPageRange(f, startPage, endPage) : f))
     );
   };
 
-  const transcribeYouTubeVideoIds = async (
-    videoInputs: string[],
-    detectedFromLabel?: string
-  ) => {
+  const transcribeYouTubeVideoIds = async (videoInputs: string[], detectedFromLabel?: string) => {
     const existingIds = new Set(youtubeTranscripts.map((y) => y.videoId));
-    const uniqueQueue = Array.from(new Set(videoInputs)).filter(
-      (v) => !existingIds.has(v)
-    );
+    const uniqueQueue = Array.from(new Set(videoInputs)).filter((v) => !existingIds.has(v));
     if (uniqueQueue.length === 0) return;
 
     setIsTranscribingYt(true);
@@ -591,9 +562,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             completedCount += 1;
             setYtProgress({ done: completedCount, total: uniqueQueue.length });
             if (!ok) {
-              throw new Error(
-                error || `Failed to transcribe YouTube video (${videoInput}).`
-              );
+              throw new Error(error || `Failed to transcribe YouTube video (${videoInput}).`);
             }
             setYoutubeTranscripts((prev) => {
               if (prev.some((item) => item.videoId === data.videoId)) return prev;
@@ -644,9 +613,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           }
         }
       } catch (err) {
-        setErrorMsg(
-          err instanceof Error ? err.message : 'Failed to resolve YouTube playlist.'
-        );
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to resolve YouTube playlist.');
       } finally {
         setIsTranscribingYt(false);
       }
@@ -656,9 +623,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       collectedIds.size > 0
         ? Array.from(collectedIds)
         : raw
-          .split(/[\s,;\n]+/)
-          .map((s) => s.trim())
-          .filter(Boolean);
+            .split(/[\s,;\n]+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
 
     await transcribeYouTubeVideoIds(
       targets,
@@ -712,9 +679,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const toggleToolId = (toolId: ToolId) => {
     setToolOrchestrationMode('manual');
     setEnabledTools((prev) => {
-      const next = prev.includes(toolId)
-        ? prev.filter((id) => id !== toolId)
-        : [...prev, toolId];
+      const next = prev.includes(toolId) ? prev.filter((id) => id !== toolId) : [...prev, toolId];
       if (toolId === 'web_search') {
         setEnableWebSearch(next.includes('web_search'));
       }
@@ -751,70 +716,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     catalog: modelCatalog
   });
 
-  const handlePreviewWebSearch = async () => {
-    setErrorMsg(null);
-    setIsSearchingWeb(true);
-    try {
-      const decryptedApiKey = await getDecryptedOpenRouterApiKey();
-      const combinedText = [
-        pastedText.trim(),
-        ...parsedFiles.filter((f) => f.fileType !== 'image').map((f) => f.extractedText)
-      ]
-        .filter(Boolean)
-        .join('\n\n');
-
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json'
-      };
-      if (decryptedApiKey) {
-        headers['X-OpenRouter-Key'] = decryptedApiKey;
-      }
-
-      const { ok, data, error } = await safeFetchJson<any>('/api/research-past-exams', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          subjectCode: subjectCode.trim() || 'EXAM',
-          subjectTitle: bankTitle.trim() || customSearchQuery.trim() || 'University Course Exam',
-          sampleText: combinedText.slice(0, 2500),
-          customSearchQuery: customSearchQuery.trim(),
-          agentRoutingMode,
-          model: agentRoutingMode === 'multi_agent' ? researchModel : selectedModel
-        })
-      });
-
-      if (!ok) {
-        throw new Error(error || 'Failed to search online past exam references.');
-      }
-
-      const sources: WebSearchSourceItem[] = Array.isArray(data.sources) ? data.sources : [];
-      setDiscoveredWebSources(sources);
-      setCachedPastExamDigest(typeof data.digest === 'string' ? data.digest : '');
-      setPreviewResearchCostUsd(Number(data.costUsd) || 0);
-
-      if (!bankTitle.trim() && customSearchQuery.trim()) {
-        const firstSourceTitle = sources[0]?.title?.split('—')[0]?.trim();
-        setBankTitle(
-          firstSourceTitle && firstSourceTitle.length > 5
-            ? `${firstSourceTitle} — Final Exam Bank`
-            : `${customSearchQuery.trim()} — Final Exam Bank`
-        );
-      }
-      if (!subjectCode.trim() && customSearchQuery.trim()) {
-        const codeMatch = customSearchQuery.match(/\b([A-Za-z]{2,5})\s*[-_]?\s*(\d{3,4}[A-Za-z]?)\b/);
-        if (codeMatch) {
-          setSubjectCode(`${codeMatch[1].toUpperCase()}-${codeMatch[2].toUpperCase()}`);
-        }
-      }
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Online past exam search failed.'
-      );
-    } finally {
-      setIsSearchingWeb(false);
-    }
-  };
-
   const toggleQuestionType = (t: QuestionType) => {
     setSelectedTypes((prev) => {
       if (prev.includes(t)) {
@@ -824,10 +725,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     });
   };
 
-  const processSelectedFiles = async (
-    rawFiles: File[] | FileList,
-    sourceFolderName?: string
-  ) => {
+  const processSelectedFiles = async (rawFiles: File[] | FileList, sourceFolderName?: string) => {
     const supportedFiles = filterSupportedStudyFiles(rawFiles);
     if (supportedFiles.length === 0) {
       setErrorMsg(
@@ -849,9 +747,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       for (let i = 0; i < supportedFiles.length; i++) {
         const file = supportedFiles[i];
         const displayLabel =
-          (file as any).customRelativePath ||
-          file.webkitRelativePath ||
-          file.name;
+          (file as any).customRelativePath || file.webkitRelativePath || file.name;
         setParsingProgress({
           current: i + 1,
           total: supportedFiles.length,
@@ -867,11 +763,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             successCount++;
             setParsedFiles((prev) => {
               const fileKey = parsed.relativePath || parsed.fileName;
-              if (
-                prev.some(
-                  (p) => (p.relativePath || p.fileName) === fileKey
-                )
-              ) {
+              if (prev.some((p) => (p.relativePath || p.fileName) === fileKey)) {
                 return prev;
               }
               return [...prev, parsed];
@@ -904,10 +796,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
       if (!bankTitle.trim()) {
         if (sourceFolderName) {
-          const cleanTitle = sourceFolderName
-            .replace(/[_-]+/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
+          const cleanTitle = sourceFolderName.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
           setBankTitle(`${cleanTitle} — Final Exam Bank`);
         } else if (supportedFiles[0]) {
           const rel =
@@ -934,9 +823,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       }
     } catch (err) {
       setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Failed to parse one or more uploaded files.'
+        err instanceof Error ? err.message : 'Failed to parse one or more uploaded files.'
       );
     } finally {
       setIsParsing(false);
@@ -981,9 +868,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
       setIsParsing(true);
       try {
-        const extractedFiles = await extractFilesFromDataTransfer(
-          e.dataTransfer.items
-        );
+        const extractedFiles = await extractFilesFromDataTransfer(e.dataTransfer.items);
         const firstRel =
           (extractedFiles[0] as any)?.customRelativePath ||
           extractedFiles[0]?.webkitRelativePath ||
@@ -1047,14 +932,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       }
     }
 
-    const finalTitle = appendToBank
-      ? appendToBank.title
-      : bankTitle.trim();
-    const finalSubjectCode = appendToBank
-      ? appendToBank.code
-      : subjectCode.trim().toUpperCase();
+    const finalTitle = appendToBank ? appendToBank.title : bankTitle.trim();
+    const finalSubjectCode = appendToBank ? appendToBank.code : subjectCode.trim().toUpperCase();
     if (compileInFlight) {
-      setErrorMsg('A compilation is already running in another tab or view — reload that page to stop it first.');
+      setErrorMsg(
+        'A compilation is already running in another tab or view — reload that page to stop it first.'
+      );
       return;
     }
     compileInFlight = true;
@@ -1112,24 +995,25 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             `[Web Search Pass] Searching online past exam papers & problem banks for "${finalTitle}"...`
           ]);
           try {
-            const { ok, data: researchData } = await safeFetchJson<any>('/api/research-past-exams', {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({
-                subjectCode: finalSubjectCode,
-                subjectTitle: finalTitle,
-                sampleText: combinedText.slice(0, 2500),
-                customSearchQuery: customSearchQuery.trim(),
-                agentRoutingMode,
-                model: agentRoutingMode === 'multi_agent' ? researchModel : selectedModel
-              })
-            });
+            const { ok, data: researchData } = await safeFetchJson<any>(
+              '/api/research-past-exams',
+              {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                  subjectCode: finalSubjectCode,
+                  subjectTitle: finalTitle,
+                  sampleText: combinedText.slice(0, 2500),
+                  customSearchQuery: customSearchQuery.trim(),
+                  agentRoutingMode,
+                  model: agentRoutingMode === 'multi_agent' ? researchModel : selectedModel
+                })
+              }
+            );
             if (ok && researchData) {
               totalCostUsd += Number(researchData.costUsd) || 0;
               activePastExamDigest = researchData.digest || '';
-              activeWebSources = Array.isArray(researchData.sources)
-                ? researchData.sources
-                : [];
+              activeWebSources = Array.isArray(researchData.sources) ? researchData.sources : [];
               setDiscoveredWebSources(activeWebSources);
               setCachedPastExamDigest(activePastExamDigest);
               setCompileLogs((prev) => [
@@ -1162,7 +1046,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         ...prev,
         stage: 'balancing',
         totalBatches,
-        statusMessage: 'Stratifying and balancing all course files and lectures evenly across batches...'
+        statusMessage:
+          'Stratifying and balancing all course files and lectures evenly across batches...'
       }));
 
       // Build Stratified Full-Syllabus Chunks across all uploaded textbooks, documents, notes, and YouTube lectures
@@ -1173,7 +1058,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             label:
               f.fileType === 'pdf' && f.selectedPageRange
                 ? `${f.relativePath || f.fileName} (pp. ${f.selectedPageRange[0]}–${f.selectedPageRange[1]})`
-                : (f.relativePath || f.fileName),
+                : f.relativePath || f.fileName,
             category: 'document' as const,
             text: f.extractedText
           })),
@@ -1184,25 +1069,16 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         })),
         ...(pastedText.trim()
           ? [
-            {
-              label: 'Pasted Study Notes & Discussions',
-              category: 'notes' as const,
-              text: pastedText.trim()
-            }
-          ]
+              {
+                label: 'Pasted Study Notes & Discussions',
+                category: 'notes' as const,
+                text: pastedText.trim()
+              }
+            ]
           : [])
       ];
 
-      const stratified = buildStratifiedBatchChunks(
-        stratifiedInputs,
-        totalBatches,
-        4800
-      );
-
-      const rawChunks =
-        stratified.batchChunks.length > 0
-          ? stratified.batchChunks
-          : [activePastExamDigest || `${finalTitle} ${customSearchQuery}`.trim()];
+      const stratified = buildStratifiedBatchChunks(stratifiedInputs, totalBatches, 4800);
 
       setCompileLogs((prev) => [
         ...prev,
@@ -1225,17 +1101,19 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         ? await db.questions.where('bankId').equals(appendToBank.id).toArray()
         : [];
       const baseSerialOffset = existingBankQuestions.length;
-      let compiledQuestions: QuestionRecord[] = [];
+      const compiledQuestions: QuestionRecord[] = [];
       let compiledFormulaSheet: FormulaSheetItem[] = [];
       let usedSourceLabel = 'openrouter';
 
       const existingSyllabusFallback =
         appendToBank && existingBankQuestions.length > 0
           ? `Course: ${finalTitle} (${finalSubjectCode})\nCovered Topics: ${Array.from(
-            new Set(existingBankQuestions.map((q) => q.topic))
-          ).join(', ')}\nExisting Formulas: ${(appendToBank.formulaSheet || [])
-            .map((f) => `${f.name}: ${f.latex}`)
-            .join('; ')}\nGenerate new, distinct problems that do NOT duplicate these existing stems:\n${existingBankQuestions
+              new Set(existingBankQuestions.map((q) => q.topic))
+            ).join(', ')}\nExisting Formulas: ${(appendToBank.formulaSheet || [])
+              .map((f) => `${f.name}: ${f.latex}`)
+              .join(
+                '; '
+              )}\nGenerate new, distinct problems that do NOT duplicate these existing stems:\n${existingBankQuestions
               .slice(-15)
               .map((q, idx) => `${idx + 1}. ${q.questionText.slice(0, 100)}`)
               .join('\n')}`
@@ -1245,24 +1123,24 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         stratified.batchChunks.length > 0
           ? stratified.batchChunks
           : [
-            [
-              activePastExamDigest,
-              existingSyllabusFallback,
-              `${finalTitle} ${customSearchQuery}`.trim()
-            ]
-              .filter(Boolean)
-              .join('\n\n')
-          ];
+              [
+                activePastExamDigest,
+                existingSyllabusFallback,
+                `${finalTitle} ${customSearchQuery}`.trim()
+              ]
+                .filter(Boolean)
+                .join('\n\n')
+            ];
 
       const activeToolsForRun: ToolId[] =
         toolOrchestrationMode === 'auto'
           ? autoRecommendTools({
-            subjectCode,
-            subjectTitle: finalTitle,
-            hasYoutubeLinks: youtubeTranscripts.length > 0,
-            enableWebSearch,
-            questionTypes: selectedTypes
-          })
+              subjectCode,
+              subjectTitle: finalTitle,
+              hasYoutubeLinks: youtubeTranscripts.length > 0,
+              enableWebSearch,
+              questionTypes: selectedTypes
+            })
           : enabledTools;
 
       setCompileLogs((prev) => [
@@ -1271,11 +1149,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       ]);
 
       // Track seen question stems to prevent duplicates across batches or existing bank items
-      const normalizeStemKey = (text: string) =>
-        text
-          .toLowerCase()
-          .replace(/\s+/g, ' ')
-          .trim();
+      const normalizeStemKey = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
       const seenStemKeys = new Set<string>(
         existingBankQuestions.map((q) => normalizeStemKey(q.questionText))
       );
@@ -1351,15 +1225,19 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 outputLanguage === 'en'
                   ? []
                   : selectedLanguages
-                    .map((c) => {
-                      const info = languageInfo(c);
-                      return info ? { code: info.code, name: info.name } : null;
-                    })
-                    .filter(Boolean),
+                      .map((c) => {
+                        const info = languageInfo(c);
+                        return info ? { code: info.code, name: info.name } : null;
+                      })
+                      .filter(Boolean),
               subjectTitle: finalTitle,
               model: normalizedModel,
               agentRoutingMode,
-              subAgentModels: { translation: translationModel, vision: visionModel, research: researchModel },
+              subAgentModels: {
+                translation: translationModel,
+                vision: visionModel,
+                research: researchModel
+              },
               enableWebSearch,
               pastExamBlendRatio,
               pastExamDigest: activePastExamDigest,
@@ -1473,8 +1351,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           const raw = rawList[idx];
           const rawSourceType: QuestionSourceType | undefined =
             raw.sourceType === 'past_exam_web' ||
-              raw.sourceType === 'hybrid' ||
-              raw.sourceType === 'notes'
+            raw.sourceType === 'hybrid' ||
+            raw.sourceType === 'notes'
               ? raw.sourceType
               : enableWebSearch && idx % 2 === 0
                 ? 'past_exam_web'
@@ -1488,11 +1366,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           const resolvedSourceRef =
             raw.sourceReference && raw.sourceReference.title
               ? {
-                title: String(raw.sourceReference.title),
-                url: raw.sourceReference.url
-                  ? String(raw.sourceReference.url)
-                  : fallbackWebRef?.url
-              }
+                  title: String(raw.sourceReference.title),
+                  url: raw.sourceReference.url
+                    ? String(raw.sourceReference.url)
+                    : fallbackWebRef?.url
+                }
               : rawSourceType !== 'notes' && fallbackWebRef
                 ? { title: fallbackWebRef.title, url: fallbackWebRef.url }
                 : undefined;
@@ -1507,9 +1385,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             raw.content ||
             '';
 
-          let resolvedPrompt = typeof rawPrompt === 'string'
-            ? rawPrompt.replace(/Question prompt missing\s*/gi, '').trim()
-            : '';
+          let resolvedPrompt =
+            typeof rawPrompt === 'string'
+              ? rawPrompt.replace(/Question prompt missing\s*/gi, '').trim()
+              : '';
 
           if (!resolvedPrompt) {
             const topicName = raw.topic || finalTitle;
@@ -1543,7 +1422,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             playgroundSpec: raw.playgroundSpec,
             eli5Spec: raw.eli5Spec,
             socraticHints: raw.socraticHints,
-            distractorAnalysis: Array.isArray(raw.distractorAnalysis) ? raw.distractorAnalysis : undefined,
+            distractorAnalysis: Array.isArray(raw.distractorAnalysis)
+              ? raw.distractorAnalysis
+              : undefined,
             codeRunnerSpec: raw.codeRunnerSpec,
             unitAnalysis: raw.unitAnalysis,
             memoryAid: raw.memoryAid,
@@ -1646,7 +1527,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           }));
           return;
         }
-        throw new Error('No usable questions could be compiled from the selected materials. Please try a different model or adjust your study materials.');
+        throw new Error(
+          'No usable questions could be compiled from the selected materials. Please try a different model or adjust your study materials.'
+        );
       }
 
       const parametricTotal = compiledQuestions.filter((q) => q.type === 'parametric').length;
@@ -1654,10 +1537,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         (q) => q.sourceType === 'past_exam_web' || q.sourceType === 'hybrid'
       ).length;
 
-      const mergedWebSources = [
-        ...(appendToBank?.webSources || []),
-        ...activeWebSources
-      ].filter(
+      const mergedWebSources = [...(appendToBank?.webSources || []), ...activeWebSources].filter(
         (item, index, self) =>
           item.url && self.findIndex((other) => other.url === item.url) === index
       );
@@ -1681,50 +1561,51 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
       const newBank: QuestionBankRecord = appendToBank
         ? {
-          ...appendToBank,
-          code: (subjectCode || appendToBank.code).toUpperCase(),
-          title: finalTitle,
-          outputLanguage,
-          languages:
-            outputLanguage === 'en'
-              ? []
-              : Array.from(new Set([...(appendToBank.languages || []), ...selectedLanguages])),
-          sourceSummary: `${appendToBank.sourceSummary} + ${newSourceLabel}`,
-          questionCount: baseSerialOffset + compiledQuestions.length,
-          parametricCount: (appendToBank.parametricCount || 0) + parametricTotal,
-          webSearchEnabled: Boolean(appendToBank.webSearchEnabled || enableWebSearch),
-          webSources: mergedWebSources,
-          enabledTools: activeToolsForRun,
-          formulaSheet: mergedFormulaSheet,
-          estimatedCostUsd: (appendToBank.estimatedCostUsd || 0) + costEstimate.totalCostUsd,
-          actualCostUsd: (appendToBank.actualCostUsd || 0) + totalCostUsd,
-          studentFamiliarity,
-          studentHobby: studentHobby.trim() || undefined,
-          updatedAt: Date.now()
-        }
+            ...appendToBank,
+            code: (subjectCode || appendToBank.code).toUpperCase(),
+            title: finalTitle,
+            outputLanguage,
+            languages:
+              outputLanguage === 'en'
+                ? []
+                : Array.from(new Set([...(appendToBank.languages || []), ...selectedLanguages])),
+            sourceSummary: `${appendToBank.sourceSummary} + ${newSourceLabel}`,
+            questionCount: baseSerialOffset + compiledQuestions.length,
+            parametricCount: (appendToBank.parametricCount || 0) + parametricTotal,
+            webSearchEnabled: Boolean(appendToBank.webSearchEnabled || enableWebSearch),
+            webSources: mergedWebSources,
+            enabledTools: activeToolsForRun,
+            formulaSheet: mergedFormulaSheet,
+            estimatedCostUsd: (appendToBank.estimatedCostUsd || 0) + costEstimate.totalCostUsd,
+            actualCostUsd: (appendToBank.actualCostUsd || 0) + totalCostUsd,
+            studentFamiliarity,
+            studentHobby: studentHobby.trim() || undefined,
+            updatedAt: Date.now()
+          }
         : {
-          id: bankId,
-          code: finalSubjectCode,
-          title: finalTitle,
-          subject: finalSubjectCode,
-          description: `Compiled from ${parsedFiles.length} file(s), ${youtubeTranscripts.length} YouTube lecture(s), ${combinedText.length.toLocaleString()} chars${enableWebSearch ? `, and ${activeWebSources.length} online past-exam source(s)` : ''
+            id: bankId,
+            code: finalSubjectCode,
+            title: finalTitle,
+            subject: finalSubjectCode,
+            description: `Compiled from ${parsedFiles.length} file(s), ${youtubeTranscripts.length} YouTube lecture(s), ${combinedText.length.toLocaleString()} chars${
+              enableWebSearch ? `, and ${activeWebSources.length} online past-exam source(s)` : ''
             } via ${usedSourceLabel}.`,
-          outputLanguage,
-          languages: outputLanguage === 'en' ? [] : selectedLanguages,
-          sourceSummary: newSourceLabel,
-          questionCount: compiledQuestions.length,
-          parametricCount: parametricTotal,
-          webSearchEnabled: enableWebSearch,
-          webSources: activeWebSources,
-          enabledTools: activeToolsForRun,
-          formulaSheet: compiledFormulaSheet,
-          estimatedCostUsd: costEstimate.totalCostUsd,
-          actualCostUsd: totalCostUsd,
-          studentFamiliarity,
-          studentHobby: studentHobby.trim() || undefined,
-          createdAt: Date.now(),
-          updatedAt: Date.now()
-        };
+            outputLanguage,
+            languages: outputLanguage === 'en' ? [] : selectedLanguages,
+            sourceSummary: newSourceLabel,
+            questionCount: compiledQuestions.length,
+            parametricCount: parametricTotal,
+            webSearchEnabled: enableWebSearch,
+            webSources: activeWebSources,
+            enabledTools: activeToolsForRun,
+            formulaSheet: compiledFormulaSheet,
+            estimatedCostUsd: costEstimate.totalCostUsd,
+            actualCostUsd: totalCostUsd,
+            studentFamiliarity,
+            studentHobby: studentHobby.trim() || undefined,
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+          };
 
       setCompileProgress((prev) => ({
         ...prev,
@@ -1742,7 +1623,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       // Cancelled mid-loop: the questions already paid for were persisted by the single
       // atomic write above, but we skip the bank-creation navigation side effect.
       if (compileCancelledRef.current) {
-        const cancelledCliPrefix = renderCliProgressBar(compiledQuestions.length, safeQuestionCount, 14);
+        const cancelledCliPrefix = renderCliProgressBar(
+          compiledQuestions.length,
+          safeQuestionCount,
+          14
+        );
         setCompileLogs((prev) => [
           ...prev,
           `${cancelledCliPrefix} • CANCELLED: Kept the ${compiledQuestions.length} question(s) already compiled in this run (saved to local IndexedDB). Navigation skipped.`
@@ -1801,7 +1686,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       (enableWebSearch && Boolean(bankTitle.trim() || customSearchQuery.trim()));
 
     if (!hasMaterials) {
-      setErrorMsg('Please add study materials: upload a document or folder, paste notes, or enable online search.');
+      setErrorMsg(
+        'Please add study materials: upload a document or folder, paste notes, or enable online search.'
+      );
       return;
     }
 
@@ -1813,17 +1700,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     <div className="max-w-2xl mx-auto space-y-4">
       <button
         type="button"
-        onClick={
+        onClick={isCompiling ? cancelCompile : step === 1 ? onCancel : () => setStep(1)}
+        className={`min-h-11 sm:min-h-0 inline-flex items-center px-3 py-1.5 bg-white border shadow-tack press-tack font-mono-code text-xs font-bold cursor-pointer ${
           isCompiling
-            ? cancelCompile
-            : step === 1
-              ? onCancel
-              : () => setStep(1)
-        }
-        className={`min-h-11 sm:min-h-0 inline-flex items-center px-3 py-1.5 bg-white border shadow-tack press-tack font-mono-code text-xs font-bold cursor-pointer ${isCompiling
-          ? 'border-magenta text-magenta hover:bg-magenta-tint'
-          : 'border-ink text-ink hover:bg-magenta-tint'
-          }`}
+            ? 'border-magenta text-magenta hover:bg-magenta-tint'
+            : 'border-ink text-ink hover:bg-magenta-tint'
+        }`}
       >
         {isCompiling ? (
           <span className="inline-flex items-center gap-1.5">
@@ -1914,10 +1796,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       }
                     }}
                     placeholder="e.g. CS-301"
-                    className={`w-full px-3.5 py-2.5 bg-white border font-mono-code text-sm font-bold text-ink transition-colors ${step1Validated && !subjectCode.trim()
-                      ? 'border-crimson bg-crimson-tint'
-                      : 'border-ink'
-                      }`}
+                    className={`w-full px-3.5 py-2.5 bg-white border font-mono-code text-sm font-bold text-ink transition-colors ${
+                      step1Validated && !subjectCode.trim()
+                        ? 'border-crimson bg-crimson-tint'
+                        : 'border-ink'
+                    }`}
                   />
                   {step1Validated && !subjectCode.trim() && (
                     <p className="text-xs font-semibold text-crimson mt-1">
@@ -1944,10 +1827,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       }
                     }}
                     placeholder="e.g. Organic Chemistry & Reaction Kinetics Final Exam Bank"
-                    className={`w-full px-3.5 py-2.5 bg-white border text-sm font-semibold text-ink transition-colors ${step1Validated && !bankTitle.trim()
-                      ? 'border-crimson bg-crimson-tint'
-                      : 'border-ink'
-                      }`}
+                    className={`w-full px-3.5 py-2.5 bg-white border text-sm font-semibold text-ink transition-colors ${
+                      step1Validated && !bankTitle.trim()
+                        ? 'border-crimson bg-crimson-tint'
+                        : 'border-ink'
+                    }`}
                   />
                   {step1Validated && !bankTitle.trim() && (
                     <p className="text-xs font-semibold text-crimson mt-1">
@@ -1964,10 +1848,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
-                className={`p-6 sm:p-8 border-2 border-dashed transition-colors text-center ${isDragging
-                  ? 'border-magenta bg-magenta-tint'
-                  : 'border-ink bg-booklet hover:bg-magenta-tint/40'
-                  }`}
+                className={`p-6 sm:p-8 border-2 border-dashed transition-colors text-center ${
+                  isDragging
+                    ? 'border-magenta bg-magenta-tint'
+                    : 'border-ink bg-booklet hover:bg-magenta-tint/40'
+                }`}
               >
                 <div className="flex justify-center items-center gap-2 mb-2">
                   <FolderUp className="w-8 h-8 text-magenta" />
@@ -1979,7 +1864,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     : 'Drag & drop study folder or files here'}
                 </span>
                 <p className="text-sm text-muted leading-relaxed mt-1.5 max-w-md mx-auto">
-                  Add a whole course folder, or single files. PDF, Word, HTML, Markdown, text and images are read automatically.
+                  Add a whole course folder, or single files. PDF, Word, HTML, Markdown, text and
+                  images are read automatically.
                 </p>
 
                 {/* Parsing status banner */}
@@ -2000,7 +1886,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     className="min-h-11 px-4 py-2.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack text-white font-mono-code text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors select-none"
                   >
                     <FolderUp className="w-4 h-4 shrink-0" />
-                    <span>Upload folder<span className="hidden sm:inline"> (with subfolders)</span></span>
+                    <span>
+                      Upload folder<span className="hidden sm:inline"> (with subfolders)</span>
+                    </span>
                   </label>
 
                   <label
@@ -2064,7 +1952,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         return null;
                       })()}
                       <span className="text-border">
-                        ({parsedFiles.reduce((sum, f) => sum + f.charCount, 0).toLocaleString()} chars total)
+                        ({parsedFiles.reduce((sum, f) => sum + f.charCount, 0).toLocaleString()}{' '}
+                        chars total)
                       </span>
                     </div>
 
@@ -2081,10 +1970,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     <ScrollArea className="max-h-[380px]">
                       <div className="divide-y divide-hairline">
                         {parsedFiles.map((f) => (
-                          <div
-                            key={f.id}
-                            className="px-3.5 py-2.5 space-y-2 text-xs"
-                          >
+                          <div key={f.id} className="px-3.5 py-2.5 space-y-2 text-xs">
                             {f.folderPath && (
                               <div className="flex items-center gap-1.5 font-mono-code text-xs text-muted">
                                 <Folder className="w-3.5 h-3.5 text-amber shrink-0" />
@@ -2121,9 +2007,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setParsedFiles((prev) =>
-                                    prev.filter((item) => item.id !== f.id)
-                                  )
+                                  setParsedFiles((prev) => prev.filter((item) => item.id !== f.id))
                                 }
                                 className="py-1 text-crimson hover:underline flex items-center gap-1 cursor-pointer shrink-0"
                               >
@@ -2171,9 +2055,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                     aria-label="Page range end"
                                     className="w-16 min-h-6 px-2 py-0.5 bg-white border border-ink font-bold text-ink"
                                   />
-                                  <span className="text-muted">
-                                    of {f.pageCount}
-                                  </span>
+                                  <span className="text-muted">of {f.pageCount}</span>
                                 </div>
                               </div>
                             )}
@@ -2192,9 +2074,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Video className="w-4 h-4 text-magenta" />
-                  <span className="font-bold text-sm text-ink">
-                    YouTube Lecture Transcriber
-                  </span>
+                  <span className="font-bold text-sm text-ink">YouTube Lecture Transcriber</span>
                 </div>
                 {extractYouTubeVideoIds(pastedText).length > 0 && (
                   <button
@@ -2253,7 +2133,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       TRANSCRIBED YOUTUBE LECTURES ({youtubeTranscripts.length})
                     </span>
                     <span className="font-mono-code text-caption text-emerald font-bold">
-                      {youtubeTranscripts.reduce((a, b) => a + b.charCount, 0).toLocaleString()} CHARS ADDED
+                      {youtubeTranscripts.reduce((a, b) => a + b.charCount, 0).toLocaleString()}{' '}
+                      CHARS ADDED
                     </span>
                   </div>
 
@@ -2263,9 +2144,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       <div key={yt.videoId} className="p-3 space-y-2 text-xs">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <div className="font-bold text-ink break-words">
-                              {yt.title}
-                            </div>
+                            <div className="font-bold text-ink break-words">{yt.title}</div>
                             <div className="font-mono-code text-xs text-muted flex flex-wrap items-center gap-2 mt-0.5">
                               <span>{yt.author}</span>
                               <span>•</span>
@@ -2333,7 +2212,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             <div className="p-3 space-y-2">
                               {yt.segments.length > 0 ? (
                                 yt.segments.map((seg, sIdx) => (
-                                  <div key={sIdx} className="flex items-start gap-2.5 text-xs leading-relaxed">
+                                  <div
+                                    key={sIdx}
+                                    className="flex items-start gap-2.5 text-xs leading-relaxed"
+                                  >
                                     <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-white border border-hairline text-magenta shrink-0 mt-0.5 tabular-nums">
                                       {seg.timestamp}
                                     </span>
@@ -2366,7 +2248,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
               </div>
               <p className="text-xs text-pencil leading-relaxed">
-                Have an online syllabus page, OpenStax chapter, or university lecture article? Paste the webpage URL below to extract its clean text and any embedded YouTube lectures automatically.
+                Have an online syllabus page, OpenStax chapter, or university lecture article? Paste
+                the webpage URL below to extract its clean text and any embedded YouTube lectures
+                automatically.
               </p>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
@@ -2392,10 +2276,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             {/* Direct Paste Discussion / Quiz Text */}
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <label
-                  htmlFor="raw-notes-textarea"
-                  className="text-sm font-bold text-ink"
-                >
+                <label htmlFor="raw-notes-textarea" className="text-sm font-bold text-ink">
                   Or paste notes, quizzes or discussions
                 </label>
                 <span className="font-mono-code text-xs text-muted">
@@ -2414,7 +2295,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           </div>
 
           <div className="px-4 sm:px-6 py-4 bg-panel border-t border-hairline flex flex-col sm:flex-row items-center justify-between gap-3">
-            {step1Validated && (!appendToBank && (!subjectCode.trim() || !bankTitle.trim())) && (
+            {step1Validated && !appendToBank && (!subjectCode.trim() || !bankTitle.trim()) && (
               <p className="text-xs font-semibold text-crimson flex items-center gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                 Please fill in the required Course Code and Title above.
@@ -2453,7 +2334,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   {finalTitle}
                 </h2>
                 <p className="text-sm text-pencil mt-1 leading-relaxed">
-                  AI is generating exam-level questions with step-by-step verified solutions, formula cheat sheets, and diagrams based on your uploaded materials.
+                  AI is generating exam-level questions with step-by-step verified solutions,
+                  formula cheat sheets, and diagrams based on your uploaded materials.
                 </p>
               </div>
 
@@ -2462,7 +2344,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 <div className="flex items-center justify-between font-mono-code text-xs">
                   <span className="font-bold text-ink flex items-center gap-2 min-w-0">
                     <Spinner className="w-3.5 h-3.5 text-magenta shrink-0" />
-                    <span className="truncate">{compileProgress.statusMessage || 'Preparing compilation script...'}</span>
+                    <span className="truncate">
+                      {compileProgress.statusMessage || 'Preparing compilation script...'}
+                    </span>
                   </span>
                   <span className="font-bold text-magenta tabular-nums text-sm shrink-0 ml-2">
                     {progressPercent}%
@@ -2479,10 +2363,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
                 <div className="flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs text-muted">
                   <span>
-                    Generated: <strong className="text-ink">{compileProgress.generatedCount}</strong> / {safeQuestionCount} Questions Ready
+                    Generated:{' '}
+                    <strong className="text-ink">{compileProgress.generatedCount}</strong> /{' '}
+                    {safeQuestionCount} Questions Ready
                   </span>
                   <span>
-                    Active Model: <strong className="text-ink">{normalizeOpenRouterModelId(selectedModel)}</strong>
+                    Active Model:{' '}
+                    <strong className="text-ink">
+                      {normalizeOpenRouterModelId(selectedModel)}
+                    </strong>
                   </span>
                 </div>
               </div>
@@ -2494,12 +2383,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </span>
 
                 {/* Step 1: Materials & Syllabus Balancing */}
-                <div className={`p-4 border transition-colors ${step1Status === 'active'
-                  ? 'bg-magenta-tint border-magenta'
-                  : step1Status === 'done'
-                    ? 'bg-white border-ink'
-                    : 'bg-booklet border-hairline opacity-80'
-                  }`}>
+                <div
+                  className={`p-4 border transition-colors ${
+                    step1Status === 'active'
+                      ? 'bg-magenta-tint border-magenta'
+                      : step1Status === 'done'
+                        ? 'bg-white border-ink'
+                        : 'bg-booklet border-hairline opacity-80'
+                  }`}
+                >
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5 shrink-0">
                       {step1Status === 'done' ? (
@@ -2507,7 +2399,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step1Status === 'active' ? (
                         <Spinner className="w-5 h-5 text-magenta" />
                       ) : (
-                        <div className="w-5 h-5 border border-border bg-white text-muted text-caption font-bold flex items-center justify-center font-mono-code">1</div>
+                        <div className="w-5 h-5 border border-border bg-white text-muted text-caption font-bold flex items-center justify-center font-mono-code">
+                          1
+                        </div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2515,13 +2409,20 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <h4 className="font-bold text-sm text-ink truncate">
                           1. Syllabus & Material Balancing
                         </h4>
-                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${step1Status === 'done'
-                          ? 'bg-emerald-tint border-emerald/40 text-emerald'
-                          : step1Status === 'active'
-                            ? 'bg-magenta-tint border-magenta-bright text-magenta flex items-center gap-1'
-                            : 'bg-panel border-hairline text-muted'
-                          }`}>
-                          {step1Status === 'done' ? '✓ Balanced' : step1Status === 'active' ? 'Balancing...' : 'Pending'}
+                        <span
+                          className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${
+                            step1Status === 'done'
+                              ? 'bg-emerald-tint border-emerald/40 text-emerald'
+                              : step1Status === 'active'
+                                ? 'bg-magenta-tint border-magenta-bright text-magenta flex items-center gap-1'
+                                : 'bg-panel border-hairline text-muted'
+                          }`}
+                        >
+                          {step1Status === 'done'
+                            ? '✓ Balanced'
+                            : step1Status === 'active'
+                              ? 'Balancing...'
+                              : 'Pending'}
                         </span>
                       </div>
                       <p className="text-xs text-pencil mt-1.5 leading-relaxed">
@@ -2532,12 +2433,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
 
                 {/* Step 2: Past Exam Papers Research */}
-                <div className={`p-4 border transition-colors ${step2Status === 'active'
-                  ? 'bg-magenta-tint border-magenta'
-                  : step2Status === 'done'
-                    ? 'bg-white border-ink'
-                    : 'bg-booklet border-hairline opacity-80'
-                  }`}>
+                <div
+                  className={`p-4 border transition-colors ${
+                    step2Status === 'active'
+                      ? 'bg-magenta-tint border-magenta'
+                      : step2Status === 'done'
+                        ? 'bg-white border-ink'
+                        : 'bg-booklet border-hairline opacity-80'
+                  }`}
+                >
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5 shrink-0">
                       {step2Status === 'done' ? (
@@ -2545,7 +2449,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step2Status === 'active' ? (
                         <Spinner className="w-5 h-5 text-magenta" />
                       ) : (
-                        <div className="w-5 h-5 border border-border bg-white text-muted text-caption font-bold flex items-center justify-center font-mono-code">2</div>
+                        <div className="w-5 h-5 border border-border bg-white text-muted text-caption font-bold flex items-center justify-center font-mono-code">
+                          2
+                        </div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2553,15 +2459,24 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <h4 className="font-bold text-sm text-ink truncate">
                           2. Past Exam Paper Research
                         </h4>
-                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${!enableWebSearch
-                          ? 'bg-booklet border-hairline text-muted'
-                          : step2Status === 'done'
-                            ? 'bg-emerald-tint border-emerald/40 text-emerald'
-                            : step2Status === 'active'
-                              ? 'bg-magenta-tint border-magenta-bright text-magenta flex items-center gap-1'
-                              : 'bg-panel border-hairline text-muted'
-                          }`}>
-                          {!enableWebSearch ? 'Direct Notes' : step2Status === 'done' ? '✓ Grounded' : step2Status === 'active' ? 'Searching...' : 'Pending'}
+                        <span
+                          className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${
+                            !enableWebSearch
+                              ? 'bg-booklet border-hairline text-muted'
+                              : step2Status === 'done'
+                                ? 'bg-emerald-tint border-emerald/40 text-emerald'
+                                : step2Status === 'active'
+                                  ? 'bg-magenta-tint border-magenta-bright text-magenta flex items-center gap-1'
+                                  : 'bg-panel border-hairline text-muted'
+                          }`}
+                        >
+                          {!enableWebSearch
+                            ? 'Direct Notes'
+                            : step2Status === 'done'
+                              ? '✓ Grounded'
+                              : step2Status === 'active'
+                                ? 'Searching...'
+                                : 'Pending'}
                         </span>
                       </div>
                       <p className="text-xs text-pencil mt-1.5 leading-relaxed">
@@ -2572,12 +2487,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
 
                 {/* Step 3: AI Question Synthesis & Verification */}
-                <div className={`p-4 border transition-colors ${step3Status === 'active'
-                  ? 'bg-magenta-tint border-magenta'
-                  : step3Status === 'done'
-                    ? 'bg-white border-ink'
-                    : 'bg-booklet border-hairline opacity-80'
-                  }`}>
+                <div
+                  className={`p-4 border transition-colors ${
+                    step3Status === 'active'
+                      ? 'bg-magenta-tint border-magenta'
+                      : step3Status === 'done'
+                        ? 'bg-white border-ink'
+                        : 'bg-booklet border-hairline opacity-80'
+                  }`}
+                >
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5 shrink-0">
                       {step3Status === 'done' ? (
@@ -2585,7 +2503,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step3Status === 'active' ? (
                         <Spinner className="w-5 h-5 text-magenta" />
                       ) : (
-                        <div className="w-5 h-5 border border-border bg-white text-muted text-caption font-bold flex items-center justify-center font-mono-code">3</div>
+                        <div className="w-5 h-5 border border-border bg-white text-muted text-caption font-bold flex items-center justify-center font-mono-code">
+                          3
+                        </div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2593,12 +2513,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <h4 className="font-bold text-sm text-ink truncate">
                           3. AI Question & Solution Synthesis
                         </h4>
-                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${step3Status === 'done'
-                          ? 'bg-emerald-tint border-emerald/40 text-emerald'
-                          : step3Status === 'active'
-                            ? 'bg-magenta-tint border-magenta text-magenta flex items-center gap-1'
-                            : 'bg-panel border-hairline text-muted'
-                          }`}>
+                        <span
+                          className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${
+                            step3Status === 'done'
+                              ? 'bg-emerald-tint border-emerald/40 text-emerald'
+                              : step3Status === 'active'
+                                ? 'bg-magenta-tint border-magenta text-magenta flex items-center gap-1'
+                                : 'bg-panel border-hairline text-muted'
+                          }`}
+                        >
                           {step3Status === 'done'
                             ? '✓ Generated'
                             : step3Status === 'active'
@@ -2614,12 +2537,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
 
                 {/* Step 4: Offline Bank Indexing */}
-                <div className={`p-4 border transition-colors ${step4Status === 'active'
-                  ? 'bg-magenta-tint border-magenta'
-                  : step4Status === 'done'
-                    ? 'bg-white border-ink'
-                    : 'bg-booklet border-hairline opacity-80'
-                  }`}>
+                <div
+                  className={`p-4 border transition-colors ${
+                    step4Status === 'active'
+                      ? 'bg-magenta-tint border-magenta'
+                      : step4Status === 'done'
+                        ? 'bg-white border-ink'
+                        : 'bg-booklet border-hairline opacity-80'
+                  }`}
+                >
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5 shrink-0">
                       {step4Status === 'done' ? (
@@ -2627,7 +2553,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       ) : step4Status === 'active' ? (
                         <Spinner className="w-5 h-5 text-magenta" />
                       ) : (
-                        <div className="w-5 h-5 border border-border bg-white text-muted text-caption font-bold flex items-center justify-center font-mono-code">4</div>
+                        <div className="w-5 h-5 border border-border bg-white text-muted text-caption font-bold flex items-center justify-center font-mono-code">
+                          4
+                        </div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -2635,13 +2563,20 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <h4 className="font-bold text-sm text-ink truncate">
                           4. Offline Library Indexing
                         </h4>
-                        <span className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${step4Status === 'done'
-                          ? 'bg-emerald-tint border-emerald/40 text-emerald'
-                          : step4Status === 'active'
-                            ? 'bg-magenta-tint border-magenta-bright text-magenta flex items-center gap-1'
-                            : 'bg-panel border-hairline text-muted'
-                          }`}>
-                          {step4Status === 'done' ? '✓ Saved' : step4Status === 'active' ? 'Saving...' : 'Pending'}
+                        <span
+                          className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${
+                            step4Status === 'done'
+                              ? 'bg-emerald-tint border-emerald/40 text-emerald'
+                              : step4Status === 'active'
+                                ? 'bg-magenta-tint border-magenta-bright text-magenta flex items-center gap-1'
+                                : 'bg-panel border-hairline text-muted'
+                          }`}
+                        >
+                          {step4Status === 'done'
+                            ? '✓ Saved'
+                            : step4Status === 'active'
+                              ? 'Saving...'
+                              : 'Pending'}
                         </span>
                       </div>
                       <p className="text-xs text-pencil mt-1.5 leading-relaxed">
@@ -2692,7 +2627,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       className="py-1 text-xs text-panel hover:text-white underline cursor-pointer flex items-center gap-1"
                     >
                       <span>{showCliLogs ? 'Collapse' : 'Expand CLI'}</span>
-                      {showCliLogs ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      {showCliLogs ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -2717,7 +2656,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     <div className="p-3 space-y-1.5">
                       {compileLogs.map((log, i) => {
                         const isComplete = log.includes('✓') || log.includes('COMPLETE');
-                        const isCompiling = log.includes('Compiling Batch') || log.includes('Searching online');
+                        const isCompiling =
+                          log.includes('Compiling Batch') || log.includes('Searching online');
                         return (
                           <div key={i} className="flex items-start gap-2">
                             {isComplete ? (
@@ -2725,11 +2665,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             ) : isCompiling ? (
                               <Spinner className="w-3.5 h-3.5 text-[#38BDF8] shrink-0 mt-0.5" />
                             ) : (
-                              <span className="text-muted font-bold shrink-0 mt-0.5 font-mono">&gt;</span>
+                              <span className="text-muted font-bold shrink-0 mt-0.5 font-mono">
+                                &gt;
+                              </span>
                             )}
-                            <span className="leading-relaxed break-all font-mono">
-                              {log}
-                            </span>
+                            <span className="leading-relaxed break-all font-mono">{log}</span>
                           </div>
                         );
                       })}
@@ -2743,16 +2683,21 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
               <div className="pb-5 sm:pb-6 border-b border-hairline">
                 <p className="text-sm text-pencil">
-                  Step 2 of 2. Decide what to generate, how it is explained, and who it is tuned for — then compile.
+                  Step 2 of 2. Decide what to generate, how it is explained, and who it is tuned for
+                  — then compile.
                 </p>
                 <p className="text-xs text-muted mt-1">
                   Defaults are tuned for a full final-exam bank; every setting below is adjustable.
                 </p>
               </div>
 
-
               {/* ── Group: WHAT TO GENERATE ── sources, mix, and volume. */}
-              <ConfigSection index={1} title="What to generate" hint="Question formats, study tools, past-paper research and bank size." first />
+              <ConfigSection
+                index={1}
+                title="What to generate"
+                hint="Question formats, study tools, past-paper research and bank size."
+                first
+              />
               {/* Explicit Question Type Checkboxes */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -2761,9 +2706,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={() =>
-                      setSelectedTypes(QUESTION_TYPE_OPTIONS.map((o) => o.id))
-                    }
+                    onClick={() => setSelectedTypes(QUESTION_TYPE_OPTIONS.map((o) => o.id))}
                     className="min-h-11 px-2 -mr-2 inline-flex items-center font-mono-code text-xs text-magenta hover:underline cursor-pointer"
                   >
                     Select all
@@ -2778,8 +2721,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         key={opt.id}
                         type="button"
                         onClick={() => toggleQuestionType(opt.id)}
-                        className={`w-full text-left p-3 flex items-start gap-3 transition-colors cursor-pointer ${active ? 'bg-magenta-tint' : 'hover:bg-booklet'
-                          }`}
+                        className={`w-full text-left p-3 flex items-start gap-3 transition-colors cursor-pointer ${
+                          active ? 'bg-magenta-tint' : 'hover:bg-booklet'
+                        }`}
                       >
                         <div className="mt-0.5 text-magenta">
                           {active ? (
@@ -2789,12 +2733,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <span className="font-bold text-sm text-ink">
-                            {opt.label}
-                          </span>
-                          <p className="text-xs text-pencil mt-0.5 leading-snug">
-                            {opt.desc}
-                          </p>
+                          <span className="font-bold text-sm text-ink">{opt.label}</span>
+                          <p className="text-xs text-pencil mt-0.5 leading-snug">{opt.desc}</p>
                         </div>
                       </button>
                     );
@@ -2819,10 +2759,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         setTargetQuestionCount(preset);
                         setCustomCountInput(String(preset));
                       }}
-                      className={`min-h-11 sm:min-h-0 py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${safeQuestionCount === preset
-                        ? 'bg-ink border-ink text-white'
-                        : 'bg-white border-hairline text-ink hover:border-ink'
-                        }`}
+                      className={`min-h-11 sm:min-h-0 py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${
+                        safeQuestionCount === preset
+                          ? 'bg-ink border-ink text-white'
+                          : 'bg-white border-hairline text-ink hover:border-ink'
+                      }`}
                     >
                       {appendToBank ? `+${preset} Qs` : `${preset} Qs`}
                     </button>
@@ -2860,7 +2801,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   </div>
                 </div>
                 <p className="text-xs text-muted">
-                  Uses <strong>Stratified Full-Syllabus Sampling</strong> so every uploaded textbook chapter, document, and YouTube lecture is evenly represented across all compilation batches.
+                  Uses <strong>Stratified Full-Syllabus Sampling</strong> so every uploaded textbook
+                  chapter, document, and YouTube lecture is evenly represented across all
+                  compilation batches.
                 </p>
               </div>
 
@@ -2876,7 +2819,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </span>
                   </span>
                   <span className="font-mono-code text-caption font-bold px-2 py-0.5 bg-panel border border-hairline text-pencil">
-                    {enabledTools.filter((id) => TOOL_REGISTRY.find((t) => t.id === id)?.kind === 'prompt').length} OF {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length} ACTIVE
+                    {
+                      enabledTools.filter(
+                        (id) => TOOL_REGISTRY.find((t) => t.id === id)?.kind === 'prompt'
+                      ).length
+                    }{' '}
+                    OF {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length} ACTIVE
                   </span>
                 </summary>
 
@@ -2889,10 +2837,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       <button
                         type="button"
                         onClick={handleSetAutoTools}
-                        className={`min-h-11 sm:min-h-0 px-3 sm:px-2 py-1 border font-bold cursor-pointer ${toolOrchestrationMode === 'auto'
-                          ? 'bg-ink border-ink text-white'
-                          : 'bg-white border-hairline text-pencil'
-                          }`}
+                        className={`min-h-11 sm:min-h-0 px-3 sm:px-2 py-1 border font-bold cursor-pointer ${
+                          toolOrchestrationMode === 'auto'
+                            ? 'bg-ink border-ink text-white'
+                            : 'bg-white border-hairline text-pencil'
+                        }`}
                       >
                         Auto-Orchestrate
                       </button>
@@ -2928,10 +2877,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           role="switch"
                           aria-checked={isChecked}
                           onClick={() => toggleToolId(tool.id)}
-                          className={`p-3 border text-left flex items-start gap-2.5 transition-colors cursor-pointer ${isChecked
-                            ? 'bg-white border-ink'
-                            : 'bg-panel/60 border-hairline opacity-75'
-                            }`}
+                          className={`p-3 border text-left flex items-start gap-2.5 transition-colors cursor-pointer ${
+                            isChecked
+                              ? 'bg-white border-ink'
+                              : 'bg-panel/60 border-hairline opacity-75'
+                          }`}
                         >
                           <div className="mt-0.5 text-magenta shrink-0">
                             {isChecked ? (
@@ -2942,9 +2892,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center justify-between gap-1">
-                              <span className="font-bold text-xs text-ink">
-                                {tool.name}
-                              </span>
+                              <span className="font-bold text-xs text-ink">{tool.name}</span>
                               <span className="font-mono-code text-caption px-1.5 py-0.5 bg-magenta-tint border border-magenta text-magenta font-bold">
                                 {tool.badge}
                               </span>
@@ -2965,7 +2913,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     implied they could be enabled/disabled per compile, which was never true. */}
                   <details className="border border-hairline bg-booklet">
                     <summary className="px-3 py-2 font-mono-code text-xs font-bold text-pencil cursor-pointer">
-                      Always available ({TOOL_REGISTRY.filter((t) => t.kind !== 'prompt').length}) — no token cost, no setup
+                      Always available ({TOOL_REGISTRY.filter((t) => t.kind !== 'prompt').length}) —
+                      no token cost, no setup
                     </summary>
                     <div className="px-3 pb-3 space-y-2">
                       {TOOL_REGISTRY.filter((tool) => tool.kind !== 'prompt').map((tool) => (
@@ -2974,16 +2923,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           className="p-2.5 bg-white border border-hairline space-y-0.5"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-1">
-                            <span className="font-bold text-xs text-ink">
-                              {tool.name}
-                            </span>
+                            <span className="font-bold text-xs text-ink">{tool.name}</span>
                             <span className="font-mono-code text-caption px-1 py-0.5 bg-emerald-tint border border-emerald text-emerald font-bold">
                               FREE
                             </span>
                           </div>
-                          <p className="text-xs text-pencil leading-snug">
-                            {tool.description}
-                          </p>
+                          <p className="text-xs text-pencil leading-snug">{tool.description}</p>
                         </div>
                       ))}
                     </div>
@@ -3011,10 +2956,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </span>
                   </button>
                   <span
-                    className={`font-mono-code text-caption font-bold px-2 py-0.5 border ${enableWebSearch
-                      ? 'bg-emerald-tint border-emerald text-emerald'
-                      : 'bg-booklet border-hairline text-muted'
-                      }`}
+                    className={`font-mono-code text-caption font-bold px-2 py-0.5 border ${
+                      enableWebSearch
+                        ? 'bg-emerald-tint border-emerald text-emerald'
+                        : 'bg-booklet border-hairline text-muted'
+                    }`}
                   >
                     {enableWebSearch
                       ? `ACTIVE (${pastExamBlendRatio}% PAST PAPER BLEND)`
@@ -3034,34 +2980,42 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           key={opt.ratio}
                           type="button"
                           onClick={() => setPastExamBlendRatio(opt.ratio)}
-                          className={`p-2 border text-left cursor-pointer ${pastExamBlendRatio === opt.ratio
-                            ? 'bg-magenta-tint border-magenta text-ink'
-                            : 'bg-booklet border-hairline text-pencil hover:border-ink'
-                            }`}
+                          className={`p-2 border text-left cursor-pointer ${
+                            pastExamBlendRatio === opt.ratio
+                              ? 'bg-magenta-tint border-magenta text-ink'
+                              : 'bg-booklet border-hairline text-pencil hover:border-ink'
+                          }`}
                         >
                           <span className="font-mono-code text-xs font-bold block">
                             {opt.label}
                           </span>
-                          <span className="text-xs text-muted block">
-                            {opt.sub}
-                          </span>
+                          <span className="text-xs text-muted block">{opt.sub}</span>
                         </button>
                       ))}
                     </div>
                     <p className="text-xs text-muted">
-                      Runs 1 pre-compilation web research pass across university problem archives, then blends past-paper patterns into all {costEstimate.batchCount} compilation batches.
+                      Runs 1 pre-compilation web research pass across university problem archives,
+                      then blends past-paper patterns into all {costEstimate.batchCount} compilation
+                      batches.
                     </p>
                   </div>
                 )}
               </div>
 
-
               {/* ── Group: LANGUAGE & RIGOR ── */}
-              <ConfigSection index={2} title="Language & difficulty" hint="How explanations are written and how hard the questions are." />
+              <ConfigSection
+                index={2}
+                title="Language & difficulty"
+                hint="How explanations are written and how hard the questions are."
+              />
               {/* Output Language & Difficulty Custom Dropdowns */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <FieldLabel htmlFor="compiler-lang-select" icon={<Globe className="w-3.5 h-3.5 text-magenta" />} className="mb-2">
+                  <FieldLabel
+                    htmlFor="compiler-lang-select"
+                    icon={<Globe className="w-3.5 h-3.5 text-magenta" />}
+                    className="mb-2"
+                  >
                     Explanation language
                   </FieldLabel>
                   <CustomSelect
@@ -3086,15 +3040,17 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
 
                 <div>
-                  <FieldLabel htmlFor="compiler-difficulty-select" icon={<Layers className="w-3.5 h-3.5 text-magenta" />} className="mb-2">
+                  <FieldLabel
+                    htmlFor="compiler-difficulty-select"
+                    icon={<Layers className="w-3.5 h-3.5 text-magenta" />}
+                    className="mb-2"
+                  >
                     Difficulty
                   </FieldLabel>
                   <CustomSelect
                     id="compiler-difficulty-select"
                     value={difficulty}
-                    onChange={(val) =>
-                      setDifficulty(val as DifficultyLevel | 'mixed')
-                    }
+                    onChange={(val) => setDifficulty(val as DifficultyLevel | 'mixed')}
                     options={[
                       {
                         value: 'mixed',
@@ -3142,10 +3098,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 : [...prev, lang.code]
                             );
                           }}
-                          className={`min-h-11 sm:min-h-0 px-2.5 py-1 text-xs font-mono-code flex items-center gap-1.5 border transition-colors cursor-pointer ${isSelected
-                            ? 'bg-ink text-white border-ink font-bold'
-                            : 'bg-white text-ink border-hairline hover:border-ink'
-                            }`}
+                          className={`min-h-11 sm:min-h-0 px-2.5 py-1 text-xs font-mono-code flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-ink text-white border-ink font-bold'
+                              : 'bg-white text-ink border-hairline hover:border-ink'
+                          }`}
                         >
                           <span>{lang.flag}</span>
                           <span>{lang.native}</span>
@@ -3193,15 +3150,20 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() =>
-                            setStudentFamiliarity(isSelected ? undefined : (lvl.id as StudentFamiliarity))
+                            setStudentFamiliarity(
+                              isSelected ? undefined : (lvl.id as StudentFamiliarity)
+                            )
                           }
-                          className={`p-3 text-left border transition-colors cursor-pointer ${isSelected
-                            ? 'bg-magenta-tint border-magenta shadow-[2px_2px_0px_#BE185D]'
-                            : 'bg-white border-hairline hover:border-ink'
-                            }`}
+                          className={`p-3 text-left border transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-magenta-tint border-magenta shadow-[2px_2px_0px_#BE185D]'
+                              : 'bg-white border-hairline hover:border-ink'
+                          }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono-code text-xs font-bold text-ink">{lvl.title}</span>
+                            <span className="font-mono-code text-xs font-bold text-ink">
+                              {lvl.title}
+                            </span>
                             {isSelected && (
                               <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-magenta text-white border border-magenta">
                                 SELECTED ✓
@@ -3244,14 +3206,18 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     className="w-full px-3.5 py-2.5 bg-white border border-ink text-sm text-ink font-mono-code placeholder:font-normal placeholder:text-border transition-colors focus:border-magenta focus:outline-none"
                   />
                   <p className="text-xs text-muted">
-                    When you are stuck, Tutor Q re-explains the idea with an analogy from this hobby.
+                    When you are stuck, Tutor Q re-explains the idea with an analogy from this
+                    hobby.
                   </p>
                 </div>
               </div>
 
-
               {/* ── Group: COST & START ── */}
-              <ConfigSection index={4} title="Cost & start" hint="Pick the model, review the estimate, then compile." />
+              <ConfigSection
+                index={4}
+                title="Cost & start"
+                hint="Pick the model, review the estimate, then compile."
+              />
               {/* AI Model Selector & Real-Time Token + Cost Estimator */}
               <div className="p-4 sm:p-5 bg-white border border-ink space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-hairline">
@@ -3281,11 +3247,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         : '(RECOMMENDED DEFAULTS ACTIVE)'}
                     </span>
                     <span className="font-mono-code text-caption font-bold px-2 py-0.5 bg-white border border-hairline text-muted">
-                      {agentRoutingMode === 'multi_agent' ? 'MULTI-AGENT' : 'SINGLE MODEL'} · {normalizeOpenRouterModelId(selectedModel)}
+                      {agentRoutingMode === 'multi_agent' ? 'MULTI-AGENT' : 'SINGLE MODEL'} ·{' '}
+                      {normalizeOpenRouterModelId(selectedModel)}
                     </span>
                   </summary>
                   <div className="px-3 pb-3 pt-3 space-y-4 border-t border-hairline">
-
                     <div>
                       <FieldLabel>Main control model</FieldLabel>
                       <p className="text-xs text-muted mb-2 leading-snug">
@@ -3323,20 +3289,22 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setAgentRoutingMode('multi_agent')}
-                            className={`px-2.5 py-1 border font-bold cursor-pointer ${agentRoutingMode === 'multi_agent'
-                              ? 'bg-ink border-ink text-white'
-                              : 'bg-white border-hairline text-pencil'
-                              }`}
+                            className={`px-2.5 py-1 border font-bold cursor-pointer ${
+                              agentRoutingMode === 'multi_agent'
+                                ? 'bg-ink border-ink text-white'
+                                : 'bg-white border-hairline text-pencil'
+                            }`}
                           >
                             Multi-Agent (Recommended)
                           </button>
                           <button
                             type="button"
                             onClick={() => setAgentRoutingMode('single_model')}
-                            className={`px-2.5 py-1 border font-bold cursor-pointer ${agentRoutingMode === 'single_model'
-                              ? 'bg-ink border-ink text-white'
-                              : 'bg-white border-hairline text-pencil'
-                              }`}
+                            className={`px-2.5 py-1 border font-bold cursor-pointer ${
+                              agentRoutingMode === 'single_model'
+                                ? 'bg-ink border-ink text-white'
+                                : 'bg-white border-hairline text-pencil'
+                            }`}
                           >
                             Single Model
                           </button>
@@ -3349,9 +3317,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             <div className="p-2.5 bg-amber-tint border border-amber text-amber-deep text-xs flex items-start gap-2">
                               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber" />
                               <div className="space-y-1.5 min-w-0 flex-1">
-                                <span className="font-bold">Sub-agents need your own OpenRouter key</span>
+                                <span className="font-bold">
+                                  Sub-agents need your own OpenRouter key
+                                </span>
                                 <p className="text-xs text-amber leading-relaxed">
-                                  Sub-agents (Research, Vision, Translation) run on your own OpenRouter API key. Paste it here to stay in Multi-Agent mode, or switch to <strong>Single Model</strong> to use the shared proxy.
+                                  Sub-agents (Research, Vision, Translation) run on your own
+                                  OpenRouter API key. Paste it here to stay in Multi-Agent mode, or
+                                  switch to <strong>Single Model</strong> to use the shared proxy.
                                 </p>
                                 <div className="flex flex-col sm:flex-row gap-1.5">
                                   <input
@@ -3381,18 +3353,26 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 </div>
                                 {inlineKeyState === 'error' && (
                                   <p className="text-xs text-crimson font-semibold">
-                                    Could not encrypt and store the key — try again, or add it in Settings.
+                                    Could not encrypt and store the key — try again, or add it in
+                                    Settings.
                                   </p>
                                 )}
                               </div>
                             </div>
                           )}
                           <p className="leading-snug">
-                            Works like a Coding Agent: your chosen <strong>Main Control Model</strong> focuses purely on exam problem design &amp; verified math derivations, while lightweight <strong>Sub-Agents</strong> handle translations, web search digests, and image OCR to cut token costs and prevent truncation:
+                            Works like a Coding Agent: your chosen{' '}
+                            <strong>Main Control Model</strong> focuses purely on exam problem
+                            design &amp; verified math derivations, while lightweight{' '}
+                            <strong>Sub-Agents</strong> handle translations, web search digests, and
+                            image OCR to cut token costs and prevent truncation:
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div className="min-w-0">
-                              <FieldLabel htmlFor="translation-model-select" className="!text-xs !mb-1.5">
+                              <FieldLabel
+                                htmlFor="translation-model-select"
+                                className="!text-xs !mb-1.5"
+                              >
                                 Translation model
                               </FieldLabel>
                               <CustomSelect
@@ -3403,7 +3383,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               />
                             </div>
                             <div className="min-w-0">
-                              <FieldLabel htmlFor="research-model-select" className="!text-xs !mb-1.5">
+                              <FieldLabel
+                                htmlFor="research-model-select"
+                                className="!text-xs !mb-1.5"
+                              >
                                 Research model
                               </FieldLabel>
                               <CustomSelect
@@ -3414,7 +3397,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               />
                             </div>
                             <div className="min-w-0">
-                              <FieldLabel htmlFor="vision-model-select" className="!text-xs !mb-1.5">
+                              <FieldLabel
+                                htmlFor="vision-model-select"
+                                className="!text-xs !mb-1.5"
+                              >
                                 Vision / OCR model
                               </FieldLabel>
                               <CustomSelect
@@ -3453,7 +3439,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 3. Research &amp; OCR agent
                               </span>
                               <span className="font-bold text-ink break-words block">
-                                {subAgentShortName(researchModel)} / {subAgentShortName(visionModel)}
+                                {subAgentShortName(researchModel)} /{' '}
+                                {subAgentShortName(visionModel)}
                               </span>
                               <span className="text-caption text-muted block">
                                 Past papers &amp; vision OCR
@@ -3463,7 +3450,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         </div>
                       ) : (
                         <p className="text-xs text-muted leading-snug">
-                          Single-Model Mode: All tasks (research, math derivations, tool specs, and translations) run on <strong>{normalizeOpenRouterModelId(selectedModel)}</strong>.
+                          Single-Model Mode: All tasks (research, math derivations, tool specs, and
+                          translations) run on{' '}
+                          <strong>{normalizeOpenRouterModelId(selectedModel)}</strong>.
                         </p>
                       )}
                     </div>
@@ -3472,9 +3461,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono-code text-xs">
                   <div className="p-2.5 bg-booklet border border-hairline">
-                    <span className="text-caption text-muted block">
-                      EST. INPUT TOKENS
-                    </span>
+                    <span className="text-caption text-muted block">EST. INPUT TOKENS</span>
                     <span className="font-bold text-ink tabular-nums">
                       ~{costEstimate.inputTokens.toLocaleString()}
                     </span>
@@ -3484,9 +3471,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   </div>
 
                   <div className="p-2.5 bg-booklet border border-hairline">
-                    <span className="text-caption text-muted block">
-                      EST. OUTPUT TOKENS
-                    </span>
+                    <span className="text-caption text-muted block">EST. OUTPUT TOKENS</span>
                     <span className="font-bold text-ink tabular-nums">
                       ~{costEstimate.outputTokens.toLocaleString()}
                     </span>
@@ -3509,7 +3494,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
 
                 <p className="text-xs text-muted leading-relaxed">
-                  AI is only called once to build this {safeQuestionCount}-question bank. All exam sessions, randomized retries, and parametric number mutations run 100% offline in your browser at <strong>$0.00</strong> cost.
+                  AI is only called once to build this {safeQuestionCount}-question bank. All exam
+                  sessions, randomized retries, and parametric number mutations run 100% offline in
+                  your browser at <strong>$0.00</strong> cost.
                 </p>
               </div>
 
@@ -3576,9 +3563,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               {isCompiling ? (
                 <>
                   <Logo size={20} animated className="border border-white/40" />
-                  <span>
-                    Compiling Question Bank ({progressPercent}%)… Please wait
-                  </span>
+                  <span>Compiling Question Bank ({progressPercent}%)… Please wait</span>
                 </>
               ) : (
                 <>

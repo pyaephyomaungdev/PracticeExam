@@ -10,9 +10,10 @@ interface InteractivePlaygroundCanvasProps {
   initialVariables?: Record<string, number>;
 }
 
-export const InteractivePlaygroundCanvas: React.FC<
-  InteractivePlaygroundCanvasProps
-> = ({ spec, initialVariables }) => {
+export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasProps> = ({
+  spec,
+  initialVariables
+}) => {
   const buildDefaultMap = () => {
     const map: Record<string, number> = {};
     for (const s of spec.sliders) {
@@ -45,10 +46,13 @@ export const InteractivePlaygroundCanvas: React.FC<
   useEffect(() => {
     setValues(buildDefaultMap());
     setActiveVisualMode(spec.visualMode === 'bar_comparison' ? 'bar_comparison' : 'function_curve');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- content-signature deps by design (see comment above): buildDefaultMap and spec are re-created every render, and spec.visualMode is folded into specSignature
   }, [specSignature, variablesSignature]);
 
   const fmtAxis = (n: number) =>
-    Math.abs(n) >= 100 || Number.isInteger(n) ? String(Math.round(n)) : String(Number(n.toFixed(2)));
+    Math.abs(n) >= 100 || Number.isInteger(n)
+      ? String(Math.round(n))
+      : String(Number(n.toFixed(2)));
 
   const computedResult = evaluateFormula(spec.outputFormula, values);
   const formattedResult = Number(computedResult.toFixed(2));
@@ -65,7 +69,11 @@ export const InteractivePlaygroundCanvas: React.FC<
 
   // Determine domain adaptively
   const validDomain = (d?: [number, number]): d is [number, number] =>
-    Array.isArray(d) && d.length === 2 && Number.isFinite(d[0]) && Number.isFinite(d[1]) && d[0] < d[1];
+    Array.isArray(d) &&
+    d.length === 2 &&
+    Number.isFinite(d[0]) &&
+    Number.isFinite(d[1]) &&
+    d[0] < d[1];
   const fixedX = validDomain(spec.xDomain) ? spec.xDomain : null;
   const fixedY = validDomain(spec.yDomain) ? spec.yDomain : null;
   const targetRoot = Math.abs(computedResult);
@@ -159,9 +167,7 @@ export const InteractivePlaygroundCanvas: React.FC<
 
   // Hover Probe Calculation
   const hoverY =
-    hoverX !== null
-      ? evaluateFormula(graphExpr, { ...values, x: hoverX, t: hoverX })
-      : null;
+    hoverX !== null ? evaluateFormula(graphExpr, { ...values, x: hoverX, t: hoverX }) : null;
 
   // Bars mode: compare the output against its own range across the slider extremes, so the bar
   // shows where the current result sits between the smallest and largest value it can take.
@@ -178,7 +184,9 @@ export const InteractivePlaygroundCanvas: React.FC<
       const v = evaluateFormula(spec.outputFormula, vars);
       if (Number.isFinite(v)) corners.push(v);
     }
-    return corners.length ? { lo: Math.min(...corners), hi: Math.max(...corners) } : { lo: 0, hi: 1 };
+    return corners.length
+      ? { lo: Math.min(...corners), hi: Math.max(...corners) }
+      : { lo: 0, hi: 1 };
   })();
   const barOutputPct =
     outputExtremes.hi - outputExtremes.lo < 1e-9
@@ -187,7 +195,9 @@ export const InteractivePlaygroundCanvas: React.FC<
           3,
           Math.min(
             100,
-            Math.round(((computedResult - outputExtremes.lo) / (outputExtremes.hi - outputExtremes.lo)) * 100)
+            Math.round(
+              ((computedResult - outputExtremes.lo) / (outputExtremes.hi - outputExtremes.lo)) * 100
+            )
           )
         );
 
@@ -235,10 +245,11 @@ export const InteractivePlaygroundCanvas: React.FC<
             <button
               type="button"
               onClick={() => setActiveVisualMode('function_curve')}
-              className={`px-2 py-0.5 font-mono-code text-caption font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${activeVisualMode === 'function_curve'
+              className={`px-2 py-0.5 font-mono-code text-caption font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                activeVisualMode === 'function_curve'
                   ? 'bg-magenta text-sheet shadow-press'
                   : 'text-border hover:text-sheet'
-                }`}
+              }`}
             >
               <TrendingUp className="w-3 h-3" />
               <span>Curve</span>
@@ -246,10 +257,11 @@ export const InteractivePlaygroundCanvas: React.FC<
             <button
               type="button"
               onClick={() => setActiveVisualMode('bar_comparison')}
-              className={`px-2 py-0.5 font-mono-code text-caption font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${activeVisualMode === 'bar_comparison'
+              className={`px-2 py-0.5 font-mono-code text-caption font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                activeVisualMode === 'bar_comparison'
                   ? 'bg-magenta text-sheet shadow-press'
                   : 'text-border hover:text-sheet'
-                }`}
+              }`}
             >
               <BarChart3 className="w-3 h-3" />
               <span>Bars</span>
@@ -283,9 +295,6 @@ export const InteractivePlaygroundCanvas: React.FC<
                 <span className="font-mono-code text-xs font-bold text-ink uppercase tracking-wider">
                   Controls
                 </span>
-                <span className="font-mono-code text-caption text-muted">
-                  Real-time 60fps
-                </span>
               </div>
 
               {spec.sliders.map((slider) => {
@@ -310,7 +319,10 @@ export const InteractivePlaygroundCanvas: React.FC<
                         type="button"
                         aria-label={`Decrement ${slider.label}`}
                         onClick={() => {
-                          const next = Math.max(slider.min, Number((currentVal - slider.step).toFixed(4)));
+                          const next = Math.max(
+                            slider.min,
+                            Number((currentVal - slider.step).toFixed(4))
+                          );
                           setValues((prev) => ({ ...prev, [slider.key]: next }));
                         }}
                         className="p-1 border border-hairline hover:bg-booklet cursor-pointer text-ink"
@@ -336,7 +348,10 @@ export const InteractivePlaygroundCanvas: React.FC<
                         type="button"
                         aria-label={`Increment ${slider.label}`}
                         onClick={() => {
-                          const next = Math.min(slider.max, Number((currentVal + slider.step).toFixed(4)));
+                          const next = Math.min(
+                            slider.max,
+                            Number((currentVal + slider.step).toFixed(4))
+                          );
                           setValues((prev) => ({ ...prev, [slider.key]: next }));
                         }}
                         className="p-1 border border-hairline hover:bg-booklet cursor-pointer text-ink"
@@ -357,9 +372,7 @@ export const InteractivePlaygroundCanvas: React.FC<
             {/* Live Computed Output Card */}
             <div className="pt-3 border-t border-hairline space-y-1.5">
               <div className="flex items-center justify-between font-mono-code">
-                <span className="text-xs font-bold text-pencil">
-                  {spec.outputLabel}:
-                </span>
+                <span className="text-xs font-bold text-pencil">{spec.outputLabel}:</span>
                 <span className="text-sm font-bold px-3 py-1 bg-magenta-tint border border-magenta text-magenta tabular-nums">
                   {formattedResult} {spec.outputUnit || ''}
                 </span>
@@ -562,11 +575,16 @@ export const InteractivePlaygroundCanvas: React.FC<
                   {spec.sliders.map((s) => {
                     const val = values[s.key] ?? s.defaultValue;
                     const range = Math.max(s.max - s.min, 1);
-                    const pct = Math.max(0, Math.min(100, Math.round(((val - s.min) / range) * 100)));
+                    const pct = Math.max(
+                      0,
+                      Math.min(100, Math.round(((val - s.min) / range) * 100))
+                    );
                     return (
                       <div key={s.key} className="space-y-1">
                         <div className="flex items-center justify-between font-mono-code text-xs">
-                          <span className="text-pencil">{s.label} ({s.key})</span>
+                          <span className="text-pencil">
+                            {s.label} ({s.key})
+                          </span>
                           <span className="font-bold text-ink tabular-nums">
                             {val} {s.unit || ''}
                           </span>
@@ -614,7 +632,9 @@ export const InteractivePlaygroundCanvas: React.FC<
               </span>
               <span className="inline-flex items-center gap-1 text-caption text-muted">
                 <Crosshair className="w-3 h-3 text-[#0D9488]" />
-                {hasDirectDragKey ? 'Hover coordinates • Drag graph to change x' : 'Hover graph to inspect coordinates'}
+                {hasDirectDragKey
+                  ? 'Hover coordinates • Drag graph to change x'
+                  : 'Hover graph to inspect coordinates'}
               </span>
             </div>
           </div>

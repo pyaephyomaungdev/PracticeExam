@@ -11,7 +11,11 @@ import {
 import { safeParseQuestionsJson } from './questionNormalizer';
 import { runQuestionTranslationSubAgent, runVisionOcrSubAgent } from './subAgents';
 
-export { DEFAULT_SUB_AGENT_MODEL, buildOpenRouterDeferredTools, normalizeOpenRouterModelId } from './openrouterClient';
+export {
+  DEFAULT_SUB_AGENT_MODEL,
+  buildOpenRouterDeferredTools,
+  normalizeOpenRouterModelId
+} from './openrouterClient';
 export { safeParseQuestionsJson } from './questionNormalizer';
 export { runQuestionTranslationSubAgent, runStandaloneTranslateEndpoint } from './subAgents';
 
@@ -52,8 +56,12 @@ export async function runOrchestratedQuestionGeneration(params: {
       'No OpenRouter key is available. Add your own OpenRouter key in Settings, then try again.'
     );
   }
-  const chosenModel = normalizeOpenRouterModelId(params.chosenModel || body.model || 'google/gemini-2.5-flash');
-  const visionModel = normalizeOpenRouterModelId(body.subAgentModels?.vision || DEFAULT_SUB_AGENT_MODEL);
+  const chosenModel = normalizeOpenRouterModelId(
+    params.chosenModel || body.model || 'google/gemini-2.5-flash'
+  );
+  const visionModel = normalizeOpenRouterModelId(
+    body.subAgentModels?.vision || DEFAULT_SUB_AGENT_MODEL
+  );
   const translationModel = normalizeOpenRouterModelId(
     body.subAgentModels?.translation || DEFAULT_SUB_AGENT_MODEL
   );
@@ -85,8 +93,8 @@ export async function runOrchestratedQuestionGeneration(params: {
     extraLanguages.length && !delegateTranslationsToSubAgent
       ? `Write ALL primary fields (questionText, options, steps, answerRemark, eli5Spec, playgroundSpec text) in clear academic English ONLY.
    Additionally, EVERY question MUST include a "translations" object with one key per language code: ${extraLanguages
-   .map((l) => `"${l.code}" (${l.name})`)
-   .join(', ')}.
+     .map((l) => `"${l.code}" (${l.name})`)
+     .join(', ')}.
    Each translation object has exactly this shape (translate prose only):
    {
      "questionText": "translated stem (keep {{placeholders}}, numbers, units and $LaTeX$ identical)",
@@ -126,18 +134,18 @@ export async function runOrchestratedQuestionGeneration(params: {
       }`);
   }
   if (activeTools.has('memory_mnemonic')) {
-    toolInstructions.push(`- Memory Mnemonic: On questions that hinge on a rule, formula, list, or definition worth memorising, include a short \"memoryAid\":
-      \"memoryAid\": {
-        \"mnemonic\": \"A catchy acronym, rhyme, or vivid image (max 15 words)\",
-        \"keyIdea\": \"The single fact the mnemonic encodes\"
+    toolInstructions.push(`- Memory Mnemonic: On questions that hinge on a rule, formula, list, or definition worth memorising, include a short "memoryAid":
+      "memoryAid": {
+        "mnemonic": "A catchy acronym, rhyme, or vivid image (max 15 words)",
+        "keyIdea": "The single fact the mnemonic encodes"
       }`);
   }
   if (activeTools.has('exam_strategy')) {
-    toolInstructions.push(`- Exam Time Strategy: On EVERY question include \"examStrategy\" so students practise pacing:
-      \"examStrategy\": {
-        \"targetSeconds\": 90,
-        \"shortcut\": \"Fastest reliable route to the answer (1 sentence)\",
-        \"skipIf\": \"Optional: when to skip and come back later\"
+    toolInstructions.push(`- Exam Time Strategy: On EVERY question include "examStrategy" so students practise pacing:
+      "examStrategy": {
+        "targetSeconds": 90,
+        "shortcut": "Fastest reliable route to the answer (1 sentence)",
+        "skipIf": "Optional: when to skip and come back later"
       }`);
   }
   if (activeTools.has('diagram_generator')) {
@@ -187,7 +195,9 @@ export async function runOrchestratedQuestionGeneration(params: {
       }`);
   }
   if (activeTools.has('math_symbolic_solver')) {
-    toolInstructions.push(`- Symbolic Math Verification: Cross-verify all arithmetic, algebraic substitutions, signs, and calculus derivations in "steps" to guarantee 100% mathematical accuracy. All fractions, roots, and derivatives MUST be mathematically exact without approximations.`);
+    toolInstructions.push(
+      `- Symbolic Math Verification: Cross-verify all arithmetic, algebraic substitutions, signs, and calculus derivations in "steps" to guarantee 100% mathematical accuracy. All fractions, roots, and derivatives MUST be mathematically exact without approximations.`
+    );
   }
   if (activeTools.has('distractor_trap_analyzer')) {
     toolInstructions.push(`- Distractor & Misconception Analysis: On ALL MCQ questions, include "distractorAnalysis" array detailing exactly why each incorrect option is wrong and what specific formula/sign trap leads to it:
@@ -226,7 +236,7 @@ Your task is to generate ${requestedCount} high-rigor final exam preparation que
 CRITICAL REQUIREMENTS:
 1. Every question object in the "questions" array MUST include:
    - "questionText": Full, formal problem statement describing the scenario, given constraints, and what to calculate or choose. (NEVER leave empty or write 'Question prompt missing'!)
-   - "type": EXACTLY one of ${selectedTypes.map(t => `"${t}"`).join(', ')}. This is a hard constraint, not a suggestion: a "numerical" (fill-in-the-blank) item is INVALID unless "numerical" is in that list, and an "mcq_single" item is INVALID unless "mcq_single" is in that list. Never invent other type names.
+   - "type": EXACTLY one of ${selectedTypes.map((t) => `"${t}"`).join(', ')}. This is a hard constraint, not a suggestion: a "numerical" (fill-in-the-blank) item is INVALID unless "numerical" is in that list, and an "mcq_single" item is INVALID unless "mcq_single" is in that list. Never invent other type names.
    - "topic": Topic or concept name.
    - "difficulty": "foundation" | "exam_level" | "challenging".
    - "options": Array of strings (for mcq_single, mcq_multi, true_false) or [] (for numerical, parametric).
@@ -271,23 +281,20 @@ Output STRICT JSON with keys "questions" (array of ${requestedCount} items) and 
 
   const pastExamContextBlock =
     body.enableWebSearch &&
-      (body.pastExamDigest || (body.pastExamSources && body.pastExamSources.length > 0))
-      ? `\n\n--- ONLINE PAST EXAM PATTERNS & WEB REFERENCES (Target Blend: ~${body.pastExamBlendRatio || 50}%) ---\n${body.pastExamDigest || ''
-      }\nOnline Sources:\n${(body.pastExamSources || [])
-        .map((s, idx) => `${idx + 1}. ${s.title} (${s.url})${s.snippet ? ` — ${s.snippet}` : ''}`)
-        .join('\n')}`
+    (body.pastExamDigest || (body.pastExamSources && body.pastExamSources.length > 0))
+      ? `\n\n--- ONLINE PAST EXAM PATTERNS & WEB REFERENCES (Target Blend: ~${body.pastExamBlendRatio || 50}%) ---\n${
+          body.pastExamDigest || ''
+        }\nOnline Sources:\n${(body.pastExamSources || [])
+          .map((s, idx) => `${idx + 1}. ${s.title} (${s.url})${s.snippet ? ` — ${s.snippet}` : ''}`)
+          .join('\n')}`
       : '';
 
   let effectiveChunkText = body.chunkText || '';
-  if (
-    isMultiAgent &&
-    body.images &&
-    body.images.length > 0 &&
-    isLikelyTextOnlyModel(chosenModel)
-  ) {
+  if (isMultiAgent && body.images && body.images.length > 0 && isLikelyTextOnlyModel(chosenModel)) {
     const ocrText = await runVisionOcrSubAgent(userKey, visionModel, body.images, costBox);
     if (ocrText) {
-      effectiveChunkText = `${effectiveChunkText}\n\n[Extracted from Uploaded Study Images via Vision Sub-Agent]:\n${ocrText}`.trim();
+      effectiveChunkText =
+        `${effectiveChunkText}\n\n[Extracted from Uploaded Study Images via Vision Sub-Agent]:\n${ocrText}`.trim();
       subAgentModelsUsed.visionOcr = visionModel;
     }
   }
@@ -325,7 +332,8 @@ Output STRICT JSON with keys "questions" (array of ${requestedCount} items) and 
   // regularly still emits fill-in-the-blank (`numerical`) items, which the student never wanted.
   const typeFilter = enforceRequestedTypes(
     (Array.isArray(parsed.questions) ? parsed.questions : []).filter(
-      (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
+      (q) =>
+        q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
     ),
     selectedTypes
   );
@@ -345,18 +353,22 @@ Every question object MUST have:
 - "correctAnswer": exact string matching one of the 4 options
 - "steps": array of 3 objects { "title": string, "formula": string, "explanation": string }
 Output STRICT JSON: {"questions": [...]}.`;
-      const fallbackResult = await callOpenRouterWithRetry(
-        activeKey,
-        chosenModel,
-        fallbackPrompt,
-        [{ type: 'text', text: `Generate ${Math.min(requestedCount, 6)} questions for subject: ${body.subjectTitle || 'General Principles'}` }]
-      );
+      const fallbackResult = await callOpenRouterWithRetry(activeKey, chosenModel, fallbackPrompt, [
+        {
+          type: 'text',
+          text: `Generate ${Math.min(requestedCount, 6)} questions for subject: ${body.subjectTitle || 'General Principles'}`
+        }
+      ]);
       costBox.usd += Number(fallbackResult.data.usage?.cost) || 0;
       const fallbackRaw = fallbackResult.data.choices?.[0]?.message?.content || '{"questions":[]}';
       const fallbackParsed = safeParseQuestionsJson(fallbackRaw);
       const fallbackUsable = enforceRequestedTypes(
         (Array.isArray(fallbackParsed.questions) ? fallbackParsed.questions : []).filter(
-          (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
+          (q) =>
+            q &&
+            typeof q === 'object' &&
+            typeof q.questionText === 'string' &&
+            q.questionText.trim()
         ),
         selectedTypes
       ).kept;
@@ -396,7 +408,11 @@ Output STRICT JSON: {"questions": [...]}.`;
       const topUpParsed = safeParseQuestionsJson(topUpRaw);
       const topUpUsable = enforceRequestedTypes(
         (Array.isArray(topUpParsed.questions) ? topUpParsed.questions : []).filter(
-          (q) => q && typeof q === 'object' && typeof q.questionText === 'string' && q.questionText.trim()
+          (q) =>
+            q &&
+            typeof q === 'object' &&
+            typeof q.questionText === 'string' &&
+            q.questionText.trim()
         ),
         selectedTypes
       ).kept;
@@ -409,7 +425,10 @@ Output STRICT JSON: {"questions": [...]}.`;
   }
 
   if (usableQuestions.length === 0) {
-    throw new HttpError(502, 'The AI model returned no usable questions. Try again or choose another model.');
+    throw new HttpError(
+      502,
+      'The AI model returned no usable questions. Try again or choose another model.'
+    );
   }
 
   let questions = usableQuestions.slice(0, requestedCount);

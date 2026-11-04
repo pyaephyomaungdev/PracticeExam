@@ -48,8 +48,18 @@ describe('executeChatTool — calculator', () => {
 
 describe('executeChatTool — lookup_bank', () => {
   const bank = [
-    makeQuestion({ id: 'q1', serialCode: 'Q01', topic: 'Quadratics', questionText: 'Solve x² = 9.' }),
-    makeQuestion({ id: 'q2', serialCode: 'Q02', topic: 'Vectors', questionText: 'Find the dot product.' }),
+    makeQuestion({
+      id: 'q1',
+      serialCode: 'Q01',
+      topic: 'Quadratics',
+      questionText: 'Solve x² = 9.'
+    }),
+    makeQuestion({
+      id: 'q2',
+      serialCode: 'Q02',
+      topic: 'Vectors',
+      questionText: 'Find the dot product.'
+    }),
     makeQuestion({
       id: 'q3',
       serialCode: 'Q03',
@@ -98,22 +108,33 @@ describe('executeChatTool — create_artifact', () => {
         }
       }
     );
-    expect(JSON.parse(outcome.resultJson)).toEqual({ ok: true, opened: 'html', title: 'Fraction lab' });
+    expect(JSON.parse(outcome.resultJson)).toEqual({
+      ok: true,
+      opened: 'html',
+      title: 'Fraction lab'
+    });
     expect(opened!.title).toBe('Fraction lab');
   });
 
   it('reports an invalid payload instead of throwing', async () => {
-    const outcome = await executeChatTool('create_artifact', '{"title":"x","kind":"steps","payload":{}}', {
-      bankQuestions: [],
-      openArtifact: () => {}
-    });
+    const outcome = await executeChatTool(
+      'create_artifact',
+      '{"title":"x","kind":"steps","payload":{}}',
+      {
+        bankQuestions: [],
+        openArtifact: () => {}
+      }
+    );
     expect(JSON.parse(outcome.resultJson)).toHaveProperty('error');
   });
 });
 
 describe('executeChatTool — unknown tool', () => {
   it('returns an error result the model can read', async () => {
-    const outcome = await executeChatTool('rm_rf', '{}', { bankQuestions: [], openArtifact: () => {} });
+    const outcome = await executeChatTool('rm_rf', '{}', {
+      bankQuestions: [],
+      openArtifact: () => {}
+    });
     expect(JSON.parse(outcome.resultJson).error).toContain('rm_rf');
   });
 });
@@ -127,8 +148,18 @@ describe('toolChipMeta', () => {
 
 describe('executeChatTool — formula_sheet', () => {
   const sheet = [
-    { name: 'Quadratic Formula', latex: 'x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}', whenToUse: 'Find roots of $ax^2+bx+c=0$', variablesMeaning: 'a,b,c coefficients' },
-    { name: 'Dot Product', latex: '\\vec{a} \\cdot \\vec{b} = |a||b|\\cos\\theta', whenToUse: 'Angle between vectors', variablesMeaning: 'vectors a, b' }
+    {
+      name: 'Quadratic Formula',
+      latex: 'x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}',
+      whenToUse: 'Find roots of $ax^2+bx+c=0$',
+      variablesMeaning: 'a,b,c coefficients'
+    },
+    {
+      name: 'Dot Product',
+      latex: '\\vec{a} \\cdot \\vec{b} = |a||b|\\cos\\theta',
+      whenToUse: 'Angle between vectors',
+      variablesMeaning: 'vectors a, b'
+    }
   ];
 
   it('matches by name/concept and returns the exact LaTeX', async () => {
@@ -137,7 +168,9 @@ describe('executeChatTool — formula_sheet', () => {
       openArtifact: () => {},
       formulaSheet: sheet
     });
-    const result = JSON.parse(outcome.resultJson) as { results: Array<{ name: string; latex: string }> };
+    const result = JSON.parse(outcome.resultJson) as {
+      results: Array<{ name: string; latex: string }>;
+    };
     expect(result.results[0].name).toBe('Quadratic Formula');
     expect(result.results[0].latex).toContain('frac');
   });

@@ -130,12 +130,8 @@ export const DropHint: React.FC<{ active: boolean }> = ({ active }) => {
     <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-magenta-tint/92 border-2 border-dashed border-magenta">
       <div className="text-center">
         <ImageIcon className="w-5 h-5 text-magenta mx-auto mb-1" />
-        <div className="font-mono-code text-xs font-bold text-magenta-deep">
-          Drop to attach
-        </div>
-        <div className="font-mono-code text-caption text-muted">
-          Images, PDF, DOCX or text
-        </div>
+        <div className="font-mono-code text-xs font-bold text-magenta-deep">Drop to attach</div>
+        <div className="font-mono-code text-caption text-muted">Images, PDF, DOCX or text</div>
       </div>
     </div>
   );

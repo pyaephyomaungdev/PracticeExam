@@ -42,7 +42,8 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
               </span>
             </div>
             <p className="text-xs text-magenta-deep">
-              Solve independently first. Reveal hints progressively instead of jumping to the answer.
+              Solve independently first. Reveal hints progressively instead of jumping to the
+              answer.
             </p>
           </div>
         </button>
@@ -73,8 +74,8 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
           )}
 
           {/* Level 2: Concept Clue & Governing Equation */}
-          {cleanClue && (
-            unlockedLevel >= 2 ? (
+          {cleanClue &&
+            (unlockedLevel >= 2 ? (
               <div className="p-3 bg-sheet border border-magenta/40 space-y-1">
                 <div className="flex items-center gap-1.5 text-magenta-deep font-mono-code text-xs font-bold">
                   <Key className="w-3.5 h-3.5 text-magenta" />
@@ -93,12 +94,11 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
                 <Key className="w-3.5 h-3.5" />
                 <span>Unlock Level 2: Key Concept Clue</span>
               </button>
-            )
-          )}
+            ))}
 
           {/* Level 3: Derivation Blueprint */}
-          {cleanBlueprint && (
-            unlockedLevel >= 3 ? (
+          {cleanBlueprint &&
+            (unlockedLevel >= 3 ? (
               <div className="p-3 bg-sheet border border-magenta/40 space-y-1">
                 <div className="flex items-center gap-1.5 text-magenta-deep font-mono-code text-xs font-bold">
                   <Sparkles className="w-3.5 h-3.5 text-magenta" />
@@ -117,8 +117,7 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Unlock Level 3: Derivation Blueprint</span>
               </button>
-            ) : null
-          )}
+            ) : null)}
         </div>
       )}
     </div>

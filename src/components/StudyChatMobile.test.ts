@@ -65,7 +65,7 @@ describe('mobile conversation drawer', () => {
 
   it('switching tools closes it', () => {
     // A conversation list floating over a flashcard screen would be a dead control.
-    expect(workspace).toContain('if (tool !== \'tutor\') setMobileThreadsOpen(false);');
+    expect(workspace).toContain("if (tool !== 'tutor') setMobileThreadsOpen(false);");
   });
 });
 

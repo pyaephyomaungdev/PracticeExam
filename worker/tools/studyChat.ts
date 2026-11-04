@@ -122,12 +122,7 @@ export const LIMITS = {
 } as const;
 
 /** Allowed image MIME types, matching what OpenRouter's vision models accept. */
-const ALLOWED_IMAGE_MIME = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif'
-]);
+const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
 /** A parsed `data:image/...;base64,...` URL, or null when it is malformed or disallowed. */
 export function parseImageDataUrl(
@@ -192,6 +187,7 @@ export function sanitizeImages(value: unknown): StudyChatImage[] {
 export function sanitizeHobby(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const cleaned = value
+    // eslint-disable-next-line no-control-regex -- input sanitization: matching/stripping control chars is intentional
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/["`<>{}\\]/g, '')
     .replace(/\s+/g, ' ')
@@ -199,6 +195,30 @@ export function sanitizeHobby(value: unknown): string | undefined {
     .slice(0, 60)
     .trim();
   return cleaned || undefined;
+}
+
+/**
+ * Security hardening for context fields interpolated into the SYSTEM prompt (bank metadata,
+ * mastery, memory, conversation summaries). These strings derive from imported/shared bank
+ * content and prior conversations, so a hostile bank could otherwise close a `<bank>` /
+ * `<student_performance>` tag and speak as the system. Control characters are collapsed
+ * (killing fence escapes), and tag/fence breakers (`< > " \`) are rewritten to apostrophes.
+ * Plain language — including Myanmar script and math symbols — passes through untouched.
+ * (studentHobby uses the stricter sanitizeHobby; currentQuestion content is deliberately NOT
+ * passed through this — it is study material in the user block, where LaTeX needs angle
+ * brackets, and the prompt already scopes it as the student's own material.)
+ */
+export function sanitizeContextField(value: string, max: number): string {
+  return (
+    value
+      // eslint-disable-next-line no-control-regex -- input sanitization: matching/stripping control chars is intentional
+      .replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .replace(/[<>`"\\]/g, "'")
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, max)
+      .trim()
+  );
 }
 
 export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
@@ -246,19 +266,34 @@ export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
     throw new HttpError(400, 'At least one non-empty message is required.');
   }
 
-  const rawCtx = (b.context && typeof b.context === 'object' ? b.context : {}) as Record<string, unknown>;
-  const rawQ = (rawCtx.currentQuestion && typeof rawCtx.currentQuestion === 'object'
-    ? rawCtx.currentQuestion
-    : null) as Record<string, unknown> | null;
+  const rawCtx = (b.context && typeof b.context === 'object' ? b.context : {}) as Record<
+    string,
+    unknown
+  >;
+  const rawQ = (
+    rawCtx.currentQuestion && typeof rawCtx.currentQuestion === 'object'
+      ? rawCtx.currentQuestion
+      : null
+  ) as Record<string, unknown> | null;
 
   const context: StudyChatContext = {
-    bankTitle: str(rawCtx.bankTitle, 200) || 'Question bank',
-    subject: str(rawCtx.subject, 120) || undefined,
-    topics: strArray(rawCtx.topics, LIMITS.maxTopics),
+    bankTitle: sanitizeContextField(str(rawCtx.bankTitle, 200), 200) || 'Question bank',
+    subject: sanitizeContextField(str(rawCtx.subject, 120), 120) || undefined,
+    topics: strArray(rawCtx.topics, LIMITS.maxTopics).map((t) => sanitizeContextField(t, 200)),
     displayLanguage: str(rawCtx.displayLanguage, 20) || 'en',
-    recentWrongTopics: strArray(rawCtx.recentWrongTopics, LIMITS.maxRecentTopics),
-    masterySummary: str(rawCtx.masterySummary, LIMITS.maxMasteryChars) || undefined,
-    conversationSummary: str(rawCtx.conversationSummary, LIMITS.maxSummaryChars) || undefined,
+    recentWrongTopics: strArray(rawCtx.recentWrongTopics, LIMITS.maxRecentTopics).map((t) =>
+      sanitizeContextField(t, 200)
+    ),
+    masterySummary:
+      sanitizeContextField(
+        str(rawCtx.masterySummary, LIMITS.maxMasteryChars),
+        LIMITS.maxMasteryChars
+      ) || undefined,
+    conversationSummary:
+      sanitizeContextField(
+        str(rawCtx.conversationSummary, LIMITS.maxSummaryChars),
+        LIMITS.maxSummaryChars
+      ) || undefined,
     studentFamiliarity:
       rawCtx.studentFamiliarity === 'beginner' ||
       rawCtx.studentFamiliarity === 'intermediate' ||
@@ -272,8 +307,16 @@ export function sanitizeStudyChatRequest(raw: unknown): StudyChatRequest {
           ? (rawCtx.learnerMemory as Record<string, unknown>)
           : null;
       if (!rawMem) return undefined;
-      const summary = str(rawMem.summary, LIMITS.maxMemorySummaryChars) || undefined;
-      const recentNotes = strArray(rawMem.recentNotes, LIMITS.maxMemoryNotes, LIMITS.maxMemoryNoteChars);
+      const summary =
+        sanitizeContextField(
+          str(rawMem.summary, LIMITS.maxMemorySummaryChars),
+          LIMITS.maxMemorySummaryChars
+        ) || undefined;
+      const recentNotes = strArray(
+        rawMem.recentNotes,
+        LIMITS.maxMemoryNotes,
+        LIMITS.maxMemoryNoteChars
+      ).map((n) => sanitizeContextField(n, LIMITS.maxMemoryNoteChars));
       if (!summary && recentNotes.length === 0) return undefined;
       return { summary, recentNotes };
     })(),
@@ -357,10 +400,7 @@ export function detectMessageLanguage(text: string): string | null {
  * in Burmese expects a Burmese answer. The UI setting is the fallback, and any supported language
  * code is honoured rather than collapsing everything non-Burmese to English.
  */
-export function resolveReplyLanguage(
-  displayLanguage: string,
-  latestUserMessage?: string
-): string {
+export function resolveReplyLanguage(displayLanguage: string, latestUserMessage?: string): string {
   const detected = latestUserMessage ? detectMessageLanguage(latestUserMessage) : null;
   if (detected) return detected;
 
@@ -485,7 +525,9 @@ export function buildStudyChatSystemPrompt(
   }
 
   const studentProfileBlock =
-    profileParts.length > 0 ? `<student_profile>\n${profileParts.join('\n')}\n</student_profile>` : '';
+    profileParts.length > 0
+      ? `<student_profile>\n${profileParts.join('\n')}\n</student_profile>`
+      : '';
 
   const subjectLabel = context.subject ? `**${context.subject}**` : 'this course';
 
@@ -589,7 +631,7 @@ External interactive embed (best when a specific public interactive already exis
 ${'```'}pe:embed
 {"title":"H5P: Drag-the-words","url":"https://h5p.com/app/12345678"}
 ${'```'}
-Rules for pe:embed: only real, public HTTPS embed URLs you are confident exist — the app shows them in a sandboxed frame. Never invent IDs or use search-page links.
+Rules for pe:embed: only real HTTPS embed URLs you are confident exist, on these hosts only — h5p.com, geogebra.org, youtube.com, youtu.be, youtube-nocookie.com (the app allowlists exactly these and drops anything else). Never invent IDs or use search-page links.
 
 Rules for visuals:
 - At most two per answer, and only when the student is learning a shape, a graph, or a parameter — not for plain definitions. A pe:steps walkthrough counts as one of the two.
@@ -622,10 +664,7 @@ The student can paste screenshots or attach files to a message.
  * That last case is exactly what we are trying to stop showing in the rail, so it is rejected
  * here rather than in every caller.
  */
-export function normalizeChatTitle(
-  rawTitle: unknown,
-  firstMessage: string
-): string | null {
+export function normalizeChatTitle(rawTitle: unknown, firstMessage: string): string | null {
   if (typeof rawTitle !== 'string') return null;
 
   const title = rawTitle
@@ -661,7 +700,9 @@ export async function generateChatTitle(params: {
   const { firstMessage, subject, ownKey, chosenModel } = params;
   if (!ownKey) return null;
 
-  const excerpt = String(firstMessage ?? '').slice(0, 600).trim();
+  const excerpt = String(firstMessage ?? '')
+    .slice(0, 600)
+    .trim();
   if (!excerpt) return null;
 
   try {
@@ -748,7 +789,13 @@ export async function runStudyChat(params: {
   body: StudyChatRequest;
   ownKey?: string;
   chosenModel: string;
-}): Promise<{ reply: string; modelUsed: string; costUsd: number; truncated?: boolean; toolCalls?: ChatToolCall[] }> {
+}): Promise<{
+  reply: string;
+  modelUsed: string;
+  costUsd: number;
+  truncated?: boolean;
+  toolCalls?: ChatToolCall[];
+}> {
   const { body, ownKey, chosenModel } = params;
   if (!ownKey) {
     throw new HttpError(
@@ -813,7 +860,10 @@ export async function runStudyChat(params: {
   }
 
   const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string; tool_calls?: unknown }; finish_reason?: string | null }>;
+    choices?: Array<{
+      message?: { content?: string; tool_calls?: unknown };
+      finish_reason?: string | null;
+    }>;
     model?: string;
     usage?: { cost?: number };
   };
@@ -825,7 +875,12 @@ export async function runStudyChat(params: {
   }
   if (!reply && toolCalls.length > 0) {
     // Non-stream clients get the calls back to execute and re-request.
-    return { reply: '', modelUsed: data.model || chosenModel, costUsd: Number(data.usage?.cost) || 0, toolCalls };
+    return {
+      reply: '',
+      modelUsed: data.model || chosenModel,
+      costUsd: Number(data.usage?.cost) || 0,
+      toolCalls
+    };
   }
 
   const truncated = data.choices?.[0]?.finish_reason === 'length';
@@ -879,14 +934,17 @@ export function parseOpenRouterStreamLine(line: string): {
     const rawToolDeltas = json?.choices?.[0]?.delta?.tool_calls;
     const toolDeltas = Array.isArray(rawToolDeltas)
       ? (rawToolDeltas as Array<Record<string, unknown>>).map((tc) => {
-        const fn = (tc.function && typeof tc.function === 'object' ? tc.function : {}) as Record<string, unknown>;
-        return {
-          index: typeof tc.index === 'number' ? tc.index : 0,
-          id: typeof tc.id === 'string' ? tc.id : undefined,
-          name: typeof fn.name === 'string' ? fn.name : undefined,
-          argsChunk: typeof fn.arguments === 'string' ? fn.arguments : undefined
-        };
-      })
+          const fn = (tc.function && typeof tc.function === 'object' ? tc.function : {}) as Record<
+            string,
+            unknown
+          >;
+          return {
+            index: typeof tc.index === 'number' ? tc.index : 0,
+            id: typeof tc.id === 'string' ? tc.id : undefined,
+            name: typeof fn.name === 'string' ? fn.name : undefined,
+            argsChunk: typeof fn.arguments === 'string' ? fn.arguments : undefined
+          };
+        })
       : undefined;
     return {
       delta: typeof delta === 'string' && delta ? delta : undefined,

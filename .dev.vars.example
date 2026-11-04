@@ -1,0 +1,3 @@
+# Copy to .dev.vars for `npm run dev:worker` (wrangler convention).
+OPENROUTER_API_KEY=sk-or-v1-...
+ALLOWED_MODELS=

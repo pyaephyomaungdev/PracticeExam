@@ -39,11 +39,12 @@ const StepNode: React.FC<NodeProps> = ({ data }) => {
       className={`bg-sheet border-2 rounded-none ${d.revealed ? 'border-ink' : 'border-hairline'} shadow-tack`}
       style={{ width: STEP_NODE_WIDTH, minHeight: STEP_NODE_HEIGHT }}
     >
-      <Handle type="target" position={Position.Left} className="!bg-magenta !w-1.5 !h-1.5 !border-0" />
+      <Handle
+        type="target"
+        position={Position.Left}
+        className="!bg-magenta !w-1.5 !h-1.5 !border-0"
+      />
       <div className="px-2.5 py-1.5">
-        <div className="font-mono-code text-micro font-bold text-magenta uppercase tracking-wider">
-          Step {d.index + 1}{d.revealed ? '' : ' · hidden'}
-        </div>
         <div className="text-caption font-semibold text-ink leading-snug">
           <MathText text={d.step.label} />
         </div>
@@ -56,14 +57,21 @@ const StepNode: React.FC<NodeProps> = ({ data }) => {
           <div className="text-micro text-muted leading-snug mt-0.5">{d.step.detail}</div>
         )}
       </div>
-      <Handle type="source" position={Position.Right} className="!bg-magenta !w-1.5 !h-1.5 !border-0" />
+      <Handle
+        type="source"
+        position={Position.Right}
+        className="!bg-magenta !w-1.5 !h-1.5 !border-0"
+      />
     </div>
   );
 };
 
 const nodeTypes = { step: StepNode };
 
-function buildGraph(spec: StepDiagramSpec, revealedCount: number): { nodes: Node[]; edges: Edge[] } {
+function buildGraph(
+  spec: StepDiagramSpec,
+  revealedCount: number
+): { nodes: Node[]; edges: Edge[] } {
   const positions = computeStepLayout(spec);
   const chainEdges: Array<{ from: string; to: string; label?: string }> = [];
   if (spec.mode === 'sequential' && (!spec.edges || spec.edges.length === 0)) {
@@ -98,7 +106,12 @@ function buildGraph(spec: StepDiagramSpec, revealedCount: number): { nodes: Node
       target: edge.to,
       hidden,
       label: edge.label ? formatMathForSvg(edge.label) : undefined,
-      labelStyle: { fill: 'var(--omr-magenta)', fontWeight: 700, fontSize: 10, fontFamily: 'JetBrains Mono, monospace' },
+      labelStyle: {
+        fill: 'var(--omr-magenta)',
+        fontWeight: 700,
+        fontSize: 10,
+        fontFamily: 'JetBrains Mono, monospace'
+      },
       labelBgStyle: { fill: 'var(--surface-sheet)', fillOpacity: 0.9 },
       style: { stroke: 'var(--ink-secondary)', strokeWidth: 1.6 },
       markerEnd: { type: MarkerType.ArrowClosed, color: '#3F3F46' }

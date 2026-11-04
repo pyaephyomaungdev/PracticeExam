@@ -65,9 +65,7 @@ describe('sanitizeForgeRequest', () => {
 describe('buildForgeSystemPrompt', () => {
   it('requests strict JSON and forbids HTML for every kind', () => {
     for (const kind of FORGE_KINDS) {
-      const prompt = buildForgeSystemPrompt(
-        sanitizeForgeRequest({ ...baseReq, kind })
-      );
+      const prompt = buildForgeSystemPrompt(sanitizeForgeRequest({ ...baseReq, kind }));
       expect(prompt).toContain('STRICT JSON');
       expect(prompt.toLowerCase()).toContain('html');
     }
@@ -260,9 +258,9 @@ describe('lesson artefacts', () => {
   });
 
   it('rejects a lesson with no readable sections', () => {
-    expect(() => validateForgeArtifact('lesson', { sections: [{ title: 'x', markdown: 'tiny' }] })).toThrow(
-      HttpError
-    );
+    expect(() =>
+      validateForgeArtifact('lesson', { sections: [{ title: 'x', markdown: 'tiny' }] })
+    ).toThrow(HttpError);
     expect(() => validateForgeArtifact('lesson', { sections: [] })).toThrow(HttpError);
   });
 

@@ -47,7 +47,11 @@ export function buildGiftLine(question: QuestionRecord, index: number): string |
   }
 
   const answers = (Array.isArray(item.correctAnswer) ? item.correctAnswer : [item.correctAnswer])
-    .map((a) => String(a ?? '').trim().toLowerCase())
+    .map((a) =>
+      String(a ?? '')
+        .trim()
+        .toLowerCase()
+    )
     .filter(Boolean);
   const correctIndexes = item.options
     .map((option, i) => (answers.includes(option.trim().toLowerCase()) ? i : -1))
@@ -60,7 +64,9 @@ export function buildGiftLine(question: QuestionRecord, index: number): string |
       // Not a canonical True/False pair; export as a plain two-option MCQ instead.
       const [ci] = correctIndexes;
       const body = item.options
-        .map((option, i) => (i === ci ? `=${escapeGiftAnswer(option)}` : `~${escapeGiftAnswer(option)}`))
+        .map((option, i) =>
+          i === ci ? `=${escapeGiftAnswer(option)}` : `~${escapeGiftAnswer(option)}`
+        )
         .join(' ');
       return `::${title}::${stem} {${body}}`;
     }
@@ -84,7 +90,9 @@ export function buildGiftLine(question: QuestionRecord, index: number): string |
   // mcq_single
   const [ci] = correctIndexes;
   const body = item.options
-    .map((option, i) => (i === ci ? `=${escapeGiftAnswer(option)}` : `~${escapeGiftAnswer(option)}`))
+    .map((option, i) =>
+      i === ci ? `=${escapeGiftAnswer(option)}` : `~${escapeGiftAnswer(option)}`
+    )
     .join(' ');
   return `::${title}::${stem} {${body}}`;
 }
@@ -108,7 +116,10 @@ export function buildGiftExport(
     }
     const line = buildGiftLine(question, index);
     if (!line) {
-      skipped.push({ serialCode: serial, reason: 'answer does not match any option / not numeric' });
+      skipped.push({
+        serialCode: serial,
+        reason: 'answer does not match any option / not numeric'
+      });
       return;
     }
     lines.push('', line);
@@ -118,12 +129,11 @@ export function buildGiftExport(
   return { text: lines.join('\n') + '\n', result: { exported, skipped } };
 }
 
-export function exportBankToGift(bank: QuestionBankRecord, questions: QuestionRecord[]): GiftExportResult {
+export function exportBankToGift(
+  bank: QuestionBankRecord,
+  questions: QuestionRecord[]
+): GiftExportResult {
   const { text, result } = buildGiftExport(bank, questions);
-  downloadTextFile(
-    `${bank.code.toLowerCase()}-moodle-gift.txt`,
-    text,
-    'text/plain;charset=utf-8'
-  );
+  downloadTextFile(`${bank.code.toLowerCase()}-moodle-gift.txt`, text, 'text/plain;charset=utf-8');
   return result;
 }

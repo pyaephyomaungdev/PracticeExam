@@ -98,10 +98,7 @@ export async function saveArtifact(params: {
   }
 }
 
-export async function loadArtifact(
-  bankId: string,
-  kind: string
-): Promise<StoredArtifact | null> {
+export async function loadArtifact(bankId: string, kind: string): Promise<StoredArtifact | null> {
   try {
     const db = await openDb();
     const record = await new Promise<StoredArtifact | undefined>((resolve, reject) => {

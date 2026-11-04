@@ -1,8 +1,4 @@
-import type {
-  ExamSessionRecord,
-  InstantiatedExamItem,
-  QuestionRecord
-} from '../db/database';
+import type { ExamSessionRecord, InstantiatedExamItem, QuestionRecord } from '../db/database';
 
 /**
  * Pure helpers for the exam finalize transaction. The component owns the Dexie

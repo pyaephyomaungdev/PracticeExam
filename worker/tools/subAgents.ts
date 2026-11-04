@@ -38,7 +38,10 @@ export async function runVisionOcrSubAgent(
     if (costBox) costBox.usd += Number(data.usage?.cost) || 0;
     const raw = data.choices?.[0]?.message?.content || '{}';
     const parsed = JSON.parse(
-      raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim()
+      raw
+        .replace(/^```json\s*/i, '')
+        .replace(/```\s*$/i, '')
+        .trim()
     );
     return typeof parsed.extractedText === 'string' ? parsed.extractedText : '';
   } catch {
@@ -68,7 +71,9 @@ export async function runQuestionTranslationSubAgent(params: {
     idx,
     id: q.id || String(idx),
     questionText: String(q.questionText || ''),
-    options: Array.isArray(q.options) ? q.options.map((o: unknown) => extractWorkerCleanString(o)) : [],
+    options: Array.isArray(q.options)
+      ? q.options.map((o: unknown) => extractWorkerCleanString(o))
+      : [],
     steps: Array.isArray(q.steps)
       ? q.steps.map((s: any, sIdx: number) => ({
           title: String(s?.title || `Step ${sIdx + 1}`),
@@ -106,12 +111,9 @@ CRITICAL TRANSLATION RULES:
 }`;
 
   try {
-    const { data, modelUsed } = await callOpenRouterWithRetry(
-      ownKey,
-      subModel,
-      sysPrompt,
-      [{ type: 'text', text: JSON.stringify({ items: compactItems }) }]
-    );
+    const { data, modelUsed } = await callOpenRouterWithRetry(ownKey, subModel, sysPrompt, [
+      { type: 'text', text: JSON.stringify({ items: compactItems }) }
+    ]);
     if (costBox) costBox.usd += Number(data.usage?.cost) || 0;
     const raw = data.choices?.[0]?.message?.content || '{"items":[]}';
     const cleaned = raw
@@ -123,7 +125,11 @@ CRITICAL TRANSLATION RULES:
     const trList = Array.isArray(parsed?.items) ? parsed.items : [];
     const byIdx = new Map<number, Record<string, unknown>>();
     for (const item of trList) {
-      if (typeof item?.idx === 'number' && item.translations && typeof item.translations === 'object') {
+      if (
+        typeof item?.idx === 'number' &&
+        item.translations &&
+        typeof item.translations === 'object'
+      ) {
         byIdx.set(item.idx, item.translations as Record<string, unknown>);
       }
     }
@@ -179,13 +185,14 @@ export async function runStandaloneTranslateEndpoint(params: {
   }
   const subModel = normalizeOpenRouterModelId(body.model || DEFAULT_SUB_AGENT_MODEL);
   const costBox = { usd: 0 };
-  const { translatedQuestions, modelUsed, translationWarnings } = await runQuestionTranslationSubAgent({
-    ownKey,
-    subAgentModel: subModel,
-    questions: body.items,
-    targetLanguages: [{ code: body.targetLanguageCode, name: body.targetLanguageName }],
-    costBox
-  });
+  const { translatedQuestions, modelUsed, translationWarnings } =
+    await runQuestionTranslationSubAgent({
+      ownKey,
+      subAgentModel: subModel,
+      questions: body.items,
+      targetLanguages: [{ code: body.targetLanguageCode, name: body.targetLanguageName }],
+      costBox
+    });
 
   const translationsById: Record<string, any> = {};
   for (let i = 0; i < translatedQuestions.length; i++) {

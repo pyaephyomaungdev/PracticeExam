@@ -1,10 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import {
-  useDismissableLayer,
-  useListboxKeyboardNav
-} from '../../hooks/useUIPrimitives';
+import { useDismissableLayer, useListboxKeyboardNav } from '../../hooks/useUIPrimitives';
 import { DropdownPanel } from './DropdownPanel';
 
 export interface SelectOption {
@@ -76,19 +73,17 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
 
   const handleTriggerKeyDown = (e: React.KeyboardEvent) => {
     if (open) return;
-    if (
-      e.key === 'ArrowDown' ||
-      e.key === 'ArrowUp' ||
-      e.key === 'Enter' ||
-      e.key === ' '
-    ) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       setOpen(true);
     }
   };
 
   return (
-    <div ref={containerRef} className={`relative ${size === 'sm' ? 'inline-block' : ''} ${className}`}>
+    <div
+      ref={containerRef}
+      className={`relative ${size === 'sm' ? 'inline-block' : ''} ${className}`}
+    >
       <button
         id={id}
         ref={triggerRef}
@@ -148,19 +143,13 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                     onClick={() => selectAndClose(opt.value)}
                     className={`w-full text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       size === 'sm' ? 'px-3 py-2' : 'px-3.5 py-2.5'
-                    } ${
-                      isSelected ? 'bg-magenta-tint' : 'hover:bg-booklet'
-                    }`}
+                    } ${isSelected ? 'bg-magenta-tint' : 'hover:bg-booklet'}`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`truncate ${
-                            size === 'sm' ? 'text-xs' : 'text-sm'
-                          } ${
-                            isSelected
-                              ? 'font-bold text-magenta'
-                              : 'font-semibold text-ink'
+                          className={`truncate ${size === 'sm' ? 'text-xs' : 'text-sm'} ${
+                            isSelected ? 'font-bold text-magenta' : 'font-semibold text-ink'
                           }`}
                         >
                           {opt.label}
@@ -172,14 +161,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                         )}
                       </div>
                       {opt.description && (
-                        <p className="text-xs text-muted mt-0.5">
-                          {opt.description}
-                        </p>
+                        <p className="text-xs text-muted mt-0.5">{opt.description}</p>
                       )}
                     </div>
-                    {isSelected && (
-                      <Check className="w-4 h-4 text-magenta shrink-0" />
-                    )}
+                    {isSelected && <Check className="w-4 h-4 text-magenta shrink-0" />}
                   </button>
                 </li>
               );

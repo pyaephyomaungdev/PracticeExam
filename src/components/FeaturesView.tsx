@@ -1,5 +1,14 @@
 import { Link } from 'react-router-dom';
-import { Plus, FileUp, Layers, Timer, MessageCircle, BarChart3, Lock, type LucideIcon } from 'lucide-react';
+import {
+  Plus,
+  FileUp,
+  Layers,
+  Timer,
+  MessageCircle,
+  BarChart3,
+  Lock,
+  type LucideIcon
+} from 'lucide-react';
 import { PageShell } from './PageShell';
 import { SUPPORTED_LANGUAGES } from '../lib/languages';
 import { TUTOR_NAME } from '../lib/tutorIdentity';
@@ -208,12 +217,17 @@ export function FeaturesView() {
             </div>
             <dl className="divide-y divide-hairline">
               {g.items.map((item) => (
-                <div key={item.name} className="px-5 sm:px-6 py-4 hover:bg-magenta-tint/40 transition-colors">
+                <div
+                  key={item.name}
+                  className="px-5 sm:px-6 py-4 hover:bg-magenta-tint/40 transition-colors"
+                >
                   <dt className="font-bold flex items-center gap-2">
                     <span className="w-1.5 h-1.5 bg-magenta shrink-0" aria-hidden="true" />
                     {item.name}
                   </dt>
-                  <dd className="mt-1 pl-3.5 text-pencil leading-relaxed max-w-[62ch]">{item.body}</dd>
+                  <dd className="mt-1 pl-3.5 text-pencil leading-relaxed max-w-[56ch]">
+                    {item.body}
+                  </dd>
                 </div>
               ))}
             </dl>

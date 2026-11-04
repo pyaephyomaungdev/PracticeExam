@@ -96,13 +96,19 @@ export const KNOWN_COURSE_CATALOG: Record<string, { title: string; topics: strin
 
 function detectStackExchangeSite(queryText: string): string {
   const lower = queryText.toLowerCase();
-  if (/(thermo|fluid|force|velocity|quantum|optic|circuit|magnetic|mechanics|physics)/i.test(lower)) {
+  if (
+    /(thermo|fluid|force|velocity|quantum|optic|circuit|magnetic|mechanics|physics)/i.test(lower)
+  ) {
     return 'physics';
   }
   if (/(chem|reaction|molar|organic|acid|equilibrium|stoichiom)/i.test(lower)) {
     return 'chemistry';
   }
-  if (/(algorithm|database|compiler|operating system|network|pointer|tree|graph|python|java|code|\bcs\s*\d)/i.test(lower)) {
+  if (
+    /(algorithm|database|compiler|operating system|network|pointer|tree|graph|python|java|code|\bcs\s*\d)/i.test(
+      lower
+    )
+  ) {
     return 'cs';
   }
   if (/(control|pid|stress|strain|beam|signal|turbine|motor|engineering|\bmech)/i.test(lower)) {
@@ -203,22 +209,23 @@ export async function searchOnlinePastExamSources(
     .slice(0, 3)
     .join(' ');
 
-  const cleanedTopicText = `${resolvedTopicsFromGitHub} ${firstLines} ${customSearchQuery || ''} ${subjectTitle}`
-    .replace(/university\s+of\s+(the\s+)?people('s|s)?/gi, ' ')
-    .replace(/\buopeople\b/gi, ' ')
-    .replace(/\b[A-Za-z]{2,5}\s*[-_]?\s*\d{3,4}[A-Za-z]?\b/g, ' ')
-    .replace(/\b\d{3,4}\b/g, ' ')
-    .replace(/[^a-zA-Z\s-]/g, ' ')
-    .split(/\s+/)
-    .filter(
-      (w) =>
-        w.length > 3 &&
-        !/^(chapter|final|exam|bank|notes|study|course|unit|class|with|focus|preparation|further|studies|extensive|introduction|general|custom|university|people)$/i.test(
-          w
-        )
-    )
-    .slice(0, 8)
-    .join(' ');
+  const cleanedTopicText =
+    `${resolvedTopicsFromGitHub} ${firstLines} ${customSearchQuery || ''} ${subjectTitle}`
+      .replace(/university\s+of\s+(the\s+)?people('s|s)?/gi, ' ')
+      .replace(/\buopeople\b/gi, ' ')
+      .replace(/\b[A-Za-z]{2,5}\s*[-_]?\s*\d{3,4}[A-Za-z]?\b/g, ' ')
+      .replace(/\b\d{3,4}\b/g, ' ')
+      .replace(/[^a-zA-Z\s-]/g, ' ')
+      .split(/\s+/)
+      .filter(
+        (w) =>
+          w.length > 3 &&
+          !/^(chapter|final|exam|bank|notes|study|course|unit|class|with|focus|preparation|further|studies|extensive|introduction|general|custom|university|people)$/i.test(
+            w
+          )
+      )
+      .slice(0, 8)
+      .join(' ');
 
   const academicSearchQuery =
     cleanedTopicText ||
@@ -267,7 +274,11 @@ export async function searchOnlinePastExamSources(
         for (const item of items) {
           if (!item?.title) continue;
           const snippet = stripHtmlTags(item.snippet || '');
-          if (/\b(born|died|dynasty|century|political|emotion|journal of personality)\b/i.test(`${item.title} ${snippet}`)) {
+          if (
+            /\b(born|died|dynasty|century|political|emotion|journal of personality)\b/i.test(
+              `${item.title} ${snippet}`
+            )
+          ) {
             continue;
           }
           sources.push({
@@ -393,7 +404,10 @@ Return STRICT JSON with this structure:
       const data = (await resp.json()) as ResponsesApiResult;
       const { text, citations } = extractResponsesOutput(data);
       const rawContent = text || '{}';
-      const cleaned = rawContent.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+      const cleaned = rawContent
+        .replace(/^```json\s*/i, '')
+        .replace(/```\s*$/i, '')
+        .trim();
 
       let parsedDigest = '';
       let aiSources: WebSearchSource[] = [];
@@ -437,7 +451,9 @@ Return STRICT JSON with this structure:
     `• Past Exam Archetype 1 (Quantitative Derivation): Multi-step numerical & parametric problems testing governing equations in ${subjectTitle} with unit conversion traps.`,
     `• Past Exam Archetype 2 (Boundary & Equilibrium Analysis): Evaluating system behavior when a parameter doubles or approaches steady-state limits.`,
     `• Past Exam Archetype 3 (Conceptual Distractor Traps): Distinguishing invariant conservation laws from common sign-inversion and assumption misconceptions.`,
-    ...publicSources.slice(0, 3).map((s) => `• Online Reference Pattern (${s.title}): ${s.snippet || s.url}`)
+    ...publicSources
+      .slice(0, 3)
+      .map((s) => `• Online Reference Pattern (${s.title}): ${s.snippet || s.url}`)
   ].join('\n');
 
   return {

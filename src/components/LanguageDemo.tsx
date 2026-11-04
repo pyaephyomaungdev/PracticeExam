@@ -28,7 +28,11 @@ export function LanguageDemo() {
           </span>
           <p className="font-mono-code text-xs font-bold uppercase tracking-wider">Worked step</p>
         </div>
-        <div role="group" aria-label="Explanation language" className="inline-flex border-l border-pencil">
+        <div
+          role="group"
+          aria-label="Explanation language"
+          className="inline-flex border-l border-pencil"
+        >
           {TABS.map((t) => (
             <button
               key={t.code}
@@ -37,9 +41,7 @@ export function LanguageDemo() {
               onClick={() => setActive(t.code)}
               lang={t.lang}
               className={`px-4 py-2.5 font-mono-code text-xs font-bold cursor-pointer transition-colors ${
-                active === t.code
-                  ? 'bg-magenta text-white'
-                  : 'bg-ink text-panel hover:bg-pencil'
+                active === t.code ? 'bg-magenta text-white' : 'bg-ink text-panel hover:bg-pencil'
               } ${t.code === 'my' ? 'border-l border-pencil' : ''}`}
             >
               {t.label}

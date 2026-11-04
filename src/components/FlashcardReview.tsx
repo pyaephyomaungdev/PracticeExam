@@ -42,8 +42,8 @@ export const FlashcardReview: React.FC<{ records: FlashcardRecord[] }> = ({ reco
           {reviewed > 0 ? 'All caught up — nice work.' : 'Nothing due right now.'}
         </p>
         <p className="text-xs text-muted leading-relaxed">
-          Cards you rate "Again" come back tomorrow; "Good" pushes them further out. Save cards
-          from Tutor Q replies and they join this queue automatically.
+          Cards you rate "Again" come back tomorrow; "Good" pushes them further out. Save cards from
+          Tutor Q replies and they join this queue automatically.
         </p>
         {reviewed > 0 && (
           <button

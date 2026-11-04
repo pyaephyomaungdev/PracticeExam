@@ -61,7 +61,8 @@ export function extractYouTubeVideoIds(input: string): string[] {
 export function extractYouTubePlaylistUrls(input: string): string[] {
   if (!input) return [];
   const urls = new Set<string>();
-  const regex = /https?:\/\/(?:www\.)?youtube\.com\/[^\s"'<>]*[?&]list=([a-zA-Z0-9_-]{10,})[^\s"'<>]*/gi;
+  const regex =
+    /https?:\/\/(?:www\.)?youtube\.com\/[^\s"'<>]*[?&]list=([a-zA-Z0-9_-]{10,})[^\s"'<>]*/gi;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(input)) !== null) {
     if (match[0]) {
@@ -96,18 +97,12 @@ export function parseHtmlContent(rawHtml: string): {
   const domParser = new DOMParser();
   const rawDoc = domParser.parseFromString(rawHtml, 'text/html');
 
-  rawDoc
-    .querySelectorAll('iframe[src], embed[src], object[data], a[href]')
-    .forEach((el) => {
-      const url =
-        el.getAttribute('src') ||
-        el.getAttribute('data') ||
-        el.getAttribute('href') ||
-        '';
-      for (const id of extractYouTubeVideoIds(url)) {
-        youtubeIds.add(id);
-      }
-    });
+  rawDoc.querySelectorAll('iframe[src], embed[src], object[data], a[href]').forEach((el) => {
+    const url = el.getAttribute('src') || el.getAttribute('data') || el.getAttribute('href') || '';
+    for (const id of extractYouTubeVideoIds(url)) {
+      youtubeIds.add(id);
+    }
+  });
 
   // Use native Document.parseHTML when available (Sanitizer API) or inert DOMParser cleanup
   let safeDoc: Document;
@@ -218,9 +213,7 @@ export function filterSupportedStudyFiles(files: File[] | FileList): File[] {
  * Recursively extracts all files from a drag-and-drop DataTransferItemList,
  * traversing folders and subfolders while preserving webkitRelativePath.
  */
-export async function extractFilesFromDataTransfer(
-  items: DataTransferItemList
-): Promise<File[]> {
+export async function extractFilesFromDataTransfer(items: DataTransferItemList): Promise<File[]> {
   const files: File[] = [];
 
   async function traverseEntry(entry: any, currentPath = ''): Promise<void> {
@@ -356,7 +349,10 @@ export async function parseUploadedFile(
     ? relativePath.substring(0, relativePath.lastIndexOf('/'))
     : undefined;
 
-  if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)) {
+  if (
+    file.type.startsWith('image/') ||
+    ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)
+  ) {
     const dataUrl = await readFileAsDataUrl(file);
     return {
       id,
@@ -648,7 +644,10 @@ export function buildStratifiedBatchChunks(
       const spreadIdx =
         srcArr.length <= 3
           ? step % srcArr.length
-          : Math.floor((step * Math.max(1, Math.floor(srcArr.length / 3)) + Math.floor(step / 3)) % srcArr.length);
+          : Math.floor(
+              (step * Math.max(1, Math.floor(srcArr.length / 3)) + Math.floor(step / 3)) %
+                srcArr.length
+            );
       if (step < srcArr.length || maxLen <= validSources.length) {
         interleavedPool.push(srcArr[spreadIdx]);
       }

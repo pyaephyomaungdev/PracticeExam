@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { keptOptions, multiCorrectAnswers, percentToTolerance, singleCorrectAnswer } from './questionEditorDraft';
+import {
+  keptOptions,
+  multiCorrectAnswers,
+  percentToTolerance,
+  singleCorrectAnswer
+} from './questionEditorDraft';
 import { clampTolerance, gradeNumericAnswer } from './answerMatching';
 
 describe('MCQ correct answer with blank option rows', () => {

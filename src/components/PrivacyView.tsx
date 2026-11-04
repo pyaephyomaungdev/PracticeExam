@@ -125,8 +125,8 @@ const sections: LegalSection[] = [
           </li>
         </LegalList>
         <LegalP>
-          Those services receive the request details they would receive from any visitor and may
-          log them under their own policies.
+          Those services receive the request details they would receive from any visitor and may log
+          them under their own policies.
         </LegalP>
       </>
     )
@@ -161,8 +161,8 @@ const sections: LegalSection[] = [
     content: (
       <LegalP>
         To keep the shared key from being exhausted, the proxy counts generation batches per IP
-        address in short-lived memory, up to 25 per hour when you use the shared key. This counter is
-        not written to storage and resets as the proxy restarts. Using your own key skips it.
+        address in short-lived memory, up to 25 per hour when you use the shared key. This counter
+        is not written to storage and resets as the proxy restarts. Using your own key skips it.
       </LegalP>
     )
   },
@@ -184,7 +184,9 @@ const sections: LegalSection[] = [
         <LegalList>
           <li>Delete a bank from the home page to remove its questions and exam history.</li>
           <li>Remove your stored API key in Settings.</li>
-          <li>Clear this site&apos;s data in your browser to erase everything the app has saved.</li>
+          <li>
+            Clear this site&apos;s data in your browser to erase everything the app has saved.
+          </li>
           <li>Export banks as JSON before clearing data if you want to keep them.</li>
         </LegalList>
         <LegalP>

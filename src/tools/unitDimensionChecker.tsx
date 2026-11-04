@@ -79,8 +79,7 @@ export const UnitDimensionCard: React.FC<UnitDimensionCardProps> = ({ spec }) =>
         <p className="text-xs leading-relaxed text-ink">{check.message}</p>
         {check.canonicalUnit && (
           <p className="font-mono-code text-xs text-pencil">
-            Computed SI symbol:{' '}
-            <strong className="text-emerald">{check.canonicalUnit}</strong>
+            Computed SI symbol: <strong className="text-emerald">{check.canonicalUnit}</strong>
           </p>
         )}
       </div>

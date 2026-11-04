@@ -15,12 +15,7 @@ function extractYouTubeIdsFromHtml(rawHtml: string): string[] {
 const MAX_REDIRECTS = 4;
 const FETCH_TIMEOUT_MS = 7000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
-const ALLOWED_CONTENT_TYPES = [
-  'text/html',
-  'application/xhtml+xml',
-  'text/plain',
-  'text/markdown'
-];
+const ALLOWED_CONTENT_TYPES = ['text/html', 'application/xhtml+xml', 'text/plain', 'text/markdown'];
 
 async function readBodyCapped(resp: Response, maxBytes: number): Promise<string> {
   const contentType = resp.headers.get('content-type') || '';
@@ -130,7 +125,9 @@ export async function runUrlWebpageReaderTool(targetUrl: string) {
   const youtubeVideoIds = extractYouTubeIdsFromHtml(rawHtml);
 
   const titleMatch = rawHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const pageTitle = titleMatch ? stripHtmlTags(titleMatch[1]) : parsedUrl.hostname + parsedUrl.pathname;
+  const pageTitle = titleMatch
+    ? stripHtmlTags(titleMatch[1])
+    : parsedUrl.hostname + parsedUrl.pathname;
 
   // Remove script, style, svg, nav, footer, header blocks
   const cleanedHtml = rawHtml

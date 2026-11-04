@@ -103,7 +103,12 @@ describe('questionQuality audit and normalization engine', () => {
       const raw: any = {
         type: 'numerical',
         questionText: 'Find the domain of $f(x) = \\frac{1}{x - 3}$.',
-        options: ['$(-\\infty, 3) \\cup (3, \\infty)$', '$[3, \\infty)$', '$(-\\infty, 3]$', 'All real numbers'],
+        options: [
+          '$(-\\infty, 3) \\cup (3, \\infty)$',
+          '$[3, \\infty)$',
+          '$(-\\infty, 3]$',
+          'All real numbers'
+        ],
         correctAnswer: '$(-\\infty, 3) \\cup (3, \\infty)$'
       };
       const normalized = normalizeQuestionRecord(raw);
@@ -173,7 +178,9 @@ describe('questionQuality audit and normalization engine', () => {
       };
       const result = validateQuestionRecord(q);
       expect(result.valid).toBe(false);
-      expect(result.issues.some((i) => i.includes('does not match any of the provided options'))).toBe(true);
+      expect(
+        result.issues.some((i) => i.includes('does not match any of the provided options'))
+      ).toBe(true);
     });
 
     it('detects syntax errors in parametric formulas', () => {
@@ -308,9 +315,7 @@ describe('grading integrity (improve round 2, plan 014)', () => {
         correctAnswer: ['2', '5']
       };
       const result = validateQuestionRecord(q);
-      expect(
-        result.issues.filter((i) => i.includes('Multi-select correct answer'))
-      ).toEqual([]);
+      expect(result.issues.filter((i) => i.includes('Multi-select correct answer'))).toEqual([]);
       expect(result.healthy).toBe(true);
     });
   });
@@ -344,9 +349,7 @@ describe('grading integrity (improve round 2, plan 014)', () => {
         parametricSpec: { ...baseSpec, answerFormula: 'm * n' }
       };
       const result = validateQuestionRecord(q);
-      expect(
-        result.issues.filter((i) => i.includes('NaN'))
-      ).toEqual([]);
+      expect(result.issues.filter((i) => i.includes('NaN'))).toEqual([]);
       expect(result.healthy).toBe(true);
     });
   });

@@ -39,6 +39,11 @@ import {
 } from './components/ui';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ErrorBoundary } from './components/ErrorBoundary';
+// Type-only imports: these views mount through the lazy loaders below, but their prop types
+// still describe what the route wrappers pass. Keeps them out of the initial bundle.
+import type { GeneratorStudioView } from './components/GeneratorStudioView';
+import type { ExamSessionView } from './components/ExamSessionView';
+import type { ExamReviewView } from './components/ExamReviewView';
 
 // Route-level splitting: the compiler studio and both exam screens are the heaviest views and are
 // only reachable after a deliberate click, so they load on demand instead of blocking first paint.
@@ -53,9 +58,6 @@ const loadChatFullscreenView = () =>
 const loadStudyWorkspaceView = () =>
   import('./components/StudyWorkspaceView').then((m) => ({ default: m.StudyWorkspaceView }));
 
-const GeneratorStudioView = lazy(loadGeneratorStudioView);
-const ExamSessionView = lazy(loadExamSessionView);
-const ExamReviewView = lazy(loadExamReviewView);
 const ChatFullscreenView = lazy(loadChatFullscreenView);
 const StudyWorkspaceView = lazy(loadStudyWorkspaceView);
 
@@ -117,14 +119,10 @@ function HomeRoute() {
 
 function CreateBankRoute() {
   const navigate = useNavigate();
-  const [StudioComponent, setStudioComponent] = useState<
-    React.ComponentType<React.ComponentProps<typeof GeneratorStudioView>> | null
-  >(null);
-  const showLoading = useMinLoadingDuration(
-    StudioComponent === null,
-    MIN_LOGO_LOAD_MS,
-    'create'
-  );
+  const [StudioComponent, setStudioComponent] = useState<React.ComponentType<
+    React.ComponentProps<typeof GeneratorStudioView>
+  > | null>(null);
+  const showLoading = useMinLoadingDuration(StudioComponent === null, MIN_LOGO_LOAD_MS, 'create');
 
   useEffect(() => {
     let cancelled = false;
@@ -151,14 +149,8 @@ function CreateBankRoute() {
 function BankDetailRoute() {
   const { bankId } = useParams<{ bankId: string }>();
   const navigate = useNavigate();
-  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(
-    undefined
-  );
-  const showLoading = useMinLoadingDuration(
-    bank === undefined,
-    MIN_LOGO_LOAD_MS,
-    bankId
-  );
+  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(undefined);
+  const showLoading = useMinLoadingDuration(bank === undefined, MIN_LOGO_LOAD_MS, bankId);
 
   useEffect(() => {
     setBank(undefined);
@@ -214,11 +206,7 @@ function StudyModeRoute() {
   const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(undefined);
   const [questions, setQuestions] = useState<QuestionRecord[] | undefined>(undefined);
   const isDataLoading = bank === undefined || questions === undefined;
-  const showLoading = useMinLoadingDuration(
-    isDataLoading,
-    MIN_LOGO_LOAD_MS,
-    bankId
-  );
+  const showLoading = useMinLoadingDuration(isDataLoading, MIN_LOGO_LOAD_MS, bankId);
 
   useEffect(() => {
     setBank(undefined);
@@ -229,11 +217,7 @@ function StudyModeRoute() {
       return;
     }
     db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
-    db.questions
-      .where('bankId')
-      .equals(bankId)
-      .toArray()
-      .then(setQuestions);
+    db.questions.where('bankId').equals(bankId).toArray().then(setQuestions);
   }, [bankId]);
 
   if (showLoading || bank === undefined || questions === undefined) {
@@ -255,18 +239,12 @@ function StudyModeRoute() {
 function ExpandBankRoute() {
   const { bankId } = useParams<{ bankId: string }>();
   const navigate = useNavigate();
-  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(
-    undefined
-  );
-  const [StudioComponent, setStudioComponent] = useState<
-    React.ComponentType<React.ComponentProps<typeof GeneratorStudioView>> | null
-  >(null);
+  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(undefined);
+  const [StudioComponent, setStudioComponent] = useState<React.ComponentType<
+    React.ComponentProps<typeof GeneratorStudioView>
+  > | null>(null);
   const isDataLoading = bank === undefined || StudioComponent === null;
-  const showLoading = useMinLoadingDuration(
-    isDataLoading,
-    MIN_LOGO_LOAD_MS,
-    bankId
-  );
+  const showLoading = useMinLoadingDuration(isDataLoading, MIN_LOGO_LOAD_MS, bankId);
 
   useEffect(() => {
     let cancelled = false;
@@ -335,7 +313,7 @@ function ReviewDrillRoute() {
 /** Full-page Tutor Q chat: the ChatGPT-style conversation shell for one bank. */
 function ChatFullscreenRoute() {
   const { bankId } = useParams<{ bankId: string }>();
-  const navigate = useNavigate();
+  useNavigate();
   const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(undefined);
   const [questions, setQuestions] = useState<QuestionRecord[]>([]);
   const showLoading = useMinLoadingDuration(bank === undefined, MIN_LOGO_LOAD_MS, bankId);
@@ -360,25 +338,14 @@ function ChatFullscreenRoute() {
   }
   if (bank === null) return <Navigate to={APP_HOME} replace />;
 
-  return (
-    <ChatFullscreenView
-      bank={bank}
-      questions={questions}
-    />
-  );
+  return <ChatFullscreenView bank={bank} questions={questions} />;
 }
 
 function ExamSetupRoute() {
   const { bankId } = useParams<{ bankId: string }>();
   const navigate = useNavigate();
-  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(
-    undefined
-  );
-  const showLoading = useMinLoadingDuration(
-    bank === undefined,
-    MIN_LOGO_LOAD_MS,
-    bankId
-  );
+  const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(undefined);
+  const showLoading = useMinLoadingDuration(bank === undefined, MIN_LOGO_LOAD_MS, bankId);
 
   useEffect(() => {
     setBank(undefined);
@@ -406,18 +373,12 @@ function ExamSetupRoute() {
 function ExamSessionRoute() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
-  const [session, setSession] = useState<ExamSessionRecord | null | undefined>(
-    undefined
-  );
-  const [SessionComponent, setSessionComponent] = useState<
-    React.ComponentType<React.ComponentProps<typeof ExamSessionView>> | null
-  >(null);
+  const [session, setSession] = useState<ExamSessionRecord | null | undefined>(undefined);
+  const [SessionComponent, setSessionComponent] = useState<React.ComponentType<
+    React.ComponentProps<typeof ExamSessionView>
+  > | null>(null);
   const isDataLoading = session === undefined || SessionComponent === null;
-  const showLoading = useMinLoadingDuration(
-    isDataLoading,
-    MIN_LOGO_LOAD_MS,
-    sessionId
-  );
+  const showLoading = useMinLoadingDuration(isDataLoading, MIN_LOGO_LOAD_MS, sessionId);
   const timerNormalizedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -470,9 +431,7 @@ function ExamSessionRoute() {
   return (
     <SessionComponent
       session={session}
-      onSessionCompleted={(completed) =>
-        navigate(`/exams/${completed.id}/review`)
-      }
+      onSessionCompleted={(completed) => navigate(`/exams/${completed.id}/review`)}
       onExitSession={() => navigate(`/banks/${session.bankId}`)}
     />
   );
@@ -481,18 +440,12 @@ function ExamSessionRoute() {
 function ExamReviewRoute() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
-  const [session, setSession] = useState<ExamSessionRecord | null | undefined>(
-    undefined
-  );
-  const [ReviewComponent, setReviewComponent] = useState<
-    React.ComponentType<React.ComponentProps<typeof ExamReviewView>> | null
-  >(null);
+  const [session, setSession] = useState<ExamSessionRecord | null | undefined>(undefined);
+  const [ReviewComponent, setReviewComponent] = useState<React.ComponentType<
+    React.ComponentProps<typeof ExamReviewView>
+  > | null>(null);
   const isDataLoading = session === undefined || ReviewComponent === null;
-  const showLoading = useMinLoadingDuration(
-    isDataLoading,
-    MIN_LOGO_LOAD_MS,
-    sessionId
-  );
+  const showLoading = useMinLoadingDuration(isDataLoading, MIN_LOGO_LOAD_MS, sessionId);
 
   useEffect(() => {
     let cancelled = false;
@@ -520,10 +473,7 @@ function ExamReviewRoute() {
   if (session === null) return <Navigate to={APP_HOME} replace />;
 
   const handleRetake = async (strategy: SelectionStrategy) => {
-    const qs = await db.questions
-      .where('bankId')
-      .equals(session.bankId)
-      .toArray();
+    const qs = await db.questions.where('bankId').equals(session.bankId).toArray();
     const items = selectQuestionsForExam(qs, session.totalQuestions, strategy);
     const next: ExamSessionRecord = {
       ...session,
@@ -563,7 +513,6 @@ interface HeaderContextInfo {
   backTo: string;
   title: string;
 }
-
 
 export function resetAllScrolls() {
   if (typeof window !== 'undefined') {
@@ -614,9 +563,7 @@ export function App() {
       navigator.storage.persist().catch(() => {});
     }
   }, []);
-  const [headerContext, setHeaderContext] = useState<HeaderContextInfo | null>(
-    null
-  );
+  const [headerContext, setHeaderContext] = useState<HeaderContextInfo | null>(null);
 
   const isActiveExamPage = /^\/exams\/[^/]+\/?$/.test(location.pathname);
   /** Study mode takes over the whole viewport like the exam does, instead of sitting in the app shell. */
@@ -746,10 +693,7 @@ export function App() {
 
   if (isActiveExamPage) {
     return (
-      <ScrollArea
-        viewportRef={examScrollContainerRef}
-        className="h-dvh bg-booklet text-ink"
-      >
+      <ScrollArea viewportRef={examScrollContainerRef} className="h-dvh bg-booklet text-ink">
         <Routes>
           <Route
             path="/exams/:sessionId"
@@ -859,10 +803,7 @@ export function App() {
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>{headerContext.backLabel}</span>
                   </button>
-                  <span
-                    aria-hidden="true"
-                    className="h-4 w-px bg-pencil shrink-0"
-                  />
+                  <span aria-hidden="true" className="h-4 w-px bg-pencil shrink-0" />
                   <span className="font-serif-exam text-sm sm:text-base font-bold text-booklet truncate">
                     {headerContext.title}
                   </span>
@@ -965,12 +906,7 @@ export function App() {
           >
             Stay
           </Button>
-          <Button
-            type="submit"
-            value="confirm"
-            variant="primary"
-            onClick={() => navigate('/')}
-          >
+          <Button type="submit" value="confirm" variant="primary" onClick={() => navigate('/')}>
             Leave
           </Button>
         </form>

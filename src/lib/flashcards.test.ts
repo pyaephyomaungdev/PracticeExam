@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  buildLocalFlashcards,
-  flashcardsToAnkiTsv,
-  groupByTopic
-} from './flashcards';
+import { buildLocalFlashcards, flashcardsToAnkiTsv, groupByTopic } from './flashcards';
 import type { QuestionRecord } from '../db/database';
 
 const base = {
@@ -89,7 +85,14 @@ describe('flashcardsToAnkiTsv', () => {
 
   it('escapes HTML so inequalities do not swallow text', () => {
     const tsv = flashcardsToAnkiTsv([
-      { id: '1', topic: 'T', front: 'x < 5', back: 'yes & no', kind: 'answer', difficulty: 'exam_level' }
+      {
+        id: '1',
+        topic: 'T',
+        front: 'x < 5',
+        back: 'yes & no',
+        kind: 'answer',
+        difficulty: 'exam_level'
+      }
     ]);
     expect(tsv).toContain('x &lt; 5');
     expect(tsv).toContain('yes &amp; no');
@@ -97,7 +100,9 @@ describe('flashcardsToAnkiTsv', () => {
 
   it('produces one line per card plus headers', () => {
     const cards = buildLocalFlashcards([withSteps()]);
-    const rows = flashcardsToAnkiTsv(cards).split('\n').filter((l) => !l.startsWith('#'));
+    const rows = flashcardsToAnkiTsv(cards)
+      .split('\n')
+      .filter((l) => !l.startsWith('#'));
     expect(rows).toHaveLength(cards.length);
   });
 });
@@ -105,9 +110,30 @@ describe('flashcardsToAnkiTsv', () => {
 describe('groupByTopic', () => {
   it('groups and sorts by card count', () => {
     const cards = [
-      { id: '1', topic: 'B', front: 'f', back: 'b', kind: 'answer' as const, difficulty: 'exam_level' },
-      { id: '2', topic: 'A', front: 'f', back: 'b', kind: 'answer' as const, difficulty: 'exam_level' },
-      { id: '3', topic: 'A', front: 'f', back: 'b', kind: 'answer' as const, difficulty: 'exam_level' }
+      {
+        id: '1',
+        topic: 'B',
+        front: 'f',
+        back: 'b',
+        kind: 'answer' as const,
+        difficulty: 'exam_level'
+      },
+      {
+        id: '2',
+        topic: 'A',
+        front: 'f',
+        back: 'b',
+        kind: 'answer' as const,
+        difficulty: 'exam_level'
+      },
+      {
+        id: '3',
+        topic: 'A',
+        front: 'f',
+        back: 'b',
+        kind: 'answer' as const,
+        difficulty: 'exam_level'
+      }
     ];
     const groups = groupByTopic(cards);
     expect(groups[0].topic).toBe('A');

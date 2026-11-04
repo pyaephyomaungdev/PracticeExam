@@ -82,7 +82,7 @@ export const CHAT_TOOL_DEFINITIONS: ChatToolDefinition[] = [
   {
     name: 'run_javascript',
     description:
-      'Execute a short JavaScript snippet to verify code behaviour, simulate an algorithm, or sanity-check a computation before presenting it. Runs sandboxed with no network or DOM access.',
+      'Execute a short JavaScript snippet to verify code behaviour, simulate an algorithm, or sanity-check a computation before presenting it. Runs in an offline sandbox: no network, no storage, no DOM — snippets that reference fetch or databases are rejected.',
     parameters: {
       type: 'object',
       properties: {
@@ -152,7 +152,7 @@ export const CHAT_TOOL_DEFINITIONS: ChatToolDefinition[] = [
   {
     name: 'youtube_transcript',
     description:
-      "Pull the timestamped transcript of a YouTube lecture so you can answer questions about what the lecturer said. Accepts a watch URL, youtu.be link, or video ID.",
+      'Pull the timestamped transcript of a YouTube lecture so you can answer questions about what the lecturer said. Accepts a watch URL, youtu.be link, or video ID.',
     parameters: {
       type: 'object',
       properties: {
@@ -191,7 +191,7 @@ export const CHAT_TOOL_DEFINITIONS: ChatToolDefinition[] = [
       required: ['front', 'back']
     },
     promptHint:
-      "save_flashcard(front, back, topic?): only when the student asks to save a card — it lands in their SM-2 review deck due tomorrow."
+      'save_flashcard(front, back, topic?): only when the student asks to save a card — it lands in their SM-2 review deck due tomorrow.'
   }
 ];
 
@@ -240,13 +240,15 @@ export function sanitizeChatToolCalls(raw: unknown): ChatToolCall[] {
   const calls: ChatToolCall[] = [];
   for (const entry of raw.slice(0, CHAT_TOOL_LIMITS.maxCallsPerTurn)) {
     const call = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
-    const fn = (call.function && typeof call.function === 'object'
-      ? call.function
-      : {}) as Record<string, unknown>;
+    const fn = (call.function && typeof call.function === 'object' ? call.function : {}) as Record<
+      string,
+      unknown
+    >;
     const id = typeof call.id === 'string' ? call.id.slice(0, CHAT_TOOL_LIMITS.maxCallIdChars) : '';
     // Two shapes reach this validator: OpenRouter's nested {function:{name, arguments}} while
     // reassembling a stream, and the flat {name, argsJson} stored on a replayed assistant turn.
-    const name = typeof fn.name === 'string' ? fn.name : typeof call.name === 'string' ? call.name : '';
+    const name =
+      typeof fn.name === 'string' ? fn.name : typeof call.name === 'string' ? call.name : '';
     const argsJson =
       typeof fn.arguments === 'string'
         ? fn.arguments.slice(0, CHAT_TOOL_LIMITS.maxArgsJsonChars)
@@ -266,8 +268,7 @@ export function sanitizeChatWebSearch(raw: unknown): string {
     throw new HttpError(400, 'Request body must be a JSON object.');
   }
   const query = (raw as Record<string, unknown>).query;
-  const cleaned =
-    typeof query === 'string' ? query.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+  const cleaned = typeof query === 'string' ? query.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
   if (!cleaned) throw new HttpError(400, 'A non-empty "query" is required.');
   return cleaned;
 }

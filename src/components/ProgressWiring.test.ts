@@ -22,13 +22,16 @@ describe('BankView wiring', () => {
 
   it('offers the mock paper print in the Bank Actions menu', () => {
     expect(source).toContain("'Print mock paper'");
-    expect(source).toContain('openMockPaperPrint(currentBank, items, { includeMarkingScheme: includeAnswers })');
+    // Prettier wraps the awaited call; assert the wiring by tolerant match.
+    expect(source).toMatch(
+      /await\s+openMockPaperPrint\(currentBank, items,\s*\{\s*includeMarkingScheme: includeAnswers\s*\}\)/
+    );
     // The marking scheme is opt-in: printing goes through a confirm step with a checkbox.
     expect(source).toContain('setPrintDialogOpen(true)');
   });
 
   it('hosts the full question editor with an add-new entry point', () => {
-    expect(source).toContain("<QuestionEditorModal");
+    expect(source).toContain('<QuestionEditorModal');
     expect(source).toContain("setEditorTarget('new')");
     expect(source).toContain('> Add question');
   });

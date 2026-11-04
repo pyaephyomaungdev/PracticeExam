@@ -61,7 +61,9 @@ export async function runYouTubePlaylistTool(playlistInput: string) {
 
   const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
   const playlistTitle = titleMatch
-    ? stripHtmlTags(titleMatch[1]).replace(/\s*-\s*YouTube$/i, '').trim()
+    ? stripHtmlTags(titleMatch[1])
+        .replace(/\s*-\s*YouTube$/i, '')
+        .trim()
     : `YouTube Playlist (${listId})`;
 
   return {
@@ -108,9 +110,7 @@ export async function runYouTubeTranscribeTool(videoInput: string) {
       .catch(() => null) as Promise<{ title?: string; author_name?: string } | null>
   ]);
 
-  const ctxMatch = watchHtml.match(
-    /"INNERTUBE_CONTEXT":(\{.*?\}),"INNERTUBE_CONTEXT_CLIENT_NAME"/
-  );
+  const ctxMatch = watchHtml.match(/"INNERTUBE_CONTEXT":(\{.*?\}),"INNERTUBE_CONTEXT_CLIENT_NAME"/);
   let visitorData = '';
   if (ctxMatch) {
     try {
@@ -121,39 +121,34 @@ export async function runYouTubeTranscribeTool(videoInput: string) {
     }
   }
 
-  const playerResp = (await fetch(
-    'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
-        ...(visitorData ? { 'X-Goog-Visitor-Id': visitorData } : {})
+  const playerResp = (await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
+      ...(visitorData ? { 'X-Goog-Visitor-Id': visitorData } : {})
+    },
+    body: JSON.stringify({
+      context: {
+        client: {
+          clientName: 'ANDROID',
+          clientVersion: '20.10.38',
+          androidSdkVersion: 34,
+          hl: 'en',
+          gl: 'US',
+          ...(visitorData ? { visitorData } : {})
+        }
       },
-      body: JSON.stringify({
-        context: {
-          client: {
-            clientName: 'ANDROID',
-            clientVersion: '20.10.38',
-            androidSdkVersion: 34,
-            hl: 'en',
-            gl: 'US',
-            ...(visitorData ? { visitorData } : {})
-          }
-        },
-        videoId
-      }),
-      signal: AbortSignal.timeout(6000)
-    }
-  )
+      videoId
+    }),
+    signal: AbortSignal.timeout(6000)
+  })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null)) as any;
 
   const videoDetails = playerResp?.videoDetails || {};
-  const title =
-    videoDetails.title || oembedData?.title || `YouTube Lecture (${videoId})`;
-  const author =
-    videoDetails.author || oembedData?.author_name || 'YouTube Educator';
+  const title = videoDetails.title || oembedData?.title || `YouTube Lecture (${videoId})`;
+  const author = videoDetails.author || oembedData?.author_name || 'YouTube Educator';
   const shortDescription = videoDetails.shortDescription || '';
   const lengthSeconds = Number(videoDetails.lengthSeconds || 0);
 
@@ -161,8 +156,7 @@ export async function runYouTubeTranscribeTool(videoInput: string) {
     baseUrl: string;
     languageCode: string;
     name?: { simpleText?: string; runs?: Array<{ text?: string }> };
-  }> =
-    playerResp?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+  }> = playerResp?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
 
   const selectedTrack =
     captionTracks.find((t) => t.languageCode === 'en') ||

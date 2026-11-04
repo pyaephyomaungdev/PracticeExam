@@ -77,9 +77,7 @@ export function useAsyncLoading(minDurationMs: number = MIN_LOGO_LOAD_MS) {
   const [isLoading, setIsLoading] = useState(false);
 
   const runWithLoading = useCallback(
-    async <T>(
-      task: (waitMinDelay: () => Promise<void>) => Promise<T>
-    ): Promise<T | undefined> => {
+    async <T>(task: (waitMinDelay: () => Promise<void>) => Promise<T>): Promise<T | undefined> => {
       const startedAt = Date.now();
       const waitMinDelay = () => waitMinLoadingDuration(startedAt, minDurationMs);
       setIsLoading(true);

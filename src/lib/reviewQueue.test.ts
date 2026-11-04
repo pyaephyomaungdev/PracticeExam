@@ -12,7 +12,6 @@ import {
   dueReviewItems,
   groupDueByTopic,
   migrateLeitnerReviewItem,
-  reviewItemId,
   seedReviewItemsFromSessions
 } from './reviewQueue';
 
@@ -130,9 +129,7 @@ describe('applyReviewResult', () => {
 
   it('graduates once the next interval would exceed the graduation horizon', () => {
     const entry = queued({ ease: 2.7, intervalDays: 39, repetitions: 4 });
-    expect(
-      applyReviewResult(entry, true, NOW, { bankId: 'bank1', questionId: 'q1' })
-    ).toBeNull();
+    expect(applyReviewResult(entry, true, NOW, { bankId: 'bank1', questionId: 'q1' })).toBeNull();
   });
 
   it('keeps a question whose next interval exactly meets the graduation horizon', () => {
@@ -166,7 +163,13 @@ describe('applyReviewResult', () => {
   });
 
   it('tolerates legacy records missing SM-2 fields instead of producing NaN', () => {
-    const legacy = { id: 'bank1:q1', bankId: 'bank1', questionId: 'q1', dueAt: NOW, createdAt: NOW } as unknown as ReviewItemRecord;
+    const legacy = {
+      id: 'bank1:q1',
+      bankId: 'bank1',
+      questionId: 'q1',
+      dueAt: NOW,
+      createdAt: NOW
+    } as unknown as ReviewItemRecord;
     const next = applyReviewResult(legacy, true, NOW, { bankId: 'bank1', questionId: 'q1' });
     expect(next).not.toBeNull();
     expect(next!.ease).toBeCloseTo(SM2_INITIAL_EASE + SM2_EASE_BONUS, 5);
@@ -288,10 +291,7 @@ describe('seedReviewItemsFromSessions', () => {
   });
 
   it('does not add correct-only history to the queue', () => {
-    const seeds = seedReviewItemsFromSessions(
-      [session({ items: [item('qf', true)] })],
-      NOW
-    );
+    const seeds = seedReviewItemsFromSessions([session({ items: [item('qf', true)] })], NOW);
     expect(seeds).toEqual([]);
   });
 });
@@ -349,7 +349,12 @@ describe('buildDrillItems', () => {
     ];
     const questions = [
       makeQuestion({ id: 'q1' }),
-      makeQuestion({ id: 'q2', questionText: 'What is 3+3?', correctAnswer: '6', options: ['5', '6', '7'] }),
+      makeQuestion({
+        id: 'q2',
+        questionText: 'What is 3+3?',
+        correctAnswer: '6',
+        options: ['5', '6', '7']
+      }),
       makeQuestion({ id: 'q3' })
     ];
     const items = buildDrillItems(questions, reviewItems, NOW, 1);

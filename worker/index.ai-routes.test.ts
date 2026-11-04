@@ -75,7 +75,12 @@ function post(
   path: string,
   opts: { body?: unknown; headers?: Record<string, string>; env?: Env } = {}
 ): Promise<Response> {
-  const body = typeof opts.body === 'string' ? opts.body : opts.body === undefined ? undefined : JSON.stringify(opts.body);
+  const body =
+    typeof opts.body === 'string'
+      ? opts.body
+      : opts.body === undefined
+        ? undefined
+        : JSON.stringify(opts.body);
   return Promise.resolve(
     app.request(
       path,
@@ -107,7 +112,9 @@ function sseStream(frames: Array<Record<string, unknown>>): ReadableStream<Uint8
 }
 
 /** Reads an SSE body once and parses it the same way StudyChatPanel.tsx does. */
-async function readSse(res: Response): Promise<{ raw: string; events: Array<Record<string, unknown>> }> {
+async function readSse(
+  res: Response
+): Promise<{ raw: string; events: Array<Record<string, unknown>> }> {
   const raw = await res.text();
   const events: Array<Record<string, unknown>> = [];
   for (const line of raw.split('\n')) {
@@ -160,7 +167,10 @@ const ROUTES: RouteFixture[] = [
     path: '/api/study-forge',
     maxBytes: MAX_GENERATE_BODY_BYTES,
     needsKey: true,
-    validBody: { kind: 'flashcards', questions: [{ questionText: 'What is 2 + 2?', correctAnswer: '4' }] },
+    validBody: {
+      kind: 'flashcards',
+      questions: [{ questionText: 'What is 2 + 2?', correctAnswer: '4' }]
+    },
     oversizeBody: (huge) => ({ kind: 'flashcards', questions: [{ questionText: huge }] }),
     handler: mockForge
   },
@@ -234,15 +244,18 @@ describe('harness', () => {
 });
 
 describe('origin guard (middleware, all AI routes)', () => {
-  it.each(ROUTES)('rejects a disallowed Origin on $path with 403 before the handler runs', async (route) => {
-    const res = await post(route.path, {
-      body: route.validBody,
-      headers: { Origin: 'https://evil.example' }
-    });
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'Origin not allowed' });
-    expect(route.handler).not.toHaveBeenCalled();
-  });
+  it.each(ROUTES)(
+    'rejects a disallowed Origin on $path with 403 before the handler runs',
+    async (route) => {
+      const res = await post(route.path, {
+        body: route.validBody,
+        headers: { Origin: 'https://evil.example' }
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Origin not allowed' });
+      expect(route.handler).not.toHaveBeenCalled();
+    }
+  );
 
   it('lets a same-origin request through and echoes the Origin in CORS headers', async () => {
     // app.request() resolves relative paths against http://localhost, so this is same-origin.
@@ -279,17 +292,20 @@ describe('body size limits (413)', () => {
 });
 
 describe('body validation (400)', () => {
-  it.each(ROUTES)('rejects a non-JSON body on $path with 400 and an { error } shape', async (route) => {
-    const res = await post(route.path, {
-      body: 'this is not json',
-      headers: route.needsKey ? { 'X-OpenRouter-Key': CLIENT_KEY } : {}
-    });
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: unknown };
-    expect(typeof body.error).toBe('string');
-    expect(body.error).toContain('valid JSON');
-    expect(route.handler).not.toHaveBeenCalled();
-  });
+  it.each(ROUTES)(
+    'rejects a non-JSON body on $path with 400 and an { error } shape',
+    async (route) => {
+      const res = await post(route.path, {
+        body: 'this is not json',
+        headers: route.needsKey ? { 'X-OpenRouter-Key': CLIENT_KEY } : {}
+      });
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { error: unknown };
+      expect(typeof body.error).toBe('string');
+      expect(body.error).toContain('valid JSON');
+      expect(route.handler).not.toHaveBeenCalled();
+    }
+  );
 
   it('rejects a missing body on /api/generate-questions with 400', async () => {
     const res = await post('/api/generate-questions');
@@ -306,7 +322,9 @@ describe('body validation (400)', () => {
 
 describe('key rules: shared key vs X-OpenRouter-Key', () => {
   it('enforces the shared-key allowlist on /api/generate-questions with a 400 + allowlist message', async () => {
-    const res = await post('/api/generate-questions', { body: { model: 'anthropic/claude-3.5-sonnet' } });
+    const res = await post('/api/generate-questions', {
+      body: { model: 'anthropic/claude-3.5-sonnet' }
+    });
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({
       error:
@@ -405,7 +423,10 @@ describe('key rules: shared key vs X-OpenRouter-Key', () => {
 
   it('forwards the client key to the forge handler', async () => {
     const res = await post('/api/study-forge', {
-      body: { kind: 'flashcards', questions: [{ questionText: 'What is 2 + 2?', correctAnswer: '4' }] },
+      body: {
+        kind: 'flashcards',
+        questions: [{ questionText: 'What is 2 + 2?', correctAnswer: '4' }]
+      },
       headers: { 'X-OpenRouter-Key': CLIENT_KEY }
     });
     expect(res.status).toBe(200);
@@ -416,7 +437,9 @@ describe('key rules: shared key vs X-OpenRouter-Key', () => {
   });
 
   it('refuses chat titles without a client key even when the shared key is configured', async () => {
-    const res = await post('/api/study-chat/title', { body: { firstMessage: 'Explain derivatives' } });
+    const res = await post('/api/study-chat/title', {
+      body: { firstMessage: 'Explain derivatives' }
+    });
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
       error: 'Naming a conversation needs your own OpenRouter API key.'
@@ -532,7 +555,10 @@ describe('POST /api/study-chat?stream=1 — SSE shape', () => {
 
   it('answers with a JSON { error } when the stream cannot be opened at all', async () => {
     mockStreamChat.mockRejectedValue(
-      new HttpError(502, 'That model is not available right now. Pick a different one from the Model menu.')
+      new HttpError(
+        502,
+        'That model is not available right now. Pick a different one from the Model menu.'
+      )
     );
 
     const res = await chatStreamPost();
@@ -568,7 +594,11 @@ describe('POST /api/learner-memory/condense', () => {
       costUsd: 0.001
     });
     const res = await post('/api/learner-memory/condense', {
-      body: { ...validBody, previousSummary: 'Old summary.', model: 'google/gemini-2.5-flash-lite' },
+      body: {
+        ...validBody,
+        previousSummary: 'Old summary.',
+        model: 'google/gemini-2.5-flash-lite'
+      },
       headers: { 'X-OpenRouter-Key': CLIENT_KEY }
     });
     expect(res.status).toBe(200);

@@ -65,6 +65,7 @@ export function pickLang(text: string, lang: DisplayLang): string {
 
   const kind = (s: string): 'my' | 'en' | 'neutral' => {
     if (MYANMAR.test(s)) return 'my';
+    // eslint-disable-next-line no-control-regex -- input sanitization: matching/stripping control chars is intentional
     const prose = s.replace(/\u0001\d+\u0001/g, ' ');
     return /[A-Za-z]{3,}(?:\s+[A-Za-z]{2,})+/.test(prose) ? 'en' : 'neutral';
   };
@@ -75,6 +76,7 @@ export function pickLang(text: string, lang: DisplayLang): string {
   const kept = sentences.filter((_, i) => kinds[i] === 'neutral' || kinds[i] === lang);
   const joined = kept.join(' ').trim();
   if (!joined) return text;
+  // eslint-disable-next-line no-control-regex -- input sanitization: matching/stripping control chars is intentional
   return joined.replace(/\u0001(\d+)\u0001/g, (_, i) => mathParts[Number(i)]);
 }
 
@@ -112,9 +114,7 @@ export function localizeItem(item: InstantiatedExamItem, lang: DisplayLang): Loc
     if (tr.optionLabels) {
       for (const [opt, translatedOpt] of Object.entries(tr.optionLabels)) {
         combinedOptionLabels[opt] =
-          translatedOpt && translatedOpt.trim() !== opt.trim()
-            ? `${opt} — ${translatedOpt}`
-            : opt;
+          translatedOpt && translatedOpt.trim() !== opt.trim() ? `${opt} — ${translatedOpt}` : opt;
       }
     }
 
@@ -148,8 +148,16 @@ export function localizeItem(item: InstantiatedExamItem, lang: DisplayLang): Loc
       item.socraticHints && tr.socraticHints
         ? {
             nudge: combineText(item.socraticHints.nudge, tr.socraticHints.nudge, '\n\n'),
-            conceptClue: combineText(item.socraticHints.conceptClue, tr.socraticHints.conceptClue, '\n\n'),
-            derivationBlueprint: combineText(item.socraticHints.derivationBlueprint, tr.socraticHints.derivationBlueprint, '\n\n')
+            conceptClue: combineText(
+              item.socraticHints.conceptClue,
+              tr.socraticHints.conceptClue,
+              '\n\n'
+            ),
+            derivationBlueprint: combineText(
+              item.socraticHints.derivationBlueprint,
+              tr.socraticHints.derivationBlueprint,
+              '\n\n'
+            )
           }
         : item.socraticHints;
 
@@ -182,7 +190,8 @@ export function localizeItem(item: InstantiatedExamItem, lang: DisplayLang): Loc
     socraticHints = {
       nudge: tr.socraticHints.nudge || item.socraticHints.nudge,
       conceptClue: tr.socraticHints.conceptClue || item.socraticHints.conceptClue,
-      derivationBlueprint: tr.socraticHints.derivationBlueprint || item.socraticHints.derivationBlueprint
+      derivationBlueprint:
+        tr.socraticHints.derivationBlueprint || item.socraticHints.derivationBlueprint
     };
   }
 

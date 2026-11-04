@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from './guards';
-import {
-  buildCondensePrompt,
-  sanitizeCondenseMemoryRequest
-} from './learnerMemory';
+import { buildCondensePrompt, sanitizeCondenseMemoryRequest } from './learnerMemory';
 
 describe('sanitizeCondenseMemoryRequest', () => {
   it('accepts a well-formed request and clamps oversized fields', () => {
@@ -18,7 +15,10 @@ describe('sanitizeCondenseMemoryRequest', () => {
   });
 
   it('caps the entry list and drops incomplete entries individually', () => {
-    const entries: unknown[] = Array.from({ length: 60 }, (_, i) => ({ topic: `t${i}`, note: `n${i}` }));
+    const entries: unknown[] = Array.from({ length: 60 }, (_, i) => ({
+      topic: `t${i}`,
+      note: `n${i}`
+    }));
     entries.push({ topic: '', note: 'no topic' }, { topic: 't', note: '' }, null);
     const req = sanitizeCondenseMemoryRequest({ entries });
     expect(req.entries).toHaveLength(40);
@@ -60,7 +60,7 @@ describe('buildCondensePrompt', () => {
     expect(userPrompt).toContain('<new_entries>');
   });
 
-  it('instructs the model to keep the entries\' language and reply with JSON', () => {
+  it("instructs the model to keep the entries' language and reply with JSON", () => {
     const { systemPrompt } = buildCondensePrompt([{ topic: 'T', note: 'N' }]);
     expect(systemPrompt).toContain('"summary"');
     expect(systemPrompt.toLowerCase()).toContain('language');

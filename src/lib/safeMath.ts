@@ -82,10 +82,7 @@ type Node =
   | { t: 'bin'; op: '+' | '-' | '*' | '/' | '%' | '^'; a: Node; b: Node }
   | { t: 'call'; n: string; args: Node[] };
 
-type Token =
-  | { k: 'num'; v: number }
-  | { k: 'id'; v: string }
-  | { k: 'op'; v: string };
+type Token = { k: 'num'; v: number } | { k: 'id'; v: string } | { k: 'op'; v: string };
 
 const hasOwn = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
 

@@ -6,7 +6,10 @@ const source = {
   options: ['1820 J', '1560 J', '2000 J', '182 J'],
   steps: [
     { title: 'Work-Energy Theorem', explanation: 'Net work equals change in kinetic energy.' },
-    { title: 'Substitute values', explanation: 'Plug m, u, v into half m (v squared minus u squared).' },
+    {
+      title: 'Substitute values',
+      explanation: 'Plug m, u, v into half m (v squared minus u squared).'
+    },
     { title: 'Evaluate', explanation: 'The difference gives 1820 J.' }
   ]
 };
@@ -15,7 +18,10 @@ const goodPayload = {
   questionText: 'ဒြပ်ထု 10 kg ရှိသော စွတ်ဖားတစ်ခုသည် 6 m/s မှ 20 m/s သို့ အရှိန်မြှင့်သည်။',
   options: ['1820 J', '1560 J', '2000 J', '182 J'],
   steps: [
-    { title: 'အလုပ်-စွမ်းအင် သီအိုရမ်', explanation: 'စုစုပေါင်းအလုပ်သည် အရွေ့စွမ်းအင် ပြောင်းလဲမှုနှင့် ညီသည်။' },
+    {
+      title: 'အလုပ်-စွမ်းအင် သီအိုရမ်',
+      explanation: 'စုစုပေါင်းအလုပ်သည် အရွေ့စွမ်းအင် ပြောင်းလဲမှုနှင့် ညီသည်။'
+    },
     { title: 'တန်ဖိုးများ အစားထိုးခြင်း', explanation: 'm, u, v ကို ဖော်မြူလာထဲ ထည့်ပါ။' },
     { title: 'တွက်ချက်ခြင်း', explanation: 'ခြားနားချက်မှ 1820 J ရသည်။' }
   ]
@@ -86,9 +92,12 @@ describe('validateTranslation', () => {
   });
 
   it('tolerates items that legitimately have no options or steps', () => {
-    const result = validateTranslation({ questionText: 'Explain entropy.' }, {
-      questionText: 'အင်ထရိုပီကို ရှင်းပြပါ။'
-    });
+    const result = validateTranslation(
+      { questionText: 'Explain entropy.' },
+      {
+        questionText: 'အင်ထရိုပီကို ရှင်းပြပါ။'
+      }
+    );
     expect(result.ok).toBe(true);
   });
 });
@@ -100,9 +109,7 @@ describe('mergeValidatedTranslations', () => {
   ];
 
   it('attaches only structurally valid translations', () => {
-    const byIndex = new Map<number, Record<string, unknown>>([
-      [0, { my: goodPayload }]
-    ]);
+    const byIndex = new Map<number, Record<string, unknown>>([[0, { my: goodPayload }]]);
     const { merged, problems } = mergeValidatedTranslations(questions, byIndex, ['my']);
     expect((merged[0] as any).translations.my.options).toHaveLength(4);
     expect(problems).toHaveLength(0);
@@ -132,6 +139,8 @@ describe('mergeValidatedTranslations', () => {
     const tr = (merged[0] as any).translations;
     expect(tr.my).toBeTruthy();
     expect(tr.th).toBeUndefined();
-    expect(problems.some((p) => p.issues.some((i) => i.code === 'missing_question_text'))).toBe(true);
+    expect(problems.some((p) => p.issues.some((i) => i.code === 'missing_question_text'))).toBe(
+      true
+    );
   });
 });

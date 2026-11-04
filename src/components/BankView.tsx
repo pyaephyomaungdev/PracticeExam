@@ -9,7 +9,6 @@ import {
   Flag,
   GraduationCap,
   Layers,
-  Play,
   PlusCircle,
   Printer,
   ShieldAlert,
@@ -26,10 +25,7 @@ import {
   type StudentFamiliarity
 } from '../db/database';
 import { ActionMenu, Button, ConfirmModal, EmptyNote, ModalDialog } from './ui';
-import {
-  FormulaCheatSheetPanel,
-  synthesizeFormulaSheet
-} from '../tools/formulaCheatSheet';
+import { FormulaCheatSheetPanel, synthesizeFormulaSheet } from '../tools/formulaCheatSheet';
 import { exportBankToAnki } from '../tools/ankiExporter';
 import { exportBankToQti } from '../tools/qtiExporter';
 import { exportBankToGift } from '../tools/giftExporter';
@@ -41,15 +37,12 @@ import { StudyRoomPanel, getActiveHostedRoomForBank } from './StudyRoomPanel';
 import { parseBankImportJson } from '../lib/bankImport';
 import { openMockPaperPrint } from '../lib/paperExport';
 import { setFlashNotice } from '../lib/flashNotice';
-import { downloadBankJson } from '../lib/bankFile';
+import { downloadBankJson, saveSharedBankBundles, deleteBankCascade } from '../lib/bankFile';
 import { selectQuestionsForExam } from '../lib/parametricEngine';
 import { deleteThreadsForBank } from '../lib/chatStore';
 import { deleteArtifactsForBank } from '../lib/artifactStore';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import {
-  normalizeQuestionRecord,
-  validateQuestionRecord
-} from '../lib/questionQuality';
+import { normalizeQuestionRecord, validateQuestionRecord } from '../lib/questionQuality';
 import { enumLabel } from '../lib/labels';
 
 /** Exam date <-> `<input type="date">` value, in local time. */
@@ -92,9 +85,7 @@ export const BankView: React.FC<BankViewProps> = ({
   const [showQuestions, setShowQuestions] = useState(false);
   const [showForge, setShowForge] = useState(false);
   const [showRoom, setShowRoom] = useState(false);
-  const [roomNotice, setRoomNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(
-    null
-  );
+  const [roomNotice, setRoomNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   // Separate Edit Bank Details state
@@ -138,13 +129,14 @@ export const BankView: React.FC<BankViewProps> = ({
       isNew ? [...prev, saved] : prev.map((q) => (q.id === saved.id ? saved : q))
     );
     if (isNew) {
-      const updatedBank = {
-        ...currentBank,
-        questionCount: questions.length + 1,
+      // Field patch (not a whole-record put): a concurrent tutor/forge cost increment
+      // on the same bank record must survive this write.
+      const nextCount = questions.length + 1;
+      await db.questionBanks.update(currentBank.id, {
+        questionCount: nextCount,
         updatedAt: Date.now()
-      };
-      await db.questionBanks.put(updatedBank);
-      setCurrentBank(updatedBank);
+      });
+      setCurrentBank({ ...currentBank, questionCount: nextCount, updatedAt: Date.now() });
     }
   };
 
@@ -160,9 +152,11 @@ export const BankView: React.FC<BankViewProps> = ({
     if (!deletingQuestion) return;
     await db.questions.delete(deletingQuestion.id);
     const nextCount = Math.max(0, questions.length - 1);
-    const updatedBank = { ...currentBank, questionCount: nextCount, updatedAt: Date.now() };
-    await db.questionBanks.put(updatedBank);
-    setCurrentBank(updatedBank);
+    await db.questionBanks.update(currentBank.id, {
+      questionCount: nextCount,
+      updatedAt: Date.now()
+    });
+    setCurrentBank({ ...currentBank, questionCount: nextCount, updatedAt: Date.now() });
     setQuestions((prev) => prev.filter((q) => q.id !== deletingQuestion.id));
     setDeletingQuestion(null);
   };
@@ -202,7 +196,11 @@ export const BankView: React.FC<BankViewProps> = ({
       .where('bankId')
       .equals(currentBank.id)
       .toArray()
-      .then((l) => setSessions(l.filter((s) => s.status === 'completed').sort((a, b) => b.startedAt - a.startedAt)));
+      .then((l) =>
+        setSessions(
+          l.filter((s) => s.status === 'completed').sort((a, b) => b.startedAt - a.startedAt)
+        )
+      );
   }, [currentBank.id]);
 
   const openEditModal = () => {
@@ -237,8 +235,18 @@ export const BankView: React.FC<BankViewProps> = ({
       examDate: editExamDate ? new Date(`${editExamDate}T00:00:00`).getTime() : undefined,
       updatedAt: Date.now()
     };
-    await db.questionBanks.put(updated);
-    setCurrentBank(updated);
+    // Field patch: metadata edits must never revert a concurrent actualCostUsd write.
+    await db.questionBanks.update(currentBank.id, {
+      code: updated.code,
+      title: updated.title,
+      subject: updated.subject,
+      description: updated.description,
+      studentFamiliarity: updated.studentFamiliarity,
+      studentHobby: updated.studentHobby,
+      examDate: updated.examDate,
+      updatedAt: updated.updatedAt
+    });
+    setCurrentBank({ ...currentBank, ...updated });
     setShowEditModal(false);
   };
 
@@ -252,7 +260,7 @@ export const BankView: React.FC<BankViewProps> = ({
   const [fixConfirmOpen, setFixConfirmOpen] = useState(false);
 
   /** Prints the whole bank as an exam paper + marking scheme (browser print → Save as PDF). */
-  const handlePrintMockPaper = () => {
+  const handlePrintMockPaper = async () => {
     const items = selectQuestionsForExam(questions, questions.length, 'random');
     if (items.length === 0) {
       setRoomNotice({
@@ -261,7 +269,17 @@ export const BankView: React.FC<BankViewProps> = ({
       });
       return;
     }
-    if (!openMockPaperPrint(currentBank, items, { includeMarkingScheme: includeAnswers })) {
+    let printed = false;
+    try {
+      printed = await openMockPaperPrint(currentBank, items, {
+        includeMarkingScheme: includeAnswers
+      });
+    } catch {
+      // Lazy katex chunk can fail offline / after a redeploy (stale chunk 404) — the print
+      // must fail with a visible notice, never an unhandled rejection.
+      printed = false;
+    }
+    if (!printed) {
       setRoomNotice({
         tone: 'error',
         text: 'Allow pop-ups for this site to save the paper as PDF.'
@@ -280,41 +298,22 @@ export const BankView: React.FC<BankViewProps> = ({
       return;
     }
 
-    for (const bundle of bundles) {
-      // Always mint fresh ids: the host keeps their copy, and a rejoin must not overwrite it.
-      const newBankId = `bank-room-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      await db.questionBanks.put({
-        ...bundle.bank,
-        id: newBankId,
-        title: `${bundle.bank.title} (shared)`,
-        createdAt: Date.now(),
-        updatedAt: Date.now()
-      });
-      await db.questions.bulkPut(
-        bundle.questions.map((q) => ({
-          ...q,
-          id: `q-${newBankId}-${Math.random().toString(36).slice(2, 9)}`,
-          bankId: newBankId
-        }))
-      );
-    }
+    // Always mint fresh ids: the host keeps their copy, and a rejoin must not overwrite it.
+    await saveSharedBankBundles(bundles);
 
     setShowRoom(false);
     // Set before leaving: this screen unmounts on navigation, so Home shows the notice instead.
     setFlashNotice({
       tone: 'ok',
-      text: `Saved "${bundles[0].bank.title
-        }" (${bundles.reduce((n, b) => n + b.questions.length, 0)} questions) into your library.`
+      text: `Saved "${
+        bundles[0].bank.title
+      }" (${bundles.reduce((n, b) => n + b.questions.length, 0)} questions) into your library.`
     });
     onBack();
   };
 
   const confirmRemove = async () => {
-    await db.transaction('rw', db.questionBanks, db.questions, db.examSessions, async () => {
-      await db.questionBanks.delete(currentBank.id);
-      await db.questions.where('bankId').equals(currentBank.id).delete();
-      await db.examSessions.where('bankId').equals(currentBank.id).delete();
-    });
+    await deleteBankCascade(currentBank.id);
     // Chat threads and generated artefacts are in separate databases — see HomeView.
     await Promise.all([
       deleteThreadsForBank(currentBank.id),
@@ -327,7 +326,11 @@ export const BankView: React.FC<BankViewProps> = ({
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="flex items-center justify-between gap-2">
-        <button type="button" onClick={onBack} className="py-0.5 text-sm text-pencil hover:text-ink inline-flex items-center gap-1.5 cursor-pointer">
+        <button
+          type="button"
+          onClick={onBack}
+          className="py-0.5 text-sm text-pencil hover:text-ink inline-flex items-center gap-1.5 cursor-pointer"
+        >
           <ArrowLeft className="w-4 h-4" /> All banks
         </button>
         <ActionMenu
@@ -425,9 +428,7 @@ export const BankView: React.FC<BankViewProps> = ({
           </p>
         )}
         {currentBank.description && (
-          <p className="text-xs text-pencil leading-relaxed pt-1">
-            {currentBank.description}
-          </p>
+          <p className="text-xs text-pencil leading-relaxed pt-1">{currentBank.description}</p>
         )}
       </div>
 
@@ -481,10 +482,11 @@ export const BankView: React.FC<BankViewProps> = ({
 
       {roomNotice && (
         <div
-          className={`p-3 border text-xs leading-relaxed flex items-start justify-between gap-2 ${roomNotice.tone === 'ok'
+          className={`p-3 border text-xs leading-relaxed flex items-start justify-between gap-2 ${
+            roomNotice.tone === 'ok'
               ? 'bg-emerald-tint border-emerald text-ink'
               : 'bg-crimson-tint border-crimson text-ink'
-            }`}
+          }`}
         >
           <span>{roomNotice.text}</span>
           <button
@@ -497,9 +499,7 @@ export const BankView: React.FC<BankViewProps> = ({
         </div>
       )}
 
-      <FormulaCheatSheetPanel
-        formulas={synthesizeFormulaSheet(currentBank, questions)}
-      />
+      <FormulaCheatSheetPanel formulas={synthesizeFormulaSheet(currentBank, questions)} />
 
       {showForge && (
         <ForgeStudioPanel
@@ -552,9 +552,7 @@ export const BankView: React.FC<BankViewProps> = ({
               <li key={idx} className="px-4 py-2.5 text-xs flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="font-semibold text-ink truncate">{src.title}</div>
-                  {src.snippet && (
-                    <div className="text-muted truncate mt-0.5">{src.snippet}</div>
-                  )}
+                  {src.snippet && <div className="text-muted truncate mt-0.5">{src.snippet}</div>}
                 </div>
                 {src.url && (
                   <a
@@ -599,9 +597,7 @@ export const BankView: React.FC<BankViewProps> = ({
                     {s.score}/{s.totalQuestions} (
                     {Math.round((s.score / Math.max(s.totalQuestions, 1)) * 100)}%)
                   </span>
-                  <span className="text-muted">
-                    {new Date(s.startedAt).toLocaleDateString()}
-                  </span>
+                  <span className="text-muted">{new Date(s.startedAt).toLocaleDateString()}</span>
                 </button>
               </li>
             ))}
@@ -630,9 +626,7 @@ export const BankView: React.FC<BankViewProps> = ({
           {questions.length > 0 && (
             <span className="font-mono-code text-xs text-muted">
               {healthStats.reported > 0 && (
-                <span className="text-crimson font-bold mr-2">
-                  {healthStats.reported} reported
-                </span>
+                <span className="text-crimson font-bold mr-2">{healthStats.reported} reported</span>
               )}
               {healthStats.unhealthy === 0 ? (
                 <span className="text-emerald font-bold inline-flex items-center gap-1">
@@ -689,8 +683,13 @@ export const BankView: React.FC<BankViewProps> = ({
                 return (
                   <li
                     key={q.id}
-                    className={`px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${q.reported ? 'bg-crimson-tint/60' : hasIssues ? 'bg-amber-tint/40' : 'hover:bg-magenta-tint/30'
-                      }`}
+                    className={`px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                      q.reported
+                        ? 'bg-crimson-tint/60'
+                        : hasIssues
+                          ? 'bg-amber-tint/40'
+                          : 'hover:bg-magenta-tint/30'
+                    }`}
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -715,9 +714,7 @@ export const BankView: React.FC<BankViewProps> = ({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-muted line-clamp-1">
-                        {q.questionText}
-                      </p>
+                      <p className="text-xs text-muted line-clamp-1">{q.questionText}</p>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
@@ -734,12 +731,21 @@ export const BankView: React.FC<BankViewProps> = ({
                         type="button"
                         onClick={() => handleToggleReportQuestion(q)}
                         aria-pressed={Boolean(q.reported)}
-                        aria-label={q.reported ? `Restore ${q.serialCode} to the exam pool` : `Report ${q.serialCode} as defective`}
-                        title={q.reported ? 'Restore question to active exam pool' : 'Report question as defective (excludes from exams)'}
-                        className={`p-1.5 border transition-colors cursor-pointer ${q.reported
+                        aria-label={
+                          q.reported
+                            ? `Restore ${q.serialCode} to the exam pool`
+                            : `Report ${q.serialCode} as defective`
+                        }
+                        title={
+                          q.reported
+                            ? 'Restore question to active exam pool'
+                            : 'Report question as defective (excludes from exams)'
+                        }
+                        className={`p-1.5 border transition-colors cursor-pointer ${
+                          q.reported
                             ? 'text-crimson border-crimson bg-crimson-tint shadow-tack'
                             : 'text-muted bg-white border-hairline hover:text-crimson hover:border-ink hover:shadow-tack'
-                          }`}
+                        }`}
                       >
                         <Flag className="w-3.5 h-3.5" />
                       </button>
@@ -791,7 +797,10 @@ export const BankView: React.FC<BankViewProps> = ({
         )}
 
         <div>
-          <label htmlFor="bank-edit-code" className="block font-mono-code text-xs font-bold text-ink mb-1">
+          <label
+            htmlFor="bank-edit-code"
+            className="block font-mono-code text-xs font-bold text-ink mb-1"
+          >
             Course Code <span className="text-crimson">*</span>
           </label>
           <input
@@ -805,20 +814,19 @@ export const BankView: React.FC<BankViewProps> = ({
             }}
             placeholder="e.g. CS-301 or MATH-201"
             className={`w-full px-3 py-2 bg-white border font-mono-code text-sm font-bold text-ink transition-colors ${
-              editError && !editCode.trim()
-                ? 'border-crimson bg-crimson-tint'
-                : 'border-ink'
+              editError && !editCode.trim() ? 'border-crimson bg-crimson-tint' : 'border-ink'
             }`}
           />
           {editError && !editCode.trim() && (
-            <p className="text-xs font-semibold text-crimson mt-1">
-              Course code is required
-            </p>
+            <p className="text-xs font-semibold text-crimson mt-1">Course code is required</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="bank-edit-title" className="block font-mono-code text-xs font-bold text-ink mb-1">
+          <label
+            htmlFor="bank-edit-title"
+            className="block font-mono-code text-xs font-bold text-ink mb-1"
+          >
             Bank Title <span className="text-crimson">*</span>
           </label>
           <input
@@ -832,20 +840,19 @@ export const BankView: React.FC<BankViewProps> = ({
             }}
             placeholder="e.g. Organic Chemistry & Kinetics Final Bank"
             className={`w-full px-3 py-2 bg-white border text-sm font-semibold text-ink transition-colors ${
-              editError && !editTitle.trim()
-                ? 'border-crimson bg-crimson-tint'
-                : 'border-ink'
+              editError && !editTitle.trim() ? 'border-crimson bg-crimson-tint' : 'border-ink'
             }`}
           />
           {editError && !editTitle.trim() && (
-            <p className="text-xs font-semibold text-crimson mt-1">
-              Bank title is required
-            </p>
+            <p className="text-xs font-semibold text-crimson mt-1">Bank title is required</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="bank-edit-subject" className="block font-mono-code text-xs font-bold text-ink mb-1">
+          <label
+            htmlFor="bank-edit-subject"
+            className="block font-mono-code text-xs font-bold text-ink mb-1"
+          >
             Subject
           </label>
           <input
@@ -859,7 +866,10 @@ export const BankView: React.FC<BankViewProps> = ({
         </div>
 
         <div>
-          <label htmlFor="bank-edit-description" className="block font-mono-code text-xs font-bold text-ink mb-1">
+          <label
+            htmlFor="bank-edit-description"
+            className="block font-mono-code text-xs font-bold text-ink mb-1"
+          >
             Description
           </label>
           <textarea
@@ -891,7 +901,9 @@ export const BankView: React.FC<BankViewProps> = ({
                   <button
                     key={lvl.id}
                     type="button"
-                    onClick={() => setEditFamiliarity(isSelected ? undefined : (lvl.id as StudentFamiliarity))}
+                    onClick={() =>
+                      setEditFamiliarity(isSelected ? undefined : (lvl.id as StudentFamiliarity))
+                    }
                     className={`px-2 py-1.5 font-mono-code text-xs border transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-ink text-white border-ink shadow-[2px_2px_0px_#BE185D] font-bold'
@@ -906,7 +918,10 @@ export const BankView: React.FC<BankViewProps> = ({
           </div>
 
           <div>
-            <label htmlFor="bank-edit-hobby" className="block font-mono-code text-xs font-bold text-muted uppercase mb-1">
+            <label
+              htmlFor="bank-edit-hobby"
+              className="block font-mono-code text-xs font-bold text-muted uppercase mb-1"
+            >
               Hobby
             </label>
             <input
@@ -921,7 +936,10 @@ export const BankView: React.FC<BankViewProps> = ({
         </div>
 
         <div className="pt-2.5 border-t border-hairline space-y-2.5">
-          <label htmlFor="bank-exam-date" className="block font-mono-code text-xs font-bold text-ink uppercase tracking-wider">
+          <label
+            htmlFor="bank-exam-date"
+            className="block font-mono-code text-xs font-bold text-ink uppercase tracking-wider"
+          >
             Exam date
           </label>
           <div>

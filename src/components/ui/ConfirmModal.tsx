@@ -37,8 +37,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 
   // Danger dialogs land on the safe action so a hasty Enter can't confirm;
   // ordinary confirms land on the primary action.
-  const initialFocusRef =
-    variant === 'danger' && !hideCancel ? cancelButtonRef : confirmButtonRef;
+  const initialFocusRef = variant === 'danger' && !hideCancel ? cancelButtonRef : confirmButtonRef;
 
   const defaultIcon =
     variant === 'danger' ? (
@@ -85,9 +84,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         </>
       }
     >
-      {description && (
-        <p className="text-sm text-ink leading-relaxed">{description}</p>
-      )}
+      {description && <p className="text-sm text-ink leading-relaxed">{description}</p>}
       {details && (
         <div className="p-3 bg-booklet border border-hairline font-mono-code text-xs text-pencil">
           {details}

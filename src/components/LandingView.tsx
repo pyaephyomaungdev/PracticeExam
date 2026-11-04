@@ -1,6 +1,14 @@
 import { useEffect, useMemo } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, Calendar, HelpCircle, MessageCircle, Plus, ShieldCheck, Users } from 'lucide-react';
+import {
+  ArrowRight,
+  Calendar,
+  HelpCircle,
+  MessageCircle,
+  Plus,
+  ShieldCheck,
+  Users
+} from 'lucide-react';
 import { SampleSheet } from './SampleSheet';
 import { LanguageDemo } from './LanguageDemo';
 import { MathText } from './MathText';
@@ -118,7 +126,8 @@ export function LandingView() {
 
   useEffect(() => {
     const previous = document.title;
-    document.title = 'Practice Exam — Practice exams from your own notes, with new numbers every attempt';
+    document.title =
+      'Practice Exam — Practice exams from your own notes, with new numbers every attempt';
     return () => {
       document.title = previous;
     };
@@ -149,19 +158,33 @@ export function LandingView() {
               <span className="px-2.5 py-1 bg-white border border-ink shadow-tack">
                 RUNS IN YOUR BROWSER
               </span>
-              <span className="px-2.5 py-1 bg-white border border-ink shadow-tack">
-                {TRANSLATED_LANGUAGES + 1} LANGUAGES
-              </span>
             </div>
+            {/* animate-text: soft-blur-in, per-word (the title is 57 chars — the catalog's
+                usage note switches long titles to per-word, 15ms/word) */}
             <h1 className="lg:col-span-8 font-serif-exam font-bold text-[clamp(2.5rem,6.4vw,5.25rem)] leading-[1.02] tracking-[-0.02em] text-balance">
-              Your notes, turned into practice exams that never repeat.
+              {'Your notes, turned into practice exams that never repeat.'
+                .split(' ')
+                .map((word, i) => (
+                  <span key={`${word}-${i}`}>
+                    <span className="hero-word" style={{ animationDelay: `${i * 15}ms` }}>
+                      {word}
+                    </span>
+                    {i < 8 ? ' ' : ''}
+                  </span>
+                ))}
             </h1>
             <div className="lg:col-span-4 space-y-5 lg:pb-2">
-              <p className="text-base sm:text-lg text-pencil leading-relaxed">
+              <p
+                className="fade-up text-base sm:text-lg text-pencil leading-relaxed"
+                style={{ animationDelay: '420ms' }}
+              >
                 Upload lecture notes, textbooks or past quizzes. AI writes your question bank once.
                 Every exam after that runs in your browser, with new numbers and the full working.
               </p>
-              <div className="flex flex-col sm:flex-row lg:flex-col gap-3">
+              <div
+                className="fade-up flex flex-col sm:flex-row lg:flex-col gap-3"
+                style={{ animationDelay: '520ms' }}
+              >
                 <button
                   type="button"
                   onClick={() => navigate('/create')}
@@ -180,7 +203,7 @@ export function LandingView() {
             </div>
           </div>
 
-          <div className="mt-10 sm:mt-14">
+          <div className="fade-up mt-10 sm:mt-14" style={{ animationDelay: '640ms' }}>
             <SampleSheet />
             <p className="mt-3 text-sm text-muted">
               Live sample — pick an answer, then roll new numbers.
@@ -272,8 +295,8 @@ export function LandingView() {
                   </h3>
                   <p className="text-pencil text-sm sm:text-base leading-relaxed">
                     Sitting inside Study Mode—alongside Flashcards, Study Guides, Important Notes,
-                    Slide Decks, Mind Maps, Reports, and Infographics—{TUTOR_NAME} reads the
-                    current question and your real topic-by-topic accuracy before answering.
+                    Slide Decks, Mind Maps, Reports, and Infographics—{TUTOR_NAME} reads the current
+                    question and your real topic-by-topic accuracy before answering.
                   </p>
                 </div>
 
@@ -310,9 +333,14 @@ export function LandingView() {
                             <span className="h-5 inline-flex items-center px-1.5 bg-ink text-booklet font-mono-code text-caption font-bold">
                               ITEM 1 / 2
                             </span>
-                            <span className="font-serif-exam text-xs font-bold truncate">Quick check</span>
+                            <span className="font-serif-exam text-xs font-bold truncate">
+                              Quick check
+                            </span>
                           </div>
-                          <span className="absolute left-0 bottom-0 h-0.5 w-1/2 bg-magenta" aria-hidden="true" />
+                          <span
+                            className="absolute left-0 bottom-0 h-0.5 w-1/2 bg-magenta"
+                            aria-hidden="true"
+                          />
                         </div>
                         <div className="p-2.5 space-y-2">
                           <p className="font-serif-exam text-sm text-ink">
@@ -331,14 +359,14 @@ export function LandingView() {
                               <div
                                 key={String(l)}
                                 className={`flex items-center gap-2 px-2 py-1 border ${ok
-                                  ? 'bg-emerald-tint border-emerald text-emerald font-bold'
-                                  : 'bg-booklet border-hairline text-muted'
+                                    ? 'bg-emerald-tint border-emerald text-emerald font-bold'
+                                    : 'bg-booklet border-hairline text-muted'
                                   }`}
                               >
                                 <span
                                   className={`w-6 h-4 rounded-full border-2 text-caption flex items-center justify-center ${ok
-                                    ? 'bg-emerald border-emerald text-white'
-                                    : 'bg-white border-pencil text-pencil'
+                                      ? 'bg-emerald border-emerald text-white'
+                                      : 'bg-white border-pencil text-pencil'
                                     }`}
                                 >
                                   {l}
@@ -372,9 +400,9 @@ export function LandingView() {
                   <li className="flex items-start gap-2">
                     <span className="font-mono-code font-bold text-magenta shrink-0">03</span>
                     <span>
-                      <strong>Replies in the language you ask in:</strong> ask in Burmese (မြန်မာစာ),
-                      English, or any supported language and {TUTOR_NAME} answers in the same script
-                      with typeset LaTeX math.
+                      <strong>Replies in the language you ask in:</strong> ask in Burmese
+                      (မြန်မာစာ), English, or any supported language and {TUTOR_NAME} answers in the
+                      same script with typeset LaTeX math.
                     </span>
                   </li>
                 </ul>
@@ -473,7 +501,8 @@ export function LandingView() {
                     <span className="font-mono-code font-bold text-magenta shrink-0">01</span>
                     <span>
                       <strong>Unambiguous 6-character code &amp; invite link:</strong> drawn from a
-                      32-character alphabet with no look-alike <code className="font-mono-code text-xs">0/O</code> or{' '}
+                      32-character alphabet with no look-alike{' '}
+                      <code className="font-mono-code text-xs">0/O</code> or{' '}
                       <code className="font-mono-code text-xs">1/I/L</code> glyphs, plus a direct{' '}
                       <code className="font-mono-code text-xs">/app?room=CODE</code> link.
                     </span>
@@ -562,12 +591,14 @@ export function LandingView() {
                     key={row.short}
                     aria-current={isToday ? 'date' : undefined}
                     className={`grid grid-cols-[4.5rem_minmax(0,1fr)] sm:grid-cols-[6rem_13rem_minmax(0,1fr)] border-l transition-colors ${isToday
-                      ? 'bg-magenta-tint border-l-magenta'
-                      : 'border-l-transparent hover:bg-booklet'
+                        ? 'bg-magenta-tint border-l-magenta'
+                        : 'border-l-transparent hover:bg-booklet'
                       }`}
                   >
                     <div className="px-3 sm:px-4 py-4 sm:row-span-1 flex flex-col gap-1.5 items-start">
-                      <span className="font-mono-code text-sm font-bold uppercase tracking-wide">{row.short}</span>
+                      <span className="font-mono-code text-sm font-bold uppercase tracking-wide">
+                        {row.short}
+                      </span>
                       {isToday && (
                         <span className="h-5 px-1.5 inline-flex items-center bg-magenta text-white font-mono-code text-caption font-bold">
                           TODAY
@@ -644,10 +675,16 @@ export function LandingView() {
               questions, only what you chose to include is sent, through our proxy to OpenRouter.
             </p>
             <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold">
-              <Link to="/privacy" className="text-magenta-bright hover:text-white underline underline-offset-4">
+              <Link
+                to="/privacy"
+                className="text-magenta-bright hover:text-white underline underline-offset-4"
+              >
                 Read the privacy policy
               </Link>
-              <Link to="/terms" className="text-magenta-bright hover:text-white underline underline-offset-4">
+              <Link
+                to="/terms"
+                className="text-magenta-bright hover:text-white underline underline-offset-4"
+              >
                 Terms &amp; Conditions
               </Link>
             </p>

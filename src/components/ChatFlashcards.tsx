@@ -1,5 +1,13 @@
 import React, { useState } from 'react';
-import { BookmarkPlus, Check, ChevronLeft, ChevronRight, Download, Layers, Rotate3d } from 'lucide-react';
+import {
+  BookmarkPlus,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Layers,
+  Rotate3d
+} from 'lucide-react';
 import type { FlashcardItem } from '../../worker/tools/studyForge';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -74,7 +82,11 @@ export const ChatFlashcards: React.FC<{
               type="button"
               onClick={handleSaveToDeck}
               disabled={savedToDeck}
-              title={savedToDeck ? 'Saved to your Study flashcard deck' : 'Save these cards to your Study flashcard deck'}
+              title={
+                savedToDeck
+                  ? 'Saved to your Study flashcard deck'
+                  : 'Save these cards to your Study flashcard deck'
+              }
               className={`h-6 px-2 border border-ink font-mono-code text-caption font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                 savedToDeck
                   ? 'bg-emerald-tint text-emerald border-emerald cursor-default'
@@ -105,7 +117,6 @@ export const ChatFlashcards: React.FC<{
           </span>
         </div>
       </div>
-
 
       <div className="p-2.5">
         <div className="[perspective:1200px]">

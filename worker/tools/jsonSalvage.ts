@@ -10,12 +10,7 @@
  */
 
 export type SalvageStrategy =
-  | 'direct'
-  | 'fenced'
-  | 'braces'
-  | 'trailing_commas'
-  | 'truncated'
-  | 'none';
+  'direct' | 'fenced' | 'braces' | 'trailing_commas' | 'truncated' | 'none';
 
 export interface SalvageResult<T = unknown> {
   value: T | null;
@@ -287,7 +282,8 @@ export function salvageJson<T = unknown>(raw: string): SalvageResult<T> {
 
   // 1. Direct parse of the raw content.
   const direct = tryParse<T>(original.trim());
-  if (direct.ok) return { value: direct.value, strategy: 'direct', repaired: false, source: original.trim() };
+  if (direct.ok)
+    return { value: direct.value, strategy: 'direct', repaired: false, source: original.trim() };
 
   // 2. Strip fences / surrounding prose.
   const unfenced = stripFences(original);

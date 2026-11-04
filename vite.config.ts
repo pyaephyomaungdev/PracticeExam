@@ -91,7 +91,10 @@ export default defineConfig({
             return 'vendor-react';
           }
           if (id.includes('dexie')) return 'vendor-db';
-          if (id.includes('katex')) return 'vendor-math';
+          // CSS stays on the eager graph — a lazy-chunk CSS would force Vite to preload the
+          // whole vendor-math JS chunk with it (defeating the lazy load). The id can carry a
+          // `?used` query suffix, hence the regex instead of endsWith.
+          if (id.includes('katex') && !/\.css($|\?)/.test(id)) return 'vendor-math';
           if (id.includes('lucide-react')) return 'vendor-icons';
           if (id.includes('@radix-ui') || id.includes('/radix-ui/')) return 'vendor-ui';
           return undefined;

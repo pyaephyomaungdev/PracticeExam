@@ -3,7 +3,6 @@ import {
   parseNumericAnswer,
   clampTolerance,
   gradeNumericAnswer,
-  normalizeOptionText,
   resolveCorrectAnswerToOption,
   gradeMcqAnswer,
   gradeTrueFalseAnswer,

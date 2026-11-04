@@ -29,7 +29,11 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
   const inProgressSessions = useLiveQuery(
     () =>
       bankId
-        ? db.examSessions.where('bankId').equals(bankId).filter((s) => s.status === 'in_progress').toArray()
+        ? db.examSessions
+            .where('bankId')
+            .equals(bankId)
+            .filter((s) => s.status === 'in_progress')
+            .toArray()
         : db.examSessions.filter((s) => s.status === 'in_progress').toArray(),
     [bankId]
   );
@@ -56,10 +60,7 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
             `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 
           return (
-            <div
-              key={session.id}
-              className="bg-white border-2 border-ink shadow-lift text-left"
-            >
+            <div key={session.id} className="bg-white border-2 border-ink shadow-lift text-left">
               {/* Amber, not crimson: an in-progress paper is pending work, not an error —
                   crimson stays reserved for deadline-critical and destructive states. */}
               <div className="px-4 py-2 bg-amber-tint border-b border-amber flex items-center justify-between gap-2">

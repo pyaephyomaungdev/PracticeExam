@@ -11,10 +11,7 @@ import { FORGE_KINDS } from '../../worker/tools/studyForge';
  * new ForgeKind appears server-side, the picker must offer it, and the selected kind must be
  * the one posted — otherwise the student clicks "Mind Map" and gets a report.
  */
-const source = readFileSync(
-  join(process.cwd(), 'src/components/StudyWorkspaceView.tsx'),
-  'utf8'
-);
+const source = readFileSync(join(process.cwd(), 'src/components/StudyWorkspaceView.tsx'), 'utf8');
 
 /** Every `{ kind: 'x', ... }` entry in the MAKE_KINDS picker table. */
 function extractPickerKinds(): string[] {
@@ -60,7 +57,7 @@ describe('Study Make pane → artefact kind mapping', () => {
   it('renders exactly one GeneratedPane, through the Make pane', () => {
     // The consolidation replaced six tool-gated panes with one pane fed by the picker.
     expect((source.match(/<GeneratedPane/g) || []).length).toBe(1);
-    expect(source).toContain('{tool === \'make\' && (');
+    expect(source).toContain("{tool === 'make' && (");
     expect(source).toContain('<MakePane');
   });
 

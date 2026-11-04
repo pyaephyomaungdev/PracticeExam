@@ -3,11 +3,7 @@ import { MathText } from './MathText';
 import { CopyButton } from './CopyButton';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { parseChatVisuals, splitByVisualMarkers, type ChatVisual } from '../lib/chatVisuals';
-import {
-  parseInlineSpans,
-  parseMarkdownBlocks,
-  type InlineSpan
-} from '../lib/chatMarkdown';
+import { parseInlineSpans, parseMarkdownBlocks, type InlineSpan } from '../lib/chatMarkdown';
 
 /**
  * Renders tutor chat Markdown.
@@ -97,85 +93,93 @@ const ChatMarkdownComponent: React.FC<{
 
 export const ChatMarkdown = React.memo(ChatMarkdownComponent);
 
-const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = React.memo(({ text, compact }) => {
-  const blocks = parseMarkdownBlocks(text);
+const MarkdownBlocks: React.FC<{ text: string; compact: boolean }> = React.memo(
+  ({ text, compact }) => {
+    const blocks = parseMarkdownBlocks(text);
 
-  return (
-    <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
-      {blocks.map((block, i) => {
-        switch (block.kind) {
-          case 'heading': {
-            const size = compact
-              ? 'text-xs'
-              : block.level === 1
-                ? 'text-base'
-                : block.level === 2
-                  ? 'text-sm'
-                  : 'text-xs';
-            return (
-              <div
-                key={i}
-                className={`font-serif-exam font-bold text-ink ${size} ${
-                  block.level <= 2 && !compact ? 'pt-1' : ''
-                }`}
-              >
-                <Inline text={block.text} />
-              </div>
-            );
-          }
-          case 'list':
-            return block.ordered ? (
-              <ol key={i} className="pl-5 list-decimal space-y-1 marker:text-magenta marker:font-bold">
-                {block.items.map((item, j) => (
-                  <li key={j} className="leading-relaxed">
-                    <Inline text={item} />
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <ul key={i} className="pl-4 list-disc space-y-1 marker:text-magenta">
-                {block.items.map((item, j) => (
-                  <li key={j} className="leading-relaxed">
-                    <Inline text={item} />
-                  </li>
-                ))}
-              </ul>
-            );
-          case 'code':
-            return (
-              <div key={i} className="border border-ink shadow-tack bg-booklet">
-                <div className="flex items-center justify-between px-2.5 py-1 bg-panel border-b border-ink">
-                  <span className="font-mono-code text-caption font-bold text-ink uppercase">
-                    {block.language || 'code'}
-                  </span>
-                  <CopyButton text={block.code} label="Copy" title="Copy this code" />
+    return (
+      <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
+        {blocks.map((block, i) => {
+          switch (block.kind) {
+            case 'heading': {
+              const size = compact
+                ? 'text-xs'
+                : block.level === 1
+                  ? 'text-base'
+                  : block.level === 2
+                    ? 'text-sm'
+                    : 'text-xs';
+              return (
+                <div
+                  key={i}
+                  className={`font-serif-exam font-bold text-ink ${size} ${
+                    block.level <= 2 && !compact ? 'pt-1' : ''
+                  }`}
+                >
+                  <Inline text={block.text} />
                 </div>
-                <ScrollArea className="w-full">
-                  <pre className="p-2.5 font-mono-code text-caption leading-relaxed">
-                    <code>{block.code}</code>
-                  </pre>
-                </ScrollArea>
-              </div>
-            );
-          case 'quote':
-            return (
-              <blockquote
-                key={i}
-                className="border-l-2 border-magenta pl-2.5 py-0.5 text-pencil italic"
-              >
-                <Inline text={block.text} />
-              </blockquote>
-            );
-          case 'rule':
-            return <hr key={i} className="border-panel" />;
-          default:
-            return (
-              <p key={i} className="leading-relaxed whitespace-pre-line">
-                <Inline text={block.text} />
-              </p>
-            );
-        }
-      })}
-    </div>
-  );
-});
+              );
+            }
+            case 'list':
+              return block.ordered ? (
+                <ol
+                  key={i}
+                  className="pl-5 list-decimal space-y-1 marker:text-magenta marker:font-bold"
+                >
+                  {block.items.map((item, j) => (
+                    <li key={j} className="leading-relaxed">
+                      <Inline text={item} />
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <ul key={i} className="pl-4 list-disc space-y-1 marker:text-magenta">
+                  {block.items.map((item, j) => (
+                    <li key={j} className="leading-relaxed">
+                      <Inline text={item} />
+                    </li>
+                  ))}
+                </ul>
+              );
+            case 'code':
+              return (
+                <div key={i} className="border border-ink shadow-tack bg-booklet">
+                  <div className="flex items-center justify-between px-2.5 py-1 bg-panel border-b border-ink">
+                    <span className="font-mono-code text-caption font-bold text-ink uppercase">
+                      {block.language || 'code'}
+                    </span>
+                    <CopyButton text={block.code} label="Copy" title="Copy this code" />
+                  </div>
+                  <ScrollArea className="w-full">
+                    <pre className="p-2.5 font-mono-code text-caption leading-relaxed">
+                      <code>{block.code}</code>
+                    </pre>
+                  </ScrollArea>
+                </div>
+              );
+            case 'quote':
+              return (
+                <blockquote
+                  key={i}
+                  className="border-l-2 border-magenta pl-2.5 py-0.5 text-pencil italic"
+                >
+                  <Inline text={block.text} />
+                </blockquote>
+              );
+            case 'rule':
+              return <hr key={i} className="border-panel" />;
+            default:
+              return (
+                // Prose measure cap: tutor replies run long, and full-bubble-width lines
+                // (~95+ chars) lose the eye between lines. Artifacts (cards/tables) are
+                // NOT capped — only paragraphs.
+                <p key={i} className="leading-relaxed whitespace-pre-line max-w-[62ch]">
+                  <Inline text={block.text} />
+                </p>
+              );
+          }
+        })}
+      </div>
+    );
+  }
+);

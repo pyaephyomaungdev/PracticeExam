@@ -12,8 +12,7 @@ const RELOAD_GUARD_KEY = 'practiceexam:stale-build-reload-at';
 const RELOAD_COOLDOWN_MS = 10_000;
 
 function isDynamicImportFailure(reason: unknown): boolean {
-  const message =
-    reason instanceof Error ? reason.message : String(reason ?? '');
+  const message = reason instanceof Error ? reason.message : String(reason ?? '');
   // Chrome, Firefox and Safari word this failure differently.
   return /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed/i.test(
     message

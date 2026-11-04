@@ -565,18 +565,19 @@ export function scoreModel(
   const strength = estimateReasoningStrength(model);
   const reasoningScore = 0.25 + 0.75 * strength;
   // The subject decides how much reasoning matters: 1.0 for maths, 0.4 for literature.
-  const reasoningWeight = 0.22 + 0.33 * profile.reasoningWeight * (priority === 'quality' ? 1.25 : 1);
+  const reasoningWeight =
+    0.22 + 0.33 * profile.reasoningWeight * (priority === 'quality' ? 1.25 : 1);
 
   // --- Provenance. Ordered first among caveats because it is about trust in the recommendation
   // itself, not about a property of the answers.
   if (isUnproven(model)) {
-    caveats.push('Preview/experimental build — may be changed, renamed or withdrawn without notice');
+    caveats.push(
+      'Preview/experimental build — may be changed, renamed or withdrawn without notice'
+    );
   }
 
   if (profile.reasoningWeight >= 0.85 && strength >= 0.6) {
-    reasons.push(
-      `Strong multi-step reasoning — what ${profile.label} needs for ${profile.demand}`
-    );
+    reasons.push(`Strong multi-step reasoning — what ${profile.label} needs for ${profile.demand}`);
   } else if (profile.reasoningWeight >= 0.85 && strength < 0.35) {
     caveats.push(`May slip on multi-step derivation, which is most of ${profile.label}`);
   }
@@ -650,10 +651,7 @@ export function scoreModel(
     visionScore * weights.vision;
 
   const maxPossible =
-    reasoningWeight * 3.2 * weights.reasoning +
-    weights.cost +
-    weights.context +
-    weights.vision;
+    reasoningWeight * 3.2 * weights.reasoning + weights.cost + weights.context + weights.vision;
 
   return {
     score: Math.max(0, Math.min(100, Math.round((total / maxPossible) * 100))),
@@ -743,7 +741,8 @@ export function recommendModels(request: RecommendationRequest, limit = 4): Reco
     score: entry.score,
     reasons:
       entry.reasons.length > 0 ? entry.reasons : ['Meets your requirements for this subject'],
-    caveats: entry.caveats,    isTopPick: index === 0,
+    caveats: entry.caveats,
+    isTopPick: index === 0,
     estimatedCostUsd: estimateCompileCost(entry.model)
   }));
 

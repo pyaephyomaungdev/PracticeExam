@@ -65,7 +65,9 @@ describe('buildRequestedTypePolicy', () => {
 
   it('offers a true_false → mcq_single coercion for MCQ-only requests', () => {
     const policy = buildRequestedTypePolicy(['mcq_single']);
-    expect(policy.coercions.some((c) => c.from === 'true_false' && c.to === 'mcq_single')).toBe(true);
+    expect(policy.coercions.some((c) => c.from === 'true_false' && c.to === 'mcq_single')).toBe(
+      true
+    );
   });
 
   it('does not coerce true_false when it was requested', () => {

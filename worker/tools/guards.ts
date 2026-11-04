@@ -26,7 +26,10 @@ export class HttpError extends Error {
 /* Model allowlist                                                            */
 /* -------------------------------------------------------------------------- */
 
-export function parseAllowedModels(envValue: string | undefined, defaults: readonly string[]): Set<string> {
+export function parseAllowedModels(
+  envValue: string | undefined,
+  defaults: readonly string[]
+): Set<string> {
   const fromEnv = (envValue || '')
     .split(',')
     .map((m) => m.trim())
@@ -119,7 +122,10 @@ export function consumeRateLimit(
 
 export function rateLimitMessage(bucket: string, max: number, windowMs: number): string {
   const hours = windowMs / 3600_000;
-  const windowLabel = hours >= 1 ? `${hours} hour${hours === 1 ? '' : 's'}` : `${Math.round(windowMs / 1000)} seconds`;
+  const windowLabel =
+    hours >= 1
+      ? `${hours} hour${hours === 1 ? '' : 's'}`
+      : `${Math.round(windowMs / 1000)} seconds`;
   return `Rate limit reached for ${bucket} (${max} requests per ${windowLabel}). Please try again later.`;
 }
 
@@ -294,7 +300,12 @@ const TOOL_IDS: ToolId[] = [
 const LANGUAGE_CODE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
 const IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/;
 
-function optionalString(value: unknown, field: string, maxLen: number, oversizeStatus = 413): string {
+function optionalString(
+  value: unknown,
+  field: string,
+  maxLen: number,
+  oversizeStatus = 413
+): string {
   if (value === undefined || value === null) return '';
   if (typeof value !== 'string') throw new HttpError(400, `"${field}" must be a string.`);
   if (value.length > maxLen) {
@@ -315,7 +326,8 @@ function sanitizeSources(value: unknown): WebSearchSource[] {
       title: s.title.slice(0, LIMITS.sourceTitle),
       url: s.url.slice(0, LIMITS.sourceUrl)
     };
-    if (typeof s.snippet === 'string' && s.snippet) entry.snippet = s.snippet.slice(0, LIMITS.sourceSnippet);
+    if (typeof s.snippet === 'string' && s.snippet)
+      entry.snippet = s.snippet.slice(0, LIMITS.sourceSnippet);
     out.push(entry);
   }
   return out;
@@ -373,7 +385,13 @@ export function sanitizeGenerateRequest(raw: unknown): GenerateRequest {
   const pastExamDigest = optionalString(b.pastExamDigest, 'pastExamDigest', LIMITS.pastExamDigest);
 
   const questionTypes = Array.isArray(b.questionTypes)
-    ? Array.from(new Set(b.questionTypes.filter((t): t is string => typeof t === 'string' && QUESTION_TYPES.includes(t))))
+    ? Array.from(
+        new Set(
+          b.questionTypes.filter(
+            (t): t is string => typeof t === 'string' && QUESTION_TYPES.includes(t)
+          )
+        )
+      )
     : [];
 
   const rawCount = Number(b.count);
@@ -382,7 +400,10 @@ export function sanitizeGenerateRequest(raw: unknown): GenerateRequest {
   let difficulty: GenerateRequest['difficulty'] = 'mixed';
   if (b.difficulty !== undefined && b.difficulty !== null) {
     if (!DIFFICULTIES.includes(b.difficulty as (typeof DIFFICULTIES)[number])) {
-      throw new HttpError(400, '"difficulty" must be one of mixed, foundation, exam_level, challenging.');
+      throw new HttpError(
+        400,
+        '"difficulty" must be one of mixed, foundation, exam_level, challenging.'
+      );
     }
     difficulty = b.difficulty as GenerateRequest['difficulty'];
   }
@@ -396,7 +417,9 @@ export function sanitizeGenerateRequest(raw: unknown): GenerateRequest {
   }
 
   const rawBlend = Number(b.pastExamBlendRatio);
-  const pastExamBlendRatio = Number.isFinite(rawBlend) ? Math.min(100, Math.max(0, rawBlend)) : undefined;
+  const pastExamBlendRatio = Number.isFinite(rawBlend)
+    ? Math.min(100, Math.max(0, rawBlend))
+    : undefined;
 
   const enabledTools = Array.isArray(b.enabledTools)
     ? Array.from(new Set(b.enabledTools.filter((t): t is ToolId => TOOL_IDS.includes(t as ToolId))))
@@ -406,7 +429,9 @@ export function sanitizeGenerateRequest(raw: unknown): GenerateRequest {
     b.agentRoutingMode === 'multi_agent' || b.agentRoutingMode === 'single_model'
       ? b.agentRoutingMode
       : undefined;
-  const rawSubModels = (b.subAgentModels && typeof b.subAgentModels === 'object' ? b.subAgentModels : {}) as Record<string, unknown>;
+  const rawSubModels = (
+    b.subAgentModels && typeof b.subAgentModels === 'object' ? b.subAgentModels : {}
+  ) as Record<string, unknown>;
   const subAgentModels = {
     translation: sanitizeModelId(rawSubModels.translation) || undefined,
     vision: sanitizeModelId(rawSubModels.vision) || undefined,
@@ -440,7 +465,8 @@ export function sanitizeTranslateRequest(raw: unknown): TranslateQuestionsReques
   }
   const b = raw as Record<string, unknown>;
   const targetLanguageCode = optionalString(b.targetLanguageCode, 'targetLanguageCode', 16) || 'my';
-  const targetLanguageName = optionalString(b.targetLanguageName, 'targetLanguageName', 60) || 'Burmese';
+  const targetLanguageName =
+    optionalString(b.targetLanguageName, 'targetLanguageName', 60) || 'Burmese';
   const rawItems = Array.isArray(b.items) ? b.items.slice(0, 20) : [];
   const items: TranslateQuestionInputItem[] = [];
 
@@ -488,7 +514,11 @@ export function sanitizeResearchRequest(raw: unknown): ResearchPastExamsRequest 
     subjectCode: optionalString(b.subjectCode, 'subjectCode', LIMITS.researchSubjectCode),
     subjectTitle: optionalString(b.subjectTitle, 'subjectTitle', LIMITS.subjectTitle),
     sampleText: optionalString(b.sampleText, 'sampleText', LIMITS.researchSampleText),
-    customSearchQuery: optionalString(b.customSearchQuery, 'customSearchQuery', LIMITS.researchQuery),
+    customSearchQuery: optionalString(
+      b.customSearchQuery,
+      'customSearchQuery',
+      LIMITS.researchQuery
+    ),
     model: sanitizeModelId(b.model) || undefined,
     agentRoutingMode:
       b.agentRoutingMode === 'multi_agent' || b.agentRoutingMode === 'single_model'
@@ -501,7 +531,15 @@ export function sanitizeResearchRequest(raw: unknown): ResearchPastExamsRequest 
 /* SSRF guard                                                                 */
 /* -------------------------------------------------------------------------- */
 
-const BLOCKED_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.corp', '.intranet'];
+const BLOCKED_HOST_SUFFIXES = [
+  '.localhost',
+  '.local',
+  '.internal',
+  '.lan',
+  '.home.arpa',
+  '.corp',
+  '.intranet'
+];
 
 function parseIPv4(host: string): number[] | null {
   const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
@@ -593,7 +631,10 @@ export function assertPublicHttpUrl(url: URL): void {
 
   const rawHost = url.hostname.toLowerCase();
   const blocked = (): never => {
-    throw new HttpError(400, 'This URL points to a private or internal address and cannot be read.');
+    throw new HttpError(
+      400,
+      'This URL points to a private or internal address and cannot be read.'
+    );
   };
 
   if (rawHost.startsWith('[') && rawHost.endsWith(']')) {

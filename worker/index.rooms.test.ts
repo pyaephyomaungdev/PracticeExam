@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from './index';
-import {
-  getSharedRoomStore,
-  hashRoomPassword,
-  type StudyRoomRecord
-} from './tools/studyRoom';
+import { getSharedRoomStore, hashRoomPassword, type StudyRoomRecord } from './tools/studyRoom';
 
 const BANK = {
   title: 'Physics 101',
@@ -36,7 +32,9 @@ async function postRooms(body: Record<string, unknown>): Promise<Response> {
 
 async function createRoom(preferredCode?: string): Promise<{ code: string; hostSecret: string }> {
   const res = await postRooms(
-    preferredCode ? { hostName: 'Aung', preferredCode, bank: BANK } : { hostName: 'Aung', bank: BANK }
+    preferredCode
+      ? { hostName: 'Aung', preferredCode, bank: BANK }
+      : { hostName: 'Aung', bank: BANK }
   );
   expect(res.status).toBe(200);
   const body = (await res.json()) as { room: { code: string }; hostSecret: string };

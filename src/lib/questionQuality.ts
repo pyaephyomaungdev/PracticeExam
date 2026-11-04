@@ -79,7 +79,11 @@ export function extractCleanText(val: unknown): string {
     ];
     for (const k of priorityKeys) {
       const candidate = obj[k];
-      if (typeof candidate === 'string' && candidate.trim() && candidate.trim() !== '[object Object]') {
+      if (
+        typeof candidate === 'string' &&
+        candidate.trim() &&
+        candidate.trim() !== '[object Object]'
+      ) {
         // Avoid returning single-letter option IDs ("A", "B") if a longer text field exists
         if ((k === 'id' || k === 'label') && /^[A-Ha-h]$/.test(candidate.trim())) {
           continue;
@@ -162,9 +166,9 @@ function normalizeTranslationsMap(rawTranslations: any): QuestionRecord['transla
  */
 function repairCorruptedMcqIfApplicable(
   questionText: string,
-  options: string[],
-  correctAnswer: unknown,
-  steps: SolutionStep[]
+  _options: string[],
+  _correctAnswer: unknown,
+  _steps: SolutionStep[]
 ): {
   options: string[];
   correctAnswer: string;
@@ -173,7 +177,7 @@ function repairCorruptedMcqIfApplicable(
 } | null {
   // Check for "domain of ... sqrt(x - a)" or "sqrt(x + a)" pattern
   const sqrtDomainMatch =
-    /domain[\s\S]*?(?:sqrt|\\sqrt)\s*[\({]\s*x\s*([+-])\s*(\d+(?:\.\d+)?)\s*[\)}]/i.exec(
+    /domain[\s\S]*?(?:sqrt|\\sqrt)\s*[({]\s*x\s*([+-])\s*(\d+(?:\.\d+)?)\s*[)}]/i.exec(
       questionText
     );
   if (sqrtDomainMatch) {
@@ -240,7 +244,10 @@ function repairCorruptedMcqIfApplicable(
  * Normalizes any raw question object into a guaranteed valid QuestionRecord shape.
  * Repairs minor formatting issues, clamps tolerances, aligns MCQ answers with options, etc.
  */
-export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-bank'): QuestionRecord {
+export function normalizeQuestionRecord(
+  raw: any,
+  fallbackBankId = 'imported-bank'
+): QuestionRecord {
   const id = String(raw?.id || `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   const bankId = String(raw?.bankId || fallbackBankId);
   const serialCode = String(raw?.serialCode || `Q-${Math.floor(Math.random() * 9000 + 1000)}`);
@@ -266,7 +273,13 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
 
   // 3. Question Text
   let questionText = extractCleanText(
-    raw?.questionText ?? raw?.question ?? raw?.prompt ?? raw?.problem ?? raw?.stem ?? raw?.text ?? ''
+    raw?.questionText ??
+      raw?.question ??
+      raw?.prompt ??
+      raw?.problem ??
+      raw?.stem ??
+      raw?.text ??
+      ''
   )
     .replace(/^Question prompt missing\s*/gi, '')
     .trim();
@@ -296,13 +309,23 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
     : extractCleanText(rawAnswerSource);
 
   let normalizedSteps = normalizeSteps(
-    raw?.steps ?? raw?.solutionSteps ?? raw?.derivation ?? raw?.solution ?? raw?.explanation ?? raw?.rationale
+    raw?.steps ??
+      raw?.solutionSteps ??
+      raw?.derivation ??
+      raw?.solution ??
+      raw?.explanation ??
+      raw?.rationale
   );
   let normalizedTranslations = normalizeTranslationsMap(raw?.translations);
 
   // Check if a previously saved question was corrupted with "[object Object]" / "Alternative Option"
   if (type === 'mcq_single' && options.length < 2) {
-    const repaired = repairCorruptedMcqIfApplicable(questionText, options, correctAnswer, normalizedSteps);
+    const repaired = repairCorruptedMcqIfApplicable(
+      questionText,
+      options,
+      correctAnswer,
+      normalizedSteps
+    );
     if (repaired) {
       options = repaired.options;
       correctAnswer = repaired.correctAnswer;
@@ -339,7 +362,9 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
       playgroundSpec: raw?.playgroundSpec,
       eli5Spec: raw?.eli5Spec,
       socraticHints: raw?.socraticHints,
-      distractorAnalysis: Array.isArray(raw?.distractorAnalysis) ? raw.distractorAnalysis : undefined,
+      distractorAnalysis: Array.isArray(raw?.distractorAnalysis)
+        ? raw.distractorAnalysis
+        : undefined,
       codeRunnerSpec: raw?.codeRunnerSpec,
       unitAnalysis: raw?.unitAnalysis,
       memoryAid: raw?.memoryAid,
@@ -366,7 +391,10 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
     if (Array.isArray(correctAnswer)) {
       ansList = correctAnswer.map((x) => extractCleanText(x)).filter(Boolean);
     } else if (typeof correctAnswer === 'string' && correctAnswer.trim()) {
-      ansList = correctAnswer.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+      ansList = correctAnswer
+        .split(/[,;\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
     }
     // Resolve each answer element
     correctAnswer = ansList.map((a) => resolveCorrectAnswerToOption(a, options));
@@ -427,7 +455,7 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
       const stepNum = Number(vObj?.step);
       let min = Number.isFinite(minNum) ? minNum : 1;
       let max = Number.isFinite(maxNum) ? maxNum : 10;
-      let step = Number.isFinite(stepNum) && stepNum > 0 ? stepNum : 1;
+      const step = Number.isFinite(stepNum) && stepNum > 0 ? stepNum : 1;
       if (min > max) [min, max] = [max, min];
       if (min === max) max = min + step * 5;
       variables[varName] = {
@@ -495,7 +523,11 @@ export function normalizeQuestionRecord(raw: any, fallbackBankId = 'imported-ban
       parametricSpec = {
         variables,
         answerFormula: cleanFormula || '10',
-        unit: rawSpec.unit ? String(rawSpec.unit).trim() : raw?.unit ? String(raw.unit).trim() : undefined,
+        unit: rawSpec.unit
+          ? String(rawSpec.unit).trim()
+          : raw?.unit
+            ? String(raw.unit).trim()
+            : undefined,
         decimals: typeof rawSpec.decimals === 'number' ? rawSpec.decimals : 2
       };
 
@@ -569,7 +601,9 @@ function normalizeSteps(rawSteps: any): SolutionStep[] {
     }
     const title = extractCleanText(s?.title ?? s?.stepTitle ?? s?.name) || `Step ${idx + 1}`;
     const formula = extractCleanText(s?.formula ?? s?.equation ?? s?.latex ?? s?.math);
-    const explanation = extractCleanText(s?.explanation ?? s?.desc ?? s?.description ?? s?.text ?? s?.content);
+    const explanation = extractCleanText(
+      s?.explanation ?? s?.desc ?? s?.description ?? s?.text ?? s?.content
+    );
     return { title, formula, explanation };
   });
 }
@@ -577,9 +611,11 @@ function normalizeSteps(rawSteps: any): SolutionStep[] {
 function normalizeStats(rawStats: any) {
   return {
     timesSeen: typeof rawStats?.timesSeen === 'number' ? Math.max(0, rawStats.timesSeen) : 0,
-    timesCorrect: typeof rawStats?.timesCorrect === 'number' ? Math.max(0, rawStats.timesCorrect) : 0,
+    timesCorrect:
+      typeof rawStats?.timesCorrect === 'number' ? Math.max(0, rawStats.timesCorrect) : 0,
     timesWrong: typeof rawStats?.timesWrong === 'number' ? Math.max(0, rawStats.timesWrong) : 0,
-    lastAttemptedAt: typeof rawStats?.lastAttemptedAt === 'number' ? rawStats.lastAttemptedAt : undefined,
+    lastAttemptedAt:
+      typeof rawStats?.lastAttemptedAt === 'number' ? rawStats.lastAttemptedAt : undefined,
     bookmarked: Boolean(rawStats?.bookmarked)
   };
 }
@@ -607,13 +643,13 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
   // Type-specific checks
   if (q.type === 'mcq_single') {
     if (!Array.isArray(q.options) || q.options.length < 2) {
-      issues.push(`MCQ single-select must have at least 2 options (found ${q.options?.length || 0}).`);
+      issues.push(
+        `MCQ single-select must have at least 2 options (found ${q.options?.length || 0}).`
+      );
     } else {
       if (
         q.options.some(
-          (o) =>
-            o.includes('[object Object]') ||
-            o.trim().toLowerCase() === 'alternative option'
+          (o) => o.includes('[object Object]') || o.trim().toLowerCase() === 'alternative option'
         )
       ) {
         issues.push('MCQ options contain corrupted [object Object] or placeholder text.');
@@ -621,17 +657,19 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
       const targetNorm = normalizeOptionText(q.correctAnswer);
       const hasMatch = q.options.some((opt) => normalizeOptionText(opt) === targetNorm);
       if (!hasMatch) {
-        issues.push(`Correct answer "${q.correctAnswer}" does not match any of the provided options.`);
+        issues.push(
+          `Correct answer "${q.correctAnswer}" does not match any of the provided options.`
+        );
       }
     }
   } else if (q.type === 'mcq_multi') {
     if (!Array.isArray(q.options) || q.options.length < 2) {
-      issues.push(`Multi-select item must have at least 2 options (found ${q.options?.length || 0}).`);
+      issues.push(
+        `Multi-select item must have at least 2 options (found ${q.options?.length || 0}).`
+      );
     } else if (
       q.options.some(
-        (o) =>
-          o.includes('[object Object]') ||
-          o.trim().toLowerCase() === 'alternative option'
+        (o) => o.includes('[object Object]') || o.trim().toLowerCase() === 'alternative option'
       )
     ) {
       issues.push('Multi-select options contain corrupted [object Object] or placeholder text.');
@@ -655,12 +693,16 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
     }
   } else if (q.type === 'true_false') {
     if (!['True', 'False'].includes(String(q.correctAnswer))) {
-      issues.push(`True/False item correct answer must be 'True' or 'False' (got "${q.correctAnswer}").`);
+      issues.push(
+        `True/False item correct answer must be 'True' or 'False' (got "${q.correctAnswer}").`
+      );
     }
   } else if (q.type === 'numerical') {
     const num = parseNumericAnswer(q.correctAnswer);
     if (num === null) {
-      issues.push(`Numerical correct answer "${q.correctAnswer}" cannot be parsed as a valid finite number.`);
+      issues.push(
+        `Numerical correct answer "${q.correctAnswer}" cannot be parsed as a valid finite number.`
+      );
     }
   } else if (q.type === 'parametric') {
     const varEntries = Object.entries(q.parametricSpec?.variables || {});
@@ -712,7 +754,9 @@ export function validateQuestionRecord(q: QuestionRecord): QuestionValidationRes
       }
       for (const [varName, range] of varEntries) {
         if (range.min > range.max) {
-          issues.push(`Variable "${varName}" min (${range.min}) is greater than max (${range.max}).`);
+          issues.push(
+            `Variable "${varName}" min (${range.min}) is greater than max (${range.max}).`
+          );
         }
       }
     }

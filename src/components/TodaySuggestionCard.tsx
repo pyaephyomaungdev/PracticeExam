@@ -111,9 +111,7 @@ export const TodaySuggestionCard: React.FC = () => {
           <div className="font-serif-exam font-bold text-sm sm:text-base text-ink truncate">
             {suggestion.bankTitle}
           </div>
-          <EmptyNote className="font-mono-code text-xs mt-0.5">
-            No attempts yet.
-          </EmptyNote>
+          <EmptyNote className="font-mono-code text-xs mt-0.5">No attempts yet.</EmptyNote>
         </div>
       );
       cta = {
@@ -125,7 +123,10 @@ export const TodaySuggestionCard: React.FC = () => {
   }
 
   return (
-    <section aria-label="Suggested next step" className="bg-white border-2 border-ink shadow-lift text-left">
+    <section
+      aria-label="Suggested next step"
+      className="bg-white border-2 border-ink shadow-lift text-left"
+    >
       <div className="px-4 py-3.5 space-y-3">
         {body}
         {cta && (

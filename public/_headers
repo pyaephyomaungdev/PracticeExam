@@ -1,18 +1,27 @@
 # Cloudflare Pages security headers (applied to every path on the Pages deploy)
-# CSP ships in Report-Only mode first: watch the browser console for violations
-# before flipping to an enforcing Content-Security-Policy.
-# style-src 'unsafe-inline' is required by React/Tailwind injected <style> tags and
-# KaTeX inline style attributes.
-# External origins verified in use (grep index.html): Google Fonts stylesheets
-# (fonts.googleapis.com) and KaTeX CSS from jsDelivr (cdn.jsdelivr.net) -> style-src;
-# Google Font binaries (fonts.gstatic.com) and the KaTeX font binaries that
-# katex.min.css loads relative to itself from jsDelivr (cdn.jsdelivr.net) -> font-src.
-# Extend further only with evidence.
+#
+# CSP still ships Report-Only. Before flipping to an enforcing
+# Content-Security-Policy, reconcile in dev/staging:
+#   1. worker-src must gain `blob:` — src/lib/jsSandbox.ts builds its sandbox
+#      worker from a Blob URL, and the Report-Only policy below (worker-src 'self')
+#      would block it the moment CSP enforces.
+#   2. KaTeX is now SELF-HOSTED (src/main.tsx imports katex/dist/katex.min.css, fonts
+#      bundled into /assets/*), so style-src/font-src no longer need cdn.jsdelivr.net.
+#   3. style-src 'unsafe-inline' stays: React/Tailwind injected <style> tags and KaTeX
+#      inline style attributes require it.
+#   4. External origins verified in use (grep index.html): Google Fonts stylesheets
+#      (fonts.googleapis.com) -> style-src; Google Font binaries (fonts.gstatic.com) ->
+#      font-src. Note: Google Fonts are NOT cached by the service worker (cross-origin)
+#      — self-hosting the core families would close the last offline typography gap.
+# Flip = replace the Report-Only header name below with `Content-Security-Policy` and
+# change `worker-src 'self'` to `worker-src 'self' blob:`.
 /*
-  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
   X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
 
 # The HTML shell must revalidate on every load so a redeploy is picked up
 # immediately instead of stale tabs referencing chunks that no longer exist.

@@ -10,8 +10,7 @@ import { join } from 'node:path';
  * "Ask Tutor", a missing dispatch leaves the rail with no highlighted row. These tests fail loudly
  * instead.
  */
-const read = (relative: string) =>
-  readFileSync(join(process.cwd(), relative), 'utf8');
+const read = (relative: string) => readFileSync(join(process.cwd(), relative), 'utf8');
 
 const panel = read('src/components/StudyChatPanel.tsx');
 const rail = read('src/components/StudyChatThreadsRail.tsx');
@@ -22,9 +21,7 @@ describe('conversation title wiring', () => {
     expect(panel).toContain("'study-chat-active-thread'");
     // The event must carry the title, not just the id — otherwise the header needs a DB read.
     // It reads the ref rather than the render value so a late listener still gets the live thread.
-    expect(panel).toMatch(
-      /detail:\s*\{\s*threadId:\s*activeIdRef\.current,\s*title:/
-    );
+    expect(panel).toMatch(/detail:\s*\{\s*threadId:\s*activeIdRef\.current,\s*title:/);
   });
 
   it('the section header listens for the announcement', () => {
@@ -84,8 +81,8 @@ describe('AI-generated titles', () => {
 
 describe('message alignment', () => {
   it('student messages sit right and tutor messages sit left', () => {
-    expect(panel).toContain("ml-auto max-w-[85%] bg-magenta-tint");
-    expect(panel).toContain("mr-auto max-w-[92%]");
+    expect(panel).toContain('ml-auto max-w-[85%] bg-magenta-tint');
+    expect(panel).toContain('mr-auto max-w-[92%]');
   });
 });
 
@@ -152,7 +149,9 @@ describe('added capabilities', () => {
     expect(panel).toContain('editingMessageId');
     // Resending rewinds the visible path to before the edited turn AND branches: the new turn
     // becomes a sibling (branchParentId) so the old answer stays reachable via the arrows.
-    expect(panel).toMatch(/handleSend\(next, \{\s*history: messages\.slice\(0, index\),\s*branchParentId: messages\[index\]\.parentId\s*\}\)/);
+    expect(panel).toMatch(
+      /handleSend\(next, \{\s*history: messages\.slice\(0, index\),\s*branchParentId: messages\[index\]\.parentId\s*\}\)/
+    );
   });
 
   it('a conversation can become a practice exam on its topics', () => {

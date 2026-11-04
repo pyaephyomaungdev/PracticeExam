@@ -39,7 +39,10 @@ describe('sanitizeChatToolCalls', () => {
   it('keeps valid calls with known names', () => {
     const calls = sanitizeChatToolCalls([
       { id: 'call_1', function: { name: 'calculator', arguments: '{"expression":"2+2"}' } },
-      { id: 'call_2', function: { name: 'web_search', arguments: '{"query":"MATH 1201 syllabus"}' } }
+      {
+        id: 'call_2',
+        function: { name: 'web_search', arguments: '{"query":"MATH 1201 syllabus"}' }
+      }
     ]);
     expect(calls).toEqual([
       { id: 'call_1', name: 'calculator', argsJson: '{"expression":"2+2"}' },
@@ -74,15 +77,17 @@ describe('sanitizeChatToolCalls', () => {
   });
 
   it('accepts fragments streamed as argsJson instead of OpenRouter shape', () => {
-    expect(sanitizeChatToolCalls([{ id: 'z', argsJson: '{"expression":"1+1"}', name: 'calculator' }])).toEqual([
-      { id: 'z', name: 'calculator', argsJson: '{"expression":"1+1"}' }
-    ]);
+    expect(
+      sanitizeChatToolCalls([{ id: 'z', argsJson: '{"expression":"1+1"}', name: 'calculator' }])
+    ).toEqual([{ id: 'z', name: 'calculator', argsJson: '{"expression":"1+1"}' }]);
   });
 });
 
 describe('sanitizeChatWebSearch', () => {
   it('returns a cleaned single-line query', () => {
-    expect(sanitizeChatWebSearch({ query: '  linear\nalgebra  basis  ' })).toBe('linear algebra basis');
+    expect(sanitizeChatWebSearch({ query: '  linear\nalgebra  basis  ' })).toBe(
+      'linear algebra basis'
+    );
   });
 
   it('rejects empty or malformed bodies', () => {
@@ -95,7 +100,13 @@ describe('sanitizeChatWebSearch', () => {
 describe('tool prompt addendum', () => {
   it('names every tool and bounds the rounds', () => {
     const addendum = buildChatToolsPromptAddendum();
-    for (const name of ['web_search', 'calculator', 'run_javascript', 'lookup_bank', 'create_artifact']) {
+    for (const name of [
+      'web_search',
+      'calculator',
+      'run_javascript',
+      'lookup_bank',
+      'create_artifact'
+    ]) {
       expect(addendum).toContain(name);
     }
     expect(addendum).toContain('three tool rounds');

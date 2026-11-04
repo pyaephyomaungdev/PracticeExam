@@ -10,17 +10,14 @@ import {
   ExternalLink,
   Flag
 } from 'lucide-react';
-import {
-  db,
-  type ExamSessionRecord,
-  type InstantiatedExamItem
-} from '../db/database';
+import { db, type ExamSessionRecord, type InstantiatedExamItem } from '../db/database';
 import {
   gradeExamItem,
   instantiateQuestionItem,
   normalizeSolutionSteps
 } from '../lib/parametricEngine';
 import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
+import { useCountUp } from '../hooks/useCountUp';
 import { MathText } from './MathText';
 import { LangToggle } from './LangToggle';
 import { availableTranslationLanguages, localizeItem, useDisplayLang } from '../lib/lang';
@@ -55,9 +52,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
    * Show a page of results and let the student pull in more.
    */
   const [visibleCount, setVisibleCount] = useState(20);
-  const [sandboxItemMap, setSandboxItemMap] = useState<
-    Record<string, InstantiatedExamItem>
-  >({});
+  const [sandboxItemMap, setSandboxItemMap] = useState<Record<string, InstantiatedExamItem>>({});
   const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
 
   React.useEffect(() => {
@@ -70,6 +65,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
       }
       setReportedIds(reported);
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per session; session.items is a fresh array from the parent on every render, so keying on session.id is deliberate
   }, [session.id]);
 
   const handleToggleReport = async (questionId: string) => {
@@ -86,9 +82,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
   };
 
   const percentage =
-    session.totalQuestions > 0
-      ? Math.round((session.score / session.totalQuestions) * 100)
-      : 0;
+    session.totalQuestions > 0 ? Math.round((session.score / session.totalQuestions) * 100) : 0;
+  // animate-text: one-shot count-up (honors prefers-reduced-motion — stamps instantly)
+  const countedScore = useCountUp(session.score, 900);
 
   // Topic breakdown
   const topicSummary: Record<string, { total: number; correct: number }> = {};
@@ -195,20 +191,20 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-ink">
           <div className="lg:col-span-4 p-4 sm:p-6 bg-booklet flex flex-col gap-4">
             <div>
-              <span className="font-mono-code text-xs font-bold text-pencil">
-                SCORE
-              </span>
+              <span className="font-mono-code text-xs font-bold text-pencil">SCORE</span>
               <div className="mt-2 flex items-baseline gap-3">
-                <span className="font-mono-code text-3xl sm:text-4xl font-bold text-ink tabular-nums">
-                  {session.score} / {session.totalQuestions}
+                {/* animate-text: one-shot count-up — the "Final verified score" stamp moment */}
+                <span className="fade-up font-mono-code text-3xl sm:text-4xl font-bold text-ink tabular-nums">
+                  {countedScore} / {session.totalQuestions}
                 </span>
                 <span
-                  className={`font-mono-code text-base sm:text-lg font-bold px-2.5 py-0.5 border ${percentage >= 75
-                    ? 'bg-emerald-tint border-emerald text-emerald'
-                    : percentage >= 50
-                      ? 'bg-amber-tint border-amber text-amber'
-                      : 'bg-crimson-tint border-crimson text-crimson'
-                    }`}
+                  className={`fade-up font-mono-code text-base sm:text-lg font-bold px-2.5 py-0.5 border ${
+                    percentage >= 75
+                      ? 'bg-emerald-tint border-emerald text-emerald'
+                      : percentage >= 50
+                        ? 'bg-amber-tint border-amber text-amber'
+                        : 'bg-crimson-tint border-crimson text-crimson'
+                  }`}
                 >
                   {percentage}%
                 </span>
@@ -230,17 +226,26 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             </div>
 
             <div className="grid grid-cols-3 gap-2 font-mono-code text-center">
-              <div className="p-2 bg-emerald-tint border border-emerald">
-                <div className="text-lg font-bold text-emerald tabular-nums">{session.score}</div>
+              <div
+                className="fade-up p-2 bg-emerald-tint border border-emerald"
+                style={{ animationDelay: '120ms' }}
+              >
+                <div className="text-lg font-bold text-emerald tabular-nums">{countedScore}</div>
                 <div className="text-caption font-bold text-emerald">CORRECT</div>
               </div>
-              <div className="p-2 bg-crimson-tint border border-crimson">
+              <div
+                className="fade-up p-2 bg-crimson-tint border border-crimson"
+                style={{ animationDelay: '200ms' }}
+              >
                 <div className="text-lg font-bold text-crimson tabular-nums">
-                  {session.totalQuestions - session.score}
+                  {session.totalQuestions - countedScore}
                 </div>
                 <div className="text-caption font-bold text-crimson">MISSED</div>
               </div>
-              <div className="p-2 bg-white border border-ink">
+              <div
+                className="fade-up p-2 bg-white border border-ink"
+                style={{ animationDelay: '280ms' }}
+              >
                 <div className="text-lg font-bold text-ink tabular-nums">
                   {session.items.filter((i) => i.flagged).length}
                 </div>
@@ -265,9 +270,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
           </div>
 
           <div className="lg:col-span-8 p-4 sm:p-6 bg-white">
-            <span className="font-mono-code text-xs font-bold text-pencil block mb-3">
-              TOPICS
-            </span>
+            <span className="font-mono-code text-xs font-bold text-pencil block mb-3">TOPICS</span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {Object.entries(topicSummary).map(([topic, stat]) => {
                 const pct = Math.round((stat.correct / stat.total) * 100);
@@ -277,18 +280,17 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     className="p-3 bg-booklet border border-ink shadow-tack flex items-center justify-between"
                   >
                     <div className="min-w-0 pr-2">
-                      <div className="font-bold text-xs text-ink truncate">
-                        {topic}
-                      </div>
+                      <div className="font-bold text-xs text-ink truncate">{topic}</div>
                       <div className="font-mono-code text-xs text-muted">
                         {stat.correct} of {stat.total} Correct
                       </div>
                     </div>
                     <span
-                      className={`font-mono-code text-xs font-bold px-2 py-0.5 border shrink-0 ${pct >= 75
-                        ? 'bg-emerald-tint border-emerald text-emerald'
-                        : 'bg-crimson-tint border-crimson text-crimson'
-                        }`}
+                      className={`font-mono-code text-xs font-bold px-2 py-0.5 border shrink-0 ${
+                        pct >= 75
+                          ? 'bg-emerald-tint border-emerald text-emerald'
+                          : 'bg-crimson-tint border-crimson text-crimson'
+                      }`}
                     >
                       {pct}%
                     </span>
@@ -350,13 +352,11 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
               { id: 'all', label: `All (${session.items.length})` },
               {
                 id: 'wrong',
-                label: `Incorrect (${session.items.filter((i) => !i.isCorrect).length
-                  })`
+                label: `Incorrect (${session.items.filter((i) => !i.isCorrect).length})`
               },
               {
                 id: 'correct',
-                label: `Correct (${session.items.filter((i) => i.isCorrect).length
-                  })`
+                label: `Correct (${session.items.filter((i) => i.isCorrect).length})`
               },
               {
                 id: 'flagged',
@@ -371,10 +371,11 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 setFilter(tab.id);
                 setVisibleCount(20);
               }}
-              className={`px-3 py-1.5 border shadow-tack font-bold cursor-pointer transition-colors ${filter === tab.id
-                ? 'bg-ink border-ink text-white'
-                : 'bg-white border-ink text-pencil hover:bg-magenta-tint'
-                }`}
+              className={`px-3 py-1.5 border shadow-tack font-bold cursor-pointer transition-colors ${
+                filter === tab.id
+                  ? 'bg-ink border-ink text-white'
+                  : 'bg-white border-ink text-pencil hover:bg-magenta-tint'
+              }`}
             >
               {tab.label}
             </button>
@@ -395,8 +396,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             >
               {/* Item Status Header */}
               <div
-                className={`px-4 sm:px-6 py-3 border-b border-ink flex flex-wrap items-center justify-between gap-2 ${item.isCorrect ? 'bg-emerald-tint' : 'bg-crimson-tint'
-                  }`}
+                className={`px-4 sm:px-6 py-3 border-b border-ink flex flex-wrap items-center justify-between gap-2 ${
+                  item.isCorrect ? 'bg-emerald-tint' : 'bg-crimson-tint'
+                }`}
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="h-6 inline-flex items-center font-mono-code text-xs font-bold px-2 bg-ink text-booklet tabular-nums shrink-0">
@@ -411,10 +413,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     [{item.serialCode}] • {item.topic}
                   </span>
                   <span
-                    className={`font-mono-code text-xs font-bold px-2 py-0.5 border border-ink ${item.isCorrect
-                      ? 'bg-emerald text-white'
-                      : 'bg-crimson text-white'
-                      }`}
+                    className={`font-mono-code text-xs font-bold px-2 py-0.5 border border-ink ${
+                      item.isCorrect ? 'bg-emerald text-white' : 'bg-crimson text-white'
+                    }`}
                   >
                     {item.isCorrect ? 'CORRECT' : 'INCORRECT'}
                   </span>
@@ -457,11 +458,16 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                         ? 'Question reported as incorrect (excluded from future exams)'
                         : 'Report wrong answer or mistake in this question'
                     }
-                    aria-label={reportedIds.has(item.questionId) ? 'Reported as defective' : 'Report wrong answer or mistake in this question'}
-                    className={`flex-1 sm:flex-none px-3 py-1.5 sm:py-1 font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border shadow-tack transition-colors ${reportedIds.has(item.questionId)
-                      ? 'bg-crimson-tint border-crimson text-crimson'
-                      : 'bg-white border-ink text-muted hover:border-crimson hover:text-crimson'
-                      }`}
+                    aria-label={
+                      reportedIds.has(item.questionId)
+                        ? 'Reported as defective'
+                        : 'Report wrong answer or mistake in this question'
+                    }
+                    className={`flex-1 sm:flex-none px-3 py-1.5 sm:py-1 font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border shadow-tack transition-colors ${
+                      reportedIds.has(item.questionId)
+                        ? 'bg-crimson-tint border-crimson text-crimson'
+                        : 'bg-white border-ink text-muted hover:border-crimson hover:text-crimson'
+                    }`}
                   >
                     <Flag className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">
@@ -474,7 +480,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
               {/* Prompt & Answer Comparison */}
               <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
                 <div className="font-serif-exam text-base sm:text-lg text-ink leading-relaxed whitespace-pre-line">
-                  <MathText text={item.renderedQuestionText.replace(/Question prompt missing\s*/gi, '')} />
+                  <MathText
+                    text={item.renderedQuestionText.replace(/Question prompt missing\s*/gi, '')}
+                  />
                 </div>
 
                 {item.diagramSpec && (
@@ -487,22 +495,20 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div
-                    className={`p-3.5 border-2 ${item.isCorrect
-                      ? 'bg-emerald-tint border-emerald shadow-[3px_3px_0px_#15803D]'
-                      : 'bg-crimson-tint border-crimson shadow-[3px_3px_0px_#B91C1C]'
-                      }`}
+                    className={`p-3.5 border-2 ${
+                      item.isCorrect
+                        ? 'bg-emerald-tint border-emerald shadow-[3px_3px_0px_#15803D]'
+                        : 'bg-crimson-tint border-crimson shadow-[3px_3px_0px_#B91C1C]'
+                    }`}
                   >
                     <span className="font-mono-code text-xs font-bold text-pencil block">
                       YOUR ANSWER
                     </span>
                     <div className="font-mono-code text-sm font-bold text-ink mt-1 break-words">
                       {item.userAnswer === undefined ||
-                        item.userAnswer === '' ||
-                        (Array.isArray(item.userAnswer) &&
-                          item.userAnswer.length === 0) ? (
-                        <span className="text-crimson">
-                          [No Answer Submitted]
-                        </span>
+                      item.userAnswer === '' ||
+                      (Array.isArray(item.userAnswer) && item.userAnswer.length === 0) ? (
+                        <span className="text-crimson">[No Answer Submitted]</span>
                       ) : Array.isArray(item.userAnswer) ? (
                         <div className="space-y-1">
                           {item.userAnswer.map((ans, aIdx) => (
@@ -513,8 +519,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                         </div>
                       ) : (
                         <MathText
-                          text={`${item.optionLabels?.[String(item.userAnswer)] ?? item.userAnswer}${item.unit ? ` ${item.unit}` : ''
-                            }`}
+                          text={`${item.optionLabels?.[String(item.userAnswer)] ?? item.userAnswer}${
+                            item.unit ? ` ${item.unit}` : ''
+                          }`}
                         />
                       )}
                     </div>
@@ -535,8 +542,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                         </div>
                       ) : (
                         <MathText
-                          text={`${item.optionLabels?.[String(item.resolvedCorrectAnswer)] ?? item.resolvedCorrectAnswer}${item.unit ? ` ${item.unit}` : ''
-                            }`}
+                          text={`${item.optionLabels?.[String(item.resolvedCorrectAnswer)] ?? item.resolvedCorrectAnswer}${
+                            item.unit ? ` ${item.unit}` : ''
+                          }`}
                         />
                       )}
                     </div>
@@ -589,7 +597,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                               </ScrollArea>
                             )}
                             {stepExpl && (
-                              <p className="text-sm text-ink leading-relaxed break-words whitespace-pre-line">
+                              <p className="text-sm text-ink leading-relaxed break-words max-w-[56ch] whitespace-pre-line">
                                 <MathText text={sanitizeExplanation(stepExpl)} />
                               </p>
                             )}
@@ -609,48 +617,46 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       item.examStrategy ||
                       item.playgroundSpec
                     ) && (
-                        <details className="border border-ink shadow-tack bg-white">
-                          <summary className="px-3 py-2 bg-booklet hover:bg-magenta-tint transition-colors font-mono-code text-xs font-bold text-ink cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
-                            EXTRA HELP
-                          </summary>
-                          <div className="px-3 pb-3 space-y-3">
-                            {item.socraticHints && (
-                              <SocraticHintLadderCard
-                                key={`hints-${item.questionId}`}
-                                hints={item.socraticHints}
-                              />
-                            )}
+                      <details className="border border-ink shadow-tack bg-white">
+                        <summary className="px-3 py-2 bg-booklet hover:bg-magenta-tint transition-colors font-mono-code text-xs font-bold text-ink cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                          EXTRA HELP
+                        </summary>
+                        <div className="px-3 pb-3 space-y-3">
+                          {item.socraticHints && (
+                            <SocraticHintLadderCard
+                              key={`hints-${item.questionId}`}
+                              hints={item.socraticHints}
+                            />
+                          )}
 
-                            {item.distractorAnalysis && item.distractorAnalysis.length > 0 && (
-                              <DistractorAnalysisCard
-                                items={item.distractorAnalysis}
-                                correctAnswer={item.resolvedCorrectAnswer}
-                              />
-                            )}
+                          {item.distractorAnalysis && item.distractorAnalysis.length > 0 && (
+                            <DistractorAnalysisCard
+                              items={item.distractorAnalysis}
+                              correctAnswer={item.resolvedCorrectAnswer}
+                            />
+                          )}
 
-                            {item.codeRunnerSpec && (
-                              <CodeRunnerSandboxCard spec={item.codeRunnerSpec} />
-                            )}
+                          {item.codeRunnerSpec && (
+                            <CodeRunnerSandboxCard spec={item.codeRunnerSpec} />
+                          )}
 
-                            {item.unitAnalysis && (
-                              <UnitDimensionCard spec={item.unitAnalysis} />
-                            )}
+                          {item.unitAnalysis && <UnitDimensionCard spec={item.unitAnalysis} />}
 
-                            {item.eli5Spec && <Eli5IntuitionCard spec={item.eli5Spec} />}
+                          {item.eli5Spec && <Eli5IntuitionCard spec={item.eli5Spec} />}
 
-                            {item.memoryAid && <MemoryAidCard spec={item.memoryAid} />}
+                          {item.memoryAid && <MemoryAidCard spec={item.memoryAid} />}
 
-                            {item.examStrategy && <ExamStrategyCard spec={item.examStrategy} />}
+                          {item.examStrategy && <ExamStrategyCard spec={item.examStrategy} />}
 
-                            {item.playgroundSpec && (
-                              <InteractivePlaygroundCanvas
-                                spec={item.playgroundSpec}
-                                initialVariables={item.mutatedVariables}
-                              />
-                            )}
-                          </div>
-                        </details>
-                      )}
+                          {item.playgroundSpec && (
+                            <InteractivePlaygroundCanvas
+                              spec={item.playgroundSpec}
+                              initialVariables={item.mutatedVariables}
+                            />
+                          )}
+                        </div>
+                      </details>
+                    )}
                   </div>
                 </details>
 
@@ -699,8 +705,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                             }
                           }))
                         }
-                        placeholder={`Enter new answer (${sandbox.unit || 'units'
-                          })`}
+                        placeholder={`Enter new answer (${sandbox.unit || 'units'})`}
                         className="w-full sm:w-auto px-3.5 py-2 bg-white border border-ink font-mono-code text-sm font-bold text-ink"
                       />
                       <button
@@ -716,24 +721,23 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     {sandbox.checkedInPractice && (
                       <div className="p-4 bg-white border border-ink shadow-tack space-y-2">
                         <div
-                          className={`font-mono-code text-xs font-bold ${sandbox.isCorrect
-                            ? 'text-emerald'
-                            : 'text-crimson'
-                            }`}
+                          className={`font-mono-code text-xs font-bold ${
+                            sandbox.isCorrect ? 'text-emerald' : 'text-crimson'
+                          }`}
                         >
                           {sandbox.isCorrect
-                            ? `✓ Correct — ${sandbox.resolvedCorrectAnswer} ${sandbox.unit || ''
-                            }`
-                            : `✗ Not quite — ${sandbox.resolvedCorrectAnswer} ${sandbox.unit || ''
-                            }`}
+                            ? `✓ Correct — ${sandbox.resolvedCorrectAnswer} ${sandbox.unit || ''}`
+                            : `✗ Not quite — ${sandbox.resolvedCorrectAnswer} ${
+                                sandbox.unit || ''
+                              }`}
                         </div>
                         <div className="space-y-2 pt-2 border-t border-hairline">
                           {sandbox.renderedSteps.map((st, i) => (
                             <div key={i} className="text-xs text-pencil">
-                              <strong className="text-ink">
-                                {st.title}:
-                              </strong>{' '}
-                              {st.formula && <MathText text={`$${sanitizeFormula(st.formula)}$ — `} />}
+                              <strong className="text-ink">{st.title}:</strong>{' '}
+                              {st.formula && (
+                                <MathText text={`$${sanitizeFormula(st.formula)}$ — `} />
+                              )}
                               <MathText text={st.explanation} />
                             </div>
                           ))}

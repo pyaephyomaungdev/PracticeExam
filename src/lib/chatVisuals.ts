@@ -138,13 +138,20 @@ function parsePlayground(raw: unknown): InteractivePlaygroundSpec | null {
   };
 }
 
-const DIAGRAM_KINDS = ['function_plot', 'geometry_triangle', 'vector_forces', 'node_graph'] as const;
+const DIAGRAM_KINDS = [
+  'function_plot',
+  'geometry_triangle',
+  'vector_forces',
+  'node_graph'
+] as const;
 
 function parseDiagram(raw: unknown): DiagramSpec | null {
   const o = raw as Record<string, unknown>;
   if (!o || typeof o !== 'object') return null;
 
-  const kind = DIAGRAM_KINDS.includes(o.kind as any) ? (o.kind as DiagramSpec['kind']) : 'function_plot';
+  const kind = DIAGRAM_KINDS.includes(o.kind as any)
+    ? (o.kind as DiagramSpec['kind'])
+    : 'function_plot';
   const fnExpression = text(o.fnExpression, 300);
   const hasNodes = Array.isArray(o.nodes) && o.nodes.length > 0;
   if (kind === 'function_plot' && !fnExpression) return null;
@@ -216,11 +223,16 @@ function parseCheckpoint(raw: unknown): { title: string; questions: CheckpointQu
     const q = entry as Record<string, unknown>;
     const prompt = text(q?.prompt, 400);
     const options = Array.isArray(q?.options)
-      ? (q.options as unknown[]).map((v) => text(v, 200)).filter(Boolean).slice(0, 5)
+      ? (q.options as unknown[])
+          .map((v) => text(v, 200))
+          .filter(Boolean)
+          .slice(0, 5)
       : [];
     const correctRaw = q?.correctIndex;
     const correctIndex =
-      typeof correctRaw === 'number' && Number.isInteger(correctRaw) ? correctRaw : Number(correctRaw);
+      typeof correctRaw === 'number' && Number.isInteger(correctRaw)
+        ? correctRaw
+        : Number(correctRaw);
 
     if (!prompt || options.length < 2) continue;
     if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex >= options.length) {
@@ -386,7 +398,10 @@ function parseLessonQuiz(raw: unknown): { title: string; questions: LessonQuizQu
     const q = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
     const prompt = text(q.prompt, 400);
     const options = Array.isArray(q.options)
-      ? (q.options as unknown[]).map((v) => text(v, 200)).filter(Boolean).slice(0, 6)
+      ? (q.options as unknown[])
+          .map((v) => text(v, 200))
+          .filter(Boolean)
+          .slice(0, 6)
       : [];
     const correctRaw = q.correctIndex;
     const correctIndex =
@@ -430,15 +445,29 @@ function parseHtmlArtifact(raw: unknown): { title: string; html: string } | null
 }
 
 /**
- * External interactive embed (H5P.com apps, GeoGebra applets, YouTube lessons). HTTPS-only:
- * the iframe is sandboxed and an insecure or scripted URL is rejected rather than rendered.
+ * External interactive embed (H5P.com apps, GeoGebra applets, YouTube lessons). HTTPS-only and
+ **host-allowlisted**: the iframe is sandboxed, and only origins this product explicitly trusts
+ * with framed interactivity may render. Everything else — including lookalike phishing hosts on
+ * arbitrary HTTPS origins — is rejected rather than rendered (the chat shows the URL as a link
+ * instead, via the artifact fallback path).
  */
 const MAX_EMBED_URL_CHARS = 2000;
+
+/** Allowlisted embed hosts (exact host or any subdomain). Keep in sync with the tutor prompt in worker/tools/studyChat.ts. */
+const EMBED_HOST_SUFFIXES = [
+  'h5p.com',
+  'geogebra.org',
+  'youtube.com',
+  'youtu.be',
+  'youtube-nocookie.com'
+];
 
 export function isSafeEmbedUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:';
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return EMBED_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
   } catch {
     return false;
   }
@@ -463,9 +492,7 @@ const MAX_FOLLOWUPS = 4;
 function parseFollowups(raw: unknown): string[] | null {
   const o = raw as Record<string, unknown>;
   const list = Array.isArray(o?.suggestions) ? o.suggestions : Array.isArray(raw) ? raw : [];
-  const suggestions = list
-    .map((s: unknown) => text(s, 140))
-    .filter((s: string) => Boolean(s));
+  const suggestions = list.map((s: unknown) => text(s, 140)).filter((s: string) => Boolean(s));
   const unique = Array.from(new Set(suggestions));
   return unique.length >= 1 ? unique.slice(0, MAX_FOLLOWUPS) : null;
 }
@@ -498,9 +525,18 @@ export function repairLooseJson(raw: string): unknown | null {
       let inString = false;
       let escaped = false;
       for (const ch of s) {
-        if (escaped) { escaped = false; continue; }
-        if (ch === '\\') { escaped = true; continue; }
-        if (ch === '"') { inString = !inString; continue; }
+        if (escaped) {
+          escaped = false;
+          continue;
+        }
+        if (ch === '\\') {
+          escaped = true;
+          continue;
+        }
+        if (ch === '"') {
+          inString = !inString;
+          continue;
+        }
         if (inString) continue;
         if (ch === '{' || ch === '[') stack.push(ch === '{' ? '}' : ']');
         else if (ch === '}' || ch === ']') {
@@ -588,7 +624,11 @@ function parseChatVisualsUncached(markdown: string): ParsedChatContent {
     } else if (type === 'checkpoint') {
       const checkpoint = parseCheckpoint(parsed);
       if (checkpoint) {
-        visuals.push({ kind: 'checkpoint', title: checkpoint.title, questions: checkpoint.questions });
+        visuals.push({
+          kind: 'checkpoint',
+          title: checkpoint.title,
+          questions: checkpoint.questions
+        });
         replacements.push({ from: full, to: `\n\n[[VISUAL:${visuals.length - 1}]]\n\n` });
       }
     } else if (type === 'hints') {
@@ -657,9 +697,9 @@ function parseChatVisualsUncached(markdown: string): ParsedChatContent {
 }
 
 /** Extracts the ordered markers left in the Markdown after parsing. */
-export function splitByVisualMarkers(markdown: string): Array<
-  { type: 'text'; value: string } | { type: 'visual'; index: number }
-> {
+export function splitByVisualMarkers(
+  markdown: string
+): Array<{ type: 'text'; value: string } | { type: 'visual'; index: number }> {
   const parts: Array<{ type: 'text'; value: string } | { type: 'visual'; index: number }> = [];
   const re = /\[\[VISUAL:(\d+)\]\]/g;
   let lastIndex = 0;

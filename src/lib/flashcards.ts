@@ -72,7 +72,9 @@ export function buildLocalFlashcards(questions: QuestionRecord[], limit = 200): 
 }
 
 function truncate(text: string, max: number): string {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  const clean = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
   return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
 }
 
@@ -101,7 +103,9 @@ export function flashcardsToAnkiTsv(
 }
 
 /** Groups cards by topic so the study screen can show one topic at a time. */
-export function groupByTopic(cards: LocalFlashcard[]): Array<{ topic: string; cards: LocalFlashcard[] }> {
+export function groupByTopic(
+  cards: LocalFlashcard[]
+): Array<{ topic: string; cards: LocalFlashcard[] }> {
   const map = new Map<string, LocalFlashcard[]>();
   for (const card of cards) {
     const list = map.get(card.topic) ?? [];
@@ -125,10 +129,7 @@ export function loadSavedChatFlashcards(bankId?: string): LocalFlashcard[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (c): c is LocalFlashcard =>
-        c &&
-        typeof c.id === 'string' &&
-        typeof c.front === 'string' &&
-        typeof c.back === 'string'
+        c && typeof c.id === 'string' && typeof c.front === 'string' && typeof c.back === 'string'
     );
   } catch {
     return [];
@@ -142,7 +143,9 @@ export function saveChatFlashcardsToDeck(
 ): LocalFlashcard[] {
   if (!bankId || typeof window === 'undefined' || !window.localStorage) return [];
   const existing = loadSavedChatFlashcards(bankId);
-  const seen = new Set(existing.map((c) => `${c.front.trim().toLowerCase()}::${c.back.trim().toLowerCase()}`));
+  const seen = new Set(
+    existing.map((c) => `${c.front.trim().toLowerCase()}::${c.back.trim().toLowerCase()}`)
+  );
   const additions: LocalFlashcard[] = [];
   for (let i = 0; i < cards.length; i++) {
     const c = cards[i];
@@ -190,4 +193,3 @@ export function saveChatFlashcardsToDeck(
   })();
   return merged;
 }
-

@@ -1,8 +1,13 @@
-import React from 'react';
-import katex from 'katex';
+import React, { useEffect, useSyncExternalStore } from 'react';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { getKatex, loadKatex, subscribeKatex, getKatexVersion } from '../lib/katexLoader';
 import { pickLang, useDisplayLang } from '../lib/lang';
-import { fixDoubleEscapes, normalizeInlineMath, sanitizeFormula, wrapBareLatex } from '../lib/mathSanitize';
+import {
+  fixDoubleEscapes,
+  normalizeInlineMath,
+  sanitizeFormula,
+  wrapBareLatex
+} from '../lib/mathSanitize';
 
 interface MathTextProps {
   text: string;
@@ -24,7 +29,15 @@ interface MathTextProps {
 const KATEX_CACHE = new Map<string, string>();
 const KATEX_CACHE_MAX = 500;
 
-function renderKatexCached(expr: string, displayMode: boolean): string {
+// Kick the lazy load the moment this module is evaluated — the fetch runs in parallel with
+// the rest of first paint instead of blocking it (PERF-05). Idempotent.
+void loadKatex().catch(() => {});
+
+function renderKatexCached(
+  expr: string,
+  displayMode: boolean,
+  katex: NonNullable<ReturnType<typeof getKatex>>
+): string {
   const key = `${displayMode ? 'b' : 'i'}\u0000${expr}`;
   const hit = KATEX_CACHE.get(key);
   if (hit !== undefined) return hit;
@@ -44,6 +57,14 @@ const MathTextInner: React.FC<MathTextProps> = ({
   preserveLang = false
 }) => {
   const lang = useDisplayLang();
+  // Lazy KaTeX (PERF-05): re-render the moment the module lands. Before that, the existing
+  // try/catch fallbacks below render the raw LaTeX in <code>/<pre> — a brief, styled flash.
+  useSyncExternalStore(subscribeKatex, getKatexVersion, getKatexVersion);
+  useEffect(() => {
+    void loadKatex().catch(() => {});
+  }, []);
+  const katex = getKatex();
+
   // `wrapBareLatex` runs on the raw string first: models often omit the `$...$` delimiters, which
   // left `\frac{...}` / `\cup` / `\neq` showing as literal text. Wrapping before the language split
   // keeps the masked segments intact.
@@ -55,7 +76,8 @@ const MathTextInner: React.FC<MathTextProps> = ({
 
   if (block) {
     try {
-      const html = renderKatexCached(sanitizeFormula(text) || text, true);
+      if (!katex) throw new Error('katex-loading');
+      const html = renderKatexCached(sanitizeFormula(text) || text, true, katex);
       return (
         <ScrollArea className={`py-1 ${className}`}>
           <div dangerouslySetInnerHTML={{ __html: html }} />
@@ -75,7 +97,8 @@ const MathTextInner: React.FC<MathTextProps> = ({
         if (part.startsWith('$$') && part.endsWith('$$') && part.length > 4) {
           const expr = fixDoubleEscapes(part.slice(2, -2));
           try {
-            const html = renderKatexCached(expr, true);
+            if (!katex) throw new Error('katex-loading');
+            const html = renderKatexCached(expr, true, katex);
             return (
               <span
                 key={idx}
@@ -90,7 +113,8 @@ const MathTextInner: React.FC<MathTextProps> = ({
         if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
           const expr = fixDoubleEscapes(part.slice(1, -1));
           try {
-            const html = renderKatexCached(expr, false);
+            if (!katex) throw new Error('katex-loading');
+            const html = renderKatexCached(expr, false, katex);
             return (
               <span
                 key={idx}

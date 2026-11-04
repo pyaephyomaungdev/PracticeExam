@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { latexToUnicode, plainSlideText, slideDeckFileBase, slideDeckToPptx, slideTitleText } from './slideExport';
+import {
+  latexToUnicode,
+  plainSlideText,
+  slideDeckFileBase,
+  slideDeckToPptx,
+  slideTitleText
+} from './slideExport';
 import type { SlideDeckArtifact } from '../../worker/tools/studyForge';
 
 const deck: SlideDeckArtifact = {
   kind: 'slide_deck',
   title: 'Circuits **Review**',
   slides: [
-    { title: 'Ohm’s law', bullets: ['$V = IR$ across a resistor', '**Key** point with `code`'], notes: 'Say it slowly' },
+    {
+      title: 'Ohm’s law',
+      bullets: ['$V = IR$ across a resistor', '**Key** point with `code`'],
+      notes: 'Say it slowly'
+    },
     { title: 'မြန်မာ စာသား', bullets: ['Series circuits'] }
   ]
 } as SlideDeckArtifact;

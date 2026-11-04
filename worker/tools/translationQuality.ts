@@ -42,8 +42,7 @@ export interface TranslationValidation {
   sanitized: TranslationLanguagePayload;
 }
 
-const normalize = (s: unknown) =>
-  typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '';
+const normalize = (s: unknown) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '');
 
 /**
  * A translation that is byte-identical to the source is suspicious but not always wrong
@@ -181,7 +180,9 @@ export function validateTranslation(
  * Merges validated translations into the question objects, dropping any payload that failed
  * structural validation and recording what happened.
  */
-export function mergeValidatedTranslations<T extends { questionText: string; options?: string[]; steps?: any[] }>(
+export function mergeValidatedTranslations<
+  T extends { questionText: string; options?: string[]; steps?: any[] }
+>(
   questions: T[],
   byIndex: Map<number, Record<string, unknown>>,
   languageCodes: string[]

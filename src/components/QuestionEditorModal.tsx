@@ -77,7 +77,9 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
   onSaved
 }) => {
   const isNew = question === null;
-  const isParametric = Boolean(question && (question.type === 'parametric' || question.parametricSpec));
+  const isParametric = Boolean(
+    question && (question.type === 'parametric' || question.parametricSpec)
+  );
 
   const [type, setType] = useState<QuestionType>('mcq_single');
   const [topic, setTopic] = useState('');
@@ -160,8 +162,19 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
   );
 
   const snapshot = JSON.stringify({
-    type, topic, difficulty, questionText, options, correctSingle, correctMulti,
-    correctTrueFalse, numericAnswer, tolerancePercent, numericUnit, numericDecimals, steps
+    type,
+    topic,
+    difficulty,
+    questionText,
+    options,
+    correctSingle,
+    correctMulti,
+    correctTrueFalse,
+    numericAnswer,
+    tolerancePercent,
+    numericUnit,
+    numericDecimals,
+    steps
   });
   useEffect(() => {
     if (open && baseline === 'pending') setBaseline(snapshot);
@@ -298,409 +311,410 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
 
   return (
     <>
-    <ModalDialog
-      open={open}
-      onClose={requestClose}
-      title={
-        isParametric
-          ? `Parametric template [${question?.serialCode ?? ''}]`
-          : isNew
-            ? 'Add a question manually'
-            : `Edit question [${question?.serialCode ?? ''}]`
-      }
-      icon={<PlusCircle className="w-3.5 h-3.5" />}
-      maxWidth="xl"
-      footer={
-        isParametric ? (
-          <Button variant="secondary" onClick={requestClose} className="hover:bg-booklet">
-            Close
-          </Button>
-        ) : (
-          <>
+      <ModalDialog
+        open={open}
+        onClose={requestClose}
+        title={
+          isParametric
+            ? `Parametric template [${question?.serialCode ?? ''}]`
+            : isNew
+              ? 'Add a question manually'
+              : `Edit question [${question?.serialCode ?? ''}]`
+        }
+        icon={<PlusCircle className="w-3.5 h-3.5" />}
+        maxWidth="xl"
+        footer={
+          isParametric ? (
             <Button variant="secondary" onClick={requestClose} className="hover:bg-booklet">
-              Cancel
+              Close
             </Button>
-            <Button variant="primary" onClick={handleSave} loading={saving}>
-              {isNew ? 'Add Question' : 'Save Question'}
-            </Button>
-          </>
-        )
-      }
-    >
-      {(formError || issues.length > 0) && (
-        <div className="p-2.5 bg-crimson-tint border border-crimson text-xs font-semibold text-crimson space-y-1">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{formError}</span>
-          </div>
-          {issues.length > 0 && (
-            <ul className="list-disc list-inside font-normal pl-5">
-              {issues.map((issue, i) => (
-                <li key={i}>{issue}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {isParametric ? (
-        <div className="space-y-3">
-          <div className="p-3 bg-amber-tint border border-amber text-xs text-ink leading-relaxed">
-            <strong>Parametric templates are compiler-managed.</strong> Their numbers are
-            regenerated from the variable ranges and the answer formula is executed by the
-            math engine, so hand-editing them silently breaks grading. To change the
-            mathematics, recompile the bank or edit the template through the compiler.
-          </div>
-          <div className="p-3 bg-booklet border border-hairline space-y-2">
-            <MathText text={question?.questionText ?? ''} />
-            {question?.parametricSpec && (
-              <dl className="font-mono-code text-caption text-muted space-y-1">
-                {Object.entries(question.parametricSpec.variables).map(([name, range]) => (
-                  <div key={name}>
-                    <dt className="inline font-bold text-ink">{name}</dt>
-                    <dd className="inline">
-                      : {range.min}–{range.max} step {range.step}
-                      {range.unit ? ` ${range.unit}` : ''}
-                    </dd>
-                  </div>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={requestClose} className="hover:bg-booklet">
+                Cancel
+              </Button>
+              <Button variant="primary" onClick={handleSave} loading={saving}>
+                {isNew ? 'Add Question' : 'Save Question'}
+              </Button>
+            </>
+          )
+        }
+      >
+        {(formError || issues.length > 0) && (
+          <div className="p-2.5 bg-crimson-tint border border-crimson text-xs font-semibold text-crimson space-y-1">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{formError}</span>
+            </div>
+            {issues.length > 0 && (
+              <ul className="list-disc list-inside font-normal pl-5">
+                {issues.map((issue, i) => (
+                  <li key={i}>{issue}</li>
                 ))}
-                <div>
-                  <dt className="inline font-bold text-ink">answer</dt>
-                  <dd className="inline"> = {question.parametricSpec.answerFormula}</dd>
-                </div>
-              </dl>
+              </ul>
             )}
           </div>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        )}
+
+        {isParametric ? (
+          <div className="space-y-3">
+            <div className="p-3 bg-amber-tint border border-amber text-xs text-ink leading-relaxed">
+              <strong>Parametric templates are compiler-managed.</strong> Their numbers are
+              regenerated from the variable ranges and the answer formula is executed by the math
+              engine, so hand-editing them silently breaks grading. To change the mathematics,
+              recompile the bank or edit the template through the compiler.
+            </div>
+            <div className="p-3 bg-booklet border border-hairline space-y-2">
+              <MathText text={question?.questionText ?? ''} />
+              {question?.parametricSpec && (
+                <dl className="font-mono-code text-caption text-muted space-y-1">
+                  {Object.entries(question.parametricSpec.variables).map(([name, range]) => (
+                    <div key={name}>
+                      <dt className="inline font-bold text-ink">{name}</dt>
+                      <dd className="inline">
+                        : {range.min}–{range.max} step {range.step}
+                        {range.unit ? ` ${range.unit}` : ''}
+                      </dd>
+                    </div>
+                  ))}
+                  <div>
+                    <dt className="inline font-bold text-ink">answer</dt>
+                    <dd className="inline"> = {question.parametricSpec.answerFormula}</dd>
+                  </div>
+                </dl>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <span className={fieldLabel}>Type</span>
+                {isNew ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {EDITABLE_TYPES.map((t) => (
+                      <button
+                        key={t.value}
+                        type="button"
+                        onClick={() => {
+                          setType(t.value);
+                          setFormError(null);
+                        }}
+                        className={`min-h-6 inline-flex items-center justify-center px-2 py-1.5 font-mono-code text-caption border transition-colors cursor-pointer ${
+                          type === t.value
+                            ? 'bg-ink text-white border-ink font-bold'
+                            : 'bg-white text-ink border-hairline hover:border-ink'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="px-3 py-2 bg-booklet border border-hairline font-mono-code text-xs font-bold text-muted">
+                    {EDITABLE_TYPES.find((t) => t.value === type)?.label ?? enumLabel(type)}
+                    <span className="block font-normal mt-0.5">Type is fixed while editing.</span>
+                  </p>
+                )}
+              </div>
+              <div>
+                <label htmlFor="q-editor-topic" className={fieldLabel}>
+                  Topic
+                </label>
+                <input
+                  id="q-editor-topic"
+                  type="text"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  aria-label="Topic"
+                  placeholder="e.g. Kinematics — Graphs"
+                  className={field}
+                />
+              </div>
+              <div>
+                <span className={fieldLabel}>Difficulty</span>
+                <CustomSelect
+                  id="q-editor-difficulty"
+                  value={difficulty}
+                  onChange={(val) => setDifficulty(val as DifficultyLevel)}
+                  options={DIFFICULTY_OPTIONS}
+                />
+              </div>
+            </div>
+
             <div>
-              <span className={fieldLabel}>Type</span>
-              {isNew ? (
-                <div className="grid grid-cols-2 gap-1.5">
-                  {EDITABLE_TYPES.map((t) => (
+              <label htmlFor="q-editor-text" className={fieldLabel}>
+                Question prompt <span className="text-crimson">*</span>{' '}
+                <span className="font-normal text-muted">(LaTeX in $…$ is rendered)</span>
+              </label>
+              <textarea
+                id="q-editor-text"
+                rows={3}
+                value={questionText}
+                onChange={(e) => {
+                  setQuestionText(e.target.value);
+                  if (formError && e.target.value.trim()) setFormError(null);
+                }}
+                aria-label="Question prompt"
+                placeholder="e.g. A car accelerates from rest at $2\,m/s^2$ for $5\,s$. What distance does it cover?"
+                className={`${field} resize-y`}
+              />
+              {questionText.trim() && (
+                <div className="mt-2 p-2.5 bg-booklet border border-hairline text-sm">
+                  <MathText text={questionText} />
+                </div>
+              )}
+            </div>
+
+            {(type === 'mcq_single' || type === 'mcq_multi') && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className={fieldLabel}>
+                    Options{' '}
+                    <span className="font-normal text-muted">
+                      (tick the correct {type === 'mcq_single' ? 'one' : 'one or more'})
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOptions((prev) => [...prev, ''])}
+                    className="text-xs font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" /> Add option
+                  </button>
+                </div>
+                {options.map((opt, i) => {
+                  const checked =
+                    type === 'mcq_single' ? correctSingle === i : correctMulti.includes(i);
+                  return (
+                    <div key={i} className="flex items-center gap-2">
+                      <input
+                        type={type === 'mcq_single' ? 'radio' : 'checkbox'}
+                        name="q-editor-correct"
+                        checked={checked}
+                        onChange={() => {
+                          if (type === 'mcq_single') setCorrectSingle(i);
+                          else
+                            setCorrectMulti((prev) =>
+                              prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]
+                            );
+                        }}
+                        aria-label={`Option ${String.fromCharCode(65 + i)} is correct`}
+                        className="w-4 h-4 accent-magenta cursor-pointer shrink-0"
+                      />
+                      <span className="w-5 font-mono-code text-xs font-bold text-muted text-right shrink-0">
+                        {String.fromCharCode(65 + i)}.
+                      </span>
+                      <input
+                        type="text"
+                        value={opt}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setOptions((prev) => prev.map((o, idx) => (idx === i ? val : o)));
+                        }}
+                        aria-label={`Option ${String.fromCharCode(65 + i)} text`}
+                        className="flex-1 px-3 py-1.5 bg-white border border-hairline text-xs text-ink"
+                      />
+                      {options.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOptions((prev) => prev.filter((_, idx) => idx !== i));
+                            if (type === 'mcq_single' && correctSingle === i) setCorrectSingle(0);
+                            if (type === 'mcq_multi')
+                              setCorrectMulti((prev) =>
+                                prev.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x))
+                              );
+                          }}
+                          aria-label={`Remove option ${String.fromCharCode(65 + i)}`}
+                          className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {type === 'true_false' && (
+              <div>
+                <span className={fieldLabel}>Correct answer</span>
+                <div className="grid grid-cols-2 gap-2 max-w-xs">
+                  {(['True', 'False'] as const).map((v) => (
                     <button
-                      key={t.value}
+                      key={v}
                       type="button"
-                      onClick={() => {
-                        setType(t.value);
-                        setFormError(null);
-                      }}
-                      className={`min-h-6 inline-flex items-center justify-center px-2 py-1.5 font-mono-code text-caption border transition-colors cursor-pointer ${
-                        type === t.value
-                          ? 'bg-ink text-white border-ink font-bold'
+                      onClick={() => setCorrectTrueFalse(v)}
+                      className={`px-3 py-2 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${
+                        correctTrueFalse === v
+                          ? 'bg-ink text-white border-ink'
                           : 'bg-white text-ink border-hairline hover:border-ink'
                       }`}
                     >
-                      {t.label}
+                      {v}
                     </button>
                   ))}
                 </div>
-              ) : (
-                <p className="px-3 py-2 bg-booklet border border-hairline font-mono-code text-xs font-bold text-muted">
-                  {EDITABLE_TYPES.find((t) => t.value === type)?.label ?? enumLabel(type)}
-                  <span className="block font-normal mt-0.5">Type is fixed while editing.</span>
-                </p>
-              )}
-            </div>
-            <div>
-              <label htmlFor="q-editor-topic" className={fieldLabel}>
-                Topic
-              </label>
-              <input
-                id="q-editor-topic"
-                type="text"
-                value={topic}
-                onChange={(e) => setTopic(e.target.value)}
-                aria-label="Topic"
-                placeholder="e.g. Kinematics — Graphs"
-                className={field}
-              />
-            </div>
-            <div>
-              <span className={fieldLabel}>Difficulty</span>
-              <CustomSelect
-                id="q-editor-difficulty"
-                value={difficulty}
-                onChange={(val) => setDifficulty(val as DifficultyLevel)}
-                options={DIFFICULTY_OPTIONS}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="q-editor-text" className={fieldLabel}>
-              Question prompt <span className="text-crimson">*</span>{' '}
-              <span className="font-normal text-muted">(LaTeX in $…$ is rendered)</span>
-            </label>
-            <textarea
-              id="q-editor-text"
-              rows={3}
-              value={questionText}
-              onChange={(e) => {
-                setQuestionText(e.target.value);
-                if (formError && e.target.value.trim()) setFormError(null);
-              }}
-              aria-label="Question prompt"
-              placeholder="e.g. A car accelerates from rest at $2\,m/s^2$ for $5\,s$. What distance does it cover?"
-              className={`${field} resize-y`}
-            />
-            {questionText.trim() && (
-              <div className="mt-2 p-2.5 bg-booklet border border-hairline text-sm">
-                <MathText text={questionText} />
               </div>
             )}
-          </div>
 
-          {(type === 'mcq_single' || type === 'mcq_multi') && (
+            {type === 'numerical' && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="col-span-2 sm:col-span-1">
+                  <label htmlFor="q-editor-answer" className={fieldLabel}>
+                    Correct answer <span className="text-crimson">*</span>
+                  </label>
+                  <input
+                    id="q-editor-answer"
+                    type="text"
+                    value={numericAnswer}
+                    onChange={(e) => setNumericAnswer(e.target.value)}
+                    aria-label="Correct numerical answer"
+                    placeholder="e.g. 9.8"
+                    className={`${field} font-mono-code font-bold`}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="q-editor-tolerance" className={fieldLabel}>
+                    Tolerance %
+                  </label>
+                  <input
+                    id="q-editor-tolerance"
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={tolerancePercent}
+                    onChange={(e) => setTolerancePercent(Number(e.target.value))}
+                    className={`${field} font-mono-code`}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="q-editor-unit" className={fieldLabel}>
+                    Unit (optional)
+                  </label>
+                  <input
+                    id="q-editor-unit"
+                    type="text"
+                    value={numericUnit}
+                    onChange={(e) => setNumericUnit(e.target.value)}
+                    aria-label="Unit"
+                    placeholder="e.g. m/s^2"
+                    className={`${field} font-mono-code`}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="q-editor-decimals" className={fieldLabel}>
+                    Decimals (optional)
+                  </label>
+                  <input
+                    id="q-editor-decimals"
+                    type="number"
+                    min={0}
+                    max={6}
+                    value={numericDecimals}
+                    onChange={(e) => setNumericDecimals(e.target.value)}
+                    className={`${field} font-mono-code`}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className={fieldLabel}>
-                  Options{' '}
+                  Worked solution <span className="text-crimson">*</span>{' '}
                   <span className="font-normal text-muted">
-                    (tick the correct{' '}
-                    {type === 'mcq_single' ? 'one' : 'one or more'})
+                    (every question must show the work)
                   </span>
                 </span>
                 <button
                   type="button"
-                  onClick={() => setOptions((prev) => [...prev, ''])}
+                  onClick={() => setSteps((prev) => [...prev, emptyStep()])}
                   className="text-xs font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <PlusCircle className="w-3.5 h-3.5" /> Add option
+                  <PlusCircle className="w-3.5 h-3.5" /> Add step
                 </button>
               </div>
-              {options.map((opt, i) => {
-                const checked =
-                  type === 'mcq_single' ? correctSingle === i : correctMulti.includes(i);
-                return (
-                  <div key={i} className="flex items-center gap-2">
-                    <input
-                      type={type === 'mcq_single' ? 'radio' : 'checkbox'}
-                      name="q-editor-correct"
-                      checked={checked}
-                      onChange={() => {
-                        if (type === 'mcq_single') setCorrectSingle(i);
-                        else
-                          setCorrectMulti((prev) =>
-                            prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]
-                          );
-                      }}
-                      aria-label={`Option ${String.fromCharCode(65 + i)} is correct`}
-                      className="w-4 h-4 accent-magenta cursor-pointer shrink-0"
-                    />
-                    <span className="w-5 font-mono-code text-xs font-bold text-muted text-right shrink-0">
-                      {String.fromCharCode(65 + i)}.
+              {steps.map((step, i) => (
+                <div key={i} className="p-2.5 bg-booklet border border-hairline space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-code text-caption font-bold text-muted shrink-0">
+                      STEP {i + 1}
                     </span>
                     <input
                       type="text"
-                      value={opt}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setOptions((prev) => prev.map((o, idx) => (idx === i ? val : o)));
-                      }}
-                      aria-label={`Option ${String.fromCharCode(65 + i)} text`}
-                      className="flex-1 px-3 py-1.5 bg-white border border-hairline text-xs text-ink"
+                      value={step.title}
+                      onChange={(e) =>
+                        setSteps((prev) =>
+                          prev.map((s, idx) => (idx === i ? { ...s, title: e.target.value } : s))
+                        )
+                      }
+                      aria-label={`Step ${i + 1} title`}
+                      placeholder="Step title (e.g. Apply the kinematic equation)"
+                      className="flex-1 px-2 py-1 bg-white border border-hairline text-xs font-semibold text-ink"
                     />
-                    {options.length > 2 && (
+                    {steps.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setOptions((prev) => prev.filter((_, idx) => idx !== i));
-                          if (type === 'mcq_single' && correctSingle === i) setCorrectSingle(0);
-                          if (type === 'mcq_multi')
-                            setCorrectMulti((prev) =>
-                              prev.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x))
-                            );
-                        }}
-                        aria-label={`Remove option ${String.fromCharCode(65 + i)}`}
+                        onClick={() => setSteps((prev) => prev.filter((_, idx) => idx !== i))}
+                        aria-label={`Remove step ${i + 1}`}
                         className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-
-          {type === 'true_false' && (
-            <div>
-              <span className={fieldLabel}>Correct answer</span>
-              <div className="grid grid-cols-2 gap-2 max-w-xs">
-                {(['True', 'False'] as const).map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => setCorrectTrueFalse(v)}
-                    className={`px-3 py-2 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${
-                      correctTrueFalse === v
-                        ? 'bg-ink text-white border-ink'
-                        : 'bg-white text-ink border-hairline hover:border-ink'
-                    }`}
-                  >
-                    {v}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {type === 'numerical' && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="col-span-2 sm:col-span-1">
-                <label htmlFor="q-editor-answer" className={fieldLabel}>
-                  Correct answer <span className="text-crimson">*</span>
-                </label>
-                <input
-                  id="q-editor-answer"
-                  type="text"
-                  value={numericAnswer}
-                  onChange={(e) => setNumericAnswer(e.target.value)}
-                  aria-label="Correct numerical answer"
-                  placeholder="e.g. 9.8"
-                  className={`${field} font-mono-code font-bold`}
-                />
-              </div>
-              <div>
-                <label htmlFor="q-editor-tolerance" className={fieldLabel}>
-                  Tolerance %
-                </label>
-                <input
-                  id="q-editor-tolerance"
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={tolerancePercent}
-                  onChange={(e) => setTolerancePercent(Number(e.target.value))}
-                  className={`${field} font-mono-code`}
-                />
-              </div>
-              <div>
-                <label htmlFor="q-editor-unit" className={fieldLabel}>
-                  Unit (optional)
-                </label>
-                <input
-                  id="q-editor-unit"
-                  type="text"
-                  value={numericUnit}
-                  onChange={(e) => setNumericUnit(e.target.value)}
-                  aria-label="Unit"
-                  placeholder="e.g. m/s^2"
-                  className={`${field} font-mono-code`}
-                />
-              </div>
-              <div>
-                <label htmlFor="q-editor-decimals" className={fieldLabel}>
-                  Decimals (optional)
-                </label>
-                <input
-                  id="q-editor-decimals"
-                  type="number"
-                  min={0}
-                  max={6}
-                  value={numericDecimals}
-                  onChange={(e) => setNumericDecimals(e.target.value)}
-                  className={`${field} font-mono-code`}
-                />
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className={fieldLabel}>
-                Worked solution <span className="text-crimson">*</span>{' '}
-                <span className="font-normal text-muted">
-                  (every question must show the work)
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setSteps((prev) => [...prev, emptyStep()])}
-                className="text-xs font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer"
-              >
-                <PlusCircle className="w-3.5 h-3.5" /> Add step
-              </button>
-            </div>
-            {steps.map((step, i) => (
-              <div key={i} className="p-2.5 bg-booklet border border-hairline space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono-code text-caption font-bold text-muted shrink-0">
-                    STEP {i + 1}
-                  </span>
                   <input
                     type="text"
-                    value={step.title}
+                    value={step.formula ?? ''}
                     onChange={(e) =>
                       setSteps((prev) =>
-                        prev.map((s, idx) => (idx === i ? { ...s, title: e.target.value } : s))
+                        prev.map((s, idx) => (idx === i ? { ...s, formula: e.target.value } : s))
                       )
                     }
-                    aria-label={`Step ${i + 1} title`}
-                    placeholder="Step title (e.g. Apply the kinematic equation)"
-                    className="flex-1 px-2 py-1 bg-white border border-hairline text-xs font-semibold text-ink"
+                    aria-label={`Step ${i + 1} formula`}
+                    placeholder="Formula (LaTeX, optional) — e.g. v = u + at"
+                    className="w-full px-2 py-1 bg-white border border-hairline font-mono-code text-xs text-ink"
                   />
-                  {steps.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setSteps((prev) => prev.filter((_, idx) => idx !== i))}
-                      aria-label={`Remove step ${i + 1}`}
-                      className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <textarea
+                    rows={2}
+                    value={step.explanation}
+                    onChange={(e) =>
+                      setSteps((prev) =>
+                        prev.map((s, idx) =>
+                          idx === i ? { ...s, explanation: e.target.value } : s
+                        )
+                      )
+                    }
+                    aria-label={`Step ${i + 1} explanation`}
+                    placeholder="Explain this step in words…"
+                    className="w-full px-2 py-1 bg-white border border-hairline text-xs text-ink resize-y"
+                  />
                 </div>
-                <input
-                  type="text"
-                  value={step.formula ?? ''}
-                  onChange={(e) =>
-                    setSteps((prev) =>
-                      prev.map((s, idx) => (idx === i ? { ...s, formula: e.target.value } : s))
-                    )
-                  }
-                  aria-label={`Step ${i + 1} formula`}
-                  placeholder="Formula (LaTeX, optional) — e.g. v = u + at"
-                  className="w-full px-2 py-1 bg-white border border-hairline font-mono-code text-xs text-ink"
-                />
-                <textarea
-                  rows={2}
-                  value={step.explanation}
-                  onChange={(e) =>
-                    setSteps((prev) =>
-                      prev.map((s, idx) => (idx === i ? { ...s, explanation: e.target.value } : s))
-                    )
-                  }
-                  aria-label={`Step ${i + 1} explanation`}
-                  placeholder="Explain this step in words…"
-                  className="w-full px-2 py-1 bg-white border border-hairline text-xs text-ink resize-y"
-                />
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
 
-          <p className="font-mono-code text-caption text-muted">
-            Serial {serialPreview} · saved into [{bank.code}] {bank.title}
-          </p>
-        </div>
-      )}
-    </ModalDialog>
-    <ConfirmModal
-      open={discardOpen}
-      title="Discard your changes?"
-      description="This question has unsaved edits. Discarding closes the editor and the changes are lost."
-      confirmLabel="Discard changes"
-      cancelLabel="Keep editing"
-      variant="danger"
-      onConfirm={() => {
-        setDiscardOpen(false);
-        onClose();
-      }}
-      onCancel={() => setDiscardOpen(false)}
-    />
+            <p className="font-mono-code text-caption text-muted">
+              Serial {serialPreview} · saved into [{bank.code}] {bank.title}
+            </p>
+          </div>
+        )}
+      </ModalDialog>
+      <ConfirmModal
+        open={discardOpen}
+        title="Discard your changes?"
+        description="This question has unsaved edits. Discarding closes the editor and the changes are lost."
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+        variant="danger"
+        onConfirm={() => {
+          setDiscardOpen(false);
+          onClose();
+        }}
+        onCancel={() => setDiscardOpen(false)}
+      />
     </>
   );
 };

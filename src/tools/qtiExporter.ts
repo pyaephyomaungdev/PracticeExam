@@ -122,7 +122,7 @@ export function buildQtiItemXml(
   const identifier = `ITEM-${qtiIdentifierFragment(question.serialCode, itemIndex)}`;
 
   const promptLines = [`    <p>${xmlEscape(item.questionText)}</p>`];
-  if (item.unit && (item.type === 'numerical')) {
+  if (item.unit && item.type === 'numerical') {
     promptLines.push(`    <p>(Give your answer in ${xmlEscape(item.unit)}.)</p>`);
   }
 
@@ -181,7 +181,11 @@ export function buildQtiItemXml(
 
   // Identifier-based types: every choice needs a correct-answer mapping.
   const answers = (Array.isArray(item.correctAnswer) ? item.correctAnswer : [item.correctAnswer])
-    .map((a) => String(a ?? '').trim().toLowerCase())
+    .map((a) =>
+      String(a ?? '')
+        .trim()
+        .toLowerCase()
+    )
     .filter(Boolean);
   const correctIndexes = item.options
     .map((option, i) => (answers.includes(option.trim().toLowerCase()) ? i : -1))
@@ -261,7 +265,10 @@ export async function exportBankToQti(
   questions.forEach((question, index) => {
     const serial = question.serialCode || `Q${index + 1}`;
     if (question.reported || !isQuestionHealthy(question)) {
-      skipped.push({ serialCode: serial, reason: 'question is reported or failed the quality check' });
+      skipped.push({
+        serialCode: serial,
+        reason: 'question is reported or failed the quality check'
+      });
       return;
     }
     if (question.type === 'true_false' && (!question.options || question.options.length < 2)) {
@@ -270,7 +277,10 @@ export async function exportBankToQti(
     }
     const built = buildQtiItemXml(question, index);
     if (!built) {
-      skipped.push({ serialCode: serial, reason: 'answer does not match any option / not numeric' });
+      skipped.push({
+        serialCode: serial,
+        reason: 'answer does not match any option / not numeric'
+      });
       return;
     }
     files.push(built);
@@ -279,7 +289,13 @@ export async function exportBankToQti(
   // Lazy: JSZip only loads when a student actually exports (plan 017 — keeps ~95 kB off the entry chunk).
   const JSZip = (await import('jszip')).default;
   const zip = new JSZip();
-  zip.file('imsmanifest.xml', buildQtiManifest(bank, files.map((f) => f.identifier)));
+  zip.file(
+    'imsmanifest.xml',
+    buildQtiManifest(
+      bank,
+      files.map((f) => f.identifier)
+    )
+  );
   for (const file of files) {
     zip.file(`items/${file.identifier.replace(/^ITEM-/, '')}.xml`, file.xml);
   }

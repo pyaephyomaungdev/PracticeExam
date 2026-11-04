@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { tokenizeCode, CODE_TOKEN_CLASS } from './codeHighlight';
 
 const kinds = (code: string, lang: string) => tokenizeCode(code, lang).map((t) => t.type);
-const textOf = (code: string, lang: string) => tokenizeCode(code, lang).map((t) => t.text).join('');
+const textOf = (code: string, lang: string) =>
+  tokenizeCode(code, lang)
+    .map((t) => t.text)
+    .join('');
 
 describe('tokenizeCode', () => {
   it('round-trips the source exactly so highlighting never drops characters', () => {

@@ -49,12 +49,32 @@ export function ScoreSparkline({ points }: { points: ScorePoint[] }) {
       aria-label={`Score history across ${points.length} attempts`}
       preserveAspectRatio="none"
     >
-      <line x1="0" y1={y(0.5)} x2={w} y2={y(0.5)} strokeWidth="1" strokeDasharray="4 4" className="stroke-hairline" />
+      <line
+        x1="0"
+        y1={y(0.5)}
+        x2={w}
+        y2={y(0.5)}
+        strokeWidth="1"
+        strokeDasharray="4 4"
+        className="stroke-hairline"
+      />
       {points.length > 1 && (
-        <polyline points={line} fill="none" strokeWidth="2" strokeLinejoin="round" className="stroke-magenta" />
+        <polyline
+          points={line}
+          fill="none"
+          strokeWidth="2"
+          strokeLinejoin="round"
+          className="stroke-magenta"
+        />
       )}
       {points.map((p, i) => (
-        <circle key={p.sessionId} cx={x(i)} cy={y(p.pct)} r="3" fill={i === points.length - 1 ? '#BE185D' : '#18181B'} />
+        <circle
+          key={p.sessionId}
+          cx={x(i)}
+          cy={y(p.pct)}
+          r="3"
+          fill={i === points.length - 1 ? '#BE185D' : '#18181B'}
+        />
       ))}
     </svg>
   );
@@ -88,9 +108,7 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
     Boolean(memoryRecord?.summary) || (memoryRecord?.misconceptions.length ?? 0) > 0;
   if (history.length === 0 && countdown === null && dueCount === 0 && !hasMemory) return null;
 
-  const topTopics = [...mastery.topics]
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 6);
+  const topTopics = [...mastery.topics].sort((a, b) => b.total - a.total).slice(0, 6);
 
   const drillableTopics = mastery.topics
     .filter((t) => t.seen > 0 && t.accuracy !== null && t.accuracy < 1)
@@ -98,7 +116,10 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
     .slice(0, 3);
 
   return (
-    <section aria-label="Progress and readiness" className="bg-white border-2 border-ink shadow-lift">
+    <section
+      aria-label="Progress and readiness"
+      className="bg-white border-2 border-ink shadow-lift"
+    >
       <div className="px-5 py-3.5 bg-ink border-b border-ink flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono-code text-xs font-bold text-booklet uppercase tracking-wide">
           Progress &amp; readiness
@@ -106,11 +127,15 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
         {countdown && countdown.state !== 'past' && (
           <span
             className={`font-mono-code text-xs font-bold px-2 py-0.5 inline-flex items-center gap-1 ${
-              countdown.state === 'today' ? 'bg-magenta text-white' : 'bg-white text-ink border border-ink'
+              countdown.state === 'today'
+                ? 'bg-magenta text-white'
+                : 'bg-white text-ink border border-ink'
             }`}
           >
             <CalendarClock className="w-3.5 h-3.5" />
-            {countdown.state === 'today' ? 'Exam today' : `Exam in ${countdown.daysLeft} day${countdown.daysLeft === 1 ? '' : 's'}`}
+            {countdown.state === 'today'
+              ? 'Exam today'
+              : `Exam in ${countdown.daysLeft} day${countdown.daysLeft === 1 ? '' : 's'}`}
           </span>
         )}
       </div>
@@ -125,7 +150,11 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
               </span>
               <span className="font-mono-code text-xs font-bold text-muted inline-flex items-center gap-1">
                 <TrendIcon dir={readiness.trend} />
-                {readiness.trend === 'up' ? 'Improving' : readiness.trend === 'down' ? 'Slipping' : 'Steady'}
+                {readiness.trend === 'up'
+                  ? 'Improving'
+                  : readiness.trend === 'down'
+                    ? 'Slipping'
+                    : 'Steady'}
                 {readiness.trendDeltaPct !== null &&
                   ` (${readiness.trendDeltaPct >= 0 ? '+' : ''}${Math.round(readiness.trendDeltaPct * 100)} pts)`}
               </span>
@@ -163,7 +192,10 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
                 const pct = t.accuracy === null ? null : Math.round(t.accuracy * 100);
                 return (
                   <div key={t.topic} className="flex items-center gap-2.5 text-xs">
-                    <span className="w-40 sm:w-56 shrink-0 truncate font-semibold text-ink" title={t.topic}>
+                    <span
+                      className="w-40 sm:w-56 shrink-0 truncate font-semibold text-ink"
+                      title={t.topic}
+                    >
                       {t.topic}
                     </span>
                     <div className="flex-1 h-2.5 bg-booklet border border-hairline relative overflow-hidden">

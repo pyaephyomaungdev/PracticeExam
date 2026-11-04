@@ -40,16 +40,19 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
   );
 
   useEffect(() => {
-    db.questions.where('bankId').equals(bank.id).toArray().then((l) => {
-      setQuestions(l);
-      setCount(Math.min(10, Math.max(l.length, 1)));
-    });
+    db.questions
+      .where('bankId')
+      .equals(bank.id)
+      .toArray()
+      .then((l) => {
+        setQuestions(l);
+        setCount(Math.min(10, Math.max(l.length, 1)));
+      });
   }, [bank.id]);
 
   /** Questions actually eligible, after the topic scope is applied. */
   const scoped = useMemo(
-    () =>
-      topics.length > 0 ? questions.filter((q) => topics.includes(q.topic)) : questions,
+    () => (topics.length > 0 ? questions.filter((q) => topics.includes(q.topic)) : questions),
     [questions, topics]
   );
 
@@ -106,9 +109,7 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
             >
               <Play className="w-3.5 h-3.5" />
             </span>
-            <h1 className="font-serif-exam text-base sm:text-lg font-bold">
-              Set up your exam
-            </h1>
+            <h1 className="font-serif-exam text-base sm:text-lg font-bold">Set up your exam</h1>
           </div>
           <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-magenta text-sheet shrink-0">
             {bank.code}
@@ -167,9 +168,7 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
                 onClick={() => setMode(m)}
                 aria-pressed={mode === m}
                 className={`px-3 py-2.5 border border-ink shadow-tack font-mono-code text-xs font-bold cursor-pointer transition-colors ${
-                  mode === m
-                    ? 'bg-ink text-sheet'
-                    : 'bg-sheet text-ink hover:bg-magenta-tint'
+                  mode === m ? 'bg-ink text-sheet' : 'bg-sheet text-ink hover:bg-magenta-tint'
                 }`}
               >
                 {m === 'timed' ? 'Timed exam' : 'Practice'}
@@ -192,9 +191,7 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
                 onBlur={() => setCount(effectiveCount)}
                 className={field}
               />
-              <p className="font-mono-code text-xs text-muted mt-1.5">
-                {scoped.length} available
-              </p>
+              <p className="font-mono-code text-xs text-muted mt-1.5">{scoped.length} available</p>
             </div>
             {mode === 'timed' && (
               <div>
@@ -216,7 +213,9 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
           </div>
 
           <div>
-            <label htmlFor="q-strategy" className={label}>Which questions?</label>
+            <label htmlFor="q-strategy" className={label}>
+              Which questions?
+            </label>
             <CustomSelect
               id="q-strategy"
               value={strategy}

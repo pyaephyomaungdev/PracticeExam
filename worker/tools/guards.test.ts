@@ -119,13 +119,13 @@ describe('model allowlist', () => {
 });
 
 describe('DEFAULT_ALLOWED_MODELS union (single-source allowlist)', () => {
-    it('is the single non-empty source the dev fallback derives from', () => {
-      // The owner committed a 5-model list as the canonical shared-key default; the wrangler
-      // var remains a deploy-time override on top of it.
-      expect(DEFAULT_ALLOWED_MODELS.length).toBeGreaterThan(0);
-      expect(DEFAULT_ALLOWED_MODELS).toContain('google/gemini-2.5-flash');
-    });
+  it('is the single non-empty source the dev fallback derives from', () => {
+    // The owner committed a 5-model list as the canonical shared-key default; the wrangler
+    // var remains a deploy-time override on top of it.
+    expect(DEFAULT_ALLOWED_MODELS.length).toBeGreaterThan(0);
+    expect(DEFAULT_ALLOWED_MODELS).toContain('google/gemini-2.5-flash');
   });
+});
 
 describe('rate limiting', () => {
   it('consumeRateLimit allows up to max then blocks until the window resets', () => {
@@ -164,7 +164,9 @@ describe('rate limiting', () => {
   });
 
   it('derives the client key from CF-Connecting-IP and ignores spoofable X-Forwarded-For', () => {
-    expect(getClientKey(ctx({ 'CF-Connecting-IP': '1.2.3.4', 'X-Forwarded-For': '5.6.7.8' }))).toBe('1.2.3.4');
+    expect(getClientKey(ctx({ 'CF-Connecting-IP': '1.2.3.4', 'X-Forwarded-For': '5.6.7.8' }))).toBe(
+      '1.2.3.4'
+    );
     expect(getClientKey(ctx({ 'X-Forwarded-For': '5.6.7.8, 9.9.9.9' }))).toBe('local');
     expect(getClientKey(ctx({ 'X-Forwarded-For': '5.6.7.8' }))).toBe('local');
     expect(getClientKey(ctx({}))).toBe('local');
@@ -191,7 +193,9 @@ describe('rate limiting', () => {
   it('checkRateLimit is skipped when shared is false', async () => {
     const c = ctx({ 'CF-Connecting-IP': '203.0.113.8' });
     for (let i = 0; i < 5; i++) {
-      expect(await checkRateLimit(c, 'test-skip', { max: 1, windowMs: 60_000, shared: false })).toBeNull();
+      expect(
+        await checkRateLimit(c, 'test-skip', { max: 1, windowMs: 60_000, shared: false })
+      ).toBeNull();
     }
   });
 
@@ -248,12 +252,24 @@ describe('isOriginAllowed', () => {
   it('rejects other origins unless listed in ALLOWED_ORIGINS', () => {
     expect(isOriginAllowed('https://evil.example', reqUrl)).toBe(false);
     expect(isOriginAllowed('not a url', reqUrl)).toBe(false);
-    expect(isOriginAllowed('https://app.example.com', reqUrl, 'https://app.example.com, https://b.example')).toBe(true);
+    expect(
+      isOriginAllowed(
+        'https://app.example.com',
+        reqUrl,
+        'https://app.example.com, https://b.example'
+      )
+    ).toBe(true);
   });
 });
 
 describe('sanitizeGenerateRequest', () => {
-  const base = { chunkText: 'notes', questionTypes: ['mcq_single'], count: 10, difficulty: 'mixed', outputLanguage: 'en' };
+  const base = {
+    chunkText: 'notes',
+    questionTypes: ['mcq_single'],
+    count: 10,
+    difficulty: 'mixed',
+    outputLanguage: 'en'
+  };
 
   function status(fn: () => unknown): number | undefined {
     try {
@@ -272,16 +288,22 @@ describe('sanitizeGenerateRequest', () => {
   });
 
   it('rejects oversize or malformed chunkText', () => {
-    expect(status(() => sanitizeGenerateRequest({ ...base, chunkText: 'x'.repeat(60_001) }))).toBe(413);
+    expect(status(() => sanitizeGenerateRequest({ ...base, chunkText: 'x'.repeat(60_001) }))).toBe(
+      413
+    );
     expect(status(() => sanitizeGenerateRequest({ ...base, chunkText: 42 }))).toBe(400);
-    expect(status(() => sanitizeGenerateRequest({ ...base, chunkText: 'x'.repeat(60_000) }))).toBeUndefined();
+    expect(
+      status(() => sanitizeGenerateRequest({ ...base, chunkText: 'x'.repeat(60_000) }))
+    ).toBeUndefined();
   });
 
   it('filters question types and clamps count', () => {
-    expect(sanitizeGenerateRequest({ ...base, questionTypes: ['mcq_single', 'bogus', 7] }).questionTypes).toEqual([
-      'mcq_single'
-    ]);
-    expect(sanitizeGenerateRequest({ ...base, questionTypes: ['bogus'] }).questionTypes).toEqual([]);
+    expect(
+      sanitizeGenerateRequest({ ...base, questionTypes: ['mcq_single', 'bogus', 7] }).questionTypes
+    ).toEqual(['mcq_single']);
+    expect(sanitizeGenerateRequest({ ...base, questionTypes: ['bogus'] }).questionTypes).toEqual(
+      []
+    );
     expect(sanitizeGenerateRequest({ ...base, count: 999 }).count).toBe(35);
     expect(sanitizeGenerateRequest({ ...base, count: -4 }).count).toBe(1);
     expect(sanitizeGenerateRequest({ ...base, count: 7.9 }).count).toBe(7);
@@ -317,15 +339,24 @@ describe('sanitizeGenerateRequest', () => {
     expect(out.length).toBeLessThanOrEqual(12);
     expect(out[0].snippet).toHaveLength(600);
     expect(out.some((s) => s.url.startsWith('javascript:'))).toBe(false);
-    expect(status(() => sanitizeGenerateRequest({ ...base, pastExamDigest: 'd'.repeat(8001) }))).toBe(413);
-    expect(status(() => sanitizeGenerateRequest({ ...base, subjectTitle: 't'.repeat(201) }))).toBe(413);
+    expect(
+      status(() => sanitizeGenerateRequest({ ...base, pastExamDigest: 'd'.repeat(8001) }))
+    ).toBe(413);
+    expect(status(() => sanitizeGenerateRequest({ ...base, subjectTitle: 't'.repeat(201) }))).toBe(
+      413
+    );
   });
 
   it('validates images', () => {
     const ok = { name: 'a.png', dataUrl: 'data:image/png;base64,AAAA' };
     expect(sanitizeGenerateRequest({ ...base, images: [ok, ok, ok, ok] }).images).toHaveLength(3);
     expect(
-      status(() => sanitizeGenerateRequest({ ...base, images: [{ name: 'x', dataUrl: 'data:text/html;base64,AAAA' }] }))
+      status(() =>
+        sanitizeGenerateRequest({
+          ...base,
+          images: [{ name: 'x', dataUrl: 'data:text/html;base64,AAAA' }]
+        })
+      )
     ).toBe(400);
     expect(
       status(() =>
@@ -365,12 +396,16 @@ describe('sanitizeGenerateRequest', () => {
 
 describe('buildOpenRouterDeferredTools', () => {
   it('activates openrouter:tool_search as the discovery engine', () => {
-    const tools = buildOpenRouterDeferredTools(new Set(['web_search', 'youtube_transcribe', 'url_webpage_reader']));
+    const tools = buildOpenRouterDeferredTools(
+      new Set(['web_search', 'youtube_transcribe', 'url_webpage_reader'])
+    );
     expect(tools[0]).toEqual({ type: 'openrouter:tool_search' });
   });
 
   it('marks existing tools (web_search, youtube_transcribe, url_webpage_reader) with defer_loading: true', () => {
-    const tools = buildOpenRouterDeferredTools(new Set(['web_search', 'youtube_transcribe', 'url_webpage_reader']));
+    const tools = buildOpenRouterDeferredTools(
+      new Set(['web_search', 'youtube_transcribe', 'url_webpage_reader'])
+    );
     const deferredTools = tools.filter((t) => t.type === 'function');
     expect(deferredTools.length).toBe(3);
 
@@ -384,7 +419,9 @@ describe('buildOpenRouterDeferredTools', () => {
   });
 
   it('dynamically attaches math and code sandboxes when active', () => {
-    const tools = buildOpenRouterDeferredTools(new Set(['math_symbolic_solver', 'code_runner_sandbox']));
+    const tools = buildOpenRouterDeferredTools(
+      new Set(['math_symbolic_solver', 'code_runner_sandbox'])
+    );
     const toolNames = tools.filter((t) => t.type === 'function').map((t) => t.function.name);
     expect(toolNames).toContain('math_symbolic_solver');
     expect(toolNames).toContain('code_runner_sandbox');

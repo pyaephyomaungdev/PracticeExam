@@ -8,10 +8,7 @@ import { join } from 'node:path';
  * send button look enabled while `handleSend` still sees the empty first-render list — the
  * attachment is silently dropped, with no error to notice.
  */
-const panel = readFileSync(
-  join(process.cwd(), 'src/components/StudyChatPanel.tsx'),
-  'utf8'
-);
+const panel = readFileSync(join(process.cwd(), 'src/components/StudyChatPanel.tsx'), 'utf8');
 
 describe('attachment send wiring', () => {
   it('handleSend reads the pending attachments', () => {
@@ -23,15 +20,16 @@ describe('attachment send wiring', () => {
     // satisfy this check.
     const start = panel.indexOf('const handleSend = useCallback(');
     expect(start).toBeGreaterThan(-1);
-    // 16000: the tool-calling loop lives inside handleSend and pushes the deps array far back.
-    const body = panel.slice(start, start + 16000);
-    const depsMatch = /\[\s*input,[\s\S]*?\n {4}\]\s*\n {2}\);/.exec(body);
+    // 18000: the tool-calling loop lives inside handleSend and pushes the deps array far back.
+    const body = panel.slice(start, start + 18000);
+    // Indentation-tolerant: Prettier may wrap the deps list one-item-per-line at any indent.
+    const depsMatch = /\[\s*input,[\s\S]*?\]\s*\);/.exec(body);
     expect(depsMatch, 'no dependency array found for handleSend').toBeTruthy();
     expect(depsMatch![0]).toContain('attachments');
   });
 
   it('an attachment-only message is allowed to send', () => {
-    expect(panel).toContain("(!typed && pending.length === 0)");
+    expect(panel).toContain('(!typed && pending.length === 0)');
   });
 
   it('the composer is cleared after sending', () => {

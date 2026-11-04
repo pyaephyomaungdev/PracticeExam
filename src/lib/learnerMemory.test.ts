@@ -61,9 +61,7 @@ describe('noteForWrongAnswer', () => {
 
   it('matches the picked option case-insensitively and across multi-select answers', () => {
     const q = makeQuestion({
-      distractorAnalysis: [
-        { option: '3 ONLY', explanation: 'Squaring hides the sign.' }
-      ]
+      distractorAnalysis: [{ option: '3 ONLY', explanation: 'Squaring hides the sign.' }]
     });
     expect(noteForWrongAnswer(q, ['3 only', '9'])).toBe('Squaring hides the sign.');
   });
@@ -94,7 +92,9 @@ describe('mergeMisconceptions', () => {
     const existing = Array.from({ length: MAX_RAW_MISCONCEPTIONS }, (_, i) =>
       entry({ note: `trap ${i}`, updatedAt: NOW - i * 1000 })
     );
-    const merged = mergeMisconceptions(existing, [entry({ note: 'brand new', updatedAt: NOW + 1 })]);
+    const merged = mergeMisconceptions(existing, [
+      entry({ note: 'brand new', updatedAt: NOW + 1 })
+    ]);
     expect(merged).toHaveLength(MAX_RAW_MISCONCEPTIONS);
     expect(merged[0].note).toBe('brand new');
     expect(merged.map((e) => e.note)).not.toContain(`trap ${MAX_RAW_MISCONCEPTIONS - 1}`);

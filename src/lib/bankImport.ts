@@ -86,9 +86,12 @@ export function parseBankImportJson(rawJson: string): BankImportResult {
   }
   // Case 4: Array of questions or banks
   else if (Array.isArray(parsed)) {
-    const isQuestionList = parsed.length > 0 && parsed.every(
-      (item) => item && typeof item === 'object' && (item.questionText || item.prompt || item.stem)
-    );
+    const isQuestionList =
+      parsed.length > 0 &&
+      parsed.every(
+        (item) =>
+          item && typeof item === 'object' && (item.questionText || item.prompt || item.stem)
+      );
     if (isQuestionList) {
       const generatedBankId = `bank-import-${Date.now()}`;
       rawBundles.push({
@@ -122,11 +125,15 @@ export function parseBankImportJson(rawJson: string): BankImportResult {
   const bundles: ParsedBankBundle[] = [];
 
   for (const { bankRaw, questionsRaw } of rawBundles) {
-    const bankId = String(bankRaw?.id || `bank-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+    const bankId = String(
+      bankRaw?.id || `bank-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    );
     const code = String(bankRaw?.code || 'IMPORT').toUpperCase();
     const title = String(bankRaw?.title || bankRaw?.subject || 'Imported Question Bank').trim();
     const subject = String(bankRaw?.subject || code).trim();
-    const description = String(bankRaw?.description || `Imported bank with ${questionsRaw.length} questions.`).trim();
+    const description = String(
+      bankRaw?.description || `Imported bank with ${questionsRaw.length} questions.`
+    ).trim();
     const outputLanguage = ['en', 'my', 'bilingual'].includes(bankRaw?.outputLanguage)
       ? bankRaw.outputLanguage
       : 'bilingual';
@@ -160,7 +167,9 @@ export function parseBankImportJson(rawJson: string): BankImportResult {
         cleanQuestions.push(normalized);
       } catch (err: any) {
         report.dropped++;
-        report.errors.push(`Failed to parse question in "${title}": ${err?.message || 'Corrupt data'}`);
+        report.errors.push(
+          `Failed to parse question in "${title}": ${err?.message || 'Corrupt data'}`
+        );
       }
     }
 

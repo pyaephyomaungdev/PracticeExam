@@ -70,7 +70,13 @@ export const TREND_THRESHOLD = 0.03;
 export function computeReadiness(sessions: ExamSessionRecord[]): ReadinessSummary {
   const history = buildScoreHistory(sessions);
   if (history.length === 0) {
-    return { attempts: 0, recentAvgPct: null, trendDeltaPct: null, trend: 'flat', lastAttemptAt: null };
+    return {
+      attempts: 0,
+      recentAvgPct: null,
+      trendDeltaPct: null,
+      trend: 'flat',
+      lastAttemptAt: null
+    };
   }
 
   const avg = (points: ScorePoint[]) =>
@@ -79,8 +85,7 @@ export function computeReadiness(sessions: ExamSessionRecord[]): ReadinessSummar
   const recent = history.slice(-READINESS_WINDOW);
   const previous = history.slice(0, -READINESS_WINDOW).slice(-READINESS_WINDOW);
   const recentAvgPct = avg(recent);
-  const trendDeltaPct =
-    previous.length > 0 ? recentAvgPct - avg(previous) : null;
+  const trendDeltaPct = previous.length > 0 ? recentAvgPct - avg(previous) : null;
 
   const trend: TrendDirection =
     trendDeltaPct === null || Math.abs(trendDeltaPct) < TREND_THRESHOLD
