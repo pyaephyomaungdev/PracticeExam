@@ -2639,6 +2639,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                     isStreaming || isPreparing || attachments.length >= ATTACHMENT_LIMITS.maxCount
                   }
                 />
+                <span
+                  title="Estimated cost of the next message"
+                  className="h-7 px-2 border border-ink font-mono-code text-caption font-bold tabular-nums inline-flex items-center gap-1 bg-white text-ink shrink-0"
+                >
+                  <Coins className="w-3 h-3 text-magenta shrink-0" aria-hidden />
+                  <span>
+                    {estimatedNextTurnUsd === 0
+                      ? 'Free'
+                      : `~$${estimatedNextTurnUsd < 0.001 ? estimatedNextTurnUsd.toFixed(4) : estimatedNextTurnUsd.toFixed(3)} est.`}
+                  </span>
+                </span>
                 {visionEnabled === false && (
                   <span
                     className="font-mono-code text-caption text-muted leading-tight max-w-[120px]"
@@ -2717,17 +2728,6 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                 />
                 {/* Task 1: the cost estimate stays on the bar, immediately left of Send. It is a
                     readout, not a menu — the spend cap now lives inside the model settings. */}
-                <span
-                  title="Estimated cost of the next message"
-                  className="h-7 px-2 border border-ink font-mono-code text-caption font-bold tabular-nums inline-flex items-center gap-1 bg-white text-ink shrink-0"
-                >
-                  <Coins className="w-3 h-3 text-magenta shrink-0" aria-hidden />
-                  <span>
-                    {estimatedNextTurnUsd === 0
-                      ? 'Free'
-                      : `~$${estimatedNextTurnUsd < 0.001 ? estimatedNextTurnUsd.toFixed(4) : estimatedNextTurnUsd.toFixed(3)} est.`}
-                  </span>
-                </span>
                 {isStreaming ? (
                   <button
                     type="button"
