@@ -50,6 +50,17 @@ describe('parseMarkdownBlocks', () => {
     });
   });
 
+  it('keeps an unrecoverable pe: block in one code block, not split prose', () => {
+    /**
+     * The opener used to accept only `\w*`, so `pe:checkpoint` was not a fence: the JSON body
+     * became a loose paragraph and the closing ``` an empty code block — exactly the "raw JSON
+     * above an empty CODE box" the student saw. A visual block that cannot be parsed must stay
+     * one readable code block.
+     */
+    const blocks = parseMarkdownBlocks('```pe:checkpoint\n{"questions":[]}\n```');
+    expect(blocks).toEqual([{ kind: 'code', language: 'pe:checkpoint', code: '{"questions":[]}' }]);
+  });
+
   it('does not treat markdown inside a code block as blocks', () => {
     const blocks = parseMarkdownBlocks('```\n# not a heading\n* not a list\n```');
     expect(blocks).toHaveLength(1);

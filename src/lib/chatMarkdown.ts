@@ -18,7 +18,12 @@ export type MdBlock =
   | { kind: 'quote'; text: string }
   | { kind: 'rule' };
 
-const FENCE = /^\s*```(\w*)\s*$/;
+/**
+ * Fence opener. The language tag may carry a colon (`pe:checkpoint`): when a `pe:` block is
+ * unrecoverable it must still render as a single code block, not as a loose paragraph followed
+ * by an empty one.
+ */
+const FENCE = /^\s*```([\w:+-]*)\s*$/;
 
 /**
  * Splits Markdown into block-level pieces.

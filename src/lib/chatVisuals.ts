@@ -497,12 +497,125 @@ function parseFollowups(raw: unknown): string[] | null {
   return unique.length >= 1 ? unique.slice(0, MAX_FOLLOWUPS) : null;
 }
 
+/** JSON escapes that are legal inside a string literal. */
+const JSON_ESCAPE_CHARS = new Set(['"', '\\', '/', 'b', 'f', 'n', 'r', 't', 'u']);
+
 /**
- * Splits a tutor reply into Markdown text and structured visuals.
+ * LaTeX commands that a JSON escape can hide inside.
  *
- * Invalid blocks are removed from the text only when they parse successfully — otherwise the raw
- * block is left in place so the student can still read what the model produced.
+ * `\frac`, `\theta`, `\beta`, `\nu` and `\rho` *are* valid JSON escapes, so a naive parse
+ * succeeds and silently turns them into a form feed, tab, backspace, newline and carriage
+ * return — the widget then renders mangled math instead of failing loudly. `\circ` and `\le`
+ * are not escapes at all, so those throw and drop the whole block to raw text.
+ *
+ * Only names whose first letter is one of the five control escapes are listed: those are the
+ * only ones that can arrive already mangled. Genuine line breaks survive because `\nline2`
+ * does not start any command.
  */
+const LATEX_COMMANDS_BY_ESCAPE: Record<string, string[]> = {
+  b: ['beta', 'bar', 'because', 'binom', 'bmatrix', 'bot', 'bullet', 'bmod', 'big'],
+  f: ['frac', 'forall', 'frown', 'flat'],
+  n: ['nabla', 'neq', 'ne', 'nu', 'notin', 'not', 'nexists', 'natural', 'nrightarrow', 'nsubseteq'],
+  r: ['rho', 'rightarrow', 'rangle', 'Rightarrow', 'right', 'rfloor', 'rceil', 'rvert', 'rm'],
+  t: [
+    'theta',
+    'tau',
+    'times',
+    'to',
+    'top',
+    'tan',
+    'tfrac',
+    'text',
+    'textbf',
+    'textit',
+    'therefore',
+    'tilde',
+    'triangle'
+  ]
+};
+
+/** The LaTeX command starting at this escape letter, if the following letters spell one. */
+function latexCommandAt(letter: string, rest: string): string | null {
+  const commands = LATEX_COMMANDS_BY_ESCAPE[letter];
+  if (!commands) return null;
+  const candidate = letter + rest;
+  const hit = commands.find(
+    (cmd) => candidate.startsWith(cmd) && !/[A-Za-z]/.test(candidate.charAt(cmd.length))
+  );
+  return hit ?? null;
+}
+
+/**
+ * Repairs LaTeX backslashes inside JSON string values.
+ *
+ * Only string literals are touched. A backslash is escaped when it starts an invalid JSON
+ * escape (`\circ`), when it sits inside a `$…$` math span, or when the escape letter plus the
+ * letters after it spell a known LaTeX command (`\frac`). Everything else — `\n` line breaks,
+ * `\"`, `\\`, `\u00e9` — is left exactly as written, so correctly-escaped JSON is never
+ * double-escaped.
+ */
+export function repairLatexEscapes(source: string): string {
+  let out = '';
+  let inString = false;
+  let inMath = false;
+
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+
+    if (ch === '"' && source[i - 1] !== '\\') {
+      inString = !inString;
+      out += ch;
+      continue;
+    }
+    if (!inString) {
+      out += ch;
+      continue;
+    }
+    if (ch === '$') {
+      inMath = !inMath;
+      out += ch;
+      continue;
+    }
+    if (ch !== '\\') {
+      out += ch;
+      continue;
+    }
+
+    const next = source[i + 1] ?? '';
+    // Already-escaped backslash, and unicode escapes, are valid JSON — leave them alone.
+    if (next === '\\') {
+      out += ch + next;
+      i += 1;
+      continue;
+    }
+    if (next === 'u' && /^[0-9a-fA-F]{4}$/.test(source.slice(i + 2, i + 6))) {
+      out += source.slice(i, i + 6);
+      i += 5;
+      continue;
+    }
+    // A quote is far more likely a real string boundary than LaTeX.
+    if (next === '"') {
+      out += ch + next;
+      i += 1;
+      continue;
+    }
+    if (inMath || latexCommandAt(next, source.slice(i + 2)) || !JSON_ESCAPE_CHARS.has(next)) {
+      out += '\\\\';
+      continue;
+    }
+    out += ch;
+  }
+
+  return out;
+}
+
+/**
+ * Best-effort repair for malformed `pe:` block JSON. Models occasionally emit trailing commas,
+  }
+
+  return out;
+}
+
 /**
  * Best-effort repair for malformed `pe:` block JSON. Models occasionally emit trailing commas,
  * smart quotes, or forget to close the last brace — the strict parser would drop the whole widget,
@@ -513,6 +626,9 @@ export function repairLooseJson(raw: string): unknown | null {
   // never stall the render loop (this runs inside streaming re-renders).
   if (raw.length > 20_000) return null;
   const attempts: Array<(s: string) => string> = [
+    // 0. LaTeX control words (`\circ`, `\frac`, `\theta`) before everything else: they are not
+    //    JSON escapes, and `\f`/`\t`/`\b`/`\n` would otherwise decode into control characters.
+    (s) => repairLatexEscapes(s),
     // 1. trailing commas before } or ]
     (s) => s.replace(/,\s*([}\]])/g, '$1'),
     // 2. smart quotes → straight quotes
@@ -591,15 +707,16 @@ function parseChatVisualsUncached(markdown: string): ParsedChatContent {
   const replacements: Array<{ from: string; to: string }> = [];
 
   for (const match of source.matchAll(VISUAL_FENCE)) {
-    const [full, type, body] = match;
+    const [full, type, rawBody] = match;
+    const body = repairLatexEscapes(rawBody.trim());
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(body.trim());
+      parsed = JSON.parse(body);
     } catch {
       // The model sometimes emits near-JSON (trailing commas, smart quotes, unclosed braces).
       // Repair before dropping the widget to plain text.
-      parsed = repairLooseJson(body.trim());
+      parsed = repairLooseJson(body);
       if (parsed === null) continue; // leave the block as text so nothing is silently lost
     }
 

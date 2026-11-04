@@ -73,9 +73,12 @@ const ChatMarkdownComponent: React.FC<{
   // Visual fences are pulled out first: they are structured data, not Markdown, and must not be
   // parsed as a code block.
   const { text: plainText, visuals } = parseChatVisuals(text);
+  // Without a renderer, the parsed blocks cannot be drawn — and the stripped text would leave a
+  // literal `[[VISUAL:0]]` marker on screen. Fall back to the original Markdown so an unrendered
+  // visual stays readable as one code block instead of vanishing.
   const segments = renderVisual
     ? splitByVisualMarkers(plainText)
-    : [{ type: 'text' as const, value: parseMarkdownBlocks(plainText) && plainText }];
+    : [{ type: 'text' as const, value: text }];
 
   return (
     <div className={`${compact ? 'space-y-1.5' : 'space-y-2'} ${className}`}>

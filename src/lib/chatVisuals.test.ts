@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseChatVisuals, repairLooseJson, splitByVisualMarkers } from './chatVisuals';
+import {
+  parseChatVisuals,
+  repairLatexEscapes,
+  repairLooseJson,
+  splitByVisualMarkers
+} from './chatVisuals';
 
 const fence = (type: string, json: unknown) =>
   '```pe:' + type + '\n' + JSON.stringify(json) + '\n```';
@@ -367,6 +372,90 @@ describe('parseChatVisuals — checkpoint', () => {
     );
     const title = visuals[0].kind === 'checkpoint' ? visuals[0].title : '';
     expect(title).toBe('Quick check');
+  });
+});
+
+describe('repairLatexEscapes — LaTeX inside pe: JSON strings', () => {
+  const raw = (body: string) => '{"title":"Quick check","questions":[' + body + ']}';
+
+  it('repairs the reported checkpoint: `\\circ` is not a JSON escape', () => {
+    /**
+     * Pinned verbatim from a real reply. `JSON.parse` threw on `\circ`, the block fell back to
+     * raw text, and the student saw the fence plus an empty CODE box instead of the widget.
+     */
+    const md = [
+      'ဒီမှာ ကြည့်ပါ။',
+      '',
+      '```pe:checkpoint',
+      '{"title": "Quick check", "questions": [{"prompt": "$f(x) = 2x - 1$ နဲ့ $g(x) = x^2$ ဆိုရင် $(g \\circ f)(x)$ က ဘာဖြစ်မလဲ။", "options": ["$2x^2 - 1$", "$(2x - 1)^2$", "$4x^2 - 4x + 1$"], "correctIndex": 1, "explanation": "$(g \\circ f)(x)$ ဆိုတာ $g(f(x))$ ကို ဆိုလိုတာပါ။"}]}',
+      '```',
+      '',
+      'ဆက်လက်လေ့လာပါ။'
+    ].join('\n');
+    const { text, visuals } = parseChatVisuals(md);
+    expect(visuals).toHaveLength(1);
+    expect(visuals[0].kind).toBe('checkpoint');
+    if (visuals[0].kind === 'checkpoint') {
+      expect(visuals[0].questions).toHaveLength(1);
+      expect(visuals[0].questions[0].prompt).toContain('\\circ');
+      expect(visuals[0].questions[0].options).toHaveLength(3);
+      expect(visuals[0].questions[0].correctIndex).toBe(1);
+      expect(visuals[0].questions[0].explanation).toContain('\\circ');
+    }
+    expect(text).not.toContain('pe:checkpoint');
+    expect(text).toContain('ဒီမှာ ကြည့်ပါ။');
+    expect(text).toContain('ဆက်လက်လေ့လာပါ။');
+  });
+
+  it('escapes commands that JSON would accept as control characters', () => {
+    // `\f`, `\t`, `\b`, `\n` and `\r` parse fine and turn into control characters: the widget
+    // rendered with mangled math instead of failing. Each must survive as a real command.
+    for (const [command, control] of [
+      ['frac', '\f'],
+      ['theta', '\t'],
+      ['beta', '\b'],
+      ['nu', '\n'],
+      ['rho', '\r']
+    ] as const) {
+      const parsed = JSON.parse(repairLatexEscapes(raw(`"$\\${command}$"`))) as {
+        questions: string[];
+      };
+      expect(parsed.questions[0]).toBe(`$\\${command}$`);
+      // Guard against a regression to the raw control character.
+      expect(parsed.questions[0]).not.toContain(control);
+    }
+  });
+
+  it('keeps genuine line breaks, quotes and unicode escapes intact', () => {
+    expect(repairLatexEscapes('{"body":"line one\\nline two"}')).toBe(
+      '{"body":"line one\\nline two"}'
+    );
+    expect(JSON.parse(repairLatexEscapes('{"a":"say \\"hi\\""}')).a).toBe('say "hi"');
+    expect(JSON.parse(repairLatexEscapes('{"a":"caf\\u00e9"}')).a).toBe('café');
+  });
+
+  it('never double-escapes already-correct JSON', () => {
+    const already = '{"a":"$$x \\\\le 2$$"}';
+    expect(repairLatexEscapes(already)).toBe(already);
+    expect(JSON.parse(repairLatexEscapes(already)).a).toBe('$$x \\le 2$$');
+  });
+
+  it('leaves backslashes outside strings alone', () => {
+    expect(repairLatexEscapes('{"a":"x"} \\circ')).toBe('{"a":"x"} \\circ');
+  });
+
+  it('renders a checkpoint whose LaTeX had to be repaired', () => {
+    const md = [
+      '```pe:checkpoint',
+      '{"title":"Check","questions":[{"prompt":"What is $\\frac{1}{2}$?","options":["$\\theta$","$\\beta$"],"correctIndex":0}]}',
+      '```'
+    ].join('\n');
+    const { visuals } = parseChatVisuals(md);
+    expect(visuals).toHaveLength(1);
+    if (visuals[0].kind === 'checkpoint') {
+      expect(visuals[0].questions[0].prompt).toBe('What is $\\frac{1}{2}$?');
+      expect(visuals[0].questions[0].options).toEqual(['$\\theta$', '$\\beta$']);
+    }
   });
 });
 
