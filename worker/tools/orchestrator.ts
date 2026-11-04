@@ -11,7 +11,11 @@ import { safeParseQuestionsJson } from './questionNormalizer';
 import { runQuestionTranslationSubAgent, runVisionOcrSubAgent } from './subAgents';
 import { isFreeModelId } from './freeModels';
 
-export { DEFAULT_SUB_AGENT_MODEL, buildOpenRouterDeferredTools, normalizeOpenRouterModelId } from './openrouterClient';
+export {
+  DEFAULT_SUB_AGENT_MODEL,
+  buildOpenRouterDeferredTools,
+  normalizeOpenRouterModelId
+} from './openrouterClient';
 export { safeParseQuestionsJson } from './questionNormalizer';
 export { runQuestionTranslationSubAgent, runStandaloneTranslateEndpoint } from './subAgents';
 
