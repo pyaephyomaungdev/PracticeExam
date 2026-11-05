@@ -74,6 +74,54 @@ All independent except 018 after 013 (both touch the finalize transaction's tabl
 - **DEPS-02** vitest 3 → 5.1.0 (CRITICAL advisories; MED risk major bump — dedicated session).
 - **DX-01 — PARTIAL (2026-11-03 second pass):** GitHub Actions CI (typecheck+test+build) + `typecheck`/`verify` scripts added; ESLint/Prettier rollout still open (initial error budget too large for this pass). **DX-02 — DONE:** .gitignore + .env.example/.dev.vars.example. **DOCS-01 — DONE:** README with dev/deploy topology, secrets, conventions. **DOCS-02 — DONE (2026-11-04 third pass):** `plans/` un-ignored so the decision history is versionable (`.impeccable/` skill state stays ignored). **DEPS-04 — DONE (2026-11-04 third pass):** `radix-ui` dependency removed — `ui/scroll-area.tsx` is a hand-rolled, API-compatible overflow container (native scrollbars are the themed design; `ScrollBar` kept as a no-op export; scrolling verified live). **DEPS-02 — DONE (2026-11-04 third pass):** vitest 5.1.0 — zero config changes, full suite green on first run. **DEBT-07 compile-runner seam — DONE (2026-11-06, quality-agent round):** `src/lib/compileRunner.ts` (framework-free runner, 16 characterization tests, plan-006 cancel semantics preserved via 10 abort-check points, per-run AbortController). Pure move verified with mechanical verbatim diff — zero semantic drift. DECISIONS D1-D6 recorded (notably D3: per-batch `addBankCost` correctly NOT adopted — the final-transaction cost write made it a double-count; `onBatchResult` seam retained for a future incremental-cost slice). Remaining: live smoke test with a real key; research-pass component stays in the view (next slice). Also recorded from the characterization pass (round 6):
 
+### Round 7 (2026-11-06) — quality-loop full-coverage campaign (UX + consistency + proj-wide)
+
+Method: quality-loop (recon → audit → vet → report → gated batches → independent verification
+→ re-audit). Report: `reports/quality-round-7.md`. This round also absorbed the 2026-11-06
+impeccable critique (37/40) + technical audit (16/20) — their findings were fixed in the
+commits below and are folded into this record.
+
+| Round | Item | Outcome |
+|---|---|---|
+| 7 | Drive restore dead from UI (arg-order P1) + parser branch | DONE (ba0d598, 3 arg-form tests) |
+| 7 | Exam submit lock held if grading throws pre-try | DONE (grading moved inside try) |
+| 7 | Finalize gate client-only → in-tx status recheck | DONE (two-tab double-grade impossible; loser routes to winner) |
+| 7 | Auto-backup visibility flush unhandled rejection | DONE |
+| 7 | /api/chat-tool/search unthrottled (shared:false bypass) | DONE (shared:true) |
+| 7 | RoomStoreDO get/put/delete/alarm bypassed the load-bearing gate | DONE (raw internals for join/claim adapters, no re-entry deadlock; 13 DO tests green) |
+| 7 | sw.js cached non-OK navigations + cache.put outside waitUntil | DONE |
+| 7 | Per-keystroke full-session Dexie put | DONE (400ms trailing debounce, payload ref, finalize guard, unmount flush) |
+| 7 | Settings backup hub dread page (impeccable P2) | DONE (recommended-first-step card + STANDBY empty state) |
+| 7 | Score count-up rounding corrupted partial credit (impeccable P1) | DONE (exact final stamp; verified 1.5/31 live) |
+| 7 | RestoreModal snapshot picker keyboard-inaccessible | DONE (roving-tabindex radio group) |
+| 7 | Exam chrome density / mobile orphan row / Exit-OMR adjacency | DONE (verified live) |
+| 7 | Flashcard [[blank]] raw markup | DONE (exam's splitFillBlankPrompt renders gaps) |
+| 7 | localStorage unguarded reads ×5 (rails, spend cap, cloud autosync) | DONE |
+| 7 | Myanmar regex divergence (Mon/Shan block) | DONE (lang.ts MYANMAR_RE shared) |
+| 7 | Cascade orphans (learnerMemory, import flashcards, question SM-2 row) | DONE |
+| 7 | Download helper adoption ×3; checkpointState cap; notice auto-clear ×3 paths | DONE |
+| 7 | Jargon + heading structure + ModelPicker amber chip (impeccable P3) | DONE |
+| 7 | Stamp shadow tokens (68 bracket-hex instances) | DONE (theme tokens; concurrent session adopted the remainder in tools/) |
+| 7 | Guardrails: check:offline + npm audit --omit=dev in CI; token/size guards committed | DONE (offline guard proven by planted violation) |
+| 7 | Docs truth (DESIGN min-5, README CI list, plans stale warnings claim) | DONE |
+| 7 | Verification-agent gaps G1-G5 | DONE (inner loop; G2b/G5/G3 landed in 669f63b after a partial batch script abort — caught by grep verification) |
+| 7 | FALSE POSITIVE: fonts.css "weight collapse" | REJECTED — variable fonts share one URL per subset by design (WOFF2 encodes known tags as index bytes; ASCII fvar grep was wrong) |
+| 7 | FALSE POSITIVE: "practice sessions pause" claim | REJECTED — practice re-anchors from persisted elapsedSec; the pause is real in effect |
+| 7 | Button primitive adoption (16 clusters) | DEFERRED — dedicated visual pass required; recorded |
+| 7 | Rail-resize duplicated across exam/study surfaces | RECORDED — shared-hook refactor, effort M |
+| 7 | deleteBankCascade / cascade tests | RECORDED — no test exercises cascade contents |
+| 7 | secretVault test file; ExamSessionView/ExamReviewView component tests | RECORDED (TESTS-1/3 remainder) |
+| 7 | compileRunner edge-path tests + GeneratorStudio stale errorMsg banner | RECORDED — owned by the in-flight compile-runner session |
+| 7 | RestoreModal listDriveBackups {token} quirk | RECORDED — test-harness-only; production falls back to stored auth |
+| 7 | localStorage key naming conventions (3 coexisting) | RECORDED — convention debt, churn > value mid-campaign |
+| 7 | npm audit 7 moderates (dev chain) / DEPS-01 / SECURITY-06 / SECURITY-07 flip | RECORDED (pre-existing ledger entries, unchanged) |
+
+**Round 7 stop criterion:** code audits — no HIGH-confidence actionable finding remains; every
+MED finding fixed or recorded with a reason (table above). UI — carried from the 2026-11-06
+impeccable round (critique 37/40, audit 16/20, detector zero on app chrome, visual pass clean).
+Converged for this round; residuals are L-effort design tasks and recorded product decisions,
+not silent drops.
+
 ### Round 6 (2026-11-05) — characterization tests + ledger updates
 
 - **TESTS-01 remainder DONE:** `src/lib/grading.characterization.test.ts` (32 tests) locks `gradeExamItem`/`instantiateQuestionItem` behavior across all 5 question types — including the shuffled-position letter resolution and the numerical tolerance boundary (inclusive, relative).
