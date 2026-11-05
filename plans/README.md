@@ -74,6 +74,29 @@ All independent except 018 after 013 (both touch the finalize transaction's tabl
 - **DEPS-02** vitest 3 → 5.1.0 (CRITICAL advisories; MED risk major bump — dedicated session).
 - **DX-01 — PARTIAL (2026-11-03 second pass):** GitHub Actions CI (typecheck+test+build) + `typecheck`/`verify` scripts added; ESLint/Prettier rollout still open (initial error budget too large for this pass). **DX-02 — DONE:** .gitignore + .env.example/.dev.vars.example. **DOCS-01 — DONE:** README with dev/deploy topology, secrets, conventions. **DOCS-02 — DONE (2026-11-04 third pass):** `plans/` un-ignored so the decision history is versionable (`.impeccable/` skill state stays ignored). **DEPS-04 — DONE (2026-11-04 third pass):** `radix-ui` dependency removed — `ui/scroll-area.tsx` is a hand-rolled, API-compatible overflow container (native scrollbars are the themed design; `ScrollBar` kept as a no-op export; scrolling verified live). **DEPS-02 — DONE (2026-11-04 third pass):** vitest 5.1.0 — zero config changes, full suite green on first run. **DEBT-07 compile-runner seam — DONE (2026-11-06, quality-agent round):** `src/lib/compileRunner.ts` (framework-free runner, 16 characterization tests, plan-006 cancel semantics preserved via 10 abort-check points, per-run AbortController). Pure move verified with mechanical verbatim diff — zero semantic drift. DECISIONS D1-D6 recorded (notably D3: per-batch `addBankCost` correctly NOT adopted — the final-transaction cost write made it a double-count; `onBatchResult` seam retained for a future incremental-cost slice). Remaining: live smoke test with a real key; research-pass component stays in the view (next slice). Also recorded from the characterization pass (round 6):
 
+### Round 8 (2026-11-06) — delta re-audit (round 2/3 of the full-coverage type)
+
+Method: quality-loop loop control — fresh-diff audit (in-flight compile-runner refactor +
+tools diffs) + one full regression sweep + residual feasibility recon (3 parallel agents).
+Report: `reports/quality-round-8.md`.
+
+| Round | Item | Outcome |
+|---|---|---|
+| 8 | Compile-runner refactor verdict | VERIFIED behavior-preserving (pure move; claim/release airtight; cost single-accumulation; validation byte-identical) |
+| 8 | compileRunner edge-path tests residual | CLOSED BY CONCURRENT SESSION (8 runCompile tests: cancel contract, 429 retry, pool exhaustion) |
+| 8 | F1 (P2): debounced autosave reverted completed records across tabs, bypassing the round-7 recheck | DONE (status-guarded persist transaction) |
+| 8 | F2 (P3): pagehide dropped the last ≤400ms of typing | DONE (pagehide flush listener) |
+| 8 | Rail-resize duplicated across exam/study (round-7 residual, effort M) | DONE — shared useRailResize hook, side-aware sign math unit-tested (7 tests), pointercancel leak fixed, storage writes guarded; verified live (study 280→296, exam 360→376) |
+| 8 | deleteBankCascade test residual | DONE (purpose-built Dexie fake — MockTable has no where() chain) |
+| 8 | secretVault zero-coverage residual | DONE (10 tests via Node 22 webcrypto, window prefix stubbed) |
+| 8 | Button primitive adoption residual | MAPPED — 4 clean clusters, 3 blocked (Link/layout), 5 need Button extensions (magenta press shadow, tack-3 depth, non-mono font, disabled opacity); adoption deferred to a deliberate visual pass |
+| 8 | plans/014 cost-callback doc vs implementation disagreement | RECORDED — the no-op onBatchResult is CORRECT (per-batch addBankCost would no-op mid-run then double-count); owning session should amend the doc |
+| 8 | BatchOutcome per-batch vs cumulative field mix; cancel-drops-batch-cost log wording; characterization shuffle flake (1-in-24) | RECORDED — owned by the in-flight compile-runner session; product decisions |
+
+**Round 8 stop criterion:** the sweep found no HIGH-confidence actionable findings beyond F1/F2
+(both fixed, verification grep-checked); delta scope covered fresh diffs + residuals + one
+full regression pass. Round 2 of 3 for this type.
+
 ### Round 7 (2026-11-06) — quality-loop full-coverage campaign (UX + consistency + proj-wide)
 
 Method: quality-loop (recon → audit → vet → report → gated batches → independent verification
