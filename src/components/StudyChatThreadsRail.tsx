@@ -227,7 +227,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search conversations"
             aria-label="Search conversations"
-            className="w-full pl-6 pr-2 py-1.5 bg-white border border-ink shadow-tack font-mono-code text-caption text-ink placeholder:text-border outline-none focus:border-magenta"
+            className="w-full pl-6 pr-2 py-1.5 bg-white border border-ink shadow-tack font-mono-code text-caption text-ink outline-none focus:border-magenta"
           />
         </div>
       )}

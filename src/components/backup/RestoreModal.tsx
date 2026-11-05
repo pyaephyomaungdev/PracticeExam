@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -48,6 +48,8 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
   source = 'drive'
 }) => {
   const [snapshots, setSnapshots] = useState<DriveBackupSnapshot[]>(externalSnapshots || []);
+  // Roving-tabindex refs so arrow keys can move both selection and focus (WCAG 2.1.1).
+  const snapshotCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<string>('');
   const [strategy, setStrategy] = useState<RestoreStrategy>('merge');
   const [isLoadingSnapshots, setIsLoadingSnapshots] = useState(false);
@@ -308,7 +310,11 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                <div
+                  className="space-y-2 max-h-56 overflow-y-auto pr-1"
+                  role="radiogroup"
+                  aria-label="Backup snapshots"
+                >
                   {snapshots.map((snap, idx) => {
                     const snapId = snap.fileId || snap.id || String(idx);
                     const isSelected = selectedSnapshotId === snapId;
@@ -317,6 +323,29 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                     return (
                       <div
                         key={snapId}
+                        ref={(el) => {
+                          if (el) snapshotCardRefs.current.set(snapId, el);
+                          else snapshotCardRefs.current.delete(snapId);
+                        }}
+                        role="radio"
+                        aria-checked={isSelected}
+                        tabIndex={isSelected ? 0 : -1}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            const nextIdx = Math.min(
+                              Math.max(idx + (e.key === 'ArrowDown' ? 1 : -1), 0),
+                              snapshots.length - 1
+                            );
+                            const next = snapshots[nextIdx];
+                            const nextId = next.fileId || next.id || String(nextIdx);
+                            setSelectedSnapshotId(nextId);
+                            snapshotCardRefs.current.get(nextId)?.focus();
+                          } else if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedSnapshotId(snapId);
+                          }
+                        }}
                         onClick={() => setSelectedSnapshotId(snapId)}
                         className={cn(
                           'p-3 border cursor-pointer transition-all flex items-start gap-3',

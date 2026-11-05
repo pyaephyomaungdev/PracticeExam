@@ -32,7 +32,9 @@ export function useCountUp(target: number, durationMs = 900): number {
       const t = Math.min(1, (now - start) / durationMs);
       // easeOutCubic — fast settle, soft landing
       const eased = 1 - Math.pow(1 - t, 3);
-      setValue(Math.round(eased * target));
+      // Integer steps during flight, but the final stamp must be the EXACT target: a 1.5/31
+      // paper rounded to "2 / 31" contradicted the score chip on the same page (critique P1).
+      setValue(t < 1 ? Math.round(eased * target) : target);
       if (t < 1) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);

@@ -40,13 +40,33 @@ function MobileMenu({
   currentPath: string;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  // Move focus into the menu on open and let Escape close it.
+  // Move focus into the menu on open, let Escape close it, and keep Tab INSIDE the dialog —
+  // aria-modal="true" tells screen readers the page behind is inert, so focus escaping into
+  // it would be a lie (same trap StudyWorkspaceView's drawer runs, with the same comment).
   useEffect(() => {
     if (!open) return;
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !menuRef.current) return;
+      const focusables = menuRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -65,6 +85,7 @@ function MobileMenu({
 
   return (
     <div
+      ref={menuRef}
       id="marketing-mobile-menu"
       role="dialog"
       aria-modal="true"
@@ -128,7 +149,7 @@ function MobileMenu({
           <Link
             to="/app"
             onClick={onClose}
-            className="w-full h-14 bg-magenta hover:bg-magenta-deep text-white text-base font-bold border border-white/30 shadow-[3px_3px_0px_#000000] inline-flex items-center justify-center gap-2 transition-colors"
+            className="w-full h-14 bg-magenta hover:bg-magenta-deep text-white text-base font-bold border border-white/30 shadow-[3px_3px_0px_#18181B] inline-flex items-center justify-center gap-2 transition-colors"
           >
             Open app <ArrowRight className="w-5 h-5" aria-hidden />
           </Link>
