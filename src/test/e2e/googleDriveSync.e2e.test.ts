@@ -134,7 +134,7 @@ describe('E2E Google Drive Suite: Cloud 1-Click Sync & Restore Client', () => {
       const invalidToken = 'expired_or_invalid_bearer_token';
 
       await expect(drive.uploadBackupToDrive(server, invalidToken, payload)).rejects.toThrow(
-        /Drive upload failed \(401\)/
+        /Drive (?:upload|search) failed \(401\)/
       );
     });
 

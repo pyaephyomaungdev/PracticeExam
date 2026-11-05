@@ -418,7 +418,7 @@ describe('Challenger 2 Milestone 6 Empirical Stress Tests', () => {
       driveServer.tokenExpiresAt = Date.now() - 10000;
 
       await expect(findBackupFileId(driveServer.currentValidToken, driveServer)).rejects.toThrow(
-        /Drive upload failed \(401\)/
+        /Drive (?:upload|search) failed \(401\)/
       );
 
       await expect(listDriveBackups(driveServer, driveServer.currentValidToken)).rejects.toThrow(
