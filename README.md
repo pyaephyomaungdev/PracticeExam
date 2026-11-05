@@ -24,7 +24,8 @@ npm install
 npm run dev          # Vite dev server (shared-key middleware reads OPENROUTER_API_KEY)
 npm run dev:worker   # wrangler dev for the AI proxy (reads .dev.vars instead)
 npm run verify       # typecheck + vitest + production build
-#                     (CI additionally runs lint, format:check, the token + bundle-size guards)
+#                     (CI additionally runs lint, format:check, token/bundle-size/offline-asset
+#                     guards, and a production-dependency npm audit)
 ```
 
 Secrets are loaded from **two different places** depending on the command: `npm run dev` reads

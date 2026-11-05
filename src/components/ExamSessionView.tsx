@@ -881,7 +881,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         // The in-transaction recheck found the paper already graded elsewhere (second tab /
         // stale remount): route this view to the winning record instead of erroring.
         const done = await db.examSessions.get(session.id);
-        if (done && done.status === 'completed') onSessionCompleted(done);
+        if (done && done.status === 'completed') {
+          onSessionCompleted(done);
+        } else {
+          // The row itself is gone (storage cleared underneath us) — say so instead of a
+          // silent no-op (round-7 gap G5).
+          setFinalizeError(
+            'Your exam record could not be found — the paper cannot be graded in this tab. Reload the page to recover.'
+          );
+        }
       }
 
       // Learner memory is advisory and must never block or fail the submission: record the

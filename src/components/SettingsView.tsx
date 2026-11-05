@@ -215,11 +215,16 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       if (!cancelled) setDriveAuth(auth);
     });
 
-    // Load cloud auto-sync setting from localStorage
+    // Load cloud auto-sync setting from localStorage (guarded: accessing storage itself can
+    // throw in restricted-privacy modes — round-7 gap G2)
     if (typeof window !== 'undefined') {
-      const storedCloudSetting = window.localStorage.getItem('practice-exam-cloud-autosync');
-      if (storedCloudSetting !== null) {
-        setCloudAutoSync(storedCloudSetting === 'true');
+      try {
+        const storedCloudSetting = window.localStorage.getItem('practice-exam-cloud-autosync');
+        if (storedCloudSetting !== null) {
+          setCloudAutoSync(storedCloudSetting === 'true');
+        }
+      } catch {
+        /* storage unavailable — default stands */
       }
     }
 
