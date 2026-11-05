@@ -97,7 +97,7 @@ export const LogoLoader: React.FC<LogoLoaderProps> = ({
       aria-live="polite"
       aria-label={label}
     >
-      <div className="p-1.5 bg-white border-2 border-ink shadow-[3px_3px_0px_#18181B]">
+      <div className="p-1.5 bg-white border-2 border-ink shadow-tack-3">
         <Logo size={size} animated />
       </div>
       <div className="space-y-1">

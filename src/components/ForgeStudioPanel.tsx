@@ -429,7 +429,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
         )}
 
         {isRunning && !artifact && (
-          <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-booklet">
+          <div className="border-2 border-ink shadow-tack-3 bg-booklet">
             <LogoLoader
               size={40}
               label={`Forging ${KINDS.find((k) => k.id === kind)?.label ?? 'artefact'}`}

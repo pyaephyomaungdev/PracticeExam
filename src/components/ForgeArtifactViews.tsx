@@ -35,7 +35,7 @@ import { QuestionDiagram } from '../tools/diagramGenerator';
 export const SlideDeckView: React.FC<{ artifact: SlideDeckArtifact }> = ({ artifact }) => (
   <div className="space-y-3">
     {artifact.slides.map((slide, idx) => (
-      <div key={idx} className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white">
+      <div key={idx} className="border-2 border-ink shadow-tack-3 bg-white">
         <div className="px-3 py-2 bg-panel border-b border-ink flex items-center justify-between gap-2">
           <span className="font-mono-code text-caption font-bold text-muted">SLIDE {idx + 1}</span>
           <span className="font-serif-exam text-sm font-bold text-ink truncate">{slide.title}</span>
@@ -76,14 +76,14 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
 
   if (layout.nodes.length === 0) {
     return (
-      <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-6 text-sm text-muted">
+      <div className="border-2 border-ink shadow-tack-3 bg-white p-6 text-sm text-muted">
         This mind map has no nodes.
       </div>
     );
   }
 
   return (
-    <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white">
+    <div className="border-2 border-ink shadow-tack-3 bg-white">
       <div className="px-3 py-2 border-b border-hairline bg-booklet font-mono-code text-caption text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
         <span>{layout.nodes.length} nodes</span>
         <span aria-hidden="true">·</span>
@@ -193,7 +193,7 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
  * code, links, nesting and math consistently across the whole app.
  */
 export const ReportView: React.FC<{ artifact: ReportArtifact }> = ({ artifact }) => (
-  <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-4 sm:p-5">
+  <div className="border-2 border-ink shadow-tack-3 bg-white p-4 sm:p-5">
     <ChatMarkdown
       text={artifact.markdown}
       className="text-sm text-ink [&_h1]:border-b [&_h1]:border-hairline [&_h1]:pb-1"
@@ -208,10 +208,7 @@ export const ReportView: React.FC<{ artifact: ReportArtifact }> = ({ artifact })
 export const FlashcardsView: React.FC<{ artifact: FlashcardArtifact }> = ({ artifact }) => (
   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
     {artifact.cards.map((card, i) => (
-      <div
-        key={i}
-        className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white flex flex-col"
-      >
+      <div key={i} className="border-2 border-ink shadow-tack-3 bg-white flex flex-col">
         <div className="px-3 py-2 border-b border-hairline bg-booklet space-y-1">
           {card.topic && (
             <span className="font-mono-code text-caption font-bold text-magenta uppercase">
@@ -243,7 +240,7 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
         {artifact.stats.map((stat, i) => (
           <div
             key={i}
-            className="border-2 border-magenta shadow-[3px_3px_0px_#BE185D] bg-magenta-tint p-3 space-y-1"
+            className="border-2 border-magenta shadow-tack-3-magenta bg-magenta-tint p-3 space-y-1"
           >
             <div className="font-mono-code text-caption font-bold text-magenta-deep uppercase leading-tight">
               {stat.label}
@@ -264,10 +261,7 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
     {artifact.sections.length > 0 && (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {artifact.sections.map((sec, i) => (
-          <div
-            key={i}
-            className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-3 space-y-1"
-          >
+          <div key={i} className="border-2 border-ink shadow-tack-3 bg-white p-3 space-y-1">
             <div className="font-serif-exam text-sm font-bold text-ink">
               <ChatMarkdown text={sec.heading} compact />
             </div>
@@ -332,7 +326,7 @@ export const LessonView: React.FC<{
   return (
     <div className="space-y-3">
       {sections.length > 1 && (
-        <div className="flex flex-wrap gap-1.5 border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-2.5">
+        <div className="flex flex-wrap gap-1.5 border-2 border-ink shadow-tack-3 bg-white p-2.5">
           {sections.map((section, i) => (
             <button
               key={i}
@@ -354,7 +348,7 @@ export const LessonView: React.FC<{
         <section
           key={i}
           id={`lesson-section-${i}`}
-          className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white p-4 sm:p-5 space-y-3 scroll-mt-4"
+          className="border-2 border-ink shadow-tack-3 bg-white p-4 sm:p-5 space-y-3 scroll-mt-4"
         >
           <h3 className="font-serif-exam text-base font-bold text-ink border-b border-hairline pb-1.5">
             {i + 1}. <MathText text={section.title} />

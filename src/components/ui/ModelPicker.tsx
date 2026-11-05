@@ -112,7 +112,7 @@ const CapabilityBadge: React.FC<{
   tone: 'vision' | 'context' | 'cost' | 'free';
 }> = ({ icon: Icon, label, title, tone }) => {
   const classes: Record<typeof tone, string> = {
-    vision: 'border-amber/40 bg-amber-tint text-amber',
+    vision: 'border-hairline bg-white text-muted',
     context: 'border-hairline bg-white text-muted',
     cost: 'border-hairline bg-booklet text-pencil',
     free: 'border-emerald/40 bg-emerald-tint text-emerald'

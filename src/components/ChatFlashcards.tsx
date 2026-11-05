@@ -71,7 +71,7 @@ export const ChatFlashcards: React.FC<{
   };
 
   return (
-    <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white">
+    <div className="border-2 border-ink shadow-tack-3 bg-white">
       <div className="px-2.5 py-1.5 bg-panel border-b border-ink flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-mono-code text-caption font-bold text-ink">
           <Layers className="w-3 h-3 text-magenta" /> {title} ({cards.length})

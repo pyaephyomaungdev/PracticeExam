@@ -1008,7 +1008,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   type="button"
                   onClick={() => setShowExitConfirm(true)}
                   aria-label="Exit exam"
-                  className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center px-2 py-1 bg-pencil text-booklet font-mono-code text-xs font-semibold cursor-pointer"
+                  className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center px-2 py-1 ml-1 pl-2.5 sm:ml-0 sm:pl-2 border-l border-pencil bg-pencil text-booklet font-mono-code text-xs font-semibold cursor-pointer"
                 >
                   <XCircle className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Exit</span>
@@ -1027,11 +1027,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   flag button stays beside the item number instead of dropping to its own row. */}
                   <div className="flex flex-nowrap items-center justify-between gap-3">
                     <div className="flex min-w-0 flex-1 items-center gap-x-3">
-                      <span className="h-8 inline-flex items-center whitespace-nowrap font-mono-code text-xs font-bold px-3 bg-ink text-booklet tabular-nums">
+                      <h2 className="h-8 m-0 inline-flex items-center whitespace-nowrap font-mono-code text-xs font-bold px-3 bg-ink text-booklet tabular-nums">
                         ITEM {currentIndex + 1}
                         <span className="mx-1.5 text-muted">/</span>
                         {items.length}
-                      </span>
+                      </h2>
                       <div className="flex min-w-0 flex-col leading-tight">
                         <span className="font-serif-exam font-bold text-base text-ink truncate">
                           {currentItem.topic}
@@ -1078,6 +1078,20 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           {currentItem.flagged ? 'Flagged' : 'Flag'}
                         </span>
                       </ToolButton>
+                      {/* Mobile-only tools popover trigger: lives in Row 1's action cluster so
+                      it never strands alone on its own row below the header (critique: the
+                      orphan row). Desktop keeps the inline tool strip in Row 2 instead. */}
+                      <div className="lg:hidden">
+                        <ToolButton
+                          tone={mobileToolsOpen ? 'active' : 'neutral'}
+                          onClick={() => setMobileToolsOpen((v) => !v)}
+                          pressed={mobileToolsOpen}
+                          title="Scratchpad, number mutation and language tools"
+                          ariaLabel="Question tools"
+                        >
+                          <Wrench className="w-3.5 h-3.5" />
+                        </ToolButton>
+                      </div>
                     </div>
                   </div>
 
@@ -1134,18 +1148,6 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           </ToolButton>
                         </div>
                       )}
-
-                      <div className="lg:hidden">
-                        <ToolButton
-                          tone={mobileToolsOpen ? 'active' : 'neutral'}
-                          onClick={() => setMobileToolsOpen((v) => !v)}
-                          pressed={mobileToolsOpen}
-                          title="Scratchpad, number mutation and language tools"
-                          ariaLabel="Question tools"
-                        >
-                          <Wrench className="w-3.5 h-3.5" />
-                        </ToolButton>
-                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -1159,9 +1161,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           {translationNotice}
                         </span>
                       )}
-                      <div className="hidden lg:inline-flex">
-                        <LangToggle languages={translationLangs} />
-                      </div>
+                      {/* Language chrome earns its space only when the bank actually carries
+                          translations — on a monolingual paper the toggle is dead weight in the
+                          most quiet surface in the product (critique: tools-row density). */}
+                      {translationLangs.length > 0 && (
+                        <div className="hidden lg:inline-flex">
+                          <LangToggle languages={translationLangs} />
+                        </div>
+                      )}
                       {session.mode === 'practice' && (
                         <ToolButton
                           tone={chatOpen ? 'active' : 'neutral'}
@@ -1214,7 +1221,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           New numbers
                         </ToolButton>
                       )}
-                      <LangToggle languages={translationLangs} />
+                      {translationLangs.length > 0 && <LangToggle languages={translationLangs} />}
                     </div>
                   )}
                 </div>
@@ -1710,7 +1717,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setCurrentIndex((i) => Math.min(items.length - 1, i + 1))}
-                    className="px-3.5 py-2.5 bg-ink hover:bg-pencil text-white border border-ink shadow-[2px_2px_0px_#BE185D] font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="px-3.5 py-2.5 bg-ink hover:bg-pencil text-white border border-ink shadow-tack-magenta font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <span>Next</span>
                     <ChevronRight className="w-4 h-4" />

@@ -582,7 +582,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         )}
 
         <div className="p-5 space-y-4">
-          <div className="p-4 bg-magenta-tint border-2 border-magenta shadow-[3px_3px_0px_#18181B] text-center space-y-2">
+          <div className="p-4 bg-magenta-tint border-2 border-magenta shadow-tack-3 text-center space-y-2">
             <div className="font-mono-code text-xs font-bold text-magenta-deep uppercase tracking-wider inline-flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald" />
               6-CHARACTER ROOM CODE
@@ -614,7 +614,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void copyInviteLink()}
-                className="px-3 py-1.5 bg-ink hover:bg-pencil border border-ink shadow-[2px_2px_0px_#BE185D] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#BE185D] font-mono-code text-xs font-bold text-sheet inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+                className="px-3 py-1.5 bg-ink hover:bg-pencil border border-ink shadow-tack-magenta active:translate-x-[1px] active:translate-y-[1px] active:shadow-press-magenta font-mono-code text-xs font-bold text-sheet inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
               >
                 {copiedLink ? (
                   <>
@@ -658,7 +658,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
           </div>
 
           {/* Live Classmates Joined Roster */}
-          <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-sheet">
+          <div className="border-2 border-ink shadow-tack-3 bg-sheet">
             <div className="px-3 py-2 bg-booklet border-b border-ink flex items-center justify-between font-mono-code text-xs">
               <span className="font-bold text-ink inline-flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5 text-magenta" />

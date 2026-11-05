@@ -590,8 +590,8 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                   <div
                     className={`p-3.5 border-2 ${
                       item.isCorrect
-                        ? 'bg-emerald-tint border-emerald shadow-[3px_3px_0px_#15803D]'
-                        : 'bg-crimson-tint border-crimson shadow-[3px_3px_0px_#B91C1C]'
+                        ? 'bg-emerald-tint border-emerald shadow-tack-3-emerald'
+                        : 'bg-crimson-tint border-crimson shadow-tack-3-crimson'
                     }`}
                   >
                     <span className="font-mono-code text-xs font-bold text-pencil block">
@@ -620,7 +620,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="p-3.5 bg-emerald-tint border-2 border-emerald shadow-[3px_3px_0px_#15803D]">
+                  <div className="p-3.5 bg-emerald-tint border-2 border-emerald shadow-tack-3-emerald">
                     <span className="font-mono-code text-xs font-bold text-emerald block">
                       CORRECT ANSWER
                     </span>
@@ -676,7 +676,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     click away, so "show the work, always" still holds. */}
                 <details
                   open={!item.isCorrect}
-                  className="border-2 border-ink shadow-[3px_3px_0px_#18181B] formula-grid-surface"
+                  className="border-2 border-ink shadow-tack-3 formula-grid-surface"
                 >
                   <summary className="px-4 sm:px-5 py-3 bg-panel hover:bg-magenta-tint transition-colors cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 border-b border-ink list-none [&::-webkit-details-marker]:hidden">
                     <span className="font-mono-code text-xs font-bold text-ink">
@@ -782,7 +782,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
 
                 {/* Interactive Parametric Retry Sandbox (if user clicked "Practice Fresh Numbers") */}
                 {sandbox && (
-                  <div className="p-4 sm:p-5 bg-amber-tint border-2 border-ink shadow-[3px_3px_0px_#B45309] space-y-4">
+                  <div className="p-4 sm:p-5 bg-amber-tint border-2 border-ink shadow-tack-3-amber space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono-code text-xs font-bold text-amber">
                         NEW NUMBERS

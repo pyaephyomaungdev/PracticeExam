@@ -304,7 +304,7 @@ const FlashcardsPane: React.FC<{
           <div className="px-3 sm:px-5 py-2.5 border-b-2 border-ink shrink-0 bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-2">
-                <span className="hidden sm:inline-flex items-center h-8 px-2.5 bg-ink border border-ink shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-caption font-bold uppercase tracking-wider shrink-0">
+                <span className="hidden sm:inline-flex items-center h-8 px-2.5 bg-ink border border-ink shadow-tack-magenta text-white font-mono-code text-caption font-bold uppercase tracking-wider shrink-0">
                   Topic
                 </span>
                 <CustomSelect
@@ -470,7 +470,7 @@ const FlashcardsPane: React.FC<{
 
                       {/* Back — answer */}
                       <div
-                        className="absolute inset-0 bg-emerald-tint border-2 border-ink shadow-[4px_4px_0px_#15803D] flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)] overflow-hidden"
+                        className="absolute inset-0 bg-emerald-tint border-2 border-ink shadow-lift-emerald flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)] overflow-hidden"
                         aria-hidden={!flipped}
                       >
                         <div className="px-5 py-2.5 bg-emerald-tint border-b-2 border-ink flex items-center justify-between gap-2 shrink-0">
@@ -888,7 +888,7 @@ const GeneratedPane: React.FC<{
       <ScrollArea className="flex-1 min-h-0">
         <div className="p-4 sm:p-6 space-y-4">
           {hasKey === false && (
-            <div className="p-3.5 bg-amber-tint border-2 border-ink shadow-[3px_3px_0px_#18181B] flex items-start gap-2.5">
+            <div className="p-3.5 bg-amber-tint border-2 border-ink shadow-tack-3 flex items-start gap-2.5">
               <span className="w-6 h-6 bg-amber border border-ink text-white flex items-center justify-center shrink-0">
                 <AlertCircle className="w-3.5 h-3.5" />
               </span>
@@ -906,7 +906,7 @@ const GeneratedPane: React.FC<{
           )}
 
           {error && (
-            <div className="p-3.5 bg-crimson-tint border-2 border-ink shadow-[3px_3px_0px_#B91C1C] text-xs text-ink leading-relaxed flex items-start gap-2.5">
+            <div className="p-3.5 bg-crimson-tint border-2 border-ink shadow-tack-3-crimson text-xs text-ink leading-relaxed flex items-start gap-2.5">
               <span className="w-6 h-6 bg-crimson border border-ink text-white flex items-center justify-center shrink-0">
                 <AlertCircle className="w-3.5 h-3.5" />
               </span>
@@ -941,7 +941,7 @@ const GeneratedPane: React.FC<{
           )}
 
           {repairNotice && (
-            <div className="p-3 bg-amber-tint border-2 border-ink shadow-[3px_3px_0px_#18181B] text-xs text-ink leading-relaxed flex items-start justify-between gap-2">
+            <div className="p-3 bg-amber-tint border-2 border-ink shadow-tack-3 text-xs text-ink leading-relaxed flex items-start justify-between gap-2">
               <span className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-amber shrink-0 mt-0.5" />
                 <span>{repairNotice}</span>
@@ -1282,7 +1282,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
                 <span className="w-8 h-8 bg-magenta border border-ink shadow-tack text-white inline-flex items-center justify-center shrink-0">
                   <ActiveHeaderIcon className="w-4 h-4" />
                 </span>
-                <span className="h-8 inline-flex items-center font-mono-code text-xs font-bold px-3 bg-ink border border-ink shadow-[2px_2px_0px_#BE185D] text-booklet tabular-nums">
+                <span className="h-8 inline-flex items-center font-mono-code text-xs font-bold px-3 bg-ink border border-ink shadow-tack-magenta text-booklet tabular-nums">
                   STUDY
                 </span>
                 <div className="flex min-w-0 flex-col leading-tight pl-0.5">
@@ -1405,7 +1405,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
                                 title={t.blurb}
                                 className={`group w-full text-left border p-2.5 flex items-center gap-2.5 cursor-pointer transition-colors ${
                                   active
-                                    ? 'bg-magenta-tint border-ink border-l-magenta shadow-[3px_3px_0px_#18181B]'
+                                    ? 'bg-magenta-tint border-ink border-l-magenta shadow-tack-3'
                                     : 'bg-white border-ink border-l-ink shadow-tack hover:bg-magenta-tint hover:border-l-magenta'
                                 }`}
                               >
@@ -1455,7 +1455,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
                   <div className="bg-white border border-ink shadow-tack p-2.5 space-y-2">
                     <div className="flex items-center justify-end gap-2 font-mono-code text-caption font-bold">
                       <span className="px-1.5 py-0.5 bg-magenta-tint border border-ink text-magenta tabular-nums">
-                        {accuracyPct !== null ? `${accuracyPct}% acc` : 'Not practised'}
+                        {accuracyPct !== null ? `${accuracyPct}% accuracy` : 'Not practised'}
                       </span>
                     </div>
                     <div className="w-full h-1.5 bg-panel border border-ink overflow-hidden">
@@ -1470,7 +1470,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
                       <span>
                         {attemptedQuestions}/{mastery.totals.questions} seen
                       </span>
-                      <span>{Object.keys(artifacts).length}/6 forged</span>
+                      <span>{Object.keys(artifacts).length}/6 generated</span>
                     </div>
                   </div>
                 </div>
@@ -1599,7 +1599,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
             role="dialog"
             aria-modal="true"
             aria-label="Conversations"
-            className="w-[85vw] max-w-[320px] h-full bg-booklet border-r-2 border-ink shadow-[4px_0px_0px_#18181B] flex flex-col min-h-0"
+            className="w-[85vw] max-w-[320px] h-full bg-booklet border-r-2 border-ink shadow-[4px_0px_0px_0_var(--ink-primary)] flex flex-col min-h-0"
           >
             <div className="shrink-0 h-11 px-3 flex items-center justify-between border-b-2 border-ink bg-ink text-white">
               <span className="font-mono-code text-xs font-bold flex items-center gap-2">

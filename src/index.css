@@ -57,8 +57,19 @@
   /* Tactile elevation — the world's chosen depth system (offset ink, zero blur) */
   --shadow-press: 1px 1px 0px 0 var(--ink-primary);
   --shadow-tack: 2px 2px 0px 0 var(--ink-primary);
+  --shadow-tack-3: 3px 3px 0px 0 var(--ink-primary);
   --shadow-lift: 4px 4px 0px 0 var(--ink-primary);
   --shadow-slab: 6px 6px 0px 0 var(--ink-primary);
+  /* Stamp shadows: the DESIGN.md "status stamps may carry their own ink" rule, as tokens.
+     Before these existed every stamp hand-wrote the hex (68 bracket-shadow instances). */
+  --shadow-tack-magenta: 2px 2px 0px 0 var(--omr-magenta);
+  --shadow-press-magenta: 1px 1px 0px 0 var(--omr-magenta);
+  --shadow-tack-3-magenta: 3px 3px 0px 0 var(--omr-magenta);
+  --shadow-lift-magenta: 4px 4px 0px 0 var(--omr-magenta);
+  --shadow-tack-3-crimson: 3px 3px 0px 0 var(--grade-crimson);
+  --shadow-tack-3-emerald: 3px 3px 0px 0 var(--grade-emerald);
+  --shadow-lift-emerald: 4px 4px 0px 0 var(--grade-emerald);
+  --shadow-tack-3-amber: 3px 3px 0px 0 var(--stamp-amber);
 }
 
 @layer base {

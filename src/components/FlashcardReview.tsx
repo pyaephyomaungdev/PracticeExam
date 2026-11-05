@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, RotateCcw, X } from 'lucide-react';
 import type { FlashcardRecord } from '../db/database';
 import { dueFlashcards, saveFlashcardReview } from '../lib/flashcardSchedule';
+import { countFillBlanks, splitFillBlankPrompt } from '../lib/answerMatching';
 import { MathText } from './MathText';
 
 /**
@@ -37,7 +38,7 @@ export const FlashcardReview: React.FC<{ records: FlashcardRecord[] }> = ({ reco
 
   if (due.length === 0) {
     return (
-      <div className="mx-3 sm:mx-5 mt-3 mb-1 p-4 bg-sheet border-2 border-ink shadow-[3px_3px_0px_#18181B] space-y-1.5">
+      <div className="mx-3 sm:mx-5 mt-3 mb-1 p-4 bg-sheet border-2 border-ink shadow-tack-3 space-y-1.5">
         <p className="text-sm font-bold text-ink">
           {reviewed > 0 ? 'All caught up — nice work.' : 'Nothing due right now.'}
         </p>
@@ -66,7 +67,7 @@ export const FlashcardReview: React.FC<{ records: FlashcardRecord[] }> = ({ reco
       </div>
 
       {current && (
-        <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-sheet">
+        <div className="border-2 border-ink shadow-tack-3 bg-sheet">
           <button
             type="button"
             onClick={() => setFlipped((v) => !v)}
@@ -79,7 +80,27 @@ export const FlashcardReview: React.FC<{ records: FlashcardRecord[] }> = ({ reco
               </span>
             )}
             <div className="text-sm font-semibold text-ink leading-snug mt-1">
-              <MathText text={current.front} />
+              {/* Fill-blank fronts render real gaps (same splitter as the exam prompt) instead
+                  of the raw authored [[blank]] markers, which read as a broken template. */}
+              {countFillBlanks(current.front) > 0 ? (
+                splitFillBlankPrompt(current.front).map((part, i) => (
+                  <React.Fragment key={i}>
+                    {i > 0 && (
+                      <span
+                        className="inline-block w-20 border-b-2 border-ink align-baseline mx-0.5"
+                        aria-label="blank"
+                      />
+                    )}
+                    {part ? (
+                      <span className="whitespace-pre-line">
+                        <MathText text={part} />
+                      </span>
+                    ) : null}
+                  </React.Fragment>
+                ))
+              ) : (
+                <MathText text={current.front} />
+              )}
             </div>
             {flipped ? (
               <div className="mt-3 pt-3 border-t border-hairline text-sm text-emerald leading-relaxed">

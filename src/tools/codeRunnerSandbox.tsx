@@ -35,7 +35,7 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
   };
 
   return (
-    <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-sheet p-4 space-y-3">
+    <div className="border-2 border-ink shadow-tack-3 bg-sheet p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-ink">
           <Terminal className="w-4 h-4 shrink-0" />

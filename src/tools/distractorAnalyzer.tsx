@@ -20,7 +20,7 @@ export const DistractorAnalysisCard: React.FC<DistractorAnalysisCardProps> = ({
   );
 
   return (
-    <div className="p-4 bg-crimson-tint border-2 border-crimson shadow-[3px_3px_0px_#B91C1C] space-y-3">
+    <div className="p-4 bg-crimson-tint border-2 border-crimson shadow-tack-3-crimson space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-crimson">
           <ShieldAlert className="w-4 h-4 shrink-0" />

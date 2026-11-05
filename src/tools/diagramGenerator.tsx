@@ -809,7 +809,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({
   }
 
   return (
-    <figure className="p-3.5 bg-booklet border-2 border-ink shadow-[3px_3px_0px_#18181B] space-y-2.5">
+    <figure className="p-3.5 bg-booklet border-2 border-ink shadow-tack-3 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <figcaption className="text-sm font-bold text-ink min-w-0">
           <MathText text={renderTitle} />

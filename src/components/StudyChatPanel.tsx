@@ -2592,7 +2592,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                       `I am finding this difficult to visualize. Since my favorite hobby is ${currentBank.studentHobby}, can you explain the core intuition using an analogy from ${currentBank.studentHobby}?`
                     )
                   }
-                  className="px-2.5 py-1 bg-magenta-tint border border-magenta hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-[1px_1px_0px_#BE185D]"
+                  className="px-2.5 py-1 bg-magenta-tint border border-magenta hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-press-magenta"
                   title={`Explain using ${currentBank.studentHobby} analogy`}
                 >
                   <Sparkles className="w-3.5 h-3.5 text-magenta" />
@@ -2626,7 +2626,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
               aria-label="Ask about this question, or what to revise next"
               placeholder="Ask about this question, or what to revise next…"
               title="Enter to send · Shift+Enter for a new line · paste a screenshot or attach a file"
-              className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-[2px_2px_0px_#BE185D] focus:outline-none text-xs text-ink resize-none transition-shadow"
+              className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-tack-magenta focus:outline-none text-xs text-ink resize-none transition-shadow"
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Left cluster: attachments only. The model picker and the cost estimate live on the
@@ -2730,7 +2730,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                   <button
                     type="button"
                     onClick={stopStreaming}
-                    className="h-7 px-3 bg-ink hover:bg-pencil border border-ink shadow-[2px_2px_0px_#BE185D] text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                    className="h-7 px-3 bg-ink hover:bg-pencil border border-ink shadow-tack-magenta text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                   >
                     <Square className="w-3 h-3 fill-current" /> Stop
                   </button>
@@ -2742,7 +2742,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                     disabled={
                       (!input.trim() && attachments.length === 0) || isPreparing || isOverSpendCap
                     }
-                    className="h-7 px-3 bg-magenta hover:bg-magenta-deep disabled:opacity-40 disabled:cursor-not-allowed border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0"
+                    className="min-h-11 sm:min-h-7 px-3 bg-magenta hover:bg-magenta-deep disabled:opacity-40 disabled:cursor-not-allowed border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0"
                   >
                     <Send className="w-3.5 h-3.5" />
                     Send

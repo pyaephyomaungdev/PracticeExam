@@ -149,7 +149,7 @@ function MobileMenu({
           <Link
             to="/app"
             onClick={onClose}
-            className="w-full h-14 bg-magenta hover:bg-magenta-deep text-white text-base font-bold border border-white/30 shadow-[3px_3px_0px_#18181B] inline-flex items-center justify-center gap-2 transition-colors"
+            className="w-full h-14 bg-magenta hover:bg-magenta-deep text-white text-base font-bold border border-white/30 shadow-tack-3 inline-flex items-center justify-center gap-2 transition-colors"
           >
             Open app <ArrowRight className="w-5 h-5" aria-hidden />
           </Link>

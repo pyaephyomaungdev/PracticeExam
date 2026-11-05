@@ -118,7 +118,7 @@ const FAQ = [
 const TRANSLATED_LANGUAGES = SUPPORTED_LANGUAGES.length;
 
 const primaryButton =
-  'w-full sm:w-auto px-6 py-3 bg-magenta hover:bg-magenta-deep border border-ink shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none';
+  'w-full sm:w-auto px-6 py-3 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none';
 
 export function LandingView() {
   const navigate = useNavigate();
@@ -152,7 +152,7 @@ export function LandingView() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 sm:pt-16 pb-10 sm:pb-16">
           <div className="grid lg:grid-cols-12 gap-x-10 gap-y-7 items-end">
             <div className="lg:col-span-12 -mb-2 flex flex-wrap items-center gap-2 font-mono-code text-xs font-bold">
-              <span className="px-2.5 py-1 bg-ink text-white border border-ink shadow-[2px_2px_0px_#BE185D]">
+              <span className="px-2.5 py-1 bg-ink text-white border border-ink shadow-tack-magenta">
                 NO ACCOUNT
               </span>
               <span className="px-2.5 py-1 bg-white border border-ink shadow-tack">
@@ -195,7 +195,7 @@ export function LandingView() {
                 </button>
                 <Link
                   to="/app"
-                  className="w-full sm:w-auto lg:w-full px-5 py-3 bg-white hover:bg-magenta-tint border border-ink shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-ink font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+                  className="w-full sm:w-auto lg:w-full px-5 py-3 bg-white hover:bg-magenta-tint border border-ink shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-ink font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
                 >
                   Open the app
                 </Link>
@@ -243,7 +243,7 @@ export function LandingView() {
           </ol>
           <Link
             to="/features"
-            className="mt-8 px-5 py-2.5 bg-white hover:bg-magenta-tint border border-ink shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-press inline-flex items-center gap-2 font-bold text-ink transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+            className="mt-8 px-5 py-2.5 bg-white hover:bg-magenta-tint border border-ink shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press inline-flex items-center gap-2 font-bold text-ink transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
           >
             See every feature <ArrowRight className="w-4 h-4 text-magenta" />
           </Link>
@@ -327,7 +327,7 @@ export function LandingView() {
                           }
                         />
                       </p>
-                      <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-white overflow-hidden">
+                      <div className="border-2 border-ink shadow-tack-3 bg-white overflow-hidden">
                         <div className="relative px-2.5 py-2 bg-panel border-b border-ink flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
                             <span className="h-5 inline-flex items-center px-1.5 bg-ink text-booklet font-mono-code text-caption font-bold">
@@ -693,7 +693,7 @@ export function LandingView() {
             </p>
           </div>
           <div className="lg:col-span-5 grid sm:grid-cols-2 lg:grid-cols-1 gap-x-8 gap-y-5 text-sm self-end">
-            <div className="p-4 bg-ink-raised border border-white/25 shadow-[4px_4px_0px_#BE185D] space-y-2">
+            <div className="p-4 bg-ink-raised border border-white/25 shadow-lift-magenta space-y-2">
               <h3 className="font-bold text-white text-base">Stays on your device</h3>
               <ul className="space-y-1.5 text-panel leading-snug">
                 <li>Question banks and exam history</li>
@@ -701,7 +701,7 @@ export function LandingView() {
                 <li>Your API key, encrypted</li>
               </ul>
             </div>
-            <div className="p-4 bg-ink-raised border border-white/25 shadow-[4px_4px_0px_#BE185D] space-y-2">
+            <div className="p-4 bg-ink-raised border border-white/25 shadow-lift-magenta space-y-2">
               <h3 className="font-bold text-white text-base">Sent only when you generate</h3>
               <ul className="space-y-1.5 text-panel leading-snug">
                 <li>The files and text you add</li>
@@ -778,7 +778,7 @@ export function LandingView() {
             <button
               type="button"
               onClick={() => navigate('/create')}
-              className="w-full sm:w-auto px-6 py-3 bg-ink hover:bg-pencil shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+              className="w-full sm:w-auto px-6 py-3 bg-ink hover:bg-pencil shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
             >
               <Plus className="w-4 h-4" />
               Create question bank

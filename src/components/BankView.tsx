@@ -504,7 +504,7 @@ export const BankView: React.FC<BankViewProps> = ({
         const activeHostedRoom = getActiveHostedRoomForBank(currentBank.title);
         if (!activeHostedRoom) return null;
         return (
-          <div className="p-3 bg-magenta-tint border-2 border-magenta shadow-[3px_3px_0px_#18181B] flex flex-wrap items-center justify-between gap-3">
+          <div className="p-3 bg-magenta-tint border-2 border-magenta shadow-tack-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <Users className="w-4 h-4 text-magenta shrink-0" />
               <div className="text-xs text-ink">
@@ -520,7 +520,7 @@ export const BankView: React.FC<BankViewProps> = ({
             <button
               type="button"
               onClick={() => setShowRoom(true)}
-              className="px-3 py-1.5 bg-ink hover:bg-pencil border border-ink shadow-[2px_2px_0px_#BE185D] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#BE185D] text-white font-mono-code text-xs font-bold cursor-pointer shrink-0 transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+              className="px-3 py-1.5 bg-ink hover:bg-pencil border border-ink shadow-tack-magenta active:translate-x-[1px] active:translate-y-[1px] active:shadow-press-magenta text-white font-mono-code text-xs font-bold cursor-pointer shrink-0 transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
             >
               Manage room
             </button>
@@ -713,7 +713,7 @@ export const BankView: React.FC<BankViewProps> = ({
 
         {/* Bank Health Audit Notice Banner */}
         {questions.length > 0 && (healthStats.unhealthy > 0 || healthStats.reported > 0) && (
-          <div className="p-4 bg-amber-tint border-2 border-ink shadow-[3px_3px_0px_#18181B] flex flex-wrap items-center justify-between gap-3">
+          <div className="p-4 bg-amber-tint border-2 border-ink shadow-tack-3 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-ink leading-relaxed flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-amber shrink-0" />
               <span>
@@ -969,7 +969,7 @@ export const BankView: React.FC<BankViewProps> = ({
                     }
                     className={`px-2 py-1.5 font-mono-code text-xs border transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-ink text-white border-ink shadow-[2px_2px_0px_#BE185D] font-bold'
+                        ? 'bg-ink text-white border-ink shadow-tack-magenta font-bold'
                         : 'bg-white text-ink border-hairline hover:border-ink'
                     }`}
                   >

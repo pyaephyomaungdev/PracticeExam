@@ -533,6 +533,9 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     (dirConfig?.autoExportOnBankChange ? 1 : 0) +
     (driveAuth?.connected && cloudAutoSync ? 1 : 0);
 
+  // True once any backup destination is configured — gates the recommended-first-step CTA.
+  const hasAnyBackupConfigured = Boolean(dirConfig) || Boolean(driveAuth?.connected);
+
   return (
     <form onSubmit={save} className="max-w-2xl mx-auto space-y-5">
       <Button
@@ -713,38 +716,99 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </h2>
             </div>
 
-            {/* Auto-Backup Engine Status (live coordinator telemetry) */}
-            {telemetry && (
-              <div className="px-3 py-2.5 bg-booklet border border-hairline flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <RefreshCw className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
-                  <span className="font-mono-code text-caption text-muted truncate">
-                    Auto-backup engine:{' '}
-                    {telemetry.lastExportTimestamp
-                      ? `last export ${new Date(telemetry.lastExportTimestamp).toLocaleString()}`
-                      : 'no export yet'}
-                    {telemetry.exportCount > 0 ? ` • ${telemetry.exportCount} total` : ''}
-                    {telemetry.isDirty ? ' • changes pending' : ''}
-                  </span>
-                </div>
+            {/* Recommended first step — one clear answer to "how do I protect my data?",
+                instead of three equal-weight systems a first-timer must evaluate. */}
+            <div className="p-4 bg-sheet border-2 border-magenta shadow-lift flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
                 <span
-                  className={cn(
-                    'font-mono-code text-micro px-2 py-0.5 border font-bold shrink-0',
-                    telemetry.lastExportStatus === 'success'
-                      ? 'border-emerald text-emerald bg-emerald-tint'
-                      : telemetry.lastExportStatus === 'error'
-                        ? 'border-crimson text-crimson bg-crimson-tint'
-                        : telemetry.lastExportStatus === 'permission_required'
-                          ? 'border-amber text-amber-deep bg-amber-tint'
-                          : 'border-hairline text-muted bg-panel'
-                  )}
+                  className="w-6 h-6 bg-magenta text-sheet flex items-center justify-center shrink-0"
+                  aria-hidden="true"
                 >
-                  {telemetry.lastExportStatus === 'permission_required'
-                    ? 'PERMISSION REQUIRED'
-                    : telemetry.lastExportStatus.toUpperCase()}
+                  <ShieldCheck className="w-3.5 h-3.5" />
                 </span>
+                <div className="min-w-0">
+                  <span className="font-mono-code text-micro font-bold text-magenta block">
+                    RECOMMENDED FIRST STEP
+                  </span>
+                  <p className="text-xs text-ink leading-relaxed">
+                    {hasAnyBackupConfigured
+                      ? 'A backup destination is configured — everything below is your recovery toolkit.'
+                      : 'One action protects your banks: pick a backup folder. Everything else on this page is optional.'}
+                  </p>
+                </div>
               </div>
-            )}
+              {!hasAnyBackupConfigured &&
+                (fsaSupported ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleSelectFolder}
+                    loading={isSelectingFolder}
+                    className="shrink-0"
+                  >
+                    Pick a Backup Folder
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleConnectDrive}
+                    loading={isConnectingDrive}
+                    className="shrink-0"
+                  >
+                    Connect Google Drive
+                  </Button>
+                ))}
+            </div>
+
+            {/* Auto-Backup Engine Status (live coordinator telemetry) */}
+            <div className="px-3 py-2.5 bg-booklet border border-hairline flex flex-wrap items-center justify-between gap-2">
+              {telemetry && telemetry.exportCount > 0 ? (
+                <>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <RefreshCw className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+                    <span className="font-mono-code text-caption text-muted truncate">
+                      Auto-backup engine:{' '}
+                      {telemetry.lastExportTimestamp
+                        ? `last export ${new Date(telemetry.lastExportTimestamp).toLocaleString()}`
+                        : 'no export yet'}
+                      {telemetry.exportCount > 0 ? ` • ${telemetry.exportCount} total` : ''}
+                      {telemetry.isDirty ? ' • changes pending' : ''}
+                    </span>
+                  </div>
+                  <span
+                    className={cn(
+                      'font-mono-code text-micro px-2 py-0.5 border font-bold shrink-0',
+                      telemetry.lastExportStatus === 'success'
+                        ? 'border-emerald text-emerald bg-emerald-tint'
+                        : telemetry.lastExportStatus === 'error'
+                          ? 'border-crimson text-crimson bg-crimson-tint'
+                          : telemetry.lastExportStatus === 'permission_required'
+                            ? 'border-amber text-amber-deep bg-amber-tint'
+                            : 'border-hairline text-muted bg-panel'
+                    )}
+                  >
+                    {telemetry.lastExportStatus === 'permission_required'
+                      ? 'PERMISSION REQUIRED'
+                      : telemetry.lastExportStatus.toUpperCase()}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {/* Explicit empty state: the strip previously rendered nothing before the
+                      first export, so a new user never saw it reassure them. */}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <RefreshCw className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+                    <span className="font-mono-code text-caption text-muted truncate">
+                      No backups yet — configure a destination above to arm the auto-backup engine.
+                    </span>
+                  </div>
+                  <span className="font-mono-code text-micro px-2 py-0.5 border border-hairline text-muted bg-panel font-bold shrink-0">
+                    STANDBY
+                  </span>
+                </>
+              )}
+            </div>
             {telemetry?.lastExportStatus === 'error' && telemetry.lastError && (
               <p className="font-mono-code text-caption text-crimson px-1">
                 Last error: {telemetry.lastError}
@@ -1108,7 +1172,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     </span>
                   ) : (
                     <span className="font-mono-code text-micro px-2 py-0.5 border border-amber text-amber-deep bg-amber-tint font-bold">
-                      BEST-EFFORT
+                      BEST EFFORT
                     </span>
                   )}
                 </div>
