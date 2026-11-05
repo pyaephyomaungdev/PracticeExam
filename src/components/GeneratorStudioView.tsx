@@ -51,12 +51,9 @@ import {
 import {
   buildStratifiedBatchChunks,
   extractFilesFromDataTransfer,
-  extractYouTubePlaylistUrls,
   extractYouTubeVideoIds,
   filterSupportedStudyFiles,
   parseUploadedFile,
-  readWebpageUrl,
-  resolveYouTubePlaylist,
   slicePdfPageRange,
   type ParsedSourceMaterial,
   type StratifiedSourceInput
@@ -70,168 +67,37 @@ import {
   MODEL_CATALOG,
   estimateBankCompilationCost,
   fetchOpenRouterModelCatalog,
-  formatPrice,
   isFreeModel,
   normalizeOpenRouterModelId,
   type ModelPricingInfo
 } from '../lib/aiPricing';
-import { CustomSelect, type SelectOption } from './ui/CustomSelect';
+import { CustomSelect } from './ui/CustomSelect';
 import { ModelPicker } from './ui/ModelPicker';
 import { Spinner } from './ui';
 import { safeFetchJson } from '../lib/utils';
-
-/** Numbered section heading so a long configuration form reads as ordered, titled steps. */
-const ConfigSection: React.FC<{ index: number; title: string; hint: string; first?: boolean }> = ({
-  index,
-  title,
-  hint,
-  first
-}) => (
-  <div className={`flex items-start gap-3 ${first ? '' : 'pt-6 border-t border-hairline'}`}>
-    <span
-      className="w-6 h-6 bg-ink text-white font-mono-code text-xs font-bold flex items-center justify-center shrink-0"
-      aria-hidden="true"
-    >
-      {index}
-    </span>
-    <div className="min-w-0">
-      <h3 className="font-serif-exam text-base font-bold text-ink leading-tight">{title}</h3>
-      <p className="text-xs text-muted mt-0.5 leading-snug">{hint}</p>
-    </div>
-  </div>
-);
-
-/** One label style for every field in the form (sentence case, text-sm, bold, graphite, 8px mb per DESIGN.md). */
-const FieldLabel: React.FC<{
-  htmlFor?: string;
-  icon?: React.ReactNode;
-  children: React.ReactNode;
-  className?: string;
-}> = ({ htmlFor, icon, children, className = '' }) => (
-  <label
-    htmlFor={htmlFor}
-    className={`flex items-center gap-1.5 text-sm font-bold text-ink mb-2 ${className}`}
-  >
-    {icon}
-    {children}
-  </label>
-);
+import {
+  QUESTION_TYPE_OPTIONS,
+  SUB_AGENT_TEXT_MODELS,
+  SUB_AGENT_VISION_MODELS,
+  subAgentOptions,
+  subAgentShortName,
+  renderCliProgressBar,
+  FREE_TIER_INTERVAL_SEC,
+  FREE_TIER_UPSTREAM_COOLDOWN_SEC
+} from '../lib/generatorStudioHelpers';
+import { ConfigSection, FieldLabel } from './GeneratorStudioAtoms';
+import {
+  deriveCompileLabels,
+  INITIAL_COMPILE_PROGRESS,
+  type CompileProgressState
+} from '../lib/compileRunner';
+import { useYouTubeTranscripts } from '../hooks/useYouTubeTranscripts';
 
 interface GeneratorStudioViewProps {
   onBankCreated: (bankId: string) => void;
   onCancel: () => void;
   appendToBank?: QuestionBankRecord;
 }
-
-const QUESTION_TYPE_OPTIONS: Array<{
-  id: QuestionType;
-  label: string;
-  desc: string;
-}> = [
-  {
-    id: 'parametric',
-    label: 'Parametric Variable Templates',
-    desc: 'Generates formula-driven templates ({{var}}) that mutate numbers and recompute steps on every retry without AI.'
-  },
-  {
-    id: 'mcq_single',
-    label: 'Multiple Choice (Single Select)',
-    desc: 'Standard 4-option exam items with shuffled distractors and step-by-step rationale.'
-  },
-  {
-    id: 'mcq_multi',
-    label: 'Multiple Choice (Multi-Select)',
-    desc: 'Rigorous analytical questions requiring 2–3 exact valid statements.'
-  },
-  {
-    id: 'numerical',
-    label: 'Numerical / Calculation Input',
-    desc: 'Direct numeric entry graded within ±3–5% precision tolerance with full formula derivation.'
-  },
-  {
-    id: 'true_false',
-    label: 'True / False Verification',
-    desc: 'Rapid conceptual verification against core theorems and definitions.'
-  },
-  {
-    id: 'fill_blank',
-    label: 'Fill in the Blank',
-    desc: 'Stem with [[blank]] markers. Graded against exact accepted variants — spelling counts.'
-  },
-  {
-    id: 'matching',
-    label: 'Matching Pairs',
-    desc: 'Left/right pairs. Partial credit for each correctly matched pair.'
-  },
-  {
-    id: 'short_answer',
-    label: 'Short Answer (Rubric)',
-    desc: 'A short concept answer graded offline against keywords and synonyms — no AI at mark time.'
-  }
-];
-
-// Cheap, specialised sub-agent models. `label` stays short so the trigger never truncates in a
-// narrow column. Prices are NOT stored here: they come from the live OpenRouter catalog at render
-// time, so the dropdown always shows what OpenRouter charges today. `note` is capability only.
-const SUB_AGENT_TEXT_MODELS: Array<{ value: string; label: string; note?: string }> = [
-  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', note: 'multilingual' },
-  { value: 'openai/gpt-5-nano', label: 'GPT-5 Nano' },
-  { value: 'qwen/qwen3-235b-a22b-2507', label: 'Qwen3 235B' },
-  { value: 'deepseek/deepseek-v3.2', label: 'DeepSeek V3.2' },
-  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2' }
-];
-const SUB_AGENT_VISION_MODELS: Array<{ value: string; label: string; note?: string }> = [
-  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', note: 'image + PDF' },
-  { value: 'openai/gpt-4.1-nano', label: 'GPT-4.1 Nano', note: 'image' },
-  { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2', note: 'image' }
-];
-
-/** Dropdown options with the live OpenRouter price line; the trigger shows only `label`. */
-function subAgentOptions(
-  models: Array<{ value: string; label: string; note?: string }>,
-  catalog: ModelPricingInfo[]
-): SelectOption[] {
-  return models.map((m) => {
-    const info = catalog.find((c) => c.id === m.value);
-    const priceLine =
-      info && info.priceKnown !== false
-        ? `${formatPrice(info.inputPer1M)} in / ${formatPrice(info.outputPer1M)} out per 1M`
-        : 'Price unavailable';
-    return {
-      value: m.value,
-      label: m.label,
-      description: m.note ? `${priceLine} · ${m.note}` : priceLine
-    };
-  });
-}
-
-/** Short display name for a sub-agent model id; falls back to the raw id for custom values. */
-function subAgentShortName(modelId: string): string {
-  const option = [...SUB_AGENT_TEXT_MODELS, ...SUB_AGENT_VISION_MODELS].find(
-    (o) => o.value === modelId
-  );
-  return option?.label ?? normalizeOpenRouterModelId(modelId);
-}
-
-function renderCliProgressBar(current: number, total: number, barLength: number = 14): string {
-  const safeTotal = Math.max(1, total);
-  const pct = Math.min(100, Math.round((current / safeTotal) * 100));
-  const filled = Math.round((barLength * pct) / 100);
-  const empty = Math.max(0, barLength - filled);
-  const bar = '█'.repeat(filled) + '░'.repeat(empty);
-  return `[${bar}] ${String(pct).padStart(3, ' ')}% (${current}/${safeTotal} Qs)`;
-}
-
-/**
- * OpenRouter free-tier pacing.
- *
- * The documented limit is 20 requests/minute (and 50/day until 10 credits are purchased), not
- * 1 req/min. The old 60-second spacing turned a 10-batch compile into a nine-minute wait for
- * headroom that was never needed. 4s is 15/min — inside the documented cap with a little room
- * for the extra request a retry costs.
- */
-const FREE_TIER_INTERVAL_SEC = 4;
-const FREE_TIER_UPSTREAM_COOLDOWN_SEC = 10;
 
 // Module-level guard: `isCompiling` state is per-mount, so re-entering /create could otherwise
 // start a second concurrent compile (double-spending and interleaving IndexedDB writes).
@@ -309,29 +175,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     'idle'
   );
 
-  // YouTube Lecture Transcripts state (auto-extracted from HTML/files or added directly)
-  const [youtubeTranscripts, setYoutubeTranscripts] = useState<
-    Array<{
-      videoId: string;
-      url: string;
-      title: string;
-      author: string;
-      language: string;
-      charCount: number;
-      fullTranscript: string;
-      segments: Array<{ startSec: number; timestamp: string; text: string }>;
-      detectedFrom?: string;
-    }>
-  >([]);
-  const [youtubeUrlInput, setYoutubeUrlInput] = useState<string>('');
-  const [isTranscribingYt, setIsTranscribingYt] = useState<boolean>(false);
-  const [ytProgress, setYtProgress] = useState<{ done: number; total: number } | null>(null);
-  const [expandedYtIds, setExpandedYtIds] = useState<Record<string, boolean>>({});
-
-  // Direct Webpage & Syllabus Reader tool state
-  const [webpageUrlInput, setWebpageUrlInput] = useState<string>('');
-  const [isReadingWebpage, setIsReadingWebpage] = useState<boolean>(false);
-
   // Modular AI Toolbelt Orchestration state (src/tools/registry.ts)
   const [toolOrchestrationMode, setToolOrchestrationMode] = useState<'auto' | 'manual'>('auto');
   const [enabledTools, setEnabledTools] = useState<ToolId[]>(
@@ -370,29 +213,35 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     compileCancelledRef.current = true;
   }, []);
 
-  interface CompileProgressState {
-    stage: 'idle' | 'researching' | 'balancing' | 'generating' | 'saving' | 'done';
-    currentBatch: number;
-    totalBatches: number;
-    generatedCount: number;
-    targetCount: number;
-    coveredSourcesCount: number;
-    totalSegmentsCount: number;
-    discoveredWebSourcesCount: number;
-    statusMessage: string;
-  }
-
-  const [compileProgress, setCompileProgress] = useState<CompileProgressState>({
-    stage: 'idle',
-    currentBatch: 0,
-    totalBatches: 1,
-    generatedCount: 0,
-    targetCount: 100,
-    coveredSourcesCount: 0,
-    totalSegmentsCount: 0,
-    discoveredWebSourcesCount: 0,
-    statusMessage: ''
+  // YouTube transcript + webpage-reader ingestion cluster (DEBT-04): moved verbatim into
+  // src/hooks/useYouTubeTranscripts.ts. transcribeYouTubeVideoIds is also used by the file
+  // ingestion path (videos embedded in uploaded files), so it is consumed from here.
+  const {
+    youtubeTranscripts,
+    setYoutubeTranscripts,
+    youtubeUrlInput,
+    setYoutubeUrlInput,
+    isTranscribingYt,
+    ytProgress,
+    expandedYtIds,
+    setExpandedYtIds,
+    transcribeYouTubeVideoIds,
+    handleAddYouTubeUrl,
+    handleScanPastedForYouTube,
+    webpageUrlInput,
+    setWebpageUrlInput,
+    isReadingWebpage,
+    handleReadWebpageUrl
+  } = useYouTubeTranscripts({
+    pastedText,
+    setParsedFiles,
+    bankTitle,
+    setBankTitle,
+    setErrorMsg
   });
+
+  const [compileProgress, setCompileProgress] =
+    useState<CompileProgressState>(INITIAL_COMPILE_PROGRESS);
   const [showCliLogs, setShowCliLogs] = useState(true);
   const cliBottomRef = useRef<HTMLDivElement>(null);
 
@@ -466,237 +315,32 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const finalTitle =
     bankTitle.trim() || customSearchQuery.trim() || 'Custom Course Final Question Bank';
 
-  const step1Status: 'done' | 'active' | 'pending' =
-    compileProgress.stage === 'balancing'
-      ? 'active'
-      : ['generating', 'saving', 'done'].includes(compileProgress.stage)
-        ? 'done'
-        : 'pending';
-
-  const step2Status: 'done' | 'active' | 'pending' = !enableWebSearch
-    ? 'done'
-    : compileProgress.stage === 'researching'
-      ? 'active'
-      : ['balancing', 'generating', 'saving', 'done'].includes(compileProgress.stage)
-        ? 'done'
-        : 'pending';
-
-  const step3Status: 'done' | 'active' | 'pending' =
-    compileProgress.stage === 'generating'
-      ? 'active'
-      : ['saving', 'done'].includes(compileProgress.stage)
-        ? 'done'
-        : 'pending';
-
-  const step4Status: 'done' | 'active' | 'pending' =
-    compileProgress.stage === 'saving'
-      ? 'active'
-      : compileProgress.stage === 'done'
-        ? 'done'
-        : 'pending';
-
-  const progressPercent = (() => {
-    if (compileProgress.stage === 'done') return 100;
-    if (compileProgress.stage === 'saving') return 96;
-    if (compileProgress.stage === 'researching') return 6;
-    if (compileProgress.stage === 'balancing') return 12;
-    if (compileProgress.stage === 'generating') {
-      const total = compileProgress.targetCount || safeQuestionCount || 100;
-      const questionPortion = (compileProgress.generatedCount / total) * 80;
-      const batchPortion =
-        compileProgress.totalBatches > 0
-          ? ((compileProgress.currentBatch - 1) / compileProgress.totalBatches) *
-            (80 / compileProgress.totalBatches)
-          : 0;
-      return Math.min(95, Math.max(15, Math.round(14 + questionPortion + batchPortion)));
-    }
-    return 0;
-  })();
-
-  const getStep1Description = () => {
-    if (step1Status === 'done') {
-      const sourceCount =
-        compileProgress.coveredSourcesCount ||
-        parsedFiles.length ||
-        (youtubeTranscripts.length > 0 ? youtubeTranscripts.length : 0) ||
-        (pastedText.trim() ? 1 : 0);
-      const segmentCount = compileProgress.totalSegmentsCount
-        ? `${compileProgress.totalSegmentsCount.toLocaleString()} segments`
-        : 'all segments';
-      return `Balanced ${sourceCount > 0 ? `${sourceCount} source(s)` : 'course material'} (${segmentCount}) evenly across ${compileProgress.totalBatches} compilation batch(es).`;
-    }
-    return 'Analyzing uploaded files, textbooks, and lecture transcripts across all batches to ensure balanced syllabus coverage...';
-  };
-
-  const getStep2Description = () => {
-    if (!enableWebSearch) {
-      return 'Web search disabled. Generating exam questions directly from your uploaded course notes and documents.';
-    }
-    if (step2Status === 'done') {
-      const count = compileProgress.discoveredWebSourcesCount || discoveredWebSources.length;
-      return `Discovered ${count} online past-exam reference(s). Integrated problem patterns and syllabus benchmarks.`;
-    }
-    return 'Searching university exam archives and past paper problem banks online to match authentic test formats...';
-  };
-
-  const getStep3Description = () => {
-    if (step3Status === 'done') {
-      return `All ${compileProgress.generatedCount} questions verified with step-by-step logic, formula cheat sheets, and diagrams.`;
-    }
-    if (step3Status === 'active') {
-      return `Compiling Batch ${compileProgress.currentBatch} of ${compileProgress.totalBatches} via ${normalizeOpenRouterModelId(selectedModel)} (${compileProgress.generatedCount} / ${safeQuestionCount} questions ready)...`;
-    }
-    return `Synthesizing ${safeQuestionCount} exam-level questions with step-by-step verified derivations and pedagogical tools.`;
-  };
-
-  const getStep4Description = () => {
-    if (step4Status === 'done') {
-      return 'All questions, formulas, and references saved to local browser storage (IndexedDB). Ready for 100% offline practice.';
-    }
-    return 'Compiling questions, formula cheat sheets, and offline assets into local browser storage...';
-  };
+  const compileLabels = deriveCompileLabels({
+    compileProgress,
+    enableWebSearch,
+    safeQuestionCount,
+    selectedModel,
+    parsedFilesCount: parsedFiles.length,
+    youtubeTranscriptsCount: youtubeTranscripts.length,
+    hasPastedText: Boolean(pastedText.trim()),
+    discoveredWebSourcesCount: discoveredWebSources.length
+  });
+  const {
+    step1Status,
+    step2Status,
+    step3Status,
+    step4Status,
+    progressPercent,
+    step1Description,
+    step2Description,
+    step3Description,
+    step4Description
+  } = compileLabels;
 
   const handleUpdatePdfPageRange = (fileId: string, startPage: number, endPage: number) => {
     setParsedFiles((prev) =>
       prev.map((f) => (f.id === fileId ? slicePdfPageRange(f, startPage, endPage) : f))
     );
-  };
-
-  const transcribeYouTubeVideoIds = async (videoInputs: string[], detectedFromLabel?: string) => {
-    const existingIds = new Set(youtubeTranscripts.map((y) => y.videoId));
-    const uniqueQueue = Array.from(new Set(videoInputs)).filter((v) => !existingIds.has(v));
-    if (uniqueQueue.length === 0) return;
-
-    setIsTranscribingYt(true);
-    setYtProgress({ done: 0, total: uniqueQueue.length });
-    try {
-      const concurrency = 4;
-      let completedCount = 0;
-
-      for (let i = 0; i < uniqueQueue.length; i += concurrency) {
-        const batch = uniqueQueue.slice(i, i + concurrency);
-        await Promise.allSettled(
-          batch.map(async (videoInput) => {
-            const { ok, data, error } = await safeFetchJson<any>('/api/youtube-transcript', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ videoInput })
-            });
-            completedCount += 1;
-            setYtProgress({ done: completedCount, total: uniqueQueue.length });
-            if (!ok) {
-              throw new Error(error || `Failed to transcribe YouTube video (${videoInput}).`);
-            }
-            setYoutubeTranscripts((prev) => {
-              if (prev.some((item) => item.videoId === data.videoId)) return prev;
-              return [
-                ...prev,
-                {
-                  videoId: data.videoId,
-                  url: data.url,
-                  title: data.title,
-                  author: data.author,
-                  language: data.language,
-                  charCount: data.charCount || 0,
-                  fullTranscript: data.fullTranscript || '',
-                  segments: Array.isArray(data.segments) ? data.segments : [],
-                  detectedFrom: detectedFromLabel
-                }
-              ];
-            });
-          })
-        );
-      }
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to transcribe YouTube lecture video.'
-      );
-    } finally {
-      setIsTranscribingYt(false);
-      setYtProgress(null);
-    }
-  };
-
-  const handleAddYouTubeUrl = async () => {
-    const raw = youtubeUrlInput.trim();
-    if (!raw) return;
-    setErrorMsg(null);
-
-    // 1. Check if the input contains any YouTube Playlist URLs (?list=PL...)
-    const playlistUrls = extractYouTubePlaylistUrls(raw);
-    const collectedIds = new Set<string>(extractYouTubeVideoIds(raw));
-
-    if (playlistUrls.length > 0) {
-      setIsTranscribingYt(true);
-      try {
-        for (const plUrl of playlistUrls) {
-          const plData = await resolveYouTubePlaylist(plUrl);
-          for (const vid of plData.videoIds) {
-            collectedIds.add(vid);
-          }
-        }
-      } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Failed to resolve YouTube playlist.');
-      } finally {
-        setIsTranscribingYt(false);
-      }
-    }
-
-    const targets =
-      collectedIds.size > 0
-        ? Array.from(collectedIds)
-        : raw
-            .split(/[\s,;\n]+/)
-            .map((s) => s.trim())
-            .filter(Boolean);
-
-    await transcribeYouTubeVideoIds(
-      targets,
-      playlistUrls.length > 0 ? 'YouTube Lecture Playlist' : 'Direct YouTube Link'
-    );
-    setYoutubeUrlInput('');
-  };
-
-  const handleScanPastedForYouTube = async () => {
-    const ids = extractYouTubeVideoIds(pastedText);
-    if (ids.length === 0) {
-      setErrorMsg('No YouTube video links were found in the pasted notes.');
-      return;
-    }
-    setErrorMsg(null);
-    await transcribeYouTubeVideoIds(ids, 'Pasted Notes');
-  };
-
-  const handleReadWebpageUrl = async () => {
-    const rawUrl = webpageUrlInput.trim();
-    if (!rawUrl) return;
-    setErrorMsg(null);
-    setIsReadingWebpage(true);
-    try {
-      const res = await readWebpageUrl(rawUrl);
-      const item: ParsedSourceMaterial = {
-        id: `web-${Date.now()}`,
-        fileName: `${res.title} (${res.url})`,
-        fileType: 'html',
-        extractedText: res.extractedText,
-        charCount: res.charCount,
-        youtubeVideoIds: res.youtubeVideoIds
-      };
-      setParsedFiles((prev) => [...prev, item]);
-      if (!bankTitle.trim() && res.title) {
-        setBankTitle(`${res.title} — Final Exam Bank`);
-      }
-      setWebpageUrlInput('');
-      if (res.youtubeVideoIds && res.youtubeVideoIds.length > 0) {
-        await transcribeYouTubeVideoIds(res.youtubeVideoIds, res.title);
-      }
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to extract content from webpage URL.'
-      );
-    } finally {
-      setIsReadingWebpage(false);
-    }
   };
 
   const toggleToolId = (toolId: ToolId) => {
@@ -2466,7 +2110,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         </span>
                       </div>
                       <p className="text-xs text-pencil mt-1.5 leading-relaxed">
-                        {getStep1Description()}
+                        {step1Description}
                       </p>
                     </div>
                   </div>
@@ -2520,7 +2164,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         </span>
                       </div>
                       <p className="text-xs text-pencil mt-1.5 leading-relaxed">
-                        {getStep2Description()}
+                        {step2Description}
                       </p>
                     </div>
                   </div>
@@ -2570,7 +2214,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         </span>
                       </div>
                       <p className="text-xs text-pencil mt-1.5 leading-relaxed">
-                        {getStep3Description()}
+                        {step3Description}
                       </p>
                     </div>
                   </div>
@@ -2620,7 +2264,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         </span>
                       </div>
                       <p className="text-xs text-pencil mt-1.5 leading-relaxed">
-                        {getStep4Description()}
+                        {step4Description}
                       </p>
                     </div>
                   </div>
