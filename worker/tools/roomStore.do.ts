@@ -66,29 +66,19 @@ export class RoomStoreDO {
   ) {}
 
   async get(code: string): Promise<StudyRoomRecord | null> {
-    const room = (await this.state.storage.get<StudyRoomRecord>(ROOM_RECORD_KEY)) ?? null;
-    // Defense-in-depth: this DO only ever holds the room it was named after. A mismatched
-    // request would mean a routing bug — answer null instead of leaking another room.
-    if (!room || room.code !== code) return null;
-    if (isRoomExpired(room)) {
-      await this.#destroy();
-      return null;
-    }
-    return room;
+    // Gated like join/claim: an ungated read could decide "expired -> destroy" while a gated
+    // claim is writing a fresh record between the read and the wipe, deleting a just-opened
+    // room (quality-round-7 P2). Raw internals exist because join/claim's adapters re-enter
+    // them from INSIDE the gate — gating here would deadlock the chain.
+    return this.gated(() => this.#readRaw(code));
   }
 
   async put(code: string, room: StudyRoomRecord): Promise<void> {
-    if (room.code !== code) {
-      throw new Error(`Room DO "${code}" cannot store record for room "${room.code}"`);
-    }
-    await this.state.storage.put(ROOM_RECORD_KEY, room);
-    // Self-expire: alarm slightly after expiry so a read at exactly the TTL still sees the
-    // room, then the alarm wipes it.
-    await this.state.storage.setAlarm(room.expiresAt + 1_000);
+    return this.gated(() => this.#putRaw(code, room));
   }
 
   async delete(_code: string): Promise<void> {
-    await this.#destroy();
+    return this.gated(() => this.#destroy());
   }
 
   /**
@@ -111,9 +101,9 @@ export class RoomStoreDO {
     return this.gated(() =>
       joinRoomVia(
         {
-          get: (c) => this.get(c),
-          put: (r) => this.put(r.code, r),
-          delete: (c) => this.delete(c)
+          get: (c) => this.#readRaw(c),
+          put: (r) => this.#putRaw(r.code, r),
+          delete: () => this.#destroy()
         },
         code,
         name,
@@ -126,9 +116,9 @@ export class RoomStoreDO {
     return this.gated(() =>
       claimRoomVia(
         {
-          get: (c) => this.get(c),
-          put: (r) => this.put(r.code, r),
-          delete: (c) => this.delete(c)
+          get: (c) => this.#readRaw(c),
+          put: (r) => this.#putRaw(r.code, r),
+          delete: () => this.#destroy()
         },
         code,
         claim
@@ -138,7 +128,30 @@ export class RoomStoreDO {
 
   /** Runtime callback: the platform invokes this when the alarm set in `put` fires. */
   async alarm(): Promise<void> {
-    await this.#destroy();
+    // Also gated: an alarm firing mid-claim must not wipe the record the claim is writing.
+    return this.gated(() => this.#destroy());
+  }
+
+  async #readRaw(code: string): Promise<StudyRoomRecord | null> {
+    const room = (await this.state.storage.get<StudyRoomRecord>(ROOM_RECORD_KEY)) ?? null;
+    // Defense-in-depth: this DO only ever holds the room it was named after. A mismatched
+    // request would mean a routing bug — answer null instead of leaking another room.
+    if (!room || room.code !== code) return null;
+    if (isRoomExpired(room)) {
+      await this.#destroy();
+      return null;
+    }
+    return room;
+  }
+
+  async #putRaw(code: string, room: StudyRoomRecord): Promise<void> {
+    if (room.code !== code) {
+      throw new Error(`Room DO "${code}" cannot store record for room "${room.code}"`);
+    }
+    await this.state.storage.put(ROOM_RECORD_KEY, room);
+    // Self-expire: alarm slightly after expiry so a read at exactly the TTL still sees the
+    // room, then the alarm wipes it.
+    await this.state.storage.setAlarm(room.expiresAt + 1_000);
   }
 
   async #destroy(): Promise<void> {

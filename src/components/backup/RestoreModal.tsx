@@ -124,10 +124,10 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
         if (!targetId) {
           throw new Error('Please select a cloud snapshot to restore.');
         }
-        payloadToRestore = await downloadBackupFromDrive(targetId, {
-          token,
-          server
-        });
+        // (server, token, fileId) order — parseDriveArgs maps string-first args to
+        // (token, payload), so the previous (targetId, {token, server}) call made fileId
+        // the options object and always threw (quality-round-7 P1).
+        payloadToRestore = await downloadBackupFromDrive(server, token, targetId);
       }
 
       // 3. Execute atomic Dexie restore

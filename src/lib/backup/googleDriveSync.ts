@@ -516,6 +516,13 @@ function parseDriveArgs(arg1: any, arg2?: any, arg3?: any) {
     server = arg1;
     token = arg2;
     payloadOrId = arg3;
+  } else if (arg3 !== undefined) {
+    // Three args without a server object: (null, token?, fileId). Before this branch the
+    // modal's downloadBackupFromDrive(server, token, targetId) call with no server collapsed
+    // into the single-arg form and threw "valid Drive fileId required" — cloud restore was
+    // dead from the UI (quality-round-7 P1).
+    token = typeof arg2 === 'string' ? arg2 : undefined;
+    payloadOrId = arg3;
   } else if (typeof arg1 === 'string' && arg2 !== undefined) {
     token = arg1;
     payloadOrId = arg2;
@@ -575,7 +582,9 @@ export async function findBackupFileId(accessToken?: string, server?: any): Prom
 
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
-    throw new Error(`Drive upload failed (${res.status}): ${JSON.stringify(errBody)}`);
+    // This is a SEARCH failure — labelling it 'Drive upload failed' made callers misroute
+    // the error (quality-round-7 #9).
+    throw new Error(`Drive search failed (${res.status}): ${JSON.stringify(errBody)}`);
   }
 
   const data = await res.json();
@@ -642,16 +651,9 @@ export async function uploadBackupToDrive(
 
   // 1. Check if backup file already exists in appDataFolder
   let existingFileId: string | null = null;
-  try {
-    existingFileId = await findBackupFileId(token, server);
-  } catch (err: any) {
-    if (
-      err instanceof TypeError ||
-      (err.message && err.message.startsWith('Drive upload failed'))
-    ) {
-      throw err;
-    }
-  }
+  // A search failure must fail the sync loudly: swallowing it (the old behaviour, minus a
+  // TypeError/prefix whitelist) silently fell through to CREATE a duplicate backup file.
+  existingFileId = await findBackupFileId(token, server);
 
   // 2. If file exists, update it via PATCH media upload
   if (existingFileId) {

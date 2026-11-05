@@ -755,7 +755,10 @@ app.post('/api/chat-tool/search', async (c) => {
     const limited = await checkRateLimit(c, 'chat-tool-search', {
       max: 60,
       windowMs: HOUR_MS,
-      shared: false
+      // This endpoint takes no key, so the shared limiter is the ONLY throttle —
+      // shared:false short-circuits checkRateLimit entirely (guards.ts), which left the
+      // route unthrottled despite its own comment (quality-round-7 P2).
+      shared: true
     });
     if (limited) return limited;
 

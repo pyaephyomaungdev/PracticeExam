@@ -68,7 +68,10 @@ self.addEventListener('fetch', (event) => {
             const contentType = response.headers.get('content-type') ?? '';
             if (response.ok && !contentType.includes('text/html')) {
               const copy = response.clone();
-              caches.open(ASSET_CACHE).then((cache) => cache.put(request, copy));
+              // waitUntil keeps the cache write alive if the worker terminates early.
+              event.waitUntil(
+                caches.open(ASSET_CACHE).then((cache) => cache.put(request, copy))
+              );
             }
             return response;
           })
@@ -83,8 +86,14 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
+          // Only cache genuine HTML shells: an origin 5xx / captive-portal page cached here
+          // would poison the offline shell until the next successful online navigation
+          // (quality-round-7 P3 — the /assets branch already had this check).
+          const contentType = response.headers.get('content-type') ?? '';
+          if (response.ok && contentType.includes('text/html')) {
+            const copy = response.clone();
+            event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy)));
+          }
           return response;
         })
         .catch(() =>

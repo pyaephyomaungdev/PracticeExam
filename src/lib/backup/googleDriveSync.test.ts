@@ -461,6 +461,26 @@ describe('Google Drive Sync & Backup Unit Suite', () => {
       expect(result.fileId).toBe('recreated_file_789');
     });
 
+    it('fails the sync loudly when the appDataFolder search itself fails (no duplicate file)', async () => {
+      const mockDb = new MockPracticeExamDB();
+      await mockDb.seedRealisticDataset();
+      const payload = await createFullBackupPayload(mockDb as any);
+
+      // The search GET returns 503 (transient Drive outage — not a TypeError, not an upload).
+      const searchFailServer = {
+        handleFetch: (url: string) => {
+          if (url.includes('/drive/v3/files') && !url.includes('/upload/')) {
+            return new Response('Backend Error', { status: 503 });
+          }
+          return new Response('Not found', { status: 404 });
+        }
+      };
+
+      await expect(
+        uploadBackupToDrive(searchFailServer, server.currentValidToken, payload)
+      ).rejects.toThrow(/Drive search failed/);
+    });
+
     it('rejects upload with invalid payload argument', async () => {
       await expect(
         uploadBackupToDrive(server, server.currentValidToken, null as any)
@@ -498,6 +518,30 @@ describe('Google Drive Sync & Backup Unit Suite', () => {
       await expect(
         downloadBackupFromDrive(server, server.currentValidToken, 'malformed_json_file')
       ).rejects.toThrow(/Downloaded file is not a valid PracticeExam backup payload/);
+    });
+
+    it('accepts the 3-arg (null, token, fileId) form used when no mock server is mounted', async () => {
+      const mockDb = new MockPracticeExamDB();
+      await mockDb.seedRealisticDataset();
+      const payload = await createFullBackupPayload(mockDb as any);
+      const upload = await uploadBackupToDrive(server, server.currentValidToken, payload);
+
+      const downloaded = await downloadBackupFromDrive(
+        null,
+        server.currentValidToken,
+        upload.fileId
+      );
+      expect(downloaded.meta.appName).toBe('PracticeExam');
+    });
+
+    it('accepts the 2-arg (token, fileId) form', async () => {
+      const mockDb = new MockPracticeExamDB();
+      await mockDb.seedRealisticDataset();
+      const payload = await createFullBackupPayload(mockDb as any);
+      const upload = await uploadBackupToDrive(server, server.currentValidToken, payload);
+
+      const downloaded = await downloadBackupFromDrive(server.currentValidToken, upload.fileId);
+      expect(downloaded.meta.appName).toBe('PracticeExam');
     });
 
     it('downloadBackupFromDrive throws error if fileId parameter is empty or non-string', async () => {

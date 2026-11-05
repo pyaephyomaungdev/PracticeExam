@@ -182,7 +182,12 @@ export class AutoBackupCoordinator {
 
     this.visibilityListener = () => {
       if (document.visibilityState === 'hidden') {
-        this.onVisibilityHidden();
+        // flush() rethrows on failure; an unhandled rejection here would surface as console
+        // noise on every failed hidden-tab flush. flush retains the dirty flag, so the next
+        // mutation/heartbeat retries — same recovery as the debounce/heartbeat paths.
+        Promise.resolve(this.onVisibilityHidden()).catch((err: unknown) => {
+          console.warn('Auto-backup flush on hide failed:', err);
+        });
       }
     };
 

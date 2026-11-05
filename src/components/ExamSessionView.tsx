@@ -771,12 +771,6 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       Date.now()
     );
 
-    const ctx = scoringContextFromBlueprint(session.blueprint);
-    const gradedItems = items.map((it) => {
-      const result = gradeItemWithMarks(it, ctx);
-      return { ...it, isCorrect: result.correct, earnedMarks: result.earned };
-    });
-
     // Update per-question statistics in IndexedDB. Navigation (onSessionCompleted) is
     // deliberately fired AFTER the transaction commits — a throw there must not roll back
     // the stats + session save. On failure the paper stays open: the banner tells the
@@ -784,7 +778,22 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     let completedRecord: ExamSessionRecord | null = null;
     let questionsForMemory: Map<string, QuestionRecord> | null = null;
     try {
+      // Grading runs inside the try: a throw here previously died before the try opened,
+      // leaving the submit lock held forever with no banner (quality-round-7 P2) — the
+      // finally below must cover every step after the lock is taken.
+      const ctx = scoringContextFromBlueprint(session.blueprint);
+      const gradedItems = items.map((it) => {
+        const result = gradeItemWithMarks(it, ctx);
+        return { ...it, isCorrect: result.correct, earnedMarks: result.earned };
+      });
+
       await db.transaction('rw', db.questions, db.examSessions, db.reviewItems, async () => {
+        // Re-read the persisted status INSIDE the transaction: canFinalize only sees this
+        // tab's in-memory record, so two tabs on the same paper (or a stale remount) could
+        // both pass the gate and double-count stats (quality-round-7 P2).
+        const fresh = await db.examSessions.get(session.id);
+        if (!fresh || fresh.status === 'completed') return;
+
         const questionIds = gradedItems.map((it) => it.questionId);
         const questions = await db.questions.bulkGet(questionIds);
         questionsForMemory = new Map(
@@ -806,7 +815,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         // a crash can never desync the queue from the results it was derived from.
         await updateReviewQueueAfterExam(session.bankId, gradedItems);
       });
-      if (completedRecord) onSessionCompleted(completedRecord);
+      if (completedRecord) {
+        onSessionCompleted(completedRecord);
+      } else {
+        // The in-transaction recheck found the paper already graded elsewhere (second tab /
+        // stale remount): route this view to the winning record instead of erroring.
+        const done = await db.examSessions.get(session.id);
+        if (done && done.status === 'completed') onSessionCompleted(done);
+      }
 
       // Learner memory is advisory and must never block or fail the submission: record the
       // misconceptions behind this attempt, then opportunistically condense when enough
