@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { MockPracticeExamDB, defaultQuestionStats } from './harness/mockDexie';
-import { MockDirectoryHandle, installMockFSA } from './harness/mockFSA';
+import { installMockFSA } from './harness/mockFSA';
 import { MockGoogleDriveServer } from './harness/mockGoogleDrive';
 import {
   getBackupEngine,

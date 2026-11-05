@@ -1,15 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  Cloud,
-  Download,
-  Folder,
-  FolderOpen,
-  LifeBuoy,
-  Plus,
-  Trash2,
-  Upload
-} from 'lucide-react';
+import { Cloud, Download, Folder, FolderOpen, LifeBuoy, Plus, Trash2, Upload } from 'lucide-react';
 import { Logo } from './Logo';
 import { db, type QuestionBankRecord } from '../db/database';
 import { ActionMenu, Button, ConfirmModal, ModalDialog, useContextMenu } from './ui';

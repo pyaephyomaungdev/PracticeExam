@@ -26,14 +26,10 @@ describe('EmptyState component', () => {
   });
 
   it('supports dashed and plain variants', () => {
-    const dashedHtml = renderToStaticMarkup(
-      <EmptyState title="Empty dashed" variant="dashed" />
-    );
+    const dashedHtml = renderToStaticMarkup(<EmptyState title="Empty dashed" variant="dashed" />);
     expect(dashedHtml).toContain('border-2 border-dashed border-hairline');
 
-    const plainHtml = renderToStaticMarkup(
-      <EmptyState title="Empty plain" variant="plain" />
-    );
+    const plainHtml = renderToStaticMarkup(<EmptyState title="Empty plain" variant="plain" />);
     expect(plainHtml).toContain('border border-hairline');
   });
 });

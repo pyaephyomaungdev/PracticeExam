@@ -11,7 +11,6 @@ import type { MockPracticeExamDB } from './mockDexie';
 export async function getBackupEngine() {
   let prodEngine: any = null;
   try {
-    // @ts-ignore
     prodEngine = await import(/* @vite-ignore */ '@/lib/backup/backupEngine');
   } catch {}
 
@@ -44,7 +43,6 @@ export async function getBackupEngine() {
 export async function getFileSystemSyncModule() {
   let prodModule: any = null;
   try {
-    // @ts-ignore
     prodModule = await import(/* @vite-ignore */ '@/lib/backup/fileSystemSync');
   } catch {}
 
@@ -76,7 +74,6 @@ export async function getFileSystemSyncModule() {
 export async function getGoogleDriveSyncModule() {
   let prodModule: any = null;
   try {
-    // @ts-ignore
     prodModule = await import(/* @vite-ignore */ '@/lib/backup/googleDriveSync');
   } catch {}
 

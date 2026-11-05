@@ -128,13 +128,14 @@ async function itemHtml(
   }
 
   const metaParts: string[] = [];
-  if (item.serialCode) metaParts.push(`<span class="item-code">[${escapeHtml(item.serialCode)}]</span>`);
+  if (item.serialCode)
+    metaParts.push(`<span class="item-code">[${escapeHtml(item.serialCode)}]</span>`);
   if (item.topic) metaParts.push(`<span class="item-topic">${escapeHtml(item.topic)}</span>`);
-  if (item.type) metaParts.push(`<span class="item-type">${escapeHtml(enumLabel(item.type))}</span>`);
+  if (item.type)
+    metaParts.push(`<span class="item-type">${escapeHtml(enumLabel(item.type))}</span>`);
 
-  const metaHtml = showMeta && metaParts.length > 0
-    ? `<span class="item-meta">${metaParts.join(' ')}</span>`
-    : '';
+  const metaHtml =
+    showMeta && metaParts.length > 0 ? `<span class="item-meta">${metaParts.join(' ')}</span>` : '';
 
   return `<article class="item">
     <div class="item-head">
@@ -169,9 +170,10 @@ async function schemeItemHtml(
       ? item.pairs.map((p) => `${p.left} → ${p.right}`).join('; ')
       : correctAnswerText(item);
 
-  const metaHtml = showMeta && item.serialCode
-    ? `<span class="item-meta"><span class="item-code">[${escapeHtml(item.serialCode)}]</span></span>`
-    : '';
+  const metaHtml =
+    showMeta && item.serialCode
+      ? `<span class="item-meta"><span class="item-code">[${escapeHtml(item.serialCode)}]</span></span>`
+      : '';
 
   return `<article class="scheme-item">
     <div class="item-head">

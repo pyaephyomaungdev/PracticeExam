@@ -483,13 +483,18 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                     </button>
                   </div>
                   <p className="leading-relaxed text-pencil text-[11.5px]">
-                    OpenRouter allows <strong>20 requests/minute</strong> and <strong>50 requests/day</strong> (1,000/day after $10 lifetime credits); failed requests count too.
+                    OpenRouter allows <strong>20 requests/minute</strong> and{' '}
+                    <strong>50 requests/day</strong> (1,000/day after $10 lifetime credits); failed
+                    requests count too.
                   </p>
                   <p className="leading-relaxed text-pencil text-[11.5px]">
-                    Upstream providers may also return temporary 429s, and a free model can be withdrawn without notice.
+                    Upstream providers may also return temporary 429s, and a free model can be
+                    withdrawn without notice.
                   </p>
                   <div className="pt-1.5 border-t border-hairline text-[11px] text-muted">
-                    💡 <em>Tip:</em> For guaranteed 100-question compilation without rate limits, a paid model such as <strong className="text-ink">DeepSeek V4.1 Flash</strong> costs a few cents.
+                    💡 <em>Tip:</em> For guaranteed 100-question compilation without rate limits, a
+                    paid model such as <strong className="text-ink">DeepSeek V4.1 Flash</strong>{' '}
+                    costs a few cents.
                   </div>
                 </div>
               )}

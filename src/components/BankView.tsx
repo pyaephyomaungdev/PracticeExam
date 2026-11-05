@@ -27,7 +27,7 @@ import {
   type QuestionRecord,
   type StudentFamiliarity
 } from '../db/database';
-import { ActionMenu, Button, ConfirmModal, EmptyNote, EmptyState, ModalDialog } from './ui';
+import { ActionMenu, Button, ConfirmModal, EmptyState, ModalDialog } from './ui';
 import { FormulaCheatSheetPanel, synthesizeFormulaSheet } from '../tools/formulaCheatSheet';
 import { exportBankToAnki } from '../tools/ankiExporter';
 import { exportBankToQti } from '../tools/qtiExporter';

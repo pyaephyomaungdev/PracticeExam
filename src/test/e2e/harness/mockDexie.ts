@@ -24,9 +24,9 @@ export const defaultQuestionStats: QuestionStats = {
 export class MockTable<T extends { id?: string; bankId?: string }> {
   public records = new Map<string, T>();
   public hooks = {
-    creating: [] as Function[],
-    updating: [] as Function[],
-    deleting: [] as Function[]
+    creating: [] as Array<(key: string, item?: T) => void>,
+    updating: [] as Array<(key: string, item?: T) => void>,
+    deleting: [] as Array<(key: string, item?: T) => void>
   };
 
   constructor(
@@ -87,7 +87,10 @@ export class MockTable<T extends { id?: string; bankId?: string }> {
     }
   }
 
-  hook(event: 'creating' | 'updating' | 'deleting', subscriber: Function): void {
+  hook(
+    event: 'creating' | 'updating' | 'deleting',
+    subscriber: (key: string, item?: T) => void
+  ): void {
     if (this.hooks[event]) {
       this.hooks[event].push(subscriber);
     }

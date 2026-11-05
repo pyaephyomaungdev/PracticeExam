@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { MockDirectoryHandle, installMockFSA } from './harness/mockFSA';
+import { installMockFSA } from './harness/mockFSA';
 import { MockPracticeExamDB } from './harness/mockDexie';
 import { getBackupEngine, getFileSystemSyncModule } from './harness/backupAdapter';
 

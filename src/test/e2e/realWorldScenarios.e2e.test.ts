@@ -8,7 +8,6 @@ import {
   getGoogleDriveSyncModule
 } from './harness/backupAdapter';
 import { AutoBackupCoordinator } from './harness/referenceBackupEngine';
-import type { PracticeExamBackupPayload } from './types';
 
 describe('E2E Tier 4: Real-World Application Scenarios', () => {
   let server: MockGoogleDriveServer;
