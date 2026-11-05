@@ -175,14 +175,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
    */
   const commitImport = async (bundles: ParsedBankBundle[]) => {
     try {
-      await db.transaction('rw', db.questionBanks, db.questions, db.reviewItems, async () => {
-        for (const bundle of bundles) {
-          await db.questions.where('bankId').equals(bundle.bank.id).delete();
-          await db.reviewItems.where('bankId').equals(bundle.bank.id).delete();
-          await db.questionBanks.put(bundle.bank);
-          await db.questions.bulkPut(bundle.questions);
+      await db.transaction(
+        'rw',
+        db.questionBanks,
+        db.questions,
+        db.reviewItems,
+        db.flashcards,
+        async () => {
+          for (const bundle of bundles) {
+            await db.questions.where('bankId').equals(bundle.bank.id).delete();
+            await db.reviewItems.where('bankId').equals(bundle.bank.id).delete();
+            // Replace-on-import swaps the questions out; cards minted from the old ones
+            // would quiz deleted content (quality-round-7 #15). Past exam attempts stay.
+            await db.flashcards.where('bankId').equals(bundle.bank.id).delete();
+            await db.questionBanks.put(bundle.bank);
+            await db.questions.bulkPut(bundle.questions);
+          }
         }
-      });
+      );
       setPendingImport(null);
       setCopyPromptOpen(false);
       onRefresh();

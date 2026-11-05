@@ -11,6 +11,7 @@ import {
 import type { FlashcardItem } from '../../worker/tools/studyForge';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { downloadTextFile } from '../lib/download';
 import {
   flashcardsToAnkiTsv,
   saveChatFlashcardsToDeck,
@@ -59,15 +60,11 @@ export const ChatFlashcards: React.FC<{
     }));
     const deckName = bankTitle ? `${bankTitle} — ${title}` : `PracticeExam — ${title}`;
     const tsv = flashcardsToAnkiTsv(localCards, deckName);
-    const blob = new Blob([tsv], { type: 'text/tab-separated-values;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'flashcards'}-anki.tsv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    downloadTextFile(
+      `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'flashcards'}-anki.tsv`,
+      tsv,
+      'text/tab-separated-values;charset=utf-8'
+    );
   };
 
   return (

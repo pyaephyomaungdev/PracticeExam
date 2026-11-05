@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction
+} from 'react';
 import {
   db,
   getDecryptedOpenRouterApiKey,
@@ -6,6 +13,7 @@ import {
   type InstantiatedExamItem,
   type QuestionRecord
 } from '../db/database';
+import { MYANMAR_RE } from '../lib/lang';
 import { normalizeSolutionSteps } from '../lib/parametricEngine';
 import { languageInfo } from '../lib/languages';
 import { safeFetchJson } from '../lib/utils';
@@ -56,6 +64,15 @@ export function useOnDemandTranslations({
   const [isTranslatingOnDemand, setIsTranslatingOnDemand] = useState(false);
   /** One-line transient failure notice shown near the "Translating via Sub-Agent…" chip. */
   const [translationNotice, setTranslationNotice] = useState<string | null>(null);
+  // Failure notices self-clear after 6s like the other transient notices (flashcard 4s,
+  // BankView auto-fix 5s) — a stuck failure chip read as a permanent outage
+  // (quality-round-7 #18). Success paths clear it immediately below.
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showTranslationNotice = useCallback((message: string) => {
+    setTranslationNotice(message);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setTranslationNotice(null), 6000);
+  }, []);
   const attemptedTranslationIdsRef = useRef<Set<string>>(new Set());
   /** Number of on-demand translation requests currently running across effect instances. */
   const translationInFlightRef = useRef(0);
@@ -68,7 +85,10 @@ export function useOnDemandTranslations({
     if (!curr) return;
 
     const alreadyHasTr = Boolean(curr.renderedTranslations?.[targetCode]?.questionText);
-    const hasMyanmarInStem = /[\u1000-\u109F]/.test(curr.renderedQuestionText || '');
+    // Shared detector (lang.ts) — the inline range dropped the Mon/Shan extension block
+    // (U+AA60-AA7F), so those stems were 'already Myanmar' to the exam picker but queued for
+    // a needless paid translation here.
+    const hasMyanmarInStem = MYANMAR_RE.test(curr.renderedQuestionText || '');
     const attemptKey = `${curr.questionId}:${targetCode}`;
     if (
       alreadyHasTr ||
@@ -241,7 +261,7 @@ export function useOnDemandTranslations({
         }
       } catch {
         // Transient failure: leave the items unmarked (retryable) and surface it.
-        setTranslationNotice('Translation is temporarily unavailable — will retry.');
+        showTranslationNotice('Translation is temporarily unavailable — will retry.');
       } finally {
         translationInFlightRef.current = Math.max(0, translationInFlightRef.current - 1);
         if (translationInFlightRef.current === 0) setIsTranslatingOnDemand(false);

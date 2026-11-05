@@ -20,6 +20,10 @@ const EMPTY: CheckpointState = { selected: {}, eliminated: {}, index: 0 };
 
 const states = new Map<string, CheckpointState>();
 const listeners = new Map<string, Set<() => void>>();
+/** Keys derive from checkpoint content, so cap the store — the codebase's other caches do the
+ * same (KATEX_CACHE 500, PARSE_CACHE 300). Evicting the oldest insertion is safe: an evicted
+ * checkpoint resets to EMPTY if its conversation is scrolled back into view. */
+const STATES_CAP = 200;
 
 export function checkpointKey(title: string, prompts: string[]): string {
   return `${title}::${prompts.join('||')}`;
@@ -31,6 +35,10 @@ function getState(key: string): CheckpointState {
 
 function setState(key: string, next: CheckpointState) {
   states.set(key, next);
+  if (states.size > STATES_CAP) {
+    const oldest = states.keys().next().value;
+    if (oldest !== undefined && oldest !== key) states.delete(oldest);
+  }
   listeners.get(key)?.forEach((cb) => cb());
 }
 
@@ -43,6 +51,8 @@ function subscribe(key: string, cb: () => void) {
   set.add(cb);
   return () => {
     set?.delete(cb);
+    // Drop emptied listener sets so long sessions don't accumulate per-checkpoint keys.
+    if (set && set.size === 0) listeners.delete(key);
   };
 }
 

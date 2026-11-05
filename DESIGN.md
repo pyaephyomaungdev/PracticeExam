@@ -232,7 +232,7 @@ All structural containers, inputs, and buttons use crisp `0px` square corners (`
 - **Action & Context Menu (`src/components/ui/ActionMenu.tsx`):** Supports both button-triggered dropdown actions and right-click (`onContextMenu`) context menus on Question Bank rows (`Open Bank`, `Export JSON File`, `Delete Bank`).
 
 ### AI Token & Cost Estimator (Minimum 100 Questions)
-- **Character:** Before compiling a Question Bank, Step 2 displays a live token and cost ledger (`src/lib/aiPricing.ts`) calculating estimated Input Tokens (from uploaded files + pasted text + batch system prompts), Output Tokens (`~185` tokens per question across a minimum of `100` questions or any custom user count `100–1000`), and total one-time USD cost based on the selected OpenRouter model's per-1M rates.
+- **Character:** Before compiling a Question Bank, Step 2 displays a live token and cost ledger (`src/lib/aiPricing.ts`) calculating estimated Input Tokens (from uploaded files + pasted text + batch system prompts), Output Tokens (`~185` tokens per question across a default of `100` questions — any custom user count `5–1000`), and total one-time USD cost based on the selected OpenRouter model's per-1M rates.
 
 ## Do's and Don'ts
 

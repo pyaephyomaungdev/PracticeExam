@@ -44,7 +44,9 @@ export function useDisplayLang(): DisplayLang {
   return useSyncExternalStore(subscribe, getDisplayLang, () => 'en');
 }
 
-const MYANMAR = /[\u1000-\u109F\uAA60-\uAA7F]/;
+/** Myanmar script detector, shared by every i18n path (exam picker + on-demand sub-agent). */
+export const MYANMAR_RE = /[\u1000-\u109F\uAA60-\uAA7F]/;
+const MYANMAR = MYANMAR_RE;
 
 /**
  * Legacy banks store bilingual text as one string ("မြန်မာ။ English sentence."). This keeps only

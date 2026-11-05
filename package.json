@@ -14,7 +14,10 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "check:tokens": "bash scripts/check-design-tokens.sh",
+    "check:offline": "bash scripts/check-offline-assets.sh",
+    "check:size": "bash scripts/check-bundle-size.sh"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.0",

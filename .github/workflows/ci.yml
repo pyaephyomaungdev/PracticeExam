@@ -20,3 +20,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Guardrails: keep the campaign's zeros from regressing.
+      - run: npm run check:tokens
+      - run: npm run check:size
+      - run: npm run check:offline
+      # Production-dependency guard: dev-only advisories are tracked separately (quality
+      # ledger); a HIGH+ in prod deps must fail the build.
+      - run: npm audit --omit=dev --audit-level=high

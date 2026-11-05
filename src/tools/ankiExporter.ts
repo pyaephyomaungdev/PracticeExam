@@ -1,4 +1,5 @@
 import type { QuestionBankRecord, QuestionRecord } from '../db/database';
+import { downloadTextFile } from '../lib/download';
 
 /**
  * Anki note type must have exactly these two fields, in this order, for a plain 2-field import.
@@ -169,12 +170,9 @@ export function exportBankToAnki(bank: QuestionBankRecord, questions: QuestionRe
   }
 
   // Create downloadable file
-  const tsvContent = lines.join('\n');
-  const blob = new Blob([tsvContent], { type: 'text/tab-separated-values;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${bank.code.toLowerCase()}-anki-deck.tsv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadTextFile(
+    `${bank.code.toLowerCase()}-anki-deck.tsv`,
+    lines.join('\n'),
+    'text/tab-separated-values;charset=utf-8'
+  );
 }

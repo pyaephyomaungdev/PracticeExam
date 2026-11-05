@@ -30,6 +30,7 @@ import {
 import { ActionMenu, Button, ConfirmModal, EmptyState, ModalDialog } from './ui';
 import { FormulaCheatSheetPanel, synthesizeFormulaSheet } from '../tools/formulaCheatSheet';
 import { exportBankToAnki } from '../tools/ankiExporter';
+import { reviewItemId } from '../lib/reviewQueue';
 import { exportBankToQti } from '../tools/qtiExporter';
 import { exportBankToGift } from '../tools/giftExporter';
 import { ForgeStudioPanel } from './ForgeStudioPanel';
@@ -156,7 +157,12 @@ export const BankView: React.FC<BankViewProps> = ({
 
   const handleConfirmDeleteQuestion = async () => {
     if (!deletingQuestion) return;
-    await db.questions.delete(deletingQuestion.id);
+    await db.transaction('rw', db.questions, db.reviewItems, async () => {
+      await db.questions.delete(deletingQuestion.id);
+      // The SM-2 row (bankId:questionId) must not outlive its question — drills masked the
+      // orphan via the byId lookup, so the row lingered invisibly (quality-round-7 #15).
+      await db.reviewItems.delete(reviewItemId(currentBank.id, deletingQuestion.id));
+    });
     const nextCount = Math.max(0, questions.length - 1);
     await db.questionBanks.update(currentBank.id, {
       questionCount: nextCount,

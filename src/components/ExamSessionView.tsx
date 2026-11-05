@@ -443,23 +443,63 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     return () => window.removeEventListener('study-chat-mastery-updated', onMasteryUpdated);
   }, [session.bankId]);
 
-  // Persist in-progress answers to IndexedDB so route refreshes preserve state
+  // Persist in-progress answers to IndexedDB so route refreshes preserve state.
+  //
+  // Debounced (400ms trailing): ShortAnswerBox fires onChange per keystroke, and serializing
+  // the whole session record (steps + translations) per character was write amplification on
+  // the exact surface PERF-04 protects (quality-round-7 P2). The payload ref always holds the
+  // latest state; finalize clears any pending timer and sets sessionCompletedRef so a stale
+  // in-progress payload can never overwrite the completed record.
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autosavePayloadRef = useRef<ExamSessionRecord | null>(null);
+  const sessionCompletedRef = useRef(false);
   useEffect(() => {
-    if (session.status === 'in_progress' && !isSubmitting) {
-      db.examSessions
-        .put({
-          ...session,
-          // Keep the briefing anchor once Begin has run: the session prop still carries the
-          // creation-time startedAt, and re-writing it would resurrect briefing time on reload.
-          ...(briefAnchorRef.current ?? {}),
-          items,
-          // Read straight from the clock: fresher than a render-closure value (PERF-04).
-          elapsedSec: clock.getElapsedSec()
-        })
-        .catch(() => {});
-    }
+    const persistNow = () => {
+      if (!autosavePayloadRef.current) return;
+      const payload = autosavePayloadRef.current;
+      autosavePayloadRef.current = null;
+      db.examSessions.put(payload).catch(() => {});
+    };
+    if (session.status !== 'in_progress' || isSubmitting) return;
+    if (sessionCompletedRef.current) return;
+    autosavePayloadRef.current = {
+      ...session,
+      // Keep the briefing anchor once Begin has run: the session prop still carries the
+      // creation-time startedAt, and re-writing it would resurrect briefing time on reload.
+      ...(briefAnchorRef.current ?? {}),
+      items,
+      // Read straight from the clock: fresher than a render-closure value (PERF-04).
+      elapsedSec: clock.getElapsedSec()
+    };
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    autosaveTimerRef.current = setTimeout(() => {
+      autosaveTimerRef.current = null;
+      persistNow();
+    }, 400);
+    // Cleanup on dep change only reschedules — the payload ref carries the pending state.
+    return () => {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- persist keyed on answers only; elapsedSec is read live off the clock (fresher than any dep) and adding session/isSubmitting would change when writes fire
   }, [items]);
+  // Unmount flush: the last answers land even when the paper is left mid-debounce window.
+  useEffect(
+    () => () => {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      if (autosavePayloadRef.current && !sessionCompletedRef.current) {
+        const payload = autosavePayloadRef.current;
+        autosavePayloadRef.current = null;
+        db.examSessions.put(payload).catch(() => {});
+      }
+    },
+    []
+  );
 
   // Commit dwell time for the item being left whenever the student moves on.
   useEffect(() => {
@@ -531,12 +571,23 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const RAIL_MAX = 520;
   const RAIL_DEFAULT = 360;
   const [railWidth, setRailWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem('exam-rail-width'));
+    // Guarded like lang.ts: restricted-privacy modes throw on localStorage access and would
+    // otherwise crash the whole exam view at mount (quality-round-7 P3).
+    let saved = NaN;
+    try {
+      saved = Number(localStorage.getItem('exam-rail-width'));
+    } catch {
+      /* storage unavailable */
+    }
     return saved >= RAIL_MIN && saved <= RAIL_MAX ? saved : RAIL_DEFAULT;
   });
-  const [railHidden, setRailHidden] = useState<boolean>(
-    () => localStorage.getItem('exam-rail-hidden') === '1'
-  );
+  const [railHidden, setRailHidden] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('exam-rail-hidden') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
@@ -763,6 +814,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     setIsSubmitting(true);
     setFinalizeError(null);
 
+    // Kill any pending debounced autosave: its stale in-progress payload must never overwrite
+    // the completed record this finalize is about to write (quality-round-7 inner-loop guard).
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    autosavePayloadRef.current = null;
+
     // Close out the open item's dwell so the record covers every question the student opened.
     dwellMapRef.current = commitDwell(
       dwellMapRef.current,
@@ -816,6 +875,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         await updateReviewQueueAfterExam(session.bankId, gradedItems);
       });
       if (completedRecord) {
+        sessionCompletedRef.current = true;
         onSessionCompleted(completedRecord);
       } else {
         // The in-transaction recheck found the paper already graded elsewhere (second tab /

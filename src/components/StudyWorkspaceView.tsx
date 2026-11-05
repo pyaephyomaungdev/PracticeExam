@@ -1116,7 +1116,12 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
     [bank.id]
   );
   const [railWidth, setRailWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem('study-rail-width'));
+    let saved = NaN;
+    try {
+      saved = Number(localStorage.getItem('study-rail-width'));
+    } catch {
+      /* storage unavailable */
+    }
     return saved >= RAIL_MIN && saved <= RAIL_MAX ? saved : RAIL_DEFAULT;
   });
   const [railHidden, setRailHidden] = useState(false);

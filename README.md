@@ -23,7 +23,8 @@ Decision history: [plans/README.md](plans/README.md) · UI audits: [reports/](re
 npm install
 npm run dev          # Vite dev server (shared-key middleware reads OPENROUTER_API_KEY)
 npm run dev:worker   # wrangler dev for the AI proxy (reads .dev.vars instead)
-npm run verify       # typecheck + vitest + production build — the CI gate
+npm run verify       # typecheck + vitest + production build
+#                     (CI additionally runs lint, format:check, the token + bundle-size guards)
 ```
 
 Secrets are loaded from **two different places** depending on the command: `npm run dev` reads
