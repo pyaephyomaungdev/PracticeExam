@@ -181,7 +181,7 @@ export function useOnDemandTranslations({
           } else {
             // Network failure or server-side error: leave the items unmarked (the effect
             // retries) and surface the failure instead of silently swallowing it.
-            setTranslationNotice('Translation is temporarily unavailable — will retry.');
+            showTranslationNotice('Translation is temporarily unavailable — will retry.');
           }
           return;
         }

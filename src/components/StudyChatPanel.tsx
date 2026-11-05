@@ -842,10 +842,16 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
      */
     const [visionEnabled, setVisionEnabled] = useState<boolean | null>(null);
     const [spendCapUsd, setSpendCapUsd] = useState<number | null>(() => {
-      if (typeof window === 'undefined' || !window.localStorage) return null;
-      const raw = window.localStorage.getItem(`${SPEND_CAP_PREFIX}${bankId}`);
-      const parsed = raw ? Number(raw) : NaN;
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      // Guarded like lang.ts: in restricted-privacy modes even ACCESSING window.localStorage
+      // throws — a truthiness check on the property does not survive that (round-7 gap G2).
+      try {
+        if (typeof window === 'undefined') return null;
+        const raw = window.localStorage.getItem(`${SPEND_CAP_PREFIX}${bankId}`);
+        const parsed = raw ? Number(raw) : NaN;
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      } catch {
+        return null;
+      }
     });
     const currentBank = useLiveQuery(() => db.questionBanks.get(bankId), [bankId]);
     // Cross-thread learner memory: past misconceptions from every exam and checkpoint.
