@@ -1,8 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, FolderOpen, Plus, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Cloud,
+  Download,
+  Folder,
+  FolderOpen,
+  LifeBuoy,
+  Plus,
+  Trash2,
+  Upload
+} from 'lucide-react';
 import { Logo } from './Logo';
 import { db, type QuestionBankRecord } from '../db/database';
 import { ActionMenu, Button, ConfirmModal, ModalDialog, useContextMenu } from './ui';
+import { RestoreModal } from './backup/RestoreModal';
+import { importBackupFromJsonFile } from '../lib/backup/backupEngine';
+import {
+  isFileSystemAccessSupported,
+  readLatestBackupFromDirectory,
+  selectBackupDirectory
+} from '../lib/backup/fileSystemSync';
+import type { PracticeExamBackupPayload } from '../lib/backup/types';
 import {
   parseBankImportJson,
   withFreshBankId,
@@ -56,6 +74,64 @@ export const HomeView: React.FC<HomeViewProps> = ({
     ? pendingImport.existing.filter((e): e is QuestionBankRecord => e !== null)
     : [];
   const { openContextMenu, closeContextMenu, getContextPosFor } = useContextMenu<string>();
+
+  // Disaster Recovery & Restore Modal state
+  const [restoreModalOpen, setRestoreModalOpen] = useState(false);
+  const [restoreSource, setRestoreSource] = useState<'drive' | 'local_folder' | 'file'>('drive');
+  const [preloadedPayload, setPreloadedPayload] = useState<PracticeExamBackupPayload | null>(null);
+  const [disasterBannerDismissed, setDisasterBannerDismissed] = useState(false);
+  const [isReadingFolder, setIsReadingFolder] = useState(false);
+  const backupFileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleRestoreFromDrive = () => {
+    setRestoreSource('drive');
+    setPreloadedPayload(null);
+    setRestoreModalOpen(true);
+  };
+
+  const handleRestoreFromLocalFolder = async () => {
+    if (!isFileSystemAccessSupported()) {
+      setErrorTitle('Browser Unsupported');
+      setErrorMessage(
+        'The File System Access API is not supported in this browser. Please use "Restore from Google Drive" or "Upload Backup File".'
+      );
+      return;
+    }
+    setIsReadingFolder(true);
+    try {
+      const dir = await selectBackupDirectory();
+      const payload = await readLatestBackupFromDirectory(dir.handle);
+      setPreloadedPayload(payload);
+      setRestoreSource('local_folder');
+      setRestoreModalOpen(true);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        setErrorTitle('Folder Restore');
+        setErrorMessage(
+          err?.message ||
+            'Could not find or read practice-exam-backup-latest.json from the selected folder.'
+        );
+      }
+    } finally {
+      setIsReadingFolder(false);
+    }
+  };
+
+  const handleUploadBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const payload = await importBackupFromJsonFile(file);
+      setPreloadedPayload(payload);
+      setRestoreSource('file');
+      setRestoreModalOpen(true);
+    } catch (err: any) {
+      setErrorTitle('Invalid Backup File');
+      setErrorMessage(err?.message || 'Could not parse or validate the backup JSON file.');
+    } finally {
+      e.target.value = '';
+    }
+  };
 
   // Auto-open Join Study Room dialog when visiting an invite link like /app?room=ABC234
   useEffect(() => {
@@ -353,6 +429,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onConfirm={() => setErrorMessage(null)}
         onCancel={() => setErrorMessage(null)}
       />
+      <RestoreModal
+        open={restoreModalOpen}
+        onClose={() => {
+          setRestoreModalOpen(false);
+          setPreloadedPayload(null);
+        }}
+        source={restoreSource}
+        preloadedPayload={preloadedPayload}
+        onSuccess={() => {
+          onRefresh();
+        }}
+      />
+      <input
+        type="file"
+        ref={backupFileInputRef}
+        accept=".json"
+        onChange={handleUploadBackupFile}
+        className="hidden"
+      />
     </>
   );
 
@@ -360,6 +455,68 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return (
       <div className="max-w-xl mx-auto py-12 sm:py-20 text-center space-y-6 sm:space-y-8">
         <ResumeExamCard />
+
+        {/* Startup Disaster Recovery Banner */}
+        {!disasterBannerDismissed && (
+          <div className="p-5 sm:p-6 bg-amber-tint border-2 border-amber text-left shadow-lift space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="w-7 h-7 bg-amber text-sheet flex items-center justify-center shrink-0">
+                  <LifeBuoy className="w-4 h-4 text-sheet" />
+                </span>
+                <h2 className="font-serif-exam text-base sm:text-lg font-bold text-ink">
+                  Looking for your study materials? Did your browser cache get cleared?
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDisasterBannerDismissed(true)}
+                aria-label="Dismiss disaster recovery banner"
+                className="text-amber-deep hover:text-ink font-mono-code text-sm font-bold cursor-pointer shrink-0"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p className="text-xs sm:text-sm text-ink-raised leading-relaxed">
+              Browser cache clearance or private browsing will erase local IndexedDB data. If you
+              previously configured local folder auto-exports or Google Drive cloud sync, your
+              question banks, past exam booklets, and flashcards can be restored immediately:
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Cloud className="w-3.5 h-3.5" />}
+                onClick={handleRestoreFromDrive}
+              >
+                Restore from Google Drive
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={isReadingFolder}
+                loadingText="Scanning folder…"
+                leftIcon={<Folder className="w-3.5 h-3.5" />}
+                onClick={handleRestoreFromLocalFolder}
+              >
+                Restore from Local Folder
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Upload className="w-3.5 h-3.5" />}
+                onClick={() => backupFileInputRef.current?.click()}
+              >
+                Upload Backup File
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className="flex justify-center">
           <Logo size={56} animated />
         </div>

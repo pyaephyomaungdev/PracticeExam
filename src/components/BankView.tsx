@@ -8,7 +8,9 @@ import {
   ExternalLink,
   Flag,
   GraduationCap,
+  History,
   Layers,
+  Play,
   PlusCircle,
   Printer,
   ShieldAlert,
@@ -25,7 +27,7 @@ import {
   type QuestionRecord,
   type StudentFamiliarity
 } from '../db/database';
-import { ActionMenu, Button, ConfirmModal, EmptyNote, ModalDialog } from './ui';
+import { ActionMenu, Button, ConfirmModal, EmptyNote, EmptyState, ModalDialog } from './ui';
 import { FormulaCheatSheetPanel, synthesizeFormulaSheet } from '../tools/formulaCheatSheet';
 import { exportBankToAnki } from '../tools/ankiExporter';
 import { exportBankToQti } from '../tools/qtiExporter';
@@ -37,6 +39,7 @@ import { QuestionEditorModal } from './QuestionEditorModal';
 import { StudyRoomPanel, getActiveHostedRoomForBank } from './StudyRoomPanel';
 import { parseBankImportJson } from '../lib/bankImport';
 import { openMockPaperPrint } from '../lib/paperExport';
+import { NeoSwitch } from './SettingsView';
 import { setFlashNotice } from '../lib/flashNotice';
 import { downloadBankJson, saveSharedBankBundles, deleteBankCascade } from '../lib/bankFile';
 import { selectQuestionsForExam } from '../lib/parametricEngine';
@@ -261,6 +264,7 @@ export const BankView: React.FC<BankViewProps> = ({
   const [printDialogOpen, setPrintDialogOpen] = useState(false);
   const [includeAnswers, setIncludeAnswers] = useState(false);
   const [includeOmr, setIncludeOmr] = useState(true);
+  const [includeMetadata, setIncludeMetadata] = useState(false);
   const [printColumns, setPrintColumns] = useState<1 | 2>(1);
   const [printSource, setPrintSource] = useState<'bank' | 'sitting'>('bank');
   const [printSectionCap, setPrintSectionCap] = useState('');
@@ -313,6 +317,7 @@ export const BankView: React.FC<BankViewProps> = ({
       printed = await openMockPaperPrint(currentBank, items, {
         includeMarkingScheme: includeAnswers,
         includeOmr,
+        includeMetadata,
         columns: printColumns,
         timeLimitMin: sittingTimeLimitMin(sitting ?? lastSitting),
         blueprint
@@ -626,7 +631,21 @@ export const BankView: React.FC<BankViewProps> = ({
       <section className="space-y-2">
         <h2 className="font-bold">Past attempts</h2>
         {sessions.length === 0 ? (
-          <EmptyNote>No attempts yet.</EmptyNote>
+          <EmptyState
+            icon={<History className="w-6 h-6" />}
+            title="No attempts yet"
+            description="Take your first practice exam to record scores, view detailed step-by-step solutions, and track your topic readiness."
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={onTakeExam}
+                leftIcon={<Play className="w-3.5 h-3.5 fill-current" />}
+              >
+                Take an exam
+              </Button>
+            }
+          />
         ) : (
           <ul className="border-2 border-ink bg-white shadow-lift divide-y divide-hairline">
             {sessions.slice(0, 8).map((s) => (
@@ -1072,6 +1091,19 @@ export const BankView: React.FC<BankViewProps> = ({
             />
             <span className="text-sm font-bold text-ink">Include OMR bubble sheet</span>
           </label>
+
+          <div className="pt-2 border-t border-hairline space-y-1">
+            <NeoSwitch
+              checked={includeMetadata}
+              onChange={setIncludeMetadata}
+              label="Question metadata (code, topic, type)"
+            />
+            <p className="font-mono-code text-caption text-muted">
+              {includeMetadata
+                ? 'Showing [Code], Topic, and Question Type in question headers.'
+                : 'Hidden for clean student copy (only item numbers & marks).'}
+            </p>
+          </div>
 
           <fieldset className="space-y-2">
             <legend className="font-mono-code text-xs font-bold text-ink uppercase tracking-wider">

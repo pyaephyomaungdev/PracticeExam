@@ -20,6 +20,7 @@ export { CustomSelect, type CustomSelectProps, type SelectOption } from './Custo
 export { ModelPicker } from './ModelPicker';
 
 export { EmptyNote, type EmptyNoteProps } from './EmptyNote';
+export { EmptyState, type EmptyStateProps } from './EmptyState';
 
 export { Spinner, type SpinnerProps } from './Spinner';
 

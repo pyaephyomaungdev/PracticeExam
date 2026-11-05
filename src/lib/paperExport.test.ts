@@ -227,6 +227,9 @@ describe('sectioned booklet and new types', () => {
       timeLimitMin: 90,
       includeMarkingScheme: true
     });
+    expect(html).toContain('class="section-meta"');
+    expect(html).toContain('justify-content: space-between');
+    expect(html).toContain('<span>1 items · 20 minutes</span><span>1 marks</span>');
     expect(html).toContain('Section A — Multiple Choice');
     expect(html).toContain('20 minutes');
     expect(html).toContain('Section B — Short response');
@@ -250,5 +253,27 @@ describe('sectioned booklet and new types', () => {
     expect(html).toContain('class="omr-root"');
     expect(html).not.toMatch(/<section class="omr-embed">[\s\S]*<!doctype html>/);
     expect(html).toContain('papers-2col');
+  });
+
+  it('hides item metadata by default without middle dot clutter', async () => {
+    const { html } = await paper([makeQuestion({ serialCode: 'MATH-101', topic: 'Calculus' })]);
+    expect(html).toContain('<span class="item-num">ITEM 1</span>');
+    expect(html).toContain('<span class="item-mark">[1 mark]</span>');
+    expect(html).not.toContain('[MATH-101]');
+    expect(html).not.toContain('Calculus');
+    expect(html).not.toContain('· [MATH-101]');
+  });
+
+  it('shows item metadata without middle dots when includeMetadata is true', async () => {
+    const { html } = await paper([makeQuestion({ serialCode: 'MATH-101', topic: 'Calculus' })], {
+      includeMetadata: true
+    });
+    expect(html).toContain('<span class="item-num">ITEM 1</span>');
+    expect(html).toContain('<span class="item-code">[MATH-101]</span>');
+    expect(html).toContain('<span class="item-topic">Calculus</span>');
+    expect(html).toContain('<span class="item-type">MCQ (single)</span>');
+    expect(html).toContain('<span class="item-mark">[1 mark]</span>');
+    expect(html).not.toContain('· [MATH-101]');
+    expect(html).not.toContain('· Calculus');
   });
 });

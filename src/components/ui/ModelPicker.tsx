@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Check,
   ChevronDown,
+  Info,
   Search,
   Sparkles,
   Eye,
@@ -202,6 +203,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
   >('recommended');
   const [customId, setCustomId] = useState(value);
   const [priority, setPriority] = useState<RecommendationPriority>('balanced');
+  const [freeNoticeOpen, setFreeNoticeOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   /**
    * Horizontal nudge, in px, that keeps the open panel inside the viewport.
@@ -243,6 +245,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
 
   const closePicker = useCallback(() => {
     setOpen(false);
+    setFreeNoticeOpen(false);
   }, []);
 
   /**
@@ -419,6 +422,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                 onClick={() => {
                   setTab(t.id);
                   setSearch('');
+                  setFreeNoticeOpen(false);
                 }}
                 className={`px-2 py-0.5 border font-bold cursor-pointer text-xs ${
                   tab === t.id && !search
@@ -432,15 +436,63 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           </div>
 
           {tab === 'free' && !search && (
-            <div className="p-2.5 bg-panel border border-hairline text-xs text-pencil flex items-start gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0 text-magenta mt-0.5" />
-              <span className="leading-relaxed">
-                <strong>Free Tier Notice:</strong> OpenRouter allows 20 requests/minute and 50
-                requests/day (1,000/day after $10 lifetime credits); failed requests count too.
-                Upstream providers may also return temporary 429s, and a free model can be withdrawn
-                without notice. For guaranteed 100-question compilation without rate limits, a paid
-                model such as <strong>DeepSeek V4.1 Flash</strong> costs a few cents.
-              </span>
+            <div
+              className="relative p-1.5 px-2 bg-panel border border-hairline text-xs text-pencil flex items-center justify-between gap-1.5 select-none"
+              onMouseEnter={() => setFreeNoticeOpen(true)}
+              onMouseLeave={() => setFreeNoticeOpen(false)}
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 text-magenta" />
+                <span className="truncate font-sans text-xs">
+                  <strong className="text-ink">Free Tier:</strong> 20 req/min · 50 req/day limit
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setFreeNoticeOpen((v) => !v);
+                }}
+                className="p-0.5 text-muted hover:text-magenta focus:text-magenta focus:outline-none cursor-pointer shrink-0"
+                aria-label="View Free Tier details"
+                title="View rate limit details"
+              >
+                <Info className="w-3.5 h-3.5" />
+              </button>
+
+              {freeNoticeOpen && (
+                <div
+                  role="tooltip"
+                  className="absolute left-0 right-0 top-full mt-1 z-40 bg-white border-2 border-ink shadow-lift p-3 space-y-2 text-xs text-ink pointer-events-auto"
+                >
+                  <div className="flex items-center justify-between pb-1 border-b border-hairline font-bold font-mono-code text-[11px] text-ink uppercase tracking-wider">
+                    <span className="inline-flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 text-magenta" />
+                      Free Tier Policy & Limits
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFreeNoticeOpen(false);
+                      }}
+                      className="text-muted hover:text-ink text-xs px-1 cursor-pointer"
+                      aria-label="Close details"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <p className="leading-relaxed text-pencil text-[11.5px]">
+                    OpenRouter allows <strong>20 requests/minute</strong> and <strong>50 requests/day</strong> (1,000/day after $10 lifetime credits); failed requests count too.
+                  </p>
+                  <p className="leading-relaxed text-pencil text-[11.5px]">
+                    Upstream providers may also return temporary 429s, and a free model can be withdrawn without notice.
+                  </p>
+                  <div className="pt-1.5 border-t border-hairline text-[11px] text-muted">
+                    💡 <em>Tip:</em> For guaranteed 100-question compilation without rate limits, a paid model such as <strong className="text-ink">DeepSeek V4.1 Flash</strong> costs a few cents.
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

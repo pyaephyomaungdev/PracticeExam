@@ -18,6 +18,7 @@ import {
 } from './db/database';
 import { loadExampleBank } from './lib/seedBanks';
 import { selectQuestionsForExam } from './lib/parametricEngine';
+import { initAutoBackupCoordinator } from './lib/backup/autoBackupCoordinator';
 import { HomeView } from './components/HomeView';
 import { BankView } from './components/BankView';
 import { ExamSetupView } from './components/ExamSetupView';
@@ -568,6 +569,10 @@ export function App() {
     if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
       navigator.storage.persist().catch(() => {});
     }
+    const coordinator = initAutoBackupCoordinator(db);
+    return () => {
+      coordinator.destroy();
+    };
   }, []);
   const [headerContext, setHeaderContext] = useState<HeaderContextInfo | null>(null);
 

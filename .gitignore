@@ -11,6 +11,9 @@ dist-ssr/
 # Cloudflare Workers
 .wrangler/
 
+# Agents
+.agents/
+
 # System / OS
 .DS_Store
 Thumbs.db

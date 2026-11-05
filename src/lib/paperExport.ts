@@ -68,6 +68,8 @@ export interface MockPaperOptions {
   blueprint?: ExamBlueprint;
   columns?: 1 | 2;
   includeOmr?: boolean;
+  /** When true, shows [serialCode], topic, and question type in item headers. Default false for clean exam paper. */
+  includeMetadata?: boolean;
 }
 
 function correctAnswerText(item: InstantiatedExamItem): string {
@@ -113,20 +115,47 @@ async function itemOptionsHtml(item: InstantiatedExamItem): Promise<string> {
   return `<ol class="options">${listItems.join('')}</ol>`;
 }
 
-async function itemHtml(item: InstantiatedExamItem, index: number): Promise<string> {
+async function itemHtml(
+  item: InstantiatedExamItem,
+  index: number,
+  options?: MockPaperOptions
+): Promise<string> {
   const marks = formatMarks(itemMaxMarks(item));
+  const showMeta = options?.includeMetadata === true;
   let stem = await renderMathToHtml(item.renderedQuestionText);
   if (item.type === 'fill_blank') {
     stem = stem.replace(/\[\[blank\]\]/gi, '<span class="print-blank"></span>');
   }
+
+  const metaParts: string[] = [];
+  if (item.serialCode) metaParts.push(`<span class="item-code">[${escapeHtml(item.serialCode)}]</span>`);
+  if (item.topic) metaParts.push(`<span class="item-topic">${escapeHtml(item.topic)}</span>`);
+  if (item.type) metaParts.push(`<span class="item-type">${escapeHtml(enumLabel(item.type))}</span>`);
+
+  const metaHtml = showMeta && metaParts.length > 0
+    ? `<span class="item-meta">${metaParts.join(' ')}</span>`
+    : '';
+
   return `<article class="item">
-    <p class="item-head">ITEM ${index + 1} · [${escapeHtml(item.serialCode)}] · ${escapeHtml(item.topic)} · ${escapeHtml(enumLabel(item.type))} · ${marks} mark${marks === '1' ? '' : 's'}</p>
+    <div class="item-head">
+      <div class="item-head-left">
+        <span class="item-num">ITEM ${index + 1}</span>
+        ${metaHtml}
+      </div>
+      <span class="item-mark">[${marks} mark${marks === '1' ? '' : 's'}]</span>
+    </div>
     <div class="item-text">${stem}</div>
     ${await itemOptionsHtml(item)}
   </article>`;
 }
 
-async function schemeItemHtml(item: InstantiatedExamItem, index: number): Promise<string> {
+async function schemeItemHtml(
+  item: InstantiatedExamItem,
+  index: number,
+  options?: MockPaperOptions
+): Promise<string> {
+  const showMeta = options?.includeMetadata === true;
+  const marks = formatMarks(itemMaxMarks(item));
   const steps: string[] = [];
   for (const step of item.renderedSteps ?? []) {
     steps.push(`<li>
@@ -139,8 +168,19 @@ async function schemeItemHtml(item: InstantiatedExamItem, index: number): Promis
     item.type === 'matching' && item.pairs
       ? item.pairs.map((p) => `${p.left} → ${p.right}`).join('; ')
       : correctAnswerText(item);
+
+  const metaHtml = showMeta && item.serialCode
+    ? `<span class="item-meta"><span class="item-code">[${escapeHtml(item.serialCode)}]</span></span>`
+    : '';
+
   return `<article class="scheme-item">
-    <p class="item-head">ITEM ${index + 1} · [${escapeHtml(item.serialCode)}] · ${formatMarks(itemMaxMarks(item))} marks</p>
+    <div class="item-head">
+      <div class="item-head-left">
+        <span class="item-num">ITEM ${index + 1}</span>
+        ${metaHtml}
+      </div>
+      <span class="item-mark">[${marks} mark${marks === '1' ? '' : 's'}]</span>
+    </div>
     <p class="scheme-answer"><span class="scheme-label">Answer:</span> ${await renderMathToHtml(answer)}</p>
     ${steps ? `<ol class="steps">${steps.join('')}</ol>` : ''}
     ${item.answerRemark ? `<p class="remark">${await renderMathToHtml(item.answerRemark)}</p>` : ''}
@@ -170,11 +210,12 @@ function marksTableHtml(items: InstantiatedExamItem[], blueprint?: ExamBlueprint
 
 async function papersHtml(
   items: InstantiatedExamItem[],
-  blueprint?: ExamBlueprint
+  blueprint?: ExamBlueprint,
+  options?: MockPaperOptions
 ): Promise<string> {
   if (!blueprint || blueprint.sections.length === 0) {
     const parts: string[] = [];
-    for (const [i, item] of items.entries()) parts.push(await itemHtml(item, i));
+    for (const [i, item] of items.entries()) parts.push(await itemHtml(item, i, options));
     return parts.join('');
   }
   const chunks: string[] = [];
@@ -187,20 +228,20 @@ async function papersHtml(
     chunks.push(`<section class="section-cover">
       <p class="kicker">${escapeHtml(section.label)}</p>
       <h2>${escapeHtml(section.label)} — ${escapeHtml(section.title)}</h2>
-      <p class="section-meta">${sectionItems.length} items · ${formatMarks(marks)} marks${
+      <p class="section-meta"><span>${sectionItems.length} items${
         section.timeLimitMin ? ` · ${section.timeLimitMin} minutes` : ''
-      }</p>
+      }</span><span>${formatMarks(marks)} marks</span></p>
       ${section.instructions ? `<p>${escapeHtml(section.instructions)}</p>` : ''}
     </section>`);
     for (const { item, index } of sectionItems) {
-      chunks.push(await itemHtml(item, index));
+      chunks.push(await itemHtml(item, index, options));
     }
   }
   const unsectioned = items
     .map((item, index) => ({ item, index }))
     .filter(({ item }) => !item.sectionId);
   for (const { item, index } of unsectioned) {
-    chunks.push(await itemHtml(item, index));
+    chunks.push(await itemHtml(item, index, options));
   }
   return chunks.join('');
 }
@@ -219,8 +260,8 @@ export async function buildMockPaperHtml(
   const totalMarks = options.blueprint?.totalMarks ?? sumMaxMarks(items);
   const colClass = options.columns === 2 ? ' papers-2col' : '';
 
-  const papers = await papersHtml(items, options.blueprint);
-  const schemeItems = await Promise.all(items.map((item, i) => schemeItemHtml(item, i)));
+  const papers = await papersHtml(items, options.blueprint, options);
+  const schemeItems = await Promise.all(items.map((item, i) => schemeItemHtml(item, i, options)));
   const sectionTotals =
     options.blueprint?.sections
       .map((s) => {
@@ -268,7 +309,7 @@ export async function buildMockPaperHtml(
   .section-cover { page-break-before: always; border-top: 0.08in solid #BE185D; padding-top: 18px; margin: 0 0 22px; page-break-inside: avoid; }
   .section-cover:first-of-type { page-break-before: auto; }
   .section-cover h2 { font-family: 'Source Serif 4', Georgia, serif; font-size: 16pt; margin: 4px 0; }
-  .section-meta { font-family: ui-monospace, Menlo, monospace; font-size: 9.5pt; font-weight: 700; }
+  .section-meta { display: flex; justify-content: space-between; align-items: baseline; font-family: ui-monospace, Menlo, monospace; font-size: 9.5pt; font-weight: 700; margin: 8px 0; }
   .papers-2col { column-count: 2; column-gap: 24px; }
   .papers-2col .item, .papers-2col .section-cover { break-inside: avoid; }
   .papers-2col .section-cover { column-span: all; }
@@ -277,7 +318,14 @@ export async function buildMockPaperHtml(
   .match-left, .matching .options { flex: 1; }
   .answer-block { min-height: 48px; border-bottom: 1px solid #18181B; margin: 6px 0 0; }
   .omr-embed { page-break-before: always; }
-  .item-head { font-family: ui-monospace, Menlo, monospace; font-size: 8.5pt; font-weight: 700; color: #52525B; letter-spacing: 0.06em; margin: 0 0 4px; }
+  .item-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; font-family: ui-monospace, Menlo, monospace; font-size: 8.5pt; font-weight: 700; color: #52525B; letter-spacing: 0.04em; margin: 0 0 5px; }
+  .item-head-left { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+  .item-num { font-weight: 800; color: #18181B; }
+  .item-meta { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-weight: 600; color: #71717A; }
+  .item-code { color: #52525B; }
+  .item-topic { color: #27272A; }
+  .item-type { color: #71717A; }
+  .item-mark { margin-left: auto; font-weight: 700; color: #18181B; white-space: nowrap; }
   .item-text { font-size: 11.5pt; margin: 0 0 8px; }
   .options { margin: 0; padding-left: 30px; }
   .options li { margin: 3px 0; }
