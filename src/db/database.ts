@@ -486,6 +486,17 @@ export interface ExamSessionRecord {
   status: 'in_progress' | 'completed';
   /** True when the countdown reached 0:00 and the platform submitted the paper for the student. */
   autoSubmitted?: boolean;
+  /**
+   * Wall-clock anchor set when the student leaves the pre-start briefing card: the countdown
+   * begins here. A session without it (freshly created) is still sitting on the briefing.
+   */
+  briefedAt?: number;
+  /**
+   * Seconds spent per question (keyed by questionId), accumulated while each item was open.
+   * Written at finalize; absent on legacy sessions and for items never opened. Hidden-tab
+   * time accrues to the open item — consistent with the wall-clock honesty rule.
+   */
+  itemDwellSec?: Record<string, number>;
   /** Marks earned. Legacy sessions without a blueprint store the count of correct items. */
   score: number;
   totalQuestions: number;

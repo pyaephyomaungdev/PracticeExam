@@ -6,13 +6,15 @@
  *
  * Caching policy, deliberately narrow:
  *  - `/assets/*`  → cache-first. Vite emits content-hashed filenames, so these are immutable.
+ *  - `/fonts/*`   → cache-first. Self-hosted web fonts (same immutability discipline: bump
+ *                   CACHE_VERSION whenever the files under public/fonts change).
  *  - navigations  → network-first, falling back to the cached shell so a reload works offline.
  *  - `/api/*`     → never cached. AI responses are not reproducible and must not be replayed.
  *
  * Bump CACHE_VERSION whenever the caching strategy changes; old caches are dropped on activate.
  */
 
-const CACHE_VERSION = 'practiceexam-v2';
+const CACHE_VERSION = 'practiceexam-v3';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 
@@ -54,7 +56,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
 
   // Immutable build output: serve from cache, fill the cache on first miss.
-  if (url.pathname.startsWith('/assets/')) {
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/')) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>

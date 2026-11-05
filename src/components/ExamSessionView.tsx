@@ -34,7 +34,14 @@ import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
 import { condenseLearnerMemory, updateLearnerMemoryAfterExam } from '../lib/learnerMemory';
 import { applyGradesToQuestions, buildCompletedRecord, canFinalize } from '../lib/examFinalize';
 import { createExamClock, type ExamClock } from '../lib/examClock';
-import { ExamClockAnnouncer, ExamClockGlyph, ExamClockTimeText } from './ExamClockReadouts';
+import { commitDwell } from '../lib/examPace';
+import {
+  ExamClockAnnouncer,
+  ExamClockGlyph,
+  ExamClockTimeText,
+  ExamPaceReadout
+} from './ExamClockReadouts';
+import { ExamBriefingCard } from './ExamBriefingCard';
 import { updateQuestionStats } from '../lib/bankStats';
 
 import {
@@ -220,6 +227,31 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const handleFinalizeExamRef = useRef<(auto?: boolean) => void>(() => {});
   const isSubmittingRef = useRef(false);
 
+  // Pre-start briefing: the paper exists but the wall clock must not start until the student
+  // has read the cover card. Fresh sessions only — resumed papers (elapsed > 0) and legacy
+  // rows skip straight to the paper.
+  const [briefed, setBriefed] = useState(
+    () => Boolean(session.briefedAt) || session.elapsedSec > 0
+  );
+  const briefedRef = useRef(briefed);
+  useEffect(() => {
+    briefedRef.current = briefed;
+  }, [briefed]);
+
+  // Time analytics for the review "TIME SPENT" panel: dwell accrues per item while it is
+  // open. Hidden-tab time accrues to the open item — a timed paper runs on wall clock, so
+  // the analytics must tell the same story (PRODUCT.md honest stakes).
+  const dwellMapRef = useRef<Record<string, number>>({});
+  const dwellAnchorRef = useRef(Date.now());
+  const dwellIndexRef = useRef(0);
+  // Mirrors the briefing anchor so the autosave put keeps the Begin-time startedAt instead
+  // of the stale session-prop value (which would resurrect briefing time on reload).
+  const briefAnchorRef = useRef<{
+    briefedAt: number;
+    startedAt: number;
+    elapsedSec: number;
+  } | null>(null);
+
   // External exam clock (PERF-04): timer state lives OUTSIDE React, so per-second ticks
   // re-render only the ExamClockReadouts leaves — never this 2,000-line tree. Creation is
   // side-effect-free; start()/stop() happen in the effect below.
@@ -229,7 +261,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       mode: session.mode,
       timeLimitSec: session.timeLimitSec,
       anchorStartedAtMs: startTimeRef.current,
-      onTimeout: () => handleFinalizeExamRef.current(true)
+      // The briefing card must never auto-submit a paper: the countdown only becomes
+      // authoritative once the student presses Begin (briefedRef flips).
+      onTimeout: () => {
+        if (briefedRef.current) handleFinalizeExamRef.current(true);
+      }
     });
   }
   const clock = clockRef.current;
@@ -413,6 +449,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       db.examSessions
         .put({
           ...session,
+          // Keep the briefing anchor once Begin has run: the session prop still carries the
+          // creation-time startedAt, and re-writing it would resurrect briefing time on reload.
+          ...(briefAnchorRef.current ?? {}),
           items,
           // Read straight from the clock: fresher than a render-closure value (PERF-04).
           elapsedSec: clock.getElapsedSec()
@@ -421,6 +460,20 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- persist keyed on answers only; elapsedSec is read live off the clock (fresher than any dep) and adding session/isSubmitting would change when writes fire
   }, [items]);
+
+  // Commit dwell time for the item being left whenever the student moves on.
+  useEffect(() => {
+    const prevIdx = dwellIndexRef.current;
+    if (prevIdx === currentIndex) return;
+    dwellMapRef.current = commitDwell(
+      dwellMapRef.current,
+      items[prevIdx]?.questionId,
+      dwellAnchorRef.current,
+      Date.now()
+    );
+    dwellAnchorRef.current = Date.now();
+    dwellIndexRef.current = currentIndex;
+  }, [currentIndex, items]);
 
   // Guard against an accidental tab close or reload mid-paper. Answers survive in IndexedDB and
   // the paper can be resumed from the bank page, but a timed attempt still deserves one warning.
@@ -710,6 +763,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     setIsSubmitting(true);
     setFinalizeError(null);
 
+    // Close out the open item's dwell so the record covers every question the student opened.
+    dwellMapRef.current = commitDwell(
+      dwellMapRef.current,
+      items[dwellIndexRef.current]?.questionId,
+      dwellAnchorRef.current,
+      Date.now()
+    );
+
     const ctx = scoringContextFromBlueprint(session.blueprint);
     const gradedItems = items.map((it) => {
       const result = gradeItemWithMarks(it, ctx);
@@ -734,7 +795,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
         completedRecord = buildCompletedRecord(session, gradedItems, {
           autoTriggered,
-          elapsedSec: clock.getElapsedSec()
+          elapsedSec: clock.getElapsedSec(),
+          itemDwellSec: dwellMapRef.current
         });
 
         await db.examSessions.put(completedRecord);
@@ -815,6 +877,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
+      if (!briefed) return; // briefing card: no shortcuts until the paper begins
       if (showSubmitConfirm || showExitConfirm || showMutateConfirm || showFormulaSheet) return;
       if (isSubmittingRef.current) return;
 
@@ -868,1083 +931,1148 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   }, [
     items,
     currentIndex,
+    briefed,
     showSubmitConfirm,
     showExitConfirm,
     showMutateConfirm,
     showFormulaSheet
   ]);
 
+  // Leave the briefing card: anchor the wall clock at this exact moment. Until this write,
+  // App's loader re-anchor is a no-op for fresh sessions, so no briefing time is ever burned.
+  const [beginning, setBeginning] = useState(false);
+  const handleBegin = async () => {
+    if (briefed || beginning) return;
+    setBeginning(true);
+    const now = Date.now();
+    startTimeRef.current = now;
+    clock.reanchor(now);
+    dwellMapRef.current = {};
+    dwellAnchorRef.current = now;
+    dwellIndexRef.current = currentIndex;
+    briefAnchorRef.current = { briefedAt: now, startedAt: now, elapsedSec: 0 };
+    setBriefed(true);
+    setBeginning(false);
+    try {
+      await db.examSessions.update(session.id, {
+        briefedAt: now,
+        startedAt: now,
+        elapsedSec: 0
+      });
+    } catch {
+      /* best-effort: the paper is still open even if the anchor write fails */
+    }
+  };
+
   return (
     <main className="min-h-dvh lg:h-dvh" style={{ ['--rail' as string]: `${railWidth}px` }}>
-      <ExamClockAnnouncer clock={clock} mode={session.mode} />
-      {/* Flush to the viewport: the exam fills the screen with no outer gutter or frame, so the
+      {!briefed ? (
+        <ExamBriefingCard session={session} onBegin={handleBegin} beginning={beginning} />
+      ) : (
+        <>
+          <ExamClockAnnouncer clock={clock} mode={session.mode} />
+          {/* Flush to the viewport: the exam fills the screen with no outer gutter or frame, so the
           booklet's own header and dividers are the only edges the student sees. */}
-      <div className="flex flex-col lg:flex-row bg-white min-h-dvh lg:min-h-0 lg:h-full lg:overflow-hidden">
-        {/* Mobile Sticky Top Exam Bar (<lg) */}
-        <div className="lg:hidden sticky top-0 z-20 px-4 py-2.5 bg-ink text-booklet border-b border-pencil flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ExamClockGlyph clock={clock} mode={session.mode} className="w-4 h-4 shrink-0" />
-            <ExamClockTimeText
-              clock={clock}
-              mode={session.mode}
-              className="font-mono-code text-base font-bold tabular-nums"
-              detailedAria
-            />
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowFormulaSheet((v) => !v)}
-              aria-label="Formula sheet"
-              className={`min-h-11 sm:min-h-0 px-2 py-1 font-mono-code text-xs font-bold cursor-pointer flex items-center gap-1 ${
-                showFormulaSheet ? 'bg-magenta-bright text-ink' : 'bg-pencil text-booklet'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Formulas</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileSheetOpen((v) => !v)}
-              className="min-h-11 sm:min-h-0 px-2.5 py-1 bg-magenta text-white font-mono-code text-xs font-bold cursor-pointer"
-            >
-              {mobileSheetOpen ? 'Close Sheet' : `OMR (${answeredCount}/${items.length})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowExitConfirm(true)}
-              aria-label="Exit exam"
-              className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center px-2 py-1 bg-pencil text-booklet font-mono-code text-xs font-semibold cursor-pointer"
-            >
-              <XCircle className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Exit</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Left / Main Exam Booklet Sheet (8 cols) */}
-        <div
-          className={`${mobileSheetOpen ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 flex-col justify-between lg:min-h-0`}
-        >
-          {/* Booklet Subheader Bar — Always Sticky at Top */}
-          <div className="relative bg-panel border-b border-ink shrink-0 z-10">
-            <div className="px-4 sm:px-6 pt-3 pb-3 flex flex-col gap-3">
-              {/* Row 1 — where am I, plus per-item actions. Never wraps: the title truncates so the
-                  flag button stays beside the item number instead of dropping to its own row. */}
-              <div className="flex flex-nowrap items-center justify-between gap-3">
-                <div className="flex min-w-0 flex-1 items-center gap-x-3">
-                  <span className="h-8 inline-flex items-center whitespace-nowrap font-mono-code text-xs font-bold px-3 bg-ink text-booklet tabular-nums">
-                    ITEM {currentIndex + 1}
-                    <span className="mx-1.5 text-muted">/</span>
-                    {items.length}
-                  </span>
-                  <div className="flex min-w-0 flex-col leading-tight">
-                    <span className="font-serif-exam font-bold text-base text-ink truncate">
-                      {currentItem.topic}
-                    </span>
-                    <span className="font-mono-code text-xs text-muted">
-                      {currentItem.serialCode}
-                      {currentItem.sectionLabel ? ` · ${currentItem.sectionLabel}` : ''}
-                    </span>
-                  </div>
-                  <span className="hidden sm:inline-flex font-mono-code text-caption font-bold px-2 py-0.5 border border-ink bg-white text-ink shrink-0">
-                    +{formatMarks(currentItem.marks ?? 1)}
-                    {(currentItem.negativeMarks ?? 0) > 0
-                      ? ` / −${formatMarks(currentItem.negativeMarks ?? 0)}`
-                      : ''}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {railHidden && (
-                    <div className="hidden lg:flex items-center gap-2">
-                      <ExamClockTimeText
-                        clock={clock}
-                        mode={session.mode}
-                        className="font-mono-code text-sm font-bold tabular-nums px-2"
-                      />
-                      <ToolButton onClick={() => setShowExitConfirm(true)}>Exit</ToolButton>
-                    </div>
-                  )}
-                  <ToolButton
-                    tone={currentItem.flagged ? 'danger' : 'neutral'}
-                    onClick={handleToggleFlag}
-                    pressed={Boolean(currentItem.flagged)}
-                    title="Flag this item to review later (shortcut: F)"
-                    ariaLabel={
-                      currentItem.flagged
-                        ? 'Flagged — select to unflag'
-                        : 'Flag this item for review'
-                    }
-                  >
-                    <Bookmark
-                      className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-crimson' : ''}`}
-                    />
-                    <span className="hidden sm:inline">
-                      {currentItem.flagged ? 'Flagged' : 'Flag'}
-                    </span>
-                  </ToolButton>
-                </div>
+          <div className="flex flex-col lg:flex-row bg-white min-h-dvh lg:min-h-0 lg:h-full lg:overflow-hidden">
+            {/* Mobile Sticky Top Exam Bar (<lg) */}
+            <div className="lg:hidden sticky top-0 z-20 px-4 py-2.5 bg-ink text-booklet border-b border-pencil flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ExamClockGlyph clock={clock} mode={session.mode} className="w-4 h-4 shrink-0" />
+                <ExamClockTimeText
+                  clock={clock}
+                  mode={session.mode}
+                  className="font-mono-code text-base font-bold tabular-nums"
+                  detailedAria
+                />
               </div>
-
-              {/* Row 2 — reference tools (left) and view settings (right).
-                  Scratchpad / Mutate / language live inline on desktop and inside one "Tools"
-                  popover on phones, so the stem is not buried under four rows of chrome. */}
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* Duplicated in the mobile sticky bar, so the booklet copy is desktop-only —
-                      one less wrapped row between the student and the question on phones. */}
-                  <div className="hidden lg:inline-flex">
-                    <ToolButton
-                      tone={showFormulaSheet ? 'active' : 'neutral'}
-                      onClick={() => setShowFormulaSheet((v) => !v)}
-                      pressed={showFormulaSheet}
-                      title="Open Official Course Formula & Constants Reference Sheet"
-                    >
-                      <BookOpen className="w-3.5 h-3.5 text-magenta" />
-                      Formula Sheet
-                      <span className="px-1.5 py-px text-caption leading-4 bg-magenta text-white tabular-nums">
-                        {formulas.length}
-                      </span>
-                    </ToolButton>
-                  </div>
-
-                  <div className="hidden lg:inline-flex">
-                    <ToolButton
-                      tone={
-                        showScratchpad || Boolean(currentItem.scratchpad?.trim())
-                          ? 'accent'
-                          : 'neutral'
-                      }
-                      onClick={() => setShowScratchpad((v) => !v)}
-                      pressed={showScratchpad}
-                      title="Open Rough Work / Calculation Scratchpad"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      Scratchpad
-                      {Boolean(currentItem.scratchpad?.trim()) && (
-                        <span className="w-1.5 h-1.5 bg-magenta" aria-label="Has notes" />
-                      )}
-                    </ToolButton>
-                  </div>
-
-                  {currentItem.type === 'parametric' && (
-                    <div className="hidden lg:inline-flex">
-                      <ToolButton
-                        tone="warn"
-                        onClick={handleMutateCurrentParametric}
-                        title="Re-roll dynamic variable values and recompute exact formula solution"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        New numbers
-                      </ToolButton>
-                    </div>
-                  )}
-
-                  <div className="lg:hidden">
-                    <ToolButton
-                      tone={mobileToolsOpen ? 'active' : 'neutral'}
-                      onClick={() => setMobileToolsOpen((v) => !v)}
-                      pressed={mobileToolsOpen}
-                      title="Scratchpad, number mutation and language tools"
-                      ariaLabel="Question tools"
-                    >
-                      <Wrench className="w-3.5 h-3.5" />
-                    </ToolButton>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {isTranslatingOnDemand && (
-                    <span className="px-2 py-1 bg-magenta-tint border border-magenta text-magenta font-mono-code text-caption font-bold animate-pulse">
-                      Translating via Sub-Agent…
-                    </span>
-                  )}
-                  {translationNotice && (
-                    <span className="px-2 py-1 font-mono-code text-caption text-muted">
-                      {translationNotice}
-                    </span>
-                  )}
-                  <div className="hidden lg:inline-flex">
-                    <LangToggle languages={translationLangs} />
-                  </div>
-                  {session.mode === 'practice' && (
-                    <ToolButton
-                      tone={chatOpen ? 'active' : 'neutral'}
-                      onClick={() => toggleChat()}
-                      pressed={chatOpen}
-                      title="Ask a tutor about this question (practice mode)"
-                      ariaLabel="Ask the tutor"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 text-magenta" />
-                      <span className="hidden sm:inline">Ask tutor</span>
-                    </ToolButton>
-                  )}
-                  {/* Wrapper div carries the lg-only visibility: putting `hidden lg:inline-flex`
-                      on ToolButton itself loses to its base `inline-flex` (Tailwind v4 orders
-                      display utilities alphabetically, so `hidden` never wins). */}
-                  <div className="hidden lg:inline-flex">
-                    <ToolButton
-                      onClick={() => setRailHidden((h) => !h)}
-                      title={railHidden ? 'Show answer sheet' : 'Hide answer sheet'}
-                    >
-                      {railHidden ? (
-                        <PanelRightOpen className="w-3.5 h-3.5" />
-                      ) : (
-                        <PanelRightClose className="w-3.5 h-3.5" />
-                      )}
-                      {railHidden ? 'Show sheet' : 'Hide sheet'}
-                    </ToolButton>
-                  </div>
-                </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowFormulaSheet((v) => !v)}
+                  aria-label="Formula sheet"
+                  className={`min-h-11 sm:min-h-0 px-2 py-1 font-mono-code text-xs font-bold cursor-pointer flex items-center gap-1 ${
+                    showFormulaSheet ? 'bg-magenta-bright text-ink' : 'bg-pencil text-booklet'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Formulas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileSheetOpen((v) => !v)}
+                  className="min-h-11 sm:min-h-0 px-2.5 py-1 bg-magenta text-white font-mono-code text-xs font-bold cursor-pointer"
+                >
+                  {mobileSheetOpen ? 'Close Sheet' : `OMR (${answeredCount}/${items.length})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowExitConfirm(true)}
+                  aria-label="Exit exam"
+                  className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center px-2 py-1 bg-pencil text-booklet font-mono-code text-xs font-semibold cursor-pointer"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Exit</span>
+                </button>
               </div>
-
-              {/* Mobile Tools popover — the same three controls, one tap away. */}
-              {mobileToolsOpen && (
-                <div className="lg:hidden border border-hairline bg-white p-2 flex flex-wrap items-center gap-2">
-                  <ToolButton
-                    tone={
-                      showScratchpad || Boolean(currentItem.scratchpad?.trim())
-                        ? 'accent'
-                        : 'neutral'
-                    }
-                    onClick={() => setShowScratchpad((v) => !v)}
-                    pressed={showScratchpad}
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    Scratchpad
-                  </ToolButton>
-                  {currentItem.type === 'parametric' && (
-                    <ToolButton tone="warn" onClick={handleMutateCurrentParametric}>
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      New numbers
-                    </ToolButton>
-                  )}
-                  <LangToggle languages={translationLangs} />
-                </div>
-              )}
             </div>
 
-            {/* Progress through the exam */}
+            {/* Left / Main Exam Booklet Sheet (8 cols) */}
             <div
-              className="absolute left-0 bottom-0 h-0.5 bg-magenta transition-[width] duration-300"
-              style={{ width: `${((currentIndex + 1) / Math.max(items.length, 1)) * 100}%` }}
-              aria-hidden="true"
-            />
-          </div>
-
-          <ScrollArea className="flex-1 lg:min-h-0" viewportRef={questionScrollRef}>
-            {/* Collapsible Official Exam Formula & Constants Reference Sheet */}
-            <ExamFormulaReferenceDrawer
-              open={showFormulaSheet}
-              onClose={() => setShowFormulaSheet(false)}
-              bankTitle={session.bankTitle}
-              formulas={formulas}
-              currentTopic={currentItem.topic}
-            />
-
-            {/* Question Prompt & Answer Controls */}
-            <div className="p-4 sm:p-8 lg:p-10 space-y-6 max-w-3xl mx-auto w-full">
-              {currentItem.sectionLabel && (
-                <div className="px-3 py-2 bg-ink text-booklet flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="font-serif-exam font-bold">
-                    {currentItem.sectionLabel}
-                    {currentItem.sectionTitle ? ` — ${currentItem.sectionTitle}` : ''}
-                  </p>
-                  <p className="font-mono-code text-xs font-bold">
-                    +{formatMarks(currentItem.marks ?? 1)} marks
-                    {(currentItem.negativeMarks ?? 0) > 0
-                      ? ` · −${formatMarks(currentItem.negativeMarks ?? 0)} if wrong`
-                      : ''}
-                  </p>
-                </div>
-              )}
-
-              {currentItem.type === 'fill_blank' ? (
-                <FillBlankPrompt
-                  text={currentItem.renderedQuestionText.replace(
-                    /Question prompt missing\s*/gi,
-                    ''
-                  )}
-                  value={currentItem.userAnswer}
-                  onChange={handleSetAnswer}
-                />
-              ) : (
-                <div
-                  key={`stem-${reRollCount}`}
-                  className="roll-in font-serif-exam text-lg sm:text-xl leading-relaxed text-ink max-w-[70ch] whitespace-pre-line"
-                >
-                  <MathText
-                    text={currentItem.renderedQuestionText.replace(
-                      /Question prompt missing\s*/gi,
-                      ''
-                    )}
-                  />
-                </div>
-              )}
-
-              {currentItem.diagramSpec && (
-                <QuestionDiagram
-                  spec={currentItem.diagramSpec}
-                  variables={currentItem.mutatedVariables}
-                  resolvedAnswer={currentItem.resolvedCorrectAnswer}
-                />
-              )}
-
-              {/* Single-Select MCQ or True/False */}
-              {(currentItem.type === 'mcq_single' || currentItem.type === 'true_false') && (
-                <div className="space-y-3 pt-2">
-                  {currentItem.shuffledOptions.map((optionText, optIdx) => {
-                    // True/False items carry T/F ovals everywhere — the rail already does, so
-                    // the booklet must not label the same question A/B.
-                    const letter =
-                      currentItem.type === 'true_false'
-                        ? optionText === 'True'
-                          ? 'T'
-                          : 'F'
-                        : OPTION_LETTERS[optIdx] || String(optIdx + 1);
-                    const isSelected = currentItem.userAnswer === optionText;
-                    return (
-                      <OptionRow
-                        key={optIdx}
-                        letter={letter}
-                        isSelected={isSelected}
-                        isEliminated={eliminatedForCurrent.includes(optionText)}
-                        onSelect={() => {
-                          restoreOption(optionText);
-                          handleSelectSingleAnswer(optionText);
-                        }}
-                        onToggleEliminate={() => handleToggleEliminate(optionText)}
-                      >
-                        <MathText text={currentItem.optionLabels?.[optionText] ?? optionText} />
-                      </OptionRow>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Multi-Select MCQ */}
-              {currentItem.type === 'mcq_multi' && (
-                <div className="space-y-3 pt-2">
-                  <p className="text-sm font-bold text-magenta">Select all that apply</p>
-                  {currentItem.shuffledOptions.map((optionText, optIdx) => {
-                    const letter = OPTION_LETTERS[optIdx] || String(optIdx + 1);
-                    const currArr = Array.isArray(currentItem.userAnswer)
-                      ? currentItem.userAnswer
-                      : [];
-                    const isSelected = currArr.includes(optionText);
-                    return (
-                      <OptionRow
-                        key={optIdx}
-                        letter={letter}
-                        isSelected={isSelected}
-                        isEliminated={eliminatedForCurrent.includes(optionText)}
-                        onSelect={() => {
-                          restoreOption(optionText);
-                          handleToggleMultiAnswer(optionText);
-                        }}
-                        onToggleEliminate={() => handleToggleEliminate(optionText)}
-                      >
-                        <MathText text={currentItem.optionLabels?.[optionText] ?? optionText} />
-                      </OptionRow>
-                    );
-                  })}
-                </div>
-              )}
-
-              {currentItem.type === 'matching' &&
-                currentItem.pairs &&
-                currentItem.pairs.length > 0 && (
-                  <MatchingAnswer
-                    pairs={currentItem.pairs}
-                    rights={
-                      currentItem.shuffledOptions.length > 0
-                        ? currentItem.shuffledOptions
-                        : currentItem.pairs.map((p) => p.right)
-                    }
-                    value={
-                      Array.isArray(currentItem.userAnswer) ? currentItem.userAnswer : undefined
-                    }
-                    onChange={handleSetAnswer}
-                  />
-                )}
-
-              {currentItem.type === 'short_answer' && (
-                <ShortAnswerBox
-                  value={typeof currentItem.userAnswer === 'string' ? currentItem.userAnswer : ''}
-                  onChange={handleSelectSingleAnswer}
-                  wordLimit={currentItem.wordLimit}
-                />
-              )}
-
-              {/* Numerical or Parametric Calculation Input */}
-              {(currentItem.type === 'numerical' || currentItem.type === 'parametric') && (
-                <div className="p-5 bg-booklet border border-ink max-w-lg">
-                  <label
-                    htmlFor="numeric-exam-answer"
-                    className="text-sm font-bold text-ink flex items-center gap-2 mb-2"
-                  >
-                    <Calculator className="w-4 h-4 text-magenta" />
-                    Your calculated result
-                  </label>
-                  <div className="flex items-stretch gap-2">
-                    <input
-                      id="numeric-exam-answer"
-                      type="text"
-                      inputMode="decimal"
-                      value={String(currentItem.userAnswer ?? '')}
-                      onChange={(e) => handleSelectSingleAnswer(e.target.value)}
-                      placeholder="e.g. 42.5"
-                      className="flex-1 min-w-0 px-3.5 py-2.5 bg-white border border-ink font-mono-code text-base font-bold text-ink"
-                    />
-                    {currentItem.unit && (
-                      <span className="px-3.5 flex items-center bg-panel border border-hairline font-mono-code text-sm font-bold text-pencil">
-                        {currentItem.unit}
+              className={`${mobileSheetOpen ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 flex-col justify-between lg:min-h-0`}
+            >
+              {/* Booklet Subheader Bar — Always Sticky at Top */}
+              <div className="relative bg-panel border-b border-ink shrink-0 z-10">
+                <div className="px-4 sm:px-6 pt-3 pb-3 flex flex-col gap-3">
+                  {/* Row 1 — where am I, plus per-item actions. Never wraps: the title truncates so the
+                  flag button stays beside the item number instead of dropping to its own row. */}
+                  <div className="flex flex-nowrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-x-3">
+                      <span className="h-8 inline-flex items-center whitespace-nowrap font-mono-code text-xs font-bold px-3 bg-ink text-booklet tabular-nums">
+                        ITEM {currentIndex + 1}
+                        <span className="mx-1.5 text-muted">/</span>
+                        {items.length}
                       </span>
-                    )}
-                  </div>
-                  <div className="space-y-2 mt-2">
-                    <p className="font-mono-code text-xs text-muted">
-                      Precision tolerance: ±{Math.round((currentItem.tolerance ?? 0.05) * 100)}%
-                      accepted.
-                      {currentItem.decimals !== undefined
-                        ? ` • Round to ${currentItem.decimals} decimal place${
-                            currentItem.decimals === 1 ? '' : 's'
-                          }.`
-                        : ''}
-                    </p>
-                    {currentItem.answerRemark && (
-                      <p className="text-xs text-pencil bg-white px-2.5 py-1.5 border border-hairline leading-relaxed max-w-[64ch]">
-                        <strong className="text-magenta">Remark:</strong>{' '}
-                        <MathText text={currentItem.answerRemark} />
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
+                      <div className="flex min-w-0 flex-col leading-tight">
+                        <span className="font-serif-exam font-bold text-base text-ink truncate">
+                          {currentItem.topic}
+                        </span>
+                        <span className="font-mono-code text-xs text-muted">
+                          {currentItem.serialCode}
+                          {currentItem.sectionLabel ? ` · ${currentItem.sectionLabel}` : ''}
+                        </span>
+                      </div>
+                      <span className="hidden sm:inline-flex font-mono-code text-caption font-bold px-2 py-0.5 border border-ink bg-white text-ink shrink-0">
+                        +{formatMarks(currentItem.marks ?? 1)}
+                        {(currentItem.negativeMarks ?? 0) > 0
+                          ? ` / −${formatMarks(currentItem.negativeMarks ?? 0)}`
+                          : ''}
+                      </span>
+                    </div>
 
-              {/* Toggleable Per-Question Rough Work / Scratchpad */}
-              {(showScratchpad || Boolean(currentItem.scratchpad?.trim())) && (
-                <div className="p-4 bg-booklet border border-ink max-w-2xl">
-                  <div className="flex items-center justify-between gap-3 mb-2">
-                    <label
-                      htmlFor="exam-scratchpad"
-                      className="text-sm font-bold text-ink flex items-center gap-2"
-                    >
-                      <FileText className="w-4 h-4 text-magenta" />
-                      Scratchpad
-                      <span className="font-normal text-xs text-muted">Saved automatically</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowScratchpad(false)}
-                      className="min-h-6 inline-flex items-center font-mono-code text-xs font-semibold text-pencil hover:text-magenta underline cursor-pointer"
-                    >
-                      Hide
-                    </button>
-                  </div>
-                  <textarea
-                    id="exam-scratchpad"
-                    rows={3}
-                    value={currentItem.scratchpad ?? ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setItems((prev) =>
-                        prev.map((it, idx) =>
-                          idx === currentIndex ? { ...it, scratchpad: val } : it
-                        )
-                      );
-                    }}
-                    placeholder="Jot down intermediate values, formula substitutions, or unit conversions here..."
-                    className="w-full px-3.5 py-2.5 bg-white border border-hairline focus:border-ink font-mono-code text-xs text-ink resize-y"
-                  />
-                </div>
-              )}
-
-              {/* Untimed Practice Mode: Instant Step-by-Step Verification */}
-              {session.mode === 'practice' &&
-                (() => {
-                  const hasAnswer =
-                    currentItem.userAnswer !== undefined &&
-                    currentItem.userAnswer !== '' &&
-                    (!Array.isArray(currentItem.userAnswer) || currentItem.userAnswer.length > 0);
-
-                  return (
-                    <div className="pt-2 space-y-4">
-                      {currentItem.socraticHints && !currentItem.checkedInPractice && (
-                        <SocraticHintLadderCard
-                          key={`hints-${currentItem.questionId}-${currentIndex}`}
-                          hints={currentItem.socraticHints}
+                    <div className="flex items-center gap-2">
+                      {railHidden && (
+                        <div className="hidden lg:flex items-center gap-2">
+                          <ExamClockTimeText
+                            clock={clock}
+                            mode={session.mode}
+                            className="font-mono-code text-sm font-bold tabular-nums px-2"
+                          />
+                          <ToolButton onClick={() => setShowExitConfirm(true)}>Exit</ToolButton>
+                        </div>
+                      )}
+                      <ToolButton
+                        tone={currentItem.flagged ? 'danger' : 'neutral'}
+                        onClick={handleToggleFlag}
+                        pressed={Boolean(currentItem.flagged)}
+                        title="Flag this item to review later (shortcut: F)"
+                        ariaLabel={
+                          currentItem.flagged
+                            ? 'Flagged — select to unflag'
+                            : 'Flag this item for review'
+                        }
+                      >
+                        <Bookmark
+                          className={`w-3.5 h-3.5 ${currentItem.flagged ? 'fill-crimson' : ''}`}
                         />
+                        <span className="hidden sm:inline">
+                          {currentItem.flagged ? 'Flagged' : 'Flag'}
+                        </span>
+                      </ToolButton>
+                    </div>
+                  </div>
+
+                  {/* Row 2 — reference tools (left) and view settings (right).
+                  Scratchpad / Mutate / language live inline on desktop and inside one "Tools"
+                  popover on phones, so the stem is not buried under four rows of chrome. */}
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Duplicated in the mobile sticky bar, so the booklet copy is desktop-only —
+                      one less wrapped row between the student and the question on phones. */}
+                      <div className="hidden lg:inline-flex">
+                        <ToolButton
+                          tone={showFormulaSheet ? 'active' : 'neutral'}
+                          onClick={() => setShowFormulaSheet((v) => !v)}
+                          pressed={showFormulaSheet}
+                          title="Open Official Course Formula & Constants Reference Sheet"
+                        >
+                          <BookOpen className="w-3.5 h-3.5 text-magenta" />
+                          Formula Sheet
+                          <span className="px-1.5 py-px text-caption leading-4 bg-magenta text-white tabular-nums">
+                            {formulas.length}
+                          </span>
+                        </ToolButton>
+                      </div>
+
+                      <div className="hidden lg:inline-flex">
+                        <ToolButton
+                          tone={
+                            showScratchpad || Boolean(currentItem.scratchpad?.trim())
+                              ? 'accent'
+                              : 'neutral'
+                          }
+                          onClick={() => setShowScratchpad((v) => !v)}
+                          pressed={showScratchpad}
+                          title="Open Rough Work / Calculation Scratchpad"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          Scratchpad
+                          {Boolean(currentItem.scratchpad?.trim()) && (
+                            <span className="w-1.5 h-1.5 bg-magenta" aria-label="Has notes" />
+                          )}
+                        </ToolButton>
+                      </div>
+
+                      {currentItem.type === 'parametric' && (
+                        <div className="hidden lg:inline-flex">
+                          <ToolButton
+                            tone="warn"
+                            onClick={handleMutateCurrentParametric}
+                            title="Re-roll dynamic variable values and recompute exact formula solution"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            New numbers
+                          </ToolButton>
+                        </div>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={handleCheckInPractice}
-                        className="px-4 py-2 bg-ink hover:bg-pencil text-white font-mono-code text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                      <div className="lg:hidden">
+                        <ToolButton
+                          tone={mobileToolsOpen ? 'active' : 'neutral'}
+                          onClick={() => setMobileToolsOpen((v) => !v)}
+                          pressed={mobileToolsOpen}
+                          title="Scratchpad, number mutation and language tools"
+                          ariaLabel="Question tools"
+                        >
+                          <Wrench className="w-3.5 h-3.5" />
+                        </ToolButton>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isTranslatingOnDemand && (
+                        <span className="px-2 py-1 bg-magenta-tint border border-magenta text-magenta font-mono-code text-caption font-bold animate-pulse">
+                          Translating via Sub-Agent…
+                        </span>
+                      )}
+                      {translationNotice && (
+                        <span className="px-2 py-1 font-mono-code text-caption text-muted">
+                          {translationNotice}
+                        </span>
+                      )}
+                      <div className="hidden lg:inline-flex">
+                        <LangToggle languages={translationLangs} />
+                      </div>
+                      {session.mode === 'practice' && (
+                        <ToolButton
+                          tone={chatOpen ? 'active' : 'neutral'}
+                          onClick={() => toggleChat()}
+                          pressed={chatOpen}
+                          title="Ask a tutor about this question (practice mode)"
+                          ariaLabel="Ask the tutor"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 text-magenta" />
+                          <span className="hidden sm:inline">Ask tutor</span>
+                        </ToolButton>
+                      )}
+                      {/* Wrapper div carries the lg-only visibility: putting `hidden lg:inline-flex`
+                      on ToolButton itself loses to its base `inline-flex` (Tailwind v4 orders
+                      display utilities alphabetically, so `hidden` never wins). */}
+                      <div className="hidden lg:inline-flex">
+                        <ToolButton
+                          onClick={() => setRailHidden((h) => !h)}
+                          title={railHidden ? 'Show answer sheet' : 'Hide answer sheet'}
+                        >
+                          {railHidden ? (
+                            <PanelRightOpen className="w-3.5 h-3.5" />
+                          ) : (
+                            <PanelRightClose className="w-3.5 h-3.5" />
+                          )}
+                          {railHidden ? 'Show sheet' : 'Hide sheet'}
+                        </ToolButton>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Mobile Tools popover — the same three controls, one tap away. */}
+                  {mobileToolsOpen && (
+                    <div className="lg:hidden border border-hairline bg-white p-2 flex flex-wrap items-center gap-2">
+                      <ToolButton
+                        tone={
+                          showScratchpad || Boolean(currentItem.scratchpad?.trim())
+                            ? 'accent'
+                            : 'neutral'
+                        }
+                        onClick={() => setShowScratchpad((v) => !v)}
+                        pressed={showScratchpad}
                       >
-                        {currentItem.checkedInPractice ? (
-                          <>
-                            <EyeOff className="w-4 h-4 text-magenta-bright" />
-                            Hide Derivation
-                          </>
-                        ) : (
-                          <>
-                            <Eye className="w-4 h-4 text-magenta-bright" />
-                            Check Answer & Reveal Derivation
-                          </>
+                        <FileText className="w-3.5 h-3.5" />
+                        Scratchpad
+                      </ToolButton>
+                      {currentItem.type === 'parametric' && (
+                        <ToolButton tone="warn" onClick={handleMutateCurrentParametric}>
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          New numbers
+                        </ToolButton>
+                      )}
+                      <LangToggle languages={translationLangs} />
+                    </div>
+                  )}
+                </div>
+
+                {/* Progress through the exam */}
+                <div
+                  className="absolute left-0 bottom-0 h-0.5 bg-magenta transition-[width] duration-300"
+                  style={{ width: `${((currentIndex + 1) / Math.max(items.length, 1)) * 100}%` }}
+                  aria-hidden="true"
+                />
+              </div>
+
+              <ScrollArea className="flex-1 lg:min-h-0" viewportRef={questionScrollRef}>
+                {/* Collapsible Official Exam Formula & Constants Reference Sheet */}
+                <ExamFormulaReferenceDrawer
+                  open={showFormulaSheet}
+                  onClose={() => setShowFormulaSheet(false)}
+                  bankTitle={session.bankTitle}
+                  formulas={formulas}
+                  currentTopic={currentItem.topic}
+                />
+
+                {/* Question Prompt & Answer Controls */}
+                <div className="p-4 sm:p-8 lg:p-10 space-y-6 max-w-3xl mx-auto w-full">
+                  {currentItem.sectionLabel && (
+                    <div className="px-3 py-2 bg-ink text-booklet flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="font-serif-exam font-bold">
+                        {currentItem.sectionLabel}
+                        {currentItem.sectionTitle ? ` — ${currentItem.sectionTitle}` : ''}
+                      </p>
+                      <p className="font-mono-code text-xs font-bold">
+                        +{formatMarks(currentItem.marks ?? 1)} marks
+                        {(currentItem.negativeMarks ?? 0) > 0
+                          ? ` · −${formatMarks(currentItem.negativeMarks ?? 0)} if wrong`
+                          : ''}
+                      </p>
+                    </div>
+                  )}
+
+                  {currentItem.type === 'fill_blank' ? (
+                    <FillBlankPrompt
+                      text={currentItem.renderedQuestionText.replace(
+                        /Question prompt missing\s*/gi,
+                        ''
+                      )}
+                      value={currentItem.userAnswer}
+                      onChange={handleSetAnswer}
+                    />
+                  ) : (
+                    <div
+                      key={`stem-${reRollCount}`}
+                      className="roll-in font-serif-exam text-lg sm:text-xl leading-relaxed text-ink max-w-[70ch] whitespace-pre-line"
+                    >
+                      <MathText
+                        text={currentItem.renderedQuestionText.replace(
+                          /Question prompt missing\s*/gi,
+                          ''
                         )}
-                      </button>
+                      />
+                    </div>
+                  )}
 
-                      {currentItem.checkedInPractice && (
-                        <div className="space-y-4 pt-1">
-                          {/* Detailed User vs Verified Answer Comparison Grid */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3 border-b border-hairline">
-                            <div
-                              className={`p-3.5 border ${
-                                currentItem.isCorrect
-                                  ? 'bg-emerald-tint border-emerald'
-                                  : 'bg-crimson-tint border-crimson'
-                              }`}
-                            >
-                              <span className="text-xs font-bold text-muted block">
-                                Your answer
-                              </span>
-                              <div
-                                className={`font-mono-code text-sm font-bold mt-1 break-words ${
-                                  currentItem.isCorrect ? 'text-emerald' : 'text-crimson'
-                                }`}
-                              >
-                                {!hasAnswer ? (
-                                  <span className="text-crimson">[No Answer Submitted Yet]</span>
-                                ) : Array.isArray(currentItem.userAnswer) ? (
-                                  <div className="space-y-1">
-                                    {currentItem.userAnswer.map((ans, aIdx) => (
-                                      <div key={aIdx}>
-                                        • <MathText text={currentItem.optionLabels?.[ans] ?? ans} />
-                                      </div>
-                                    ))}
-                                  </div>
-                                ) : (
-                                  <MathText
-                                    text={`${currentItem.optionLabels?.[String(currentItem.userAnswer)] ?? currentItem.userAnswer}${
-                                      currentItem.unit ? ` ${currentItem.unit}` : ''
-                                    }`}
-                                  />
-                                )}
-                              </div>
-                            </div>
+                  {currentItem.diagramSpec && (
+                    <QuestionDiagram
+                      spec={currentItem.diagramSpec}
+                      variables={currentItem.mutatedVariables}
+                      resolvedAnswer={currentItem.resolvedCorrectAnswer}
+                    />
+                  )}
 
-                            <div className="p-3.5 bg-emerald-tint border border-emerald">
-                              <span className="text-xs font-bold text-emerald block">
-                                Correct answer
-                              </span>
-                              <div className="font-mono-code text-sm font-bold text-ink mt-1 break-words">
-                                {Array.isArray(currentItem.resolvedCorrectAnswer) ? (
-                                  <div className="space-y-1">
-                                    {currentItem.resolvedCorrectAnswer.map((ans, aIdx) => (
-                                      <div key={aIdx}>
-                                        • <MathText text={currentItem.optionLabels?.[ans] ?? ans} />
-                                      </div>
-                                    ))}
-                                  </div>
-                                ) : (
-                                  <MathText
-                                    text={`${currentItem.optionLabels?.[String(currentItem.resolvedCorrectAnswer)] ?? currentItem.resolvedCorrectAnswer}${
-                                      currentItem.unit ? ` ${currentItem.unit}` : ''
-                                    }`}
-                                  />
-                                )}
-                              </div>
-                            </div>
-                          </div>
+                  {/* Single-Select MCQ or True/False */}
+                  {(currentItem.type === 'mcq_single' || currentItem.type === 'true_false') && (
+                    <div className="space-y-3 pt-2">
+                      {currentItem.shuffledOptions.map((optionText, optIdx) => {
+                        // True/False items carry T/F ovals everywhere — the rail already does, so
+                        // the booklet must not label the same question A/B.
+                        const letter =
+                          currentItem.type === 'true_false'
+                            ? optionText === 'True'
+                              ? 'T'
+                              : 'F'
+                            : OPTION_LETTERS[optIdx] || String(optIdx + 1);
+                        const isSelected = currentItem.userAnswer === optionText;
+                        return (
+                          <OptionRow
+                            key={optIdx}
+                            letter={letter}
+                            isSelected={isSelected}
+                            isEliminated={eliminatedForCurrent.includes(optionText)}
+                            onSelect={() => {
+                              restoreOption(optionText);
+                              handleSelectSingleAnswer(optionText);
+                            }}
+                            onToggleEliminate={() => handleToggleEliminate(optionText)}
+                          >
+                            <MathText text={currentItem.optionLabels?.[optionText] ?? optionText} />
+                          </OptionRow>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                          {/* Status & Tolerance Details */}
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              {currentItem.isCorrect ? (
-                                <CheckCircle2 className="w-5 h-5 text-emerald" />
-                              ) : (
-                                <XCircle className="w-5 h-5 text-crimson" />
-                              )}
-                              <span
-                                className={`font-bold text-sm ${
-                                  currentItem.isCorrect ? 'text-emerald' : 'text-crimson'
-                                }`}
-                              >
-                                {currentItem.isCorrect
-                                  ? 'Correct — verified against the derivation'
-                                  : hasAnswer
-                                    ? 'Incorrect — review the steps below'
-                                    : 'Unanswered — review the steps below'}
-                              </span>
-                            </div>
-                            {currentItem.tolerance !== undefined &&
-                              (currentItem.type === 'parametric' ||
-                                currentItem.type === 'numerical') && (
-                                <span className="font-mono-code text-xs text-muted">
-                                  Tolerance: ±{((currentItem.tolerance ?? 0.05) * 100).toFixed(0)}%
-                                  accepted
-                                </span>
-                              )}
-                          </div>
+                  {/* Multi-Select MCQ */}
+                  {currentItem.type === 'mcq_multi' && (
+                    <div className="space-y-3 pt-2">
+                      <p className="text-sm font-bold text-magenta">Select all that apply</p>
+                      {currentItem.shuffledOptions.map((optionText, optIdx) => {
+                        const letter = OPTION_LETTERS[optIdx] || String(optIdx + 1);
+                        const currArr = Array.isArray(currentItem.userAnswer)
+                          ? currentItem.userAnswer
+                          : [];
+                        const isSelected = currArr.includes(optionText);
+                        return (
+                          <OptionRow
+                            key={optIdx}
+                            letter={letter}
+                            isSelected={isSelected}
+                            isEliminated={eliminatedForCurrent.includes(optionText)}
+                            onSelect={() => {
+                              restoreOption(optionText);
+                              handleToggleMultiAnswer(optionText);
+                            }}
+                            onToggleEliminate={() => handleToggleEliminate(optionText)}
+                          >
+                            <MathText text={currentItem.optionLabels?.[optionText] ?? optionText} />
+                          </OptionRow>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                          <div className="space-y-3">
-                            {normalizeSolutionSteps(currentItem.renderedSteps).map((step, sIdx) => {
-                              const stepTitle = step.title?.trim() || `Step ${sIdx + 1}`;
-                              const stepExpl = step.explanation?.trim();
-                              const stepFormula = step.formula?.trim();
-                              return (
-                                <div
-                                  key={sIdx}
-                                  className="p-3.5 bg-white border border-hairline space-y-1.5"
-                                >
-                                  <div className="font-bold text-xs text-ink font-mono-code">
-                                    {stepTitle}
-                                  </div>
-                                  {stepFormula && (
-                                    <div className="px-3 py-1.5 bg-booklet border border-hairline text-sm">
-                                      <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
-                                    </div>
-                                  )}
-                                  {stepExpl && (
-                                    <p className="text-sm text-pencil leading-relaxed max-w-[56ch] whitespace-pre-line">
-                                      <MathText text={sanitizeExplanation(stepExpl)} />
-                                    </p>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
+                  {currentItem.type === 'matching' &&
+                    currentItem.pairs &&
+                    currentItem.pairs.length > 0 && (
+                      <MatchingAnswer
+                        pairs={currentItem.pairs}
+                        rights={
+                          currentItem.shuffledOptions.length > 0
+                            ? currentItem.shuffledOptions
+                            : currentItem.pairs.map((p) => p.right)
+                        }
+                        value={
+                          Array.isArray(currentItem.userAnswer) ? currentItem.userAnswer : undefined
+                        }
+                        onChange={handleSetAnswer}
+                      />
+                    )}
 
-                          {currentItem.socraticHints && (
+                  {currentItem.type === 'short_answer' && (
+                    <ShortAnswerBox
+                      value={
+                        typeof currentItem.userAnswer === 'string' ? currentItem.userAnswer : ''
+                      }
+                      onChange={handleSelectSingleAnswer}
+                      wordLimit={currentItem.wordLimit}
+                    />
+                  )}
+
+                  {/* Numerical or Parametric Calculation Input */}
+                  {(currentItem.type === 'numerical' || currentItem.type === 'parametric') && (
+                    <div className="p-5 bg-booklet border border-ink max-w-lg">
+                      <label
+                        htmlFor="numeric-exam-answer"
+                        className="text-sm font-bold text-ink flex items-center gap-2 mb-2"
+                      >
+                        <Calculator className="w-4 h-4 text-magenta" />
+                        Your calculated result
+                      </label>
+                      <div className="flex items-stretch gap-2">
+                        <input
+                          id="numeric-exam-answer"
+                          type="text"
+                          inputMode="decimal"
+                          value={String(currentItem.userAnswer ?? '')}
+                          onChange={(e) => handleSelectSingleAnswer(e.target.value)}
+                          placeholder="e.g. 42.5"
+                          className="flex-1 min-w-0 px-3.5 py-2.5 bg-white border border-ink font-mono-code text-base font-bold text-ink"
+                        />
+                        {currentItem.unit && (
+                          <span className="px-3.5 flex items-center bg-panel border border-hairline font-mono-code text-sm font-bold text-pencil">
+                            {currentItem.unit}
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-2 mt-2">
+                        <p className="font-mono-code text-xs text-muted">
+                          Precision tolerance: ±{Math.round((currentItem.tolerance ?? 0.05) * 100)}%
+                          accepted.
+                          {currentItem.decimals !== undefined
+                            ? ` • Round to ${currentItem.decimals} decimal place${
+                                currentItem.decimals === 1 ? '' : 's'
+                              }.`
+                            : ''}
+                        </p>
+                        {currentItem.answerRemark && (
+                          <p className="text-xs text-pencil bg-white px-2.5 py-1.5 border border-hairline leading-relaxed max-w-[64ch]">
+                            <strong className="text-magenta">Remark:</strong>{' '}
+                            <MathText text={currentItem.answerRemark} />
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Toggleable Per-Question Rough Work / Scratchpad */}
+                  {(showScratchpad || Boolean(currentItem.scratchpad?.trim())) && (
+                    <div className="p-4 bg-booklet border border-ink max-w-2xl">
+                      <div className="flex items-center justify-between gap-3 mb-2">
+                        <label
+                          htmlFor="exam-scratchpad"
+                          className="text-sm font-bold text-ink flex items-center gap-2"
+                        >
+                          <FileText className="w-4 h-4 text-magenta" />
+                          Scratchpad
+                          <span className="font-normal text-xs text-muted">
+                            Saved automatically
+                          </span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setShowScratchpad(false)}
+                          className="min-h-6 inline-flex items-center font-mono-code text-xs font-semibold text-pencil hover:text-magenta underline cursor-pointer"
+                        >
+                          Hide
+                        </button>
+                      </div>
+                      <textarea
+                        id="exam-scratchpad"
+                        rows={3}
+                        value={currentItem.scratchpad ?? ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setItems((prev) =>
+                            prev.map((it, idx) =>
+                              idx === currentIndex ? { ...it, scratchpad: val } : it
+                            )
+                          );
+                        }}
+                        placeholder="Jot down intermediate values, formula substitutions, or unit conversions here..."
+                        className="w-full px-3.5 py-2.5 bg-white border border-hairline focus:border-ink font-mono-code text-xs text-ink resize-y"
+                      />
+                    </div>
+                  )}
+
+                  {/* Untimed Practice Mode: Instant Step-by-Step Verification */}
+                  {session.mode === 'practice' &&
+                    (() => {
+                      const hasAnswer =
+                        currentItem.userAnswer !== undefined &&
+                        currentItem.userAnswer !== '' &&
+                        (!Array.isArray(currentItem.userAnswer) ||
+                          currentItem.userAnswer.length > 0);
+
+                      return (
+                        <div className="pt-2 space-y-4">
+                          {currentItem.socraticHints && !currentItem.checkedInPractice && (
                             <SocraticHintLadderCard
                               key={`hints-${currentItem.questionId}-${currentIndex}`}
                               hints={currentItem.socraticHints}
                             />
                           )}
 
-                          {currentItem.distractorAnalysis &&
-                            currentItem.distractorAnalysis.length > 0 && (
-                              <DistractorAnalysisCard
-                                items={currentItem.distractorAnalysis}
-                                correctAnswer={currentItem.resolvedCorrectAnswer}
-                              />
+                          <button
+                            type="button"
+                            onClick={handleCheckInPractice}
+                            className="px-4 py-2 bg-ink hover:bg-pencil text-white font-mono-code text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                          >
+                            {currentItem.checkedInPractice ? (
+                              <>
+                                <EyeOff className="w-4 h-4 text-magenta-bright" />
+                                Hide Derivation
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="w-4 h-4 text-magenta-bright" />
+                                Check Answer & Reveal Derivation
+                              </>
                             )}
+                          </button>
 
-                          {currentItem.codeRunnerSpec && (
-                            <CodeRunnerSandboxCard spec={currentItem.codeRunnerSpec} />
-                          )}
+                          {currentItem.checkedInPractice && (
+                            <div className="space-y-4 pt-1">
+                              {/* Detailed User vs Verified Answer Comparison Grid */}
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3 border-b border-hairline">
+                                <div
+                                  className={`p-3.5 border ${
+                                    currentItem.isCorrect
+                                      ? 'bg-emerald-tint border-emerald'
+                                      : 'bg-crimson-tint border-crimson'
+                                  }`}
+                                >
+                                  <span className="text-xs font-bold text-muted block">
+                                    Your answer
+                                  </span>
+                                  <div
+                                    className={`font-mono-code text-sm font-bold mt-1 break-words ${
+                                      currentItem.isCorrect ? 'text-emerald' : 'text-crimson'
+                                    }`}
+                                  >
+                                    {!hasAnswer ? (
+                                      <span className="text-crimson">
+                                        [No Answer Submitted Yet]
+                                      </span>
+                                    ) : Array.isArray(currentItem.userAnswer) ? (
+                                      <div className="space-y-1">
+                                        {currentItem.userAnswer.map((ans, aIdx) => (
+                                          <div key={aIdx}>
+                                            •{' '}
+                                            <MathText
+                                              text={currentItem.optionLabels?.[ans] ?? ans}
+                                            />
+                                          </div>
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <MathText
+                                        text={`${currentItem.optionLabels?.[String(currentItem.userAnswer)] ?? currentItem.userAnswer}${
+                                          currentItem.unit ? ` ${currentItem.unit}` : ''
+                                        }`}
+                                      />
+                                    )}
+                                  </div>
+                                </div>
 
-                          {currentItem.unitAnalysis && (
-                            <UnitDimensionCard spec={currentItem.unitAnalysis} />
-                          )}
+                                <div className="p-3.5 bg-emerald-tint border border-emerald">
+                                  <span className="text-xs font-bold text-emerald block">
+                                    Correct answer
+                                  </span>
+                                  <div className="font-mono-code text-sm font-bold text-ink mt-1 break-words">
+                                    {Array.isArray(currentItem.resolvedCorrectAnswer) ? (
+                                      <div className="space-y-1">
+                                        {currentItem.resolvedCorrectAnswer.map((ans, aIdx) => (
+                                          <div key={aIdx}>
+                                            •{' '}
+                                            <MathText
+                                              text={currentItem.optionLabels?.[ans] ?? ans}
+                                            />
+                                          </div>
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <MathText
+                                        text={`${currentItem.optionLabels?.[String(currentItem.resolvedCorrectAnswer)] ?? currentItem.resolvedCorrectAnswer}${
+                                          currentItem.unit ? ` ${currentItem.unit}` : ''
+                                        }`}
+                                      />
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
 
-                          {currentItem.eli5Spec && (
-                            <Eli5IntuitionCard spec={currentItem.eli5Spec} />
-                          )}
+                              {/* Status & Tolerance Details */}
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  {currentItem.isCorrect ? (
+                                    <CheckCircle2 className="w-5 h-5 text-emerald" />
+                                  ) : (
+                                    <XCircle className="w-5 h-5 text-crimson" />
+                                  )}
+                                  <span
+                                    className={`font-bold text-sm ${
+                                      currentItem.isCorrect ? 'text-emerald' : 'text-crimson'
+                                    }`}
+                                  >
+                                    {currentItem.isCorrect
+                                      ? 'Correct — verified against the derivation'
+                                      : hasAnswer
+                                        ? 'Incorrect — review the steps below'
+                                        : 'Unanswered — review the steps below'}
+                                  </span>
+                                </div>
+                                {currentItem.tolerance !== undefined &&
+                                  (currentItem.type === 'parametric' ||
+                                    currentItem.type === 'numerical') && (
+                                    <span className="font-mono-code text-xs text-muted">
+                                      Tolerance: ±
+                                      {((currentItem.tolerance ?? 0.05) * 100).toFixed(0)}% accepted
+                                    </span>
+                                  )}
+                              </div>
 
-                          {currentItem.memoryAid && <MemoryAidCard spec={currentItem.memoryAid} />}
+                              <div className="space-y-3">
+                                {normalizeSolutionSteps(currentItem.renderedSteps).map(
+                                  (step, sIdx) => {
+                                    const stepTitle = step.title?.trim() || `Step ${sIdx + 1}`;
+                                    const stepExpl = step.explanation?.trim();
+                                    const stepFormula = step.formula?.trim();
+                                    return (
+                                      <div
+                                        key={sIdx}
+                                        className="p-3.5 bg-white border border-hairline space-y-1.5"
+                                      >
+                                        <div className="font-bold text-xs text-ink font-mono-code">
+                                          {stepTitle}
+                                        </div>
+                                        {stepFormula && (
+                                          <div className="px-3 py-1.5 bg-booklet border border-hairline text-sm">
+                                            <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
+                                          </div>
+                                        )}
+                                        {stepExpl && (
+                                          <p className="text-sm text-pencil leading-relaxed max-w-[56ch] whitespace-pre-line">
+                                            <MathText text={sanitizeExplanation(stepExpl)} />
+                                          </p>
+                                        )}
+                                      </div>
+                                    );
+                                  }
+                                )}
+                              </div>
 
-                          {currentItem.examStrategy && (
-                            <ExamStrategyCard spec={currentItem.examStrategy} />
-                          )}
+                              {currentItem.socraticHints && (
+                                <SocraticHintLadderCard
+                                  key={`hints-${currentItem.questionId}-${currentIndex}`}
+                                  hints={currentItem.socraticHints}
+                                />
+                              )}
 
-                          {currentItem.playgroundSpec && (
-                            <InteractivePlaygroundCanvas
-                              spec={currentItem.playgroundSpec}
-                              initialVariables={currentItem.mutatedVariables}
-                            />
+                              {currentItem.distractorAnalysis &&
+                                currentItem.distractorAnalysis.length > 0 && (
+                                  <DistractorAnalysisCard
+                                    items={currentItem.distractorAnalysis}
+                                    correctAnswer={currentItem.resolvedCorrectAnswer}
+                                  />
+                                )}
+
+                              {currentItem.codeRunnerSpec && (
+                                <CodeRunnerSandboxCard spec={currentItem.codeRunnerSpec} />
+                              )}
+
+                              {currentItem.unitAnalysis && (
+                                <UnitDimensionCard spec={currentItem.unitAnalysis} />
+                              )}
+
+                              {currentItem.eli5Spec && (
+                                <Eli5IntuitionCard spec={currentItem.eli5Spec} />
+                              )}
+
+                              {currentItem.memoryAid && (
+                                <MemoryAidCard spec={currentItem.memoryAid} />
+                              )}
+
+                              {currentItem.examStrategy && (
+                                <ExamStrategyCard spec={currentItem.examStrategy} />
+                              )}
+
+                              {currentItem.playgroundSpec && (
+                                <InteractivePlaygroundCanvas
+                                  spec={currentItem.playgroundSpec}
+                                  initialVariables={currentItem.mutatedVariables}
+                                />
+                              )}
+                            </div>
                           )}
                         </div>
-                      )}
-                    </div>
-                  );
-                })()}
-            </div>
-          </ScrollArea>
-
-          {/* Submit failure banner — the save failed, the paper is still open for a retry */}
-          {finalizeError && (
-            <div
-              role="alert"
-              className="mx-4 sm:mx-6 mb-2 px-3 py-2 bg-crimson-tint border border-crimson flex items-center gap-2.5"
-            >
-              <span className="font-mono-code text-xs font-bold text-crimson shrink-0">
-                SUBMIT FAILED
-              </span>
-              <span className="font-mono-code text-xs font-semibold text-crimson">
-                {finalizeError}
-              </span>
-            </div>
-          )}
-
-          {/* Bottom Booklet Pagination Bar */}
-          <div className="px-4 sm:px-6 py-3.5 bg-panel border-t-2 border-ink flex items-center justify-between gap-2">
-            <button
-              type="button"
-              disabled={currentIndex === 0}
-              onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-              className="px-3.5 py-2.5 bg-white border border-ink shadow-tack hover:bg-magenta-tint disabled:opacity-40 disabled:hover:bg-white disabled:cursor-not-allowed font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              <span>Previous</span>
-            </button>
-
-            <span className="font-mono-code text-xs font-semibold text-pencil text-center">
-              {answeredCount} of {items.length} answered
-            </span>
-
-            {currentIndex < items.length - 1 ? (
-              <button
-                type="button"
-                onClick={() => setCurrentIndex((i) => Math.min(items.length - 1, i + 1))}
-                className="px-3.5 py-2.5 bg-ink hover:bg-pencil text-white border border-ink shadow-[2px_2px_0px_#BE185D] font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <span>Next</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowSubmitConfirm(true)}
-                disabled={isSubmitting}
-                className="px-4 py-2.5 bg-magenta hover:bg-magenta-deep disabled:opacity-60 disabled:cursor-not-allowed text-white border border-ink shadow-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Submit exam</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Right Column: Sticky Optical Answer Sheet (OMR) Navigator & Timer Rail (4 cols) */}
-        {!railHidden && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize answer sheet"
-            aria-valuenow={railWidth}
-            aria-valuemin={RAIL_MIN}
-            aria-valuemax={RAIL_MAX}
-            tabIndex={0}
-            title="Drag to resize · double-click to reset · Arrow keys to resize, Home/End for min/max"
-            onPointerDown={startRailDrag}
-            onDoubleClick={() => setRailWidth(RAIL_DEFAULT)}
-            onKeyDown={handleRailKeyDown}
-            className="relative hidden lg:block w-1.5 shrink-0 cursor-col-resize bg-ink hover:bg-magenta transition-colors touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-['']"
-          />
-        )}
-        {chatOpen && session.mode === 'practice' && (
-          <div className="w-full lg:w-[360px] shrink-0 flex flex-col lg:min-h-0 max-h-[70vh] lg:max-h-none">
-            <StudyChatPanel
-              item={items[currentIndex] ?? null}
-              bankId={session.bankId}
-              bankTitle={session.bankTitle}
-              subject={bankSubject}
-              topics={examTopics}
-              recentWrongTopics={recentWrongTopics}
-              masterySummary={masterySummary}
-              bankQuestions={bankQuestions}
-              displayLanguage={displayLang}
-              answerRevealed={Boolean(items[currentIndex]?.checkedInPractice)}
-              onClose={closeChat}
-            />
-          </div>
-        )}
-
-        {/* While the tutor panel is open, the answer sheet is only reachable on mobile via the
-            OMR button; showing it here as well would leave three cramped columns. */}
-        {(mobileSheetOpen || (!railHidden && !chatOpen)) && (
-          <div
-            className={`${mobileSheetOpen ? 'flex' : 'hidden'} ${
-              railHidden ? 'lg:hidden' : 'lg:flex'
-            } lg:w-[var(--rail)] shrink-0 bg-booklet flex-col justify-between lg:min-h-0 border-t lg:border-t-0 border-ink`}
-          >
-            <div className="flex flex-col lg:flex-1 lg:min-h-0">
-              {/* Timer & Session Mode Box (Desktop only, since Mobile has sticky top clock) */}
-              <div className="hidden lg:flex px-5 py-4 bg-ink text-booklet border-b border-pencil items-center justify-between">
-                <div>
-                  <span className="font-mono-code text-xs text-panel block">
-                    {session.mode === 'timed' ? 'Time remaining' : 'Time elapsed'}
-                  </span>
-                  <ExamClockTimeText
-                    clock={clock}
-                    mode={session.mode}
-                    className="font-mono-code text-2xl font-bold tabular-nums tracking-tight"
-                  />
+                      );
+                    })()}
                 </div>
-                <ExamClockGlyph clock={clock} mode={session.mode} className="w-6 h-6" />
-              </div>
+              </ScrollArea>
 
-              {/* Optical Answer Sheet (OMR) Header */}
-              <div className="px-4 sm:px-5 py-2.5 bg-panel border-b border-hairline flex items-center justify-between">
-                <span className="font-mono-code text-xs font-bold text-ink">
-                  Answer sheet ({answeredCount}/{items.length})
-                </span>
+              {/* Submit failure banner — the save failed, the paper is still open for a retry */}
+              {finalizeError && (
+                <div
+                  role="alert"
+                  className="mx-4 sm:mx-6 mb-2 px-3 py-2 bg-crimson-tint border border-crimson flex items-center gap-2.5"
+                >
+                  <span className="font-mono-code text-xs font-bold text-crimson shrink-0">
+                    SUBMIT FAILED
+                  </span>
+                  <span className="font-mono-code text-xs font-semibold text-crimson">
+                    {finalizeError}
+                  </span>
+                </div>
+              )}
+
+              {/* Bottom Booklet Pagination Bar */}
+              <div className="px-4 sm:px-6 py-3.5 bg-panel border-t-2 border-ink flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setMobileSheetOpen(false)}
-                  className="min-h-6 lg:hidden inline-flex items-center font-mono-code text-xs text-magenta font-bold cursor-pointer"
+                  disabled={currentIndex === 0}
+                  onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+                  className="px-3.5 py-2.5 bg-white border border-ink shadow-tack hover:bg-magenta-tint disabled:opacity-40 disabled:hover:bg-white disabled:cursor-not-allowed font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  Hide
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>Previous</span>
                 </button>
-              </div>
 
-              {/* High-Density Scantron Bubble Rows */}
-              <ScrollArea className="max-h-[360px] lg:max-h-none lg:flex-1 lg:min-h-0 bg-white border-b border-hairline">
-                {unansweredIdx.length > 0 && (
-                  <div className="sticky top-0 z-10 px-4 py-2 bg-amber-tint border-b border-amber flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono-code text-xs font-bold text-amber">
-                      {unansweredIdx.length} unanswered
+                <span className="font-mono-code text-xs font-semibold text-pencil text-center">
+                  {answeredCount} of {items.length} answered
+                </span>
+
+                {currentIndex < items.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentIndex((i) => Math.min(items.length - 1, i + 1))}
+                    className="px-3.5 py-2.5 bg-ink hover:bg-pencil text-white border border-ink shadow-[2px_2px_0px_#BE185D] font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowSubmitConfirm(true)}
+                    disabled={isSubmitting}
+                    className="px-4 py-2.5 bg-magenta hover:bg-magenta-deep disabled:opacity-60 disabled:cursor-not-allowed text-white border border-ink shadow-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Submit exam</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Right Column: Sticky Optical Answer Sheet (OMR) Navigator & Timer Rail (4 cols) */}
+            {!railHidden && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize answer sheet"
+                aria-valuenow={railWidth}
+                aria-valuemin={RAIL_MIN}
+                aria-valuemax={RAIL_MAX}
+                tabIndex={0}
+                title="Drag to resize · double-click to reset · Arrow keys to resize, Home/End for min/max"
+                onPointerDown={startRailDrag}
+                onDoubleClick={() => setRailWidth(RAIL_DEFAULT)}
+                onKeyDown={handleRailKeyDown}
+                className="relative hidden lg:block w-1.5 shrink-0 cursor-col-resize bg-ink hover:bg-magenta transition-colors touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-['']"
+              />
+            )}
+            {chatOpen && session.mode === 'practice' && (
+              <div className="w-full lg:w-[360px] shrink-0 flex flex-col lg:min-h-0 max-h-[70vh] lg:max-h-none">
+                <StudyChatPanel
+                  item={items[currentIndex] ?? null}
+                  bankId={session.bankId}
+                  bankTitle={session.bankTitle}
+                  subject={bankSubject}
+                  topics={examTopics}
+                  recentWrongTopics={recentWrongTopics}
+                  masterySummary={masterySummary}
+                  bankQuestions={bankQuestions}
+                  displayLanguage={displayLang}
+                  answerRevealed={Boolean(items[currentIndex]?.checkedInPractice)}
+                  onClose={closeChat}
+                />
+              </div>
+            )}
+
+            {/* While the tutor panel is open, the answer sheet is only reachable on mobile via the
+            OMR button; showing it here as well would leave three cramped columns. */}
+            {(mobileSheetOpen || (!railHidden && !chatOpen)) && (
+              <div
+                className={`${mobileSheetOpen ? 'flex' : 'hidden'} ${
+                  railHidden ? 'lg:hidden' : 'lg:flex'
+                } lg:w-[var(--rail)] shrink-0 bg-booklet flex-col justify-between lg:min-h-0 border-t lg:border-t-0 border-ink`}
+              >
+                <div className="flex flex-col lg:flex-1 lg:min-h-0">
+                  {/* Timer & Session Mode Box (Desktop only, since Mobile has sticky top clock) */}
+                  <div className="hidden lg:flex px-5 py-4 bg-ink text-booklet border-b border-pencil items-center justify-between">
+                    <div>
+                      <span className="font-mono-code text-xs text-panel block">
+                        {session.mode === 'timed' ? 'Time remaining' : 'Time elapsed'}
+                      </span>
+                      <ExamClockTimeText
+                        clock={clock}
+                        mode={session.mode}
+                        className="font-mono-code text-2xl font-bold tabular-nums tracking-tight"
+                      />
+                    </div>
+                    <ExamClockGlyph clock={clock} mode={session.mode} className="w-6 h-6" />
+                  </div>
+
+                  {/* Pace strip (timed papers): informational readout on a light band so the
+                  standard AA-checked tokens apply. Glanceable, never an interruption. */}
+                  {session.mode === 'timed' && (
+                    <div className="hidden lg:block px-5 py-2 bg-booklet border-b border-hairline">
+                      <ExamPaceReadout
+                        clock={clock}
+                        mode={session.mode}
+                        totalItems={items.length}
+                        position={currentIndex + 1}
+                        timeLimitSec={session.timeLimitSec}
+                      />
+                    </div>
+                  )}
+
+                  {/* Optical Answer Sheet (OMR) Header */}
+                  <div className="px-4 sm:px-5 py-2.5 bg-panel border-b border-hairline flex items-center justify-between">
+                    <span className="font-mono-code text-xs font-bold text-ink">
+                      Answer sheet ({answeredCount}/{items.length})
                     </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        setCurrentIndex(unansweredIdx[0]);
-                        setMobileSheetOpen(false);
-                      }}
-                      className="min-h-6 inline-flex items-center font-mono-code text-xs font-bold text-amber underline cursor-pointer"
+                      onClick={() => setMobileSheetOpen(false)}
+                      className="min-h-6 lg:hidden inline-flex items-center font-mono-code text-xs text-magenta font-bold cursor-pointer"
                     >
-                      Jump to first
+                      Hide
                     </button>
                   </div>
-                )}
-                <div className="divide-y divide-hairline">
-                  {items.map((item, idx) => {
-                    const isCurrent = idx === currentIndex;
-                    const hasAnswer = isItemAnswered(item);
-                    const isMissing = highlightUnanswered && !hasAnswer;
-                    const sectionBreak =
-                      item.sectionId && (idx === 0 || items[idx - 1].sectionId !== item.sectionId);
-                    const bubbleType =
-                      item.type === 'mcq_single' ||
-                      item.type === 'mcq_multi' ||
-                      item.type === 'true_false';
 
-                    return (
-                      <React.Fragment key={item.questionId + '-' + idx}>
-                        {sectionBreak && (
-                          <div className="px-4 py-1.5 bg-ink text-booklet font-mono-code text-caption font-bold">
-                            {item.sectionLabel ?? item.sectionId}
-                          </div>
-                        )}
+                  {/* High-Density Scantron Bubble Rows */}
+                  <ScrollArea className="max-h-[360px] lg:max-h-none lg:flex-1 lg:min-h-0 bg-white border-b border-hairline">
+                    {unansweredIdx.length > 0 && (
+                      <div className="sticky top-0 z-10 px-4 py-2 bg-amber-tint border-b border-amber flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono-code text-xs font-bold text-amber">
+                          {unansweredIdx.length} unanswered
+                        </span>
                         <button
                           type="button"
-                          aria-current={isCurrent ? 'true' : undefined}
                           onClick={() => {
-                            setCurrentIndex(idx);
+                            setCurrentIndex(unansweredIdx[0]);
                             setMobileSheetOpen(false);
                           }}
-                          className={`w-full text-left px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${
-                            isCurrent
-                              ? 'bg-magenta-tint'
-                              : isMissing
-                                ? 'bg-amber-tint hover:bg-amber-tint'
-                                : 'hover:bg-booklet'
-                          }`}
+                          className="min-h-6 inline-flex items-center font-mono-code text-xs font-bold text-amber underline cursor-pointer"
                         >
-                          <span className="flex items-center gap-2.5">
-                            <span
-                              className={`font-mono-code text-xs font-bold w-6 text-right ${
-                                isCurrent ? 'text-magenta' : 'text-ink'
-                              }`}
-                            >
-                              {String(idx + 1).padStart(2, '0')}.
-                            </span>
-                            {item.flagged && (
-                              <Bookmark className="w-3.5 h-3.5 text-crimson fill-crimson" />
-                            )}
-                          </span>
-
-                          {bubbleType ? (
-                            <span className="flex items-center gap-1.5">
-                              {item.shuffledOptions.map((opt, oIdx) => {
-                                const letter =
-                                  item.type === 'true_false'
-                                    ? opt === 'True'
-                                      ? 'T'
-                                      : 'F'
-                                    : OPTION_LETTERS[oIdx] || String(oIdx + 1);
-                                const filled = Array.isArray(item.userAnswer)
-                                  ? item.userAnswer.includes(opt)
-                                  : item.userAnswer === opt;
-                                return (
-                                  <span
-                                    key={oIdx}
-                                    className={`w-6 h-4 rounded-full border font-mono-code text-caption font-bold flex items-center justify-center ${
-                                      filled
-                                        ? 'bg-magenta border-magenta text-white'
-                                        : 'bg-white border-pencil/60 text-pencil'
-                                    }`}
-                                  >
-                                    {letter}
-                                  </span>
-                                );
-                              })}
-                            </span>
-                          ) : (
-                            <span
-                              className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold truncate max-w-[8rem] ${
-                                hasAnswer
-                                  ? 'bg-magenta border-magenta text-white'
-                                  : 'bg-booklet border-hairline text-muted'
-                              }`}
-                            >
-                              {hasAnswer
-                                ? item.type === 'matching'
-                                  ? `${Array.isArray(item.userAnswer) ? item.userAnswer.filter(Boolean).length : 0}/${item.pairs?.length ?? 0}`
-                                  : item.type === 'short_answer'
-                                    ? 'Written'
-                                    : String(
-                                        Array.isArray(item.userAnswer)
-                                          ? item.userAnswer.join(', ')
-                                          : item.userAnswer
-                                      )
-                                : '—'}
-                            </span>
-                          )}
+                          Jump to first
                         </button>
-                      </React.Fragment>
-                    );
-                  })}
+                      </div>
+                    )}
+                    <div className="divide-y divide-hairline">
+                      {items.map((item, idx) => {
+                        const isCurrent = idx === currentIndex;
+                        const hasAnswer = isItemAnswered(item);
+                        const isMissing = highlightUnanswered && !hasAnswer;
+                        const sectionBreak =
+                          item.sectionId &&
+                          (idx === 0 || items[idx - 1].sectionId !== item.sectionId);
+                        const bubbleType =
+                          item.type === 'mcq_single' ||
+                          item.type === 'mcq_multi' ||
+                          item.type === 'true_false';
+
+                        return (
+                          <React.Fragment key={item.questionId + '-' + idx}>
+                            {sectionBreak && (
+                              <div className="px-4 py-1.5 bg-ink text-booklet font-mono-code text-caption font-bold">
+                                {item.sectionLabel ?? item.sectionId}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              aria-current={isCurrent ? 'true' : undefined}
+                              onClick={() => {
+                                setCurrentIndex(idx);
+                                setMobileSheetOpen(false);
+                              }}
+                              className={`w-full text-left px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${
+                                isCurrent
+                                  ? 'bg-magenta-tint'
+                                  : isMissing
+                                    ? 'bg-amber-tint hover:bg-amber-tint'
+                                    : 'hover:bg-booklet'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <span
+                                  className={`font-mono-code text-xs font-bold w-6 text-right ${
+                                    isCurrent ? 'text-magenta' : 'text-ink'
+                                  }`}
+                                >
+                                  {String(idx + 1).padStart(2, '0')}.
+                                </span>
+                                {item.flagged && (
+                                  <Bookmark className="w-3.5 h-3.5 text-crimson fill-crimson" />
+                                )}
+                              </span>
+
+                              {bubbleType ? (
+                                <span className="flex items-center gap-1.5">
+                                  {item.shuffledOptions.map((opt, oIdx) => {
+                                    const letter =
+                                      item.type === 'true_false'
+                                        ? opt === 'True'
+                                          ? 'T'
+                                          : 'F'
+                                        : OPTION_LETTERS[oIdx] || String(oIdx + 1);
+                                    const filled = Array.isArray(item.userAnswer)
+                                      ? item.userAnswer.includes(opt)
+                                      : item.userAnswer === opt;
+                                    return (
+                                      <span
+                                        key={oIdx}
+                                        className={`w-6 h-4 rounded-full border font-mono-code text-caption font-bold flex items-center justify-center ${
+                                          filled
+                                            ? 'bg-magenta border-magenta text-white'
+                                            : 'bg-white border-pencil/60 text-pencil'
+                                        }`}
+                                      >
+                                        {letter}
+                                      </span>
+                                    );
+                                  })}
+                                </span>
+                              ) : (
+                                <span
+                                  className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold truncate max-w-[8rem] ${
+                                    hasAnswer
+                                      ? 'bg-magenta border-magenta text-white'
+                                      : 'bg-booklet border-hairline text-muted'
+                                  }`}
+                                >
+                                  {hasAnswer
+                                    ? item.type === 'matching'
+                                      ? `${Array.isArray(item.userAnswer) ? item.userAnswer.filter(Boolean).length : 0}/${item.pairs?.length ?? 0}`
+                                      : item.type === 'short_answer'
+                                        ? 'Written'
+                                        : String(
+                                            Array.isArray(item.userAnswer)
+                                              ? item.userAnswer.join(', ')
+                                              : item.userAnswer
+                                          )
+                                    : '—'}
+                                </span>
+                              )}
+                            </button>
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+                  </ScrollArea>
                 </div>
-              </ScrollArea>
-            </div>
 
-            {/* Submit & Exit Controls */}
-            <div className="p-4 space-y-2 bg-panel">
-              <button
-                type="button"
-                onClick={() => setShowSubmitConfirm(true)}
-                disabled={isSubmitting}
-                className="w-full py-2.5 px-4 bg-magenta hover:bg-magenta-deep disabled:opacity-60 disabled:cursor-not-allowed text-white border border-ink shadow-tack font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-              >
-                <Send className="w-4 h-4" />
-                Submit exam ({answeredCount}/{items.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowExitConfirm(true)}
-                className="w-full py-2 px-4 bg-white border border-ink shadow-tack font-mono-code text-xs font-semibold text-pencil hover:text-ink cursor-pointer transition-colors"
-              >
-                Exit exam
-              </button>
-              {/* The exam shortcuts were real but undiscoverable — one quiet disclosure fixes it. */}
-              <details className="pt-1">
-                <summary className="font-mono-code text-xs font-semibold text-pencil hover:text-ink cursor-pointer select-none">
-                  Keyboard shortcuts
-                </summary>
-                <ul className="mt-2 space-y-1 font-mono-code text-xs text-muted">
-                  <li>
-                    <span className="font-bold text-ink">A–F / 1–6</span> — select answer
-                  </li>
-                  <li>
-                    <span className="font-bold text-ink">N / →</span> — next question
-                  </li>
-                  <li>
-                    <span className="font-bold text-ink">P / ←</span> — previous question
-                  </li>
-                  <li>
-                    <span className="font-bold text-ink">F</span> — flag for review
-                  </li>
-                  <li>
-                    <span className="font-bold text-ink">S</span> — open submit review
-                  </li>
-                  <li>
-                    <span className="font-bold text-ink">Esc</span> — close any dialog
-                  </li>
-                </ul>
-              </details>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <ConfirmModal
-        open={showSubmitConfirm}
-        icon={
-          unansweredIdx.length > 0 ? (
-            <AlertTriangle className="w-3.5 h-3.5" />
-          ) : (
-            <CheckCircle2 className="w-3.5 h-3.5" />
-          )
-        }
-        title="Submit this exam now?"
-        description={
-          unansweredIdx.length > 0
-            ? 'Unanswered questions will be marked wrong.'
-            : 'Submitting grades the paper and opens the review.'
-        }
-        details={
-          <div className="space-y-1">
-            <div>
-              Answered: <strong>{answeredCount}</strong> of <strong>{items.length}</strong>
-            </div>
-            {unansweredIdx.length > 0 && (
-              <div className="text-crimson">
-                Unanswered: {unansweredIdx.length} (Q
-                {unansweredIdx
-                  .slice(0, 8)
-                  .map((i) => i + 1)
-                  .join(', Q')}
-                {unansweredIdx.length > 8 ? '…' : ''})
+                {/* Submit & Exit Controls */}
+                <div className="p-4 space-y-2 bg-panel">
+                  <button
+                    type="button"
+                    onClick={() => setShowSubmitConfirm(true)}
+                    disabled={isSubmitting}
+                    className="w-full py-2.5 px-4 bg-magenta hover:bg-magenta-deep disabled:opacity-60 disabled:cursor-not-allowed text-white border border-ink shadow-tack font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <Send className="w-4 h-4" />
+                    Submit exam ({answeredCount}/{items.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowExitConfirm(true)}
+                    className="w-full py-2 px-4 bg-white border border-ink shadow-tack font-mono-code text-xs font-semibold text-pencil hover:text-ink cursor-pointer transition-colors"
+                  >
+                    Exit exam
+                  </button>
+                  {/* The exam shortcuts were real but undiscoverable — one quiet disclosure fixes it. */}
+                  <details className="pt-1">
+                    <summary className="font-mono-code text-xs font-semibold text-pencil hover:text-ink cursor-pointer select-none">
+                      Keyboard shortcuts
+                    </summary>
+                    <ul className="mt-2 space-y-1 font-mono-code text-xs text-muted">
+                      <li>
+                        <span className="font-bold text-ink">A–F / 1–6</span> — select answer
+                      </li>
+                      <li>
+                        <span className="font-bold text-ink">N / →</span> — next question
+                      </li>
+                      <li>
+                        <span className="font-bold text-ink">P / ←</span> — previous question
+                      </li>
+                      <li>
+                        <span className="font-bold text-ink">F</span> — flag for review
+                      </li>
+                      <li>
+                        <span className="font-bold text-ink">S</span> — open submit review
+                      </li>
+                      <li>
+                        <span className="font-bold text-ink">Esc</span> — close any dialog
+                      </li>
+                    </ul>
+                  </details>
+                </div>
               </div>
             )}
-            {flaggedIdx.length > 0 && (
-              <div className="text-amber">Flagged for review: {flaggedIdx.length}</div>
-            )}
           </div>
-        }
-        confirmLabel={unansweredIdx.length > 0 ? 'Submit anyway' : 'Submit exam'}
-        cancelLabel="Keep working"
-        variant={unansweredIdx.length > 0 ? 'danger' : 'primary'}
-        onConfirm={() => {
-          setShowSubmitConfirm(false);
-          handleFinalizeExam(false);
-        }}
-        onCancel={() => {
-          setShowSubmitConfirm(false);
-          // Send the student straight to the first unanswered question instead of leaving them
-          // hunting through the answer sheet.
-          if (unansweredIdx.length > 0) {
-            setCurrentIndex(unansweredIdx[0]);
-            setHighlightUnanswered(true);
-          }
-        }}
-      />
 
-      <ConfirmModal
-        open={showMutateConfirm}
-        icon={<RefreshCw className="w-3.5 h-3.5" />}
-        title="New numbers for this question?"
-        description="Your current answer and scratchpad for this question are cleared. The rest of the paper is untouched."
-        confirmLabel="Roll anyway"
-        cancelLabel="Keep my answer"
-        variant="danger"
-        onConfirm={() => {
-          setShowMutateConfirm(false);
-          void runMutateCurrentParametric();
-        }}
-        onCancel={() => setShowMutateConfirm(false)}
-      />
+          <ConfirmModal
+            open={showSubmitConfirm}
+            icon={
+              unansweredIdx.length > 0 ? (
+                <AlertTriangle className="w-3.5 h-3.5" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              )
+            }
+            title="Submit this exam now?"
+            description={
+              unansweredIdx.length > 0
+                ? 'Unanswered questions will be marked wrong.'
+                : 'Submitting grades the paper and opens the review.'
+            }
+            details={
+              <div className="space-y-1">
+                <div>
+                  Answered: <strong>{answeredCount}</strong> of <strong>{items.length}</strong>
+                </div>
+                {unansweredIdx.length > 0 && (
+                  <div className="text-crimson">
+                    Unanswered: {unansweredIdx.length} (Q
+                    {unansweredIdx
+                      .slice(0, 8)
+                      .map((i) => i + 1)
+                      .join(', Q')}
+                    {unansweredIdx.length > 8 ? '…' : ''})
+                  </div>
+                )}
+                {flaggedIdx.length > 0 && (
+                  <div className="text-amber">Flagged for review: {flaggedIdx.length}</div>
+                )}
+              </div>
+            }
+            confirmLabel={unansweredIdx.length > 0 ? 'Submit anyway' : 'Submit exam'}
+            cancelLabel="Keep working"
+            variant={unansweredIdx.length > 0 ? 'danger' : 'primary'}
+            onConfirm={() => {
+              setShowSubmitConfirm(false);
+              handleFinalizeExam(false);
+            }}
+            onCancel={() => {
+              setShowSubmitConfirm(false);
+              // Send the student straight to the first unanswered question instead of leaving them
+              // hunting through the answer sheet.
+              if (unansweredIdx.length > 0) {
+                setCurrentIndex(unansweredIdx[0]);
+                setHighlightUnanswered(true);
+              }
+            }}
+          />
 
-      <ConfirmModal
-        open={showExitConfirm}
-        icon={<LogOut className="w-3.5 h-3.5" />}
-        title="Leave the exam?"
-        description="Answers save automatically. Timed papers keep counting while you are away."
-        details={`Progress: ${answeredCount} of ${items.length} questions answered
+          <ConfirmModal
+            open={showMutateConfirm}
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
+            title="New numbers for this question?"
+            description="Your current answer and scratchpad for this question are cleared. The rest of the paper is untouched."
+            confirmLabel="Roll anyway"
+            cancelLabel="Keep my answer"
+            variant="danger"
+            onConfirm={() => {
+              setShowMutateConfirm(false);
+              void runMutateCurrentParametric();
+            }}
+            onCancel={() => setShowMutateConfirm(false)}
+          />
+
+          <ConfirmModal
+            open={showExitConfirm}
+            icon={<LogOut className="w-3.5 h-3.5" />}
+            title="Leave the exam?"
+            description="Answers save automatically. Timed papers keep counting while you are away."
+            details={`Progress: ${answeredCount} of ${items.length} questions answered
           `}
-        confirmLabel="Leave"
-        cancelLabel="Keep working"
-        variant="danger"
-        onConfirm={() => {
-          setShowExitConfirm(false);
-          onExitSession();
-        }}
-        onCancel={() => setShowExitConfirm(false)}
-      />
+            confirmLabel="Leave"
+            cancelLabel="Keep working"
+            variant="danger"
+            onConfirm={() => {
+              setShowExitConfirm(false);
+              onExitSession();
+            }}
+            onCancel={() => setShowExitConfirm(false)}
+          />
+        </>
+      )}
     </main>
   );
 };

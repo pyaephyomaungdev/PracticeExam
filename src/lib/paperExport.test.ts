@@ -128,7 +128,7 @@ describe('buildMockPaperHtml', () => {
       makeQuestion({ questionText: 'အမြန်နှုန်းကို ရှာပါ။ $v = u + at$', topic: 'အခြေခံ ရူပေဗိ' })
     ]);
     expect(html).toContain('အမြန်နှုန်းကို ရှာပါ။');
-    expect(html).toContain('Noto+Sans+Myanmar');
+    expect(html).toContain('href="/fonts/fonts.css"');
   });
 
   it('omits the marking scheme when asked to', async () => {

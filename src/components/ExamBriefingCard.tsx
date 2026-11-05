@@ -1,0 +1,139 @@
+import { AlertTriangle, FileText, Play } from 'lucide-react';
+import type { ExamSessionRecord } from '../db/database';
+import { formatClock } from '../lib/examClock';
+import { enumLabel } from '../lib/labels';
+import { formatMarks } from '../lib/examScoring';
+
+/**
+ * The pre-start cover card: what the student sees between "Start" on the setup screen and
+ * the first item. It mirrors an invigilator's briefing — sections, marks, time targets and
+ * the honest-stakes rules — and holds the clock at zero until the student presses Begin
+ * (the wall-clock anchor is written by the parent at that moment).
+ *
+ * Register rule: exam-booklet voice ("TIMED PAPER", marks math), never engineering voice.
+ */
+export const ExamBriefingCard: React.FC<{
+  session: ExamSessionRecord;
+  onBegin: () => void;
+  beginning?: boolean;
+}> = ({ session, onBegin, beginning = false }) => {
+  const sections = session.blueprint?.sections ?? [];
+  const totalMarks = session.totalMarks ?? session.maxMarks ?? 0;
+  const minutes = Math.round(session.timeLimitSec / 60);
+  const paceTarget = formatClock(
+    Math.floor(session.timeLimitSec / Math.max(session.items.length, 1))
+  );
+
+  return (
+    <div className="min-h-dvh bg-booklet flex items-center justify-center p-4">
+      <div className="w-full max-w-2xl bg-sheet border-2 border-ink shadow-lift">
+        {/* Cover header */}
+        <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className="w-6 h-6 bg-magenta text-sheet flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <FileText className="w-3.5 h-3.5" />
+            </span>
+            <h1 className="font-serif-exam text-base sm:text-lg font-bold truncate">
+              {session.bankTitle}
+            </h1>
+          </div>
+          <span className="font-mono-code text-micro px-2 py-0.5 border border-magenta-bright text-magenta-bright font-bold shrink-0">
+            {session.mode === 'timed' ? 'TIMED PAPER' : 'PRACTICE PAPER'}
+          </span>
+        </div>
+
+        <div className="p-5 sm:p-8 space-y-5">
+          {/* Paper arithmetic readout */}
+          <div className="grid grid-cols-3 border border-ink divide-x divide-ink font-mono-code text-center bg-white">
+            <div className="py-3">
+              <div className="text-lg font-bold text-ink tabular-nums">{session.items.length}</div>
+              <div className="text-caption font-bold text-muted">QUESTIONS</div>
+            </div>
+            <div className="py-3">
+              <div className="text-lg font-bold text-ink tabular-nums">
+                {formatMarks(totalMarks)}
+              </div>
+              <div className="text-caption font-bold text-muted">MARKS</div>
+            </div>
+            <div className="py-3">
+              <div className="text-lg font-bold text-ink tabular-nums">
+                {session.mode === 'timed' ? minutes : '—'}
+              </div>
+              <div className="text-caption font-bold text-muted">
+                {session.mode === 'timed' ? 'MINUTES' : 'UNTIMED'}
+              </div>
+            </div>
+          </div>
+
+          {/* Section cover rows — Full Mock papers print their stored per-section targets */}
+          {sections.length > 0 && (
+            <div className="border border-ink divide-y divide-hairline">
+              {sections.map((s) => (
+                <div
+                  key={s.id}
+                  className="px-3 py-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 bg-white"
+                >
+                  <span className="font-serif-exam font-bold text-sm text-ink">
+                    {s.label} — {s.title}
+                  </span>
+                  <span className="font-mono-code text-caption font-bold text-muted tabular-nums">
+                    {s.questionCount} × {formatMarks(s.marksPerQuestion)} marks
+                    {s.timeLimitMin ? ` · target ${s.timeLimitMin} min` : ''}
+                    {(s.negativeMarks ?? 0) > 0
+                      ? ` · −${formatMarks(s.negativeMarks ?? 0)}/wrong`
+                      : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Pace target for simple timed papers (sections above carry their own targets) */}
+          {session.mode === 'timed' && sections.length === 0 && (
+            <p className="font-mono-code text-caption font-bold text-muted tabular-nums">
+              Steady pace: about {paceTarget} per item.
+            </p>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <span className="font-mono-code text-caption font-bold px-2 py-0.5 border border-ink bg-white text-ink">
+              {enumLabel(session.selectionStrategy)}
+            </span>
+            <span className="font-mono-code text-caption font-bold px-2 py-0.5 border border-hairline bg-panel text-muted">
+              A–H answer · ← → move · F flag · S submit
+            </span>
+          </div>
+
+          {session.mode === 'timed' ? (
+            <p className="p-3 bg-amber-tint border border-amber text-amber-deep text-xs font-bold leading-relaxed flex items-start gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber" />
+              <span>
+                The countdown starts when you press Begin and runs on the wall clock — leaving this
+                page never pauses it. At 0:00 the paper submits itself.
+              </span>
+            </p>
+          ) : (
+            <p className="text-xs text-muted leading-relaxed">
+              Untimed practice: the clock tracks elapsed time only, the session pauses while you are
+              away, and hints and the tutor stay available throughout.
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={onBegin}
+            disabled={beginning}
+            autoFocus
+            className="w-full px-5 py-3 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack disabled:opacity-50 font-mono-code text-sm font-bold text-sheet inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Play className="w-4 h-4" />
+            Begin the paper
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

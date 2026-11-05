@@ -36,6 +36,8 @@ import { CodeRunnerSandboxCard } from '../tools/codeRunnerSandbox';
 import { UnitDimensionCard } from '../tools/unitDimensionChecker';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { enumLabel } from '../lib/labels';
+import { averageDwellSec, paceTargetSecPerItem, topSlowItems } from '../lib/examPace';
+import { formatClock } from '../lib/examClock';
 
 interface ExamReviewViewProps {
   session: ExamSessionRecord;
@@ -117,6 +119,12 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
     .filter((t) => t.correct < t.total)
     .sort((a, b) => a.correct / a.total - b.correct / b.total)
     .slice(0, 5);
+
+  // Time analytics — present only when the paper captured per-item dwell (legacy rows hide
+  // the panel rather than fake numbers).
+  const dwellAvg = averageDwellSec(session.itemDwellSec);
+  const slowestItems = topSlowItems(session.itemDwellSec, session.items, 3);
+  const paceTarget = paceTargetSecPerItem(session.timeLimitSec, session.items.length);
 
   const filteredItems = session.items.filter((it) => {
     if (filter === 'wrong') return !it.isCorrect;
@@ -329,6 +337,46 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 Penalty {formatMarks(negMarks)}
               </span>
             )}
+          </div>
+        )}
+
+        {/* Time analytics: where the minutes actually went. Hidden for legacy sessions that
+            never captured per-item dwell — the panel never shows reconstructed guesses. */}
+        {slowestItems.length > 0 && (
+          <div className="px-4 sm:px-6 py-4 border-t border-ink bg-booklet grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+            <div>
+              <span className="font-mono-code text-xs font-bold text-pencil block mb-2">
+                TIME SPENT
+              </span>
+              <p className="font-mono-code text-xs text-ink leading-relaxed">
+                Averaged {formatClock(dwellAvg ?? 0)} per item
+                {session.mode === 'timed' && paceTarget
+                  ? ` against a ${formatClock(paceTarget)} target`
+                  : ''}
+                .
+              </p>
+              <p className="font-mono-code text-caption text-muted mt-1.5">
+                Total {formatClock(session.elapsedSec)} on the clock.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <span className="font-mono-code text-caption font-bold text-muted block">
+                SLOWEST ITEMS
+              </span>
+              {slowestItems.map((row) => (
+                <div
+                  key={row.questionId}
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 bg-white border border-hairline px-2.5 py-1.5 font-mono-code text-xs"
+                >
+                  <span className="text-muted min-w-0 truncate">
+                    ITEM {row.index} · {row.topic}
+                  </span>
+                  <span className="font-bold text-ink tabular-nums shrink-0">
+                    {formatClock(row.dwellSec)}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

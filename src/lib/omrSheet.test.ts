@@ -96,7 +96,7 @@ describe('buildOmrSheetHtml', () => {
     expect(html).toContain('Physics &lt;Final&gt; Revision');
     expect(html).toContain('Candidate no');
     expect(html).toContain('class="timing"');
-    expect(html).toContain('Noto+Sans+Myanmar');
+    expect(html).toContain('href="/fonts/fonts.css"');
   });
 
   it('gives bubbles to MCQ/T-F only and a written sheet to the rest', () => {

@@ -402,12 +402,15 @@ function ExamSessionRoute() {
     };
   }, [sessionId]);
 
-  // Ensure a freshly created timed exam starts its wall-clock timer after the loading screen finishes
+  // Ensure a freshly created timed exam starts its wall-clock timer after the loading screen
+  // finishes. Sessions still sitting on the pre-start briefing are skipped — their clock is
+  // anchored by the briefing's Begin press, never by the loader.
   useEffect(() => {
     if (
       !showLoading &&
       session &&
       session.elapsedSec === 0 &&
+      session.briefedAt &&
       timerNormalizedRef.current !== session.id &&
       Date.now() - session.startedAt < MIN_LOGO_LOAD_MS + 5000
     ) {

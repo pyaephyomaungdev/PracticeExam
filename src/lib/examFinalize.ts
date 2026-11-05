@@ -55,7 +55,12 @@ export function applyGradesToQuestions(
 export function buildCompletedRecord(
   session: ExamSessionRecord,
   gradedItems: GradedExamItem[],
-  opts: { autoTriggered: boolean; elapsedSec: number; now?: number }
+  opts: {
+    autoTriggered: boolean;
+    elapsedSec: number;
+    itemDwellSec?: Record<string, number>;
+    now?: number;
+  }
 ): ExamSessionRecord {
   const earnedMarks = sumEarnedMarks(gradedItems);
   const totalMarks = session.totalMarks ?? session.maxMarks ?? sumMaxMarks(gradedItems);
@@ -70,6 +75,11 @@ export function buildCompletedRecord(
     earnedMarks,
     totalMarks,
     maxMarks: totalMarks,
+    // Time analytics (review "TIME SPENT" panel): only present when the component
+    // captured dwell; legacy/manual paths omit the field entirely.
+    ...(opts.itemDwellSec && Object.keys(opts.itemDwellSec).length > 0
+      ? { itemDwellSec: opts.itemDwellSec }
+      : {}),
     items: gradedItems
   };
 }

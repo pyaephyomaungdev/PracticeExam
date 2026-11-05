@@ -31,6 +31,9 @@ interface ExamSetupViewProps {
 
 type BlueprintChoice = 'auto' | 'standard_100' | 'quick_30' | 'full_mock' | 'custom';
 
+/** One-tap duration presets; the free-number input stays for anything else. */
+const MINUTE_PRESETS = [10, 15, 30, 45, 60, 90] as const;
+
 export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onStart }) => {
   const [questions, setQuestions] = useState<QuestionRecord[]>([]);
   const [mode, setMode] = useState<'timed' | 'practice'>('timed');
@@ -94,6 +97,12 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
   }, [scoped, blueprintChoice]);
 
   const effectiveCount = Math.min(Math.max(1, count || 1), Math.max(scoped.length, 1));
+  // Questions the paper will actually contain: the Quick 30 template takes its count from the
+  // separate Questions input; every other template sums the section editor's rows.
+  const paperQuestionCount =
+    blueprintChoice === 'quick_30'
+      ? effectiveCount
+      : blueprint.sections.reduce((sum, s) => sum + s.questionCount, 0);
   const startingRef = useRef(false);
 
   const fillGaps = useMemo(() => blueprintFillGaps(scoped, blueprint), [scoped, blueprint]);
@@ -396,6 +405,27 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
                 <label htmlFor="q-min" className={label}>
                   Minutes
                 </label>
+                <div
+                  className="flex flex-wrap gap-1.5 mb-2"
+                  role="group"
+                  aria-label="Duration presets"
+                >
+                  {MINUTE_PRESETS.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setMinutes(m)}
+                      aria-pressed={minutes === m}
+                      className={`min-h-9 px-2.5 py-1.5 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold tabular-nums cursor-pointer transition-colors ${
+                        minutes === m
+                          ? 'bg-ink text-sheet'
+                          : 'bg-sheet text-ink hover:bg-magenta-tint'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
                 <input
                   id="q-min"
                   type="number"
@@ -406,6 +436,10 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
                   onBlur={() => setMinutes(Math.min(240, Math.max(1, minutes || 1)))}
                   className={field}
                 />
+                <p className="font-mono-code text-xs text-muted mt-1.5" aria-live="polite">
+                  ≈ {Math.floor((minutes * 60) / Math.max(paperQuestionCount, 1))}s per item ·{' '}
+                  {paperQuestionCount} questions in {minutes} min
+                </p>
               </div>
             )}
           </div>

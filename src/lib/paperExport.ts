@@ -16,6 +16,9 @@ import { formatMarks, itemMaxMarks, sumMaxMarks } from './examScoring';
 import { buildOmrSheetHtml } from './omrSheet';
 import { normalizeInlineMath, sanitizeFormula, wrapBareLatex } from './mathSanitize';
 import { enumLabel } from './labels';
+// KaTeX CSS + fonts are committed under public/katex (mirroring node_modules/katex/dist —
+// keep them in sync when the katex version changes), so printed papers render math
+// offline from the same origin with no jsDelivr dependency.
 
 const MATH_SPLIT = /(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g;
 
@@ -289,10 +292,8 @@ export async function buildMockPaperHtml(
 
   return `<!doctype html><html><head><meta charset="utf-8">
 <title>${escapeHtml(bank.title)} — Practice Paper</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Myanmar:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" crossorigin="anonymous" />
+<link rel="stylesheet" href="/fonts/fonts.css" />
+<link rel="stylesheet" href="/katex/katex.min.css" />
 <style>
   @page { size: A4 portrait; margin: 0.65in; }
   * { box-sizing: border-box; }

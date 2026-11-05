@@ -447,8 +447,7 @@ export function openSlideDeckPrint(artifact: SlideDeckArtifact): boolean {
 
   win.document.write(`<!doctype html><html><head><meta charset="utf-8">
 <title>${esc(artifact.title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Myanmar:wght@400;700&family=Source+Serif+4:wght@700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/fonts/fonts.css" />
 <style>
   @page { size: 13.333in 7.5in; margin: 0; }
   * { box-sizing: border-box; }

@@ -129,4 +129,29 @@ describe('buildCompletedRecord', () => {
     expect(record.autoSubmitted).toBe(true);
     expect(record.elapsedSec).toBe(90);
   });
+
+  it('carries captured per-item dwell time onto the completed record', () => {
+    const session = makeSession({ timeLimitSec: 600 });
+    const record = buildCompletedRecord(session, [{ isCorrect: true } as never], {
+      autoTriggered: false,
+      elapsedSec: 120,
+      itemDwellSec: { q1: 100, q2: 20 }
+    });
+    expect(record.itemDwellSec).toEqual({ q1: 100, q2: 20 });
+  });
+
+  it('omits the dwell field entirely when nothing was captured', () => {
+    const session = makeSession({ timeLimitSec: 600 });
+    const emptyMap = buildCompletedRecord(session, [{ isCorrect: true } as never], {
+      autoTriggered: false,
+      elapsedSec: 120,
+      itemDwellSec: {}
+    });
+    expect('itemDwellSec' in emptyMap).toBe(false);
+    const absent = buildCompletedRecord(session, [{ isCorrect: true } as never], {
+      autoTriggered: false,
+      elapsedSec: 120
+    });
+    expect('itemDwellSec' in absent).toBe(false);
+  });
 });

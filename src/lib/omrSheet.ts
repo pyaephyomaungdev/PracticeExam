@@ -121,9 +121,7 @@ export function buildOmrSheetHtml(opts: OmrSheetOptions): string {
 
   return `<!doctype html><html><head><meta charset="utf-8">
 <title>${escapeHtml(opts.bank.title)} — OMR sheet</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Myanmar:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/fonts/fonts.css" />
 <style>
   @page { size: A4 portrait; margin: 0.55in; }
   * { box-sizing: border-box; }
