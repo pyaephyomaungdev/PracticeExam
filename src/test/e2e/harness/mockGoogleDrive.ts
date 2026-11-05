@@ -202,7 +202,7 @@ export class MockGoogleDriveServer {
 
       const body = typeof init?.body === 'string' ? init.body : '';
       existing.content = body;
-      existing.modifiedTime = new Date().toISOString();
+      existing.modifiedTime = new Date(Date.now() + this.uploadCallsCount * 1000).toISOString();
       existing.size = new TextEncoder().encode(body).length;
 
       return new Response(

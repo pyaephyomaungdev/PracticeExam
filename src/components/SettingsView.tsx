@@ -7,7 +7,6 @@ import {
   Cloud,
   Download,
   Folder,
-  FolderOpen,
   HardDrive,
   Info,
   Lock,
@@ -37,7 +36,6 @@ import {
   type SyncStatusTelemetry
 } from '../lib/backup/autoBackupCoordinator';
 import {
-  clearSavedDirectoryHandle,
   exportBackupToDirectory,
   getSavedDirectoryConfig,
   isFileSystemAccessSupported,
@@ -54,7 +52,6 @@ import {
   triggerOneClickSync
 } from '../lib/backup/googleDriveSync';
 import type {
-  DriveBackupSnapshot,
   PracticeExamBackupPayload,
   StoredDirectoryConfig,
   StoredGoogleAuth
@@ -716,6 +713,44 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </h2>
             </div>
 
+            {/* Auto-Backup Engine Status (live coordinator telemetry) */}
+            {telemetry && (
+              <div className="px-3 py-2.5 bg-booklet border border-hairline flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <RefreshCw className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+                  <span className="font-mono-code text-caption text-muted truncate">
+                    Auto-backup engine:{' '}
+                    {telemetry.lastExportTimestamp
+                      ? `last export ${new Date(telemetry.lastExportTimestamp).toLocaleString()}`
+                      : 'no export yet'}
+                    {telemetry.exportCount > 0 ? ` • ${telemetry.exportCount} total` : ''}
+                    {telemetry.isDirty ? ' • changes pending' : ''}
+                  </span>
+                </div>
+                <span
+                  className={cn(
+                    'font-mono-code text-micro px-2 py-0.5 border font-bold shrink-0',
+                    telemetry.lastExportStatus === 'success'
+                      ? 'border-emerald text-emerald bg-emerald-tint'
+                      : telemetry.lastExportStatus === 'error'
+                        ? 'border-crimson text-crimson bg-crimson-tint'
+                        : telemetry.lastExportStatus === 'permission_required'
+                          ? 'border-amber text-amber-deep bg-amber-tint'
+                          : 'border-hairline text-muted bg-panel'
+                  )}
+                >
+                  {telemetry.lastExportStatus === 'permission_required'
+                    ? 'PERMISSION REQUIRED'
+                    : telemetry.lastExportStatus.toUpperCase()}
+                </span>
+              </div>
+            )}
+            {telemetry?.lastExportStatus === 'error' && telemetry.lastError && (
+              <p className="font-mono-code text-caption text-crimson px-1">
+                Last error: {telemetry.lastError}
+              </p>
+            )}
+
             {/* Amber Attention Band (Cache Loss Prevention) */}
             <div className="p-3.5 bg-amber-tint border border-amber text-amber-deep flex items-start gap-2.5 text-xs">
               <AlertTriangle className="w-4 h-4 text-amber shrink-0 mt-0.5" />
@@ -804,6 +839,20 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   </div>
                 )}
               </>
+            )}
+
+            {/* Allow the student to hide handled warnings for this session */}
+            {pendingWarningsCount > 0 && !dismissedWarnings && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setDismissedWarnings(true)}
+                  className="font-mono-code text-caption text-muted underline underline-offset-2 hover:text-ink cursor-pointer"
+                >
+                  Dismiss{' '}
+                  {pendingWarningsCount > 1 ? `${pendingWarningsCount} warnings` : 'warning'}
+                </button>
+              </div>
             )}
 
             {/* Module 1: Local Folder Auto-Export */}

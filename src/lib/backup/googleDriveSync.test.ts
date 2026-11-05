@@ -21,7 +21,7 @@ import {
 import { MockGoogleDriveServer } from '../../test/e2e/harness/mockGoogleDrive';
 import { MockPracticeExamDB } from '../../test/e2e/harness/mockDexie';
 import { createFullBackupPayload } from './backupEngine';
-import type { PracticeExamBackupPayload, StoredGoogleAuth } from './types';
+import type { StoredGoogleAuth } from './types';
 
 describe('Google Drive Sync & Backup Unit Suite', () => {
   let server: MockGoogleDriveServer;
@@ -410,6 +410,11 @@ describe('Google Drive Sync & Backup Unit Suite', () => {
       const updatedFile = server.files.get(patchRes.fileId);
       expect(updatedFile?.content).toContain('MATH-102');
       expect(updatedFile?.content).toContain('Calculus II');
+
+      // PATCH must re-stamp the file: modifiedTime never regresses below the initial upload
+      expect(new Date(updatedFile?.modifiedTime ?? '').getTime()).toBeGreaterThanOrEqual(
+        new Date(initialModified ?? '').getTime()
+      );
     });
 
     it('falls back to multipart POST if existing file ID returns 404 during PATCH', async () => {

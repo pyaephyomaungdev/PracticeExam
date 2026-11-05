@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -57,22 +57,21 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
   const [restoreSuccess, setRestoreSuccess] = useState<RestoreResult | null>(null);
 
   // Fetch snapshots from Google Drive when modal opens
-  const fetchSnapshots = async () => {
+  const fetchSnapshots = useCallback(async () => {
     if (source !== 'drive' || preloadedPayload) return;
     setIsLoadingSnapshots(true);
     setLoadError(null);
     try {
       const list = await listDriveBackups(token ? { token } : server);
       setSnapshots(list);
-      if (list.length > 0 && !selectedSnapshotId) {
-        setSelectedSnapshotId(list[0].fileId || list[0].id || '');
-      }
+      // Select the newest snapshot only when nothing is selected yet
+      setSelectedSnapshotId((cur) => cur || list[0]?.fileId || list[0]?.id || '');
     } catch (err: any) {
       setLoadError(err?.message || 'Failed to query backup snapshots from Google Drive.');
     } finally {
       setIsLoadingSnapshots(false);
     }
-  };
+  }, [source, preloadedPayload, token, server]);
 
   useEffect(() => {
     if (externalSnapshots) {
@@ -92,7 +91,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
       setRestoreSuccess(null);
       setIsRestoring(false);
     }
-  }, [open, source, externalSnapshots, preloadedPayload]);
+  }, [open, source, externalSnapshots, preloadedPayload, fetchSnapshots]);
 
   const handleProceed = async () => {
     setIsRestoring(true);
