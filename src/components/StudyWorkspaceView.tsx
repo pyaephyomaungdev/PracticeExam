@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRailResize } from '../hooks/useRailResize';
 import {
   ArrowLeft,
   Layers,
@@ -1115,62 +1116,19 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
     },
     [bank.id]
   );
-  const [railWidth, setRailWidth] = useState<number>(() => {
-    let saved = NaN;
-    try {
-      saved = Number(localStorage.getItem('study-rail-width'));
-    } catch {
-      /* storage unavailable */
-    }
-    return saved >= RAIL_MIN && saved <= RAIL_MAX ? saved : RAIL_DEFAULT;
+  // Shared rail-resize hook (quality-round-8): the study tools rail is left-side (plain
+  // deltas, ephemeral hidden state — persisted only for the exam rail).
+  const rail = useRailResize({
+    side: 'left',
+    min: RAIL_MIN,
+    max: RAIL_MAX,
+    defaultWidth: RAIL_DEFAULT,
+    widthStorageKey: 'study-rail-width',
+    label: 'Resize study tools'
   });
-  const [railHidden, setRailHidden] = useState(false);
-  const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
-
-  useEffect(() => {
-    localStorage.setItem('study-rail-width', String(railWidth));
-  }, [railWidth]);
-
-  const startDrag = (e: React.PointerEvent) => {
-    dragRef.current = { startX: e.clientX, startWidth: railWidth };
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-  };
-  const onDrag = (e: React.PointerEvent) => {
-    const d = dragRef.current;
-    if (!d) return;
-    setRailWidth(Math.min(RAIL_MAX, Math.max(RAIL_MIN, d.startWidth + (e.clientX - d.startX))));
-  };
-  const endDrag = () => {
-    dragRef.current = null;
-  };
-
-  /**
-   * Keyboard alternative to dragging the tools-rail handle: ArrowLeft/ArrowRight nudge the rail
-   * ±16px (right widens, matching the pointer drag direction), Home/End jump to the min/max.
-   * stopPropagation keeps the flashcards' global ←/→ card navigation from also firing while the
-   * handle has focus.
-   */
-  const handleRailKeyDown = (e: React.KeyboardEvent) => {
-    const clamp = (w: number) => Math.min(RAIL_MAX, Math.max(RAIL_MIN, w));
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      e.stopPropagation();
-      setRailWidth((w) => clamp(w - 16));
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      e.stopPropagation();
-      setRailWidth((w) => clamp(w + 16));
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      e.stopPropagation();
-      setRailWidth(RAIL_MIN);
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      e.stopPropagation();
-      setRailWidth(RAIL_MAX);
-    }
-  };
-
+  const railWidth = rail.width;
+  const railHidden = rail.hidden;
+  const setRailHidden = rail.setHidden;
   const activeTool = TOOLS.find((t) => t.id === tool) ?? TOOLS[0];
   const [liveQuestions, setLiveQuestions] = useState<QuestionRecord[]>(questions);
   useEffect(() => {
@@ -1324,7 +1282,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
                 </button>
                 <button
                   type="button"
-                  onClick={() => setRailHidden((h) => !h)}
+                  onClick={() => setRailHidden(!railHidden)}
                   title={railHidden ? 'Show study tools' : 'Hide study tools'}
                   aria-pressed={railHidden}
                   className="hidden lg:inline-flex h-8 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold items-center gap-1.5 whitespace-nowrap cursor-pointer bg-white text-ink hover:bg-magenta-tint"
@@ -1486,20 +1444,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
           {/* Resizer */}
           {!railHidden && (
             <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Resize study tools"
-              aria-valuenow={railWidth}
-              aria-valuemin={RAIL_MIN}
-              aria-valuemax={RAIL_MAX}
-              tabIndex={0}
-              title="Drag to resize · double-click to reset · Arrow keys to resize, Home/End for min/max"
-              onPointerDown={startDrag}
-              onPointerMove={onDrag}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-              onDoubleClick={() => setRailWidth(RAIL_DEFAULT)}
-              onKeyDown={handleRailKeyDown}
+              {...rail.separatorProps}
               className="group relative hidden lg:block w-1.5 shrink-0 cursor-col-resize touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-[''] after:absolute after:inset-y-0 after:left-[-2px] after:w-[2px] after:bg-transparent hover:after:bg-magenta focus-visible:after:bg-magenta focus-visible:outline-none"
             />
           )}

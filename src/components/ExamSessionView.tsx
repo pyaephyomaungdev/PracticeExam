@@ -35,6 +35,7 @@ import { condenseLearnerMemory, updateLearnerMemoryAfterExam } from '../lib/lear
 import { applyGradesToQuestions, buildCompletedRecord, canFinalize } from '../lib/examFinalize';
 import { createExamClock, type ExamClock } from '../lib/examClock';
 import { commitDwell } from '../lib/examPace';
+import { useRailResize } from '../hooks/useRailResize';
 import {
   ExamClockAnnouncer,
   ExamClockGlyph,
@@ -458,7 +459,16 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       if (!autosavePayloadRef.current) return;
       const payload = autosavePayloadRef.current;
       autosavePayloadRef.current = null;
-      db.examSessions.put(payload).catch(() => {});
+      // Status-guarded like the finalize recheck: a second tab finalizing inside the 400ms
+      // window must not be reverted to in_progress by this write — the transaction makes
+      // check-and-put atomic against the finalize transaction (quality-round-8 F1).
+      void db
+        .transaction('rw', db.examSessions, async () => {
+          const fresh = await db.examSessions.get(payload.id);
+          if (!fresh || fresh.status === 'completed') return;
+          await db.examSessions.put(payload);
+        })
+        .catch(() => {});
     };
     if (session.status !== 'in_progress' || isSubmitting) return;
     if (sessionCompletedRef.current) return;
@@ -500,6 +510,24 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     },
     []
   );
+  // pagehide flush: React unmount never runs on tab close/reload, which previously dropped
+  // the last ≤400ms of typing (quality-round-8 F2). The write is best-effort — the browser
+  // may not finish it during teardown, but IndexedDB writes usually commit in practice.
+  useEffect(() => {
+    const handlePageHide = () => {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      if (autosavePayloadRef.current && !sessionCompletedRef.current) {
+        const payload = autosavePayloadRef.current;
+        autosavePayloadRef.current = null;
+        db.examSessions.put(payload).catch(() => {});
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, []);
 
   // Commit dwell time for the item being left whenever the student moves on.
   useEffect(() => {
@@ -567,27 +595,20 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     translationLangs
   });
 
-  const RAIL_MIN = 340;
-  const RAIL_MAX = 520;
-  const RAIL_DEFAULT = 360;
-  const [railWidth, setRailWidth] = useState<number>(() => {
-    // Guarded like lang.ts: restricted-privacy modes throw on localStorage access and would
-    // otherwise crash the whole exam view at mount (quality-round-7 P3).
-    let saved = NaN;
-    try {
-      saved = Number(localStorage.getItem('exam-rail-width'));
-    } catch {
-      /* storage unavailable */
-    }
-    return saved >= RAIL_MIN && saved <= RAIL_MAX ? saved : RAIL_DEFAULT;
+  // Shared rail-resize hook (quality-round-8): one implementation for the exam answer sheet
+  // (right side, inverted deltas, persisted hidden axis) and the study tools rail.
+  const rail = useRailResize({
+    side: 'right',
+    min: 340,
+    max: 520,
+    defaultWidth: 360,
+    widthStorageKey: 'exam-rail-width',
+    hiddenStorageKey: 'exam-rail-hidden',
+    label: 'Resize answer sheet'
   });
-  const [railHidden, setRailHidden] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('exam-rail-hidden') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const railWidth = rail.width;
+  const railHidden = rail.hidden;
+  const setRailHidden = rail.setHidden;
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
@@ -634,55 +655,6 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     if (railHiddenByChatRef.current) setRailHidden(false);
     railHiddenByChatRef.current = false;
   };
-  useEffect(() => {
-    localStorage.setItem('exam-rail-width', String(railWidth));
-  }, [railWidth]);
-  useEffect(() => {
-    localStorage.setItem('exam-rail-hidden', railHidden ? '1' : '0');
-  }, [railHidden]);
-
-  const startRailDrag = (e: React.PointerEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = railWidth;
-    const move = (ev: PointerEvent) => {
-      setRailWidth(Math.min(RAIL_MAX, Math.max(RAIL_MIN, startW - (ev.clientX - startX))));
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-
-  /**
-   * Keyboard alternative to dragging the answer-sheet handle: ArrowLeft/ArrowRight nudge the
-   * rail ±16px (left widens, matching the pointer drag direction), Home/End jump to the min/max.
-   * stopPropagation keeps the exam's own global ←/→ question-navigation shortcuts from also
-   * firing while the handle has focus.
-   */
-  const handleRailKeyDown = (e: React.KeyboardEvent) => {
-    const clamp = (w: number) => Math.min(RAIL_MAX, Math.max(RAIL_MIN, w));
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      e.stopPropagation();
-      setRailWidth((w) => clamp(w + 16));
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      e.stopPropagation();
-      setRailWidth((w) => clamp(w - 16));
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      e.stopPropagation();
-      setRailWidth(RAIL_MIN);
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      e.stopPropagation();
-      setRailWidth(RAIL_MAX);
-    }
-  };
-
   useEffect(() => {
     handleFinalizeExamRef.current = handleFinalizeExam;
   });
@@ -1270,7 +1242,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       display utilities alphabetically, so `hidden` never wins). */}
                       <div className="hidden lg:inline-flex">
                         <ToolButton
-                          onClick={() => setRailHidden((h) => !h)}
+                          onClick={() => setRailHidden(!railHidden)}
                           title={railHidden ? 'Show answer sheet' : 'Hide answer sheet'}
                         >
                           {railHidden ? (
@@ -1823,17 +1795,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             {/* Right Column: Sticky Optical Answer Sheet (OMR) Navigator & Timer Rail (4 cols) */}
             {!railHidden && (
               <div
-                role="separator"
-                aria-orientation="vertical"
-                aria-label="Resize answer sheet"
-                aria-valuenow={railWidth}
-                aria-valuemin={RAIL_MIN}
-                aria-valuemax={RAIL_MAX}
-                tabIndex={0}
-                title="Drag to resize · double-click to reset · Arrow keys to resize, Home/End for min/max"
-                onPointerDown={startRailDrag}
-                onDoubleClick={() => setRailWidth(RAIL_DEFAULT)}
-                onKeyDown={handleRailKeyDown}
+                {...rail.separatorProps}
                 className="relative hidden lg:block w-1.5 shrink-0 cursor-col-resize bg-ink hover:bg-magenta transition-colors touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-['']"
               />
             )}
