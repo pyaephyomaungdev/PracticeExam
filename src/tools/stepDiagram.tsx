@@ -26,7 +26,7 @@ export const StepDiagramCard: React.FC<{ spec: StepDiagramSpec }> = ({ spec }) =
     spec.mode === 'graph' ? spec.steps.length : Math.min(revealed, spec.steps.length);
 
   return (
-    <figure className="p-3.5 bg-booklet border-2 border-ink shadow-[3px_3px_0px_#18181B] space-y-2.5">
+    <figure className="p-3.5 bg-booklet border-2 border-ink shadow-tack-3 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <figcaption className="text-sm font-bold text-ink min-w-0">
           <MathText text={spec.title} />

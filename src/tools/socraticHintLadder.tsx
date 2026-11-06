@@ -22,7 +22,7 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
   }
 
   return (
-    <div className="border-2 border-magenta shadow-[3px_3px_0px_#BE185D] bg-magenta-tint p-3 sm:p-4 space-y-3">
+    <div className="border-2 border-magenta shadow-tack-3-magenta bg-magenta-tint p-3 sm:p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"

@@ -31,18 +31,15 @@ import {
   Heart,
   X
 } from 'lucide-react';
-import { SUPPORTED_LANGUAGES, languageInfo } from '../lib/languages';
+import { SUPPORTED_LANGUAGES } from '../lib/languages';
 import { Logo, waitMinLoadingDuration } from './Logo';
 import {
   db,
   getDecryptedOpenRouterApiKey,
   getOrCreateSettings,
   type DifficultyLevel,
-  type FormulaSheetItem,
   type OutputLanguage,
   type QuestionBankRecord,
-  type QuestionRecord,
-  type QuestionSourceType,
   type QuestionType,
   type ToolId,
   type WebSearchSourceItem,
@@ -59,8 +56,6 @@ import {
   type StratifiedSourceInput
 } from '../tools/documentIngestor';
 import { ALL_TOOL_IDS, TOOL_REGISTRY, autoRecommendTools } from '../tools/registry';
-import { normalizeSolutionSteps } from '../lib/parametricEngine';
-import { normalizeQuestionRecord, validateQuestionRecord } from '../lib/questionQuality';
 import {
   DEFAULT_MODEL_ID,
   DEFAULT_SUB_AGENT_MODEL_ID,
@@ -81,14 +76,15 @@ import {
   SUB_AGENT_VISION_MODELS,
   subAgentOptions,
   subAgentShortName,
-  renderCliProgressBar,
-  FREE_TIER_INTERVAL_SEC,
-  FREE_TIER_UPSTREAM_COOLDOWN_SEC
+  renderCliProgressBar
 } from '../lib/generatorStudioHelpers';
 import { ConfigSection, FieldLabel } from './GeneratorStudioAtoms';
 import {
+  claimCompileRun,
   deriveCompileLabels,
   INITIAL_COMPILE_PROGRESS,
+  releaseCompileRun,
+  runCompile,
   type CompileProgressState
 } from '../lib/compileRunner';
 import { useYouTubeTranscripts } from '../hooks/useYouTubeTranscripts';
@@ -98,10 +94,6 @@ interface GeneratorStudioViewProps {
   onCancel: () => void;
   appendToBank?: QuestionBankRecord;
 }
-
-// Module-level guard: `isCompiling` state is per-mount, so re-entering /create could otherwise
-// start a second concurrent compile (double-spending and interleaving IndexedDB writes).
-let compileInFlight = false;
 
 export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   onBankCreated,
@@ -198,19 +190,20 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [isCompiling, setIsCompiling] = useState(false);
   const [compileLogs, setCompileLogs] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const compileCancelledRef = useRef(false);
+  // Per-run AbortController (plan-006 cancel semantics carried over plan-014's runner seam):
+  // the Cancel control and unmount abort the current run's controller, and the compile runner
+  // checks `signal.aborted` at the exact plan-006 check points.
+  const compileAbortRef = useRef<AbortController | null>(null);
 
-  // Unmount cleanup: flag any in-flight compile loop so it stops issuing paid batch calls.
-  // The setup reset keeps the flag usable across StrictMode's dev remount simulation.
+  // Unmount cleanup: abort any in-flight compile loop so it stops issuing paid batch calls.
   useEffect(() => {
-    compileCancelledRef.current = false;
     return () => {
-      compileCancelledRef.current = true;
+      compileAbortRef.current?.abort();
     };
   }, []);
 
   const cancelCompile = useCallback(() => {
-    compileCancelledRef.current = true;
+    compileAbortRef.current?.abort();
   }, []);
 
   // YouTube transcript + webpage-reader ingestion cluster (DEBT-04): moved verbatim into
@@ -608,16 +601,16 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
     const finalTitle = appendToBank ? appendToBank.title : bankTitle.trim();
     const finalSubjectCode = appendToBank ? appendToBank.code : subjectCode.trim().toUpperCase();
-    if (compileInFlight) {
+    if (!claimCompileRun()) {
       setErrorMsg(
         'A compilation is already running in another tab or view — reload that page to stop it first.'
       );
       return;
     }
-    compileInFlight = true;
-    // Reset from any earlier cancelled run on this mount (navigation is skipped on cancel,
-    // so the user can legitimately start a fresh compile afterwards).
-    compileCancelledRef.current = false;
+    // Fresh controller per run: an earlier cancelled run cannot leak into this one, and
+    // navigation is skipped on cancel so the user can legitimately start a fresh compile.
+    const abortController = new AbortController();
+    compileAbortRef.current = abortController;
     const compileStartedAt = Date.now();
     setIsCompiling(true);
     setCompileLogs(['Initializing Question Bank Compiler Script...']);
@@ -775,9 +768,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         ? await db.questions.where('bankId').equals(appendToBank.id).toArray()
         : [];
       const baseSerialOffset = existingBankQuestions.length;
-      const compiledQuestions: QuestionRecord[] = [];
-      let compiledFormulaSheet: FormulaSheetItem[] = [];
-      let usedSourceLabel = 'openrouter';
 
       const existingSyllabusFallback =
         appendToBank && existingBankQuestions.length > 0
@@ -822,398 +812,61 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         `[Tool Orchestrator] Active Tools (${activeToolsForRun.length}): ${activeToolsForRun.join(', ')}`
       ]);
 
-      // Track seen question stems to prevent duplicates across batches or existing bank items
-      const normalizeStemKey = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
-      const seenStemKeys = new Set<string>(
-        existingBankQuestions.map((q) => normalizeStemKey(q.questionText))
+      // Paid batch loop moved verbatim into src/lib/compileRunner.ts (plan-014): the adapter
+      // wires its callbacks to the same setters in the same order, so log/progress interleaving
+      // and plan-006 cancel semantics are unchanged.
+      const result = await runCompile(
+        {
+          headers,
+          batchSize,
+          totalBatches,
+          safeQuestionCount,
+          effectiveChunks,
+          imageAttachments,
+          selectedTypes,
+          difficulty,
+          outputLanguage,
+          selectedLanguages,
+          subjectTitle: finalTitle,
+          subjectCode: finalSubjectCode,
+          selectedModel,
+          agentRoutingMode,
+          subAgentModels: {
+            translation: translationModel,
+            vision: visionModel,
+            research: researchModel
+          },
+          enableWebSearch,
+          pastExamBlendRatio,
+          pastExamDigest: activePastExamDigest,
+          pastExamSources: activeWebSources,
+          enabledTools: activeToolsForRun,
+          isFreeModel: isFreeModelSelection,
+          bankId,
+          baseSerialOffset,
+          existingQuestionStems: existingBankQuestions.map((q) => q.questionText),
+          researchCostUsd: totalCostUsd
+        },
+        {
+          signal: abortController.signal,
+          onLog: (line) => setCompileLogs((prev) => [...prev, line]),
+          onProgress: (patch) => setCompileProgress((prev) => ({ ...prev, ...patch })),
+          onBatchResult: () => {
+            // Cost persistence deliberately stays in the single final db.transaction below
+            // (verbatim behavior): newBank.actualCostUsd already carries the runner's total,
+            // so a per-batch addBankCost here would double-count once the bank record lands.
+          }
+        }
       );
 
-      const maxAllowedBatches = Math.max(totalBatches + 4, Math.ceil(totalBatches * 2));
-      let consecutiveBatchFailures = 0;
-      let repairedCount = 0;
-      let droppedCount = 0;
-      let rawGeneratedTotal = 0;
+      const compiledQuestions = result.questions;
+      const compiledFormulaSheet = result.formulaSheet;
+      totalCostUsd = result.totalCostUsd;
+      const usedSourceLabel = result.usedSourceLabel;
 
-      for (let i = 0; i < maxAllowedBatches && compiledQuestions.length < safeQuestionCount; i++) {
-        if (compileCancelledRef.current) break;
-        const remainingNeeded = safeQuestionCount - compiledQuestions.length;
-        const currentBatchCount = Math.min(batchSize, remainingNeeded);
-        if (currentBatchCount <= 0) break;
-
-        const dynamicTotalBatches = Math.max(
-          totalBatches,
-          i + Math.ceil(remainingNeeded / batchSize)
-        );
-        const isTopUpBatch = i >= totalBatches;
-
-        const chunkForBatch = effectiveChunks[i % effectiveChunks.length];
-        const normalizedModel = normalizeOpenRouterModelId(selectedModel);
-        const isFreeModel = isFreeModelSelection;
-
-        // Free models: pace requests to stay under OpenRouter's 20 req/min limit (selected model always respected)
-        if (i > 0 && isFreeModel) {
-          for (let remaining = FREE_TIER_INTERVAL_SEC; remaining > 0; remaining--) {
-            setCompileProgress((prev) => ({
-              ...prev,
-              totalBatches: dynamicTotalBatches,
-              statusMessage: `Free tier pacing (OpenRouter 20 req/min limit). Next batch (${i + 1}/${dynamicTotalBatches}) in ${remaining}s...`
-            }));
-            await new Promise((resolve) => setTimeout(resolve, 1000));
-            if (compileCancelledRef.current) break;
-          }
-          if (compileCancelledRef.current) break;
-        }
-
-        const currentQCount = compiledQuestions.length;
-        const cliPrefix = renderCliProgressBar(currentQCount, safeQuestionCount, 14);
-
-        setCompileLogs((prev) => [
-          ...prev,
-          `${cliPrefix} • Compiling ${isTopUpBatch ? `Replenishment Batch ${i + 1}` : `Batch ${i + 1}/${dynamicTotalBatches}`} (${currentBatchCount} questions${enableWebSearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${normalizedModel}...`
-        ]);
-
-        setCompileProgress((prev) => ({
-          ...prev,
-          stage: 'generating',
-          currentBatch: i + 1,
-          totalBatches: dynamicTotalBatches,
-          statusMessage: `Compiling Batch ${i + 1}/${dynamicTotalBatches} (${currentBatchCount} questions needed to reach ${safeQuestionCount}) via ${normalizedModel}...`
-        }));
-
-        let batchData: any = null;
-        let lastBatchErr = '';
-
-        for (let attempt = 1; attempt <= 3; attempt++) {
-          if (compileCancelledRef.current) break;
-          const { ok, status, data, error } = await safeFetchJson<any>('/api/generate-questions', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-              chunkText: chunkForBatch,
-              images: i === 0 ? imageAttachments : [],
-              questionTypes: selectedTypes,
-              count: currentBatchCount,
-              difficulty,
-              outputLanguage,
-              languages:
-                outputLanguage === 'en'
-                  ? []
-                  : selectedLanguages
-                      .map((c) => {
-                        const info = languageInfo(c);
-                        return info ? { code: info.code, name: info.name } : null;
-                      })
-                      .filter(Boolean),
-              subjectTitle: finalTitle,
-              model: normalizedModel,
-              agentRoutingMode,
-              subAgentModels: {
-                translation: translationModel,
-                vision: visionModel,
-                research: researchModel
-              },
-              enableWebSearch,
-              pastExamBlendRatio,
-              pastExamDigest: activePastExamDigest,
-              pastExamSources: activeWebSources,
-              enabledTools: activeToolsForRun
-            })
-          });
-
-          if (ok && data) {
-            batchData = data;
-            break;
-          }
-
-          if (status === 405 || status === 404) {
-            throw new Error(
-              `Backend server error (HTTP ${status} ${status === 405 ? 'Method Not Allowed' : 'Not Found'}). Please make sure your OpenRouter API Key is entered in Settings (⚙️), or wait for the Cloudflare Pages Functions deployment to finish.`
-            );
-          }
-
-          const isRateLimit =
-            status === 429 ||
-            (error &&
-              (error.includes('429') ||
-                error.toLowerCase().includes('rate-limit') ||
-                error.toLowerCase().includes('rate limit')));
-
-          if (isRateLimit && attempt < 3) {
-            const cooldownSec = isFreeModel ? FREE_TIER_UPSTREAM_COOLDOWN_SEC : attempt * 4;
-            setCompileLogs((prev) => [
-              ...prev,
-              `⚠️ Upstream rate limit on ${normalizedModel}. Cooling down for ${cooldownSec}s before retrying Batch ${i + 1}/${dynamicTotalBatches} (attempt ${attempt + 1}/3)...`
-            ]);
-            setCompileProgress((prev) => ({
-              ...prev,
-              statusMessage: `Rate limit cooldown (${cooldownSec}s) — retrying Batch ${i + 1}/${dynamicTotalBatches}...`
-            }));
-            // Sleep in 1s slices so a cancel during cooldown takes effect quickly.
-            for (let cooldownRemaining = cooldownSec; cooldownRemaining > 0; cooldownRemaining--) {
-              await new Promise((r) => setTimeout(r, 1000));
-              if (compileCancelledRef.current) break;
-            }
-            if (compileCancelledRef.current) break;
-            continue;
-          }
-
-          lastBatchErr = error || `Batch ${i + 1} failed to compile.`;
-          break;
-        }
-
-        if (compileCancelledRef.current) break;
-
-        if (!batchData) {
-          consecutiveBatchFailures++;
-          // If one batch failed transiently and we still have batches left, continue to next batch chunk
-          if (consecutiveBatchFailures < 2 && i + 1 < maxAllowedBatches) {
-            setCompileLogs((prev) => [
-              ...prev,
-              `⚠️ Notice: Batch ${i + 1} encountered an error (${lastBatchErr.replace(/^OpenRouter API error \(\d+\): /i, '')}). Continuing with next batch to reach ${safeQuestionCount} questions...`
-            ]);
-            continue;
-          }
-
-          // Graceful Partial-Save if multiple consecutive batches fail
-          if (compiledQuestions.length > 0) {
-            setCompileLogs((prev) => [
-              ...prev,
-              `⚠️ Notice: Batch ${i + 1}/${dynamicTotalBatches} returned no questions (${lastBatchErr.replace(/^OpenRouter API error \(\d+\): /i, '')}). Gracefully saving ${compiledQuestions.length} verified questions generated from earlier batches.`
-            ]);
-            break;
-          }
-
-          if (
-            lastBatchErr.includes('unavailable for free') ||
-            (lastBatchErr.includes('404') && isFreeModel)
-          ) {
-            throw new Error(
-              `OpenRouter Free Model Notice: The model '${normalizedModel}' is currently unavailable for free upstream. Please switch to an active free model (e.g. 'Meta: Llama 3.3 70B (free)' or 'Google: Gemini 2.0 Flash (free)') or enter your OpenRouter API key in Settings (⚙️).`
-            );
-          }
-          if (
-            lastBatchErr.includes('429') ||
-            lastBatchErr.toLowerCase().includes('rate-limit') ||
-            lastBatchErr.toLowerCase().includes('rate limit')
-          ) {
-            throw new Error(
-              `OpenRouter Rate Limit (429): Upstream provider for '${normalizedModel}' is temporarily rate-limited. Switch to 'Google: Gemini 2.5 Flash Lite' or 'Google: Gemini 2.0 Flash' (which costs ~$0.01 with zero rate limits), or add your free Google AI Studio key at openrouter.ai/settings/integrations.`
-            );
-          }
-          throw new Error(lastBatchErr);
-        }
-
-        consecutiveBatchFailures = 0;
-        const data = batchData;
-        totalCostUsd += Number(data.costUsd) || 0;
-
-        usedSourceLabel = `${data.source} (${data.modelUsed})`;
-        if (
-          compiledFormulaSheet.length === 0 &&
-          Array.isArray(data.formulaSheet) &&
-          data.formulaSheet.length > 0
-        ) {
-          compiledFormulaSheet = data.formulaSheet;
-        }
-        const rawList = Array.isArray(data.questions) ? data.questions : [];
-        rawGeneratedTotal += rawList.length;
-        let batchAcceptedCount = 0;
-
-        for (let idx = 0; idx < rawList.length; idx++) {
-          if (compiledQuestions.length >= safeQuestionCount) break;
-
-          const raw = rawList[idx];
-          const rawSourceType: QuestionSourceType | undefined =
-            raw.sourceType === 'past_exam_web' ||
-            raw.sourceType === 'hybrid' ||
-            raw.sourceType === 'notes'
-              ? raw.sourceType
-              : enableWebSearch && idx % 2 === 0
-                ? 'past_exam_web'
-                : 'notes';
-
-          const fallbackWebRef =
-            enableWebSearch && activeWebSources.length > 0
-              ? activeWebSources[idx % activeWebSources.length]
-              : undefined;
-
-          const resolvedSourceRef =
-            raw.sourceReference && raw.sourceReference.title
-              ? {
-                  title: String(raw.sourceReference.title),
-                  url: raw.sourceReference.url
-                    ? String(raw.sourceReference.url)
-                    : fallbackWebRef?.url
-                }
-              : rawSourceType !== 'notes' && fallbackWebRef
-                ? { title: fallbackWebRef.title, url: fallbackWebRef.url }
-                : undefined;
-
-          const rawPrompt =
-            raw.questionText ||
-            raw.question ||
-            raw.prompt ||
-            raw.problem ||
-            raw.stem ||
-            raw.text ||
-            raw.content ||
-            '';
-
-          let resolvedPrompt =
-            typeof rawPrompt === 'string'
-              ? rawPrompt.replace(/Question prompt missing\s*/gi, '').trim()
-              : '';
-
-          if (!resolvedPrompt) {
-            const topicName = raw.topic || finalTitle;
-            if (raw.type === 'parametric' && raw.parametricSpec) {
-              const varNames = Object.keys(raw.parametricSpec.variables || {});
-              const varList = varNames.map((v) => `{{${v}}}`).join(', ');
-              resolvedPrompt = `In the quantitative modeling of ${topicName}, compute the result given dynamic parameters (${varList}) using governing formula $${raw.parametricSpec.answerFormula || ''}$.`;
-            } else if (raw.type === 'numerical') {
-              resolvedPrompt = `In the analysis of ${topicName}, calculate the exact magnitude required by system constraints.`;
-            } else {
-              resolvedPrompt = `Consider the core principles of ${topicName} and determine the correct response.`;
-            }
-          }
-
-          const candidateQuestion: QuestionRecord = {
-            id: `q-${bankId}-${Date.now()}-${i}-${idx}`,
-            bankId,
-            serialCode: 'TEMP',
-            type: (raw.type as QuestionType) || 'mcq_single',
-            topic: raw.topic || finalTitle,
-            difficulty: (raw.difficulty as DifficultyLevel) || 'exam_level',
-            questionText: resolvedPrompt,
-            options: Array.isArray(raw.options) ? raw.options : [],
-            correctAnswer: raw.correctAnswer ?? '',
-            tolerance: raw.tolerance ?? 0.05,
-            unit: raw.unit,
-            decimals: raw.decimals,
-            answerRemark: raw.answerRemark,
-            parametricSpec: raw.parametricSpec,
-            pairs: Array.isArray(raw.pairs) ? raw.pairs : undefined,
-            rubric: Array.isArray(raw.rubric) ? raw.rubric : undefined,
-            minKeywords: raw.minKeywords,
-            wordLimit: raw.wordLimit,
-            diagramSpec: raw.diagramSpec,
-            playgroundSpec: raw.playgroundSpec,
-            eli5Spec: raw.eli5Spec,
-            socraticHints: raw.socraticHints,
-            distractorAnalysis: Array.isArray(raw.distractorAnalysis)
-              ? raw.distractorAnalysis
-              : undefined,
-            codeRunnerSpec: raw.codeRunnerSpec,
-            unitAnalysis: raw.unitAnalysis,
-            memoryAid: raw.memoryAid,
-            examStrategy: raw.examStrategy,
-            translations: raw.translations,
-            sourceType: rawSourceType,
-            sourceReference: resolvedSourceRef,
-            steps: normalizeSolutionSteps(raw.steps),
-            stats: {
-              timesSeen: 0,
-              timesCorrect: 0,
-              timesWrong: 0,
-              bookmarked: false
-            },
-            createdAt: Date.now()
-          };
-
-          // Normalize & validate immediately inside the batch so any dropped items are automatically replenished
-          let norm;
-          try {
-            norm = normalizeQuestionRecord(candidateQuestion, bankId);
-          } catch {
-            droppedCount++;
-            continue;
-          }
-          const report = validateQuestionRecord(norm);
-          if (!report.healthy) {
-            droppedCount++;
-            continue;
-          }
-
-          // The student asked for specific types. Normalization can also *change* a type (e.g. a
-          // malformed "numerical" item with options becomes "mcq_single"), so re-check the final
-          // type rather than trusting the model's label.
-          if (selectedTypes.length > 0 && !selectedTypes.includes(norm.type)) {
-            droppedCount++;
-            continue;
-          }
-
-          const stemKey = normalizeStemKey(norm.questionText);
-          if (seenStemKeys.has(stemKey)) {
-            continue;
-          }
-          seenStemKeys.add(stemKey);
-
-          if (
-            norm.correctAnswer !== candidateQuestion.correctAnswer ||
-            norm.questionText !== candidateQuestion.questionText ||
-            norm.type !== candidateQuestion.type ||
-            (norm.options?.length || 0) !== (candidateQuestion.options?.length || 0) ||
-            norm.tolerance !== candidateQuestion.tolerance
-          ) {
-            repairedCount++;
-          }
-
-          const serialNum = baseSerialOffset + compiledQuestions.length + 1;
-          const typeCode =
-            norm.type === 'parametric'
-              ? 'P'
-              : norm.type === 'numerical'
-                ? 'N'
-                : norm.type === 'true_false'
-                  ? 'T'
-                  : 'M';
-
-          norm.id = `q-${bankId}-${Date.now()}-${serialNum}`;
-          norm.serialCode = `${finalSubjectCode || 'EXM'}-${typeCode}${String(serialNum).padStart(2, '0')}`;
-
-          compiledQuestions.push(norm);
-          batchAcceptedCount++;
-        }
-
-        const updatedQCount = compiledQuestions.length;
-        const updatedCliPrefix = renderCliProgressBar(updatedQCount, safeQuestionCount, 14);
-
-        setCompileLogs((prev) => [
-          ...prev,
-          `${updatedCliPrefix} • ✓ Batch ${i + 1} verified ${batchAcceptedCount} healthy questions (${compiledQuestions.length}/${safeQuestionCount} total).`
-        ]);
-
-        setCompileProgress((prev) => ({
-          ...prev,
-          generatedCount: compiledQuestions.length,
-          statusMessage: `Batch ${i + 1}/${dynamicTotalBatches} complete (${compiledQuestions.length}/${safeQuestionCount} questions verified).`
-        }));
-      }
-
-      if (compileCancelledRef.current) {
-        setCompileLogs((prev) => [
-          ...prev,
-          'Compile cancelled — nothing was charged for remaining batches.'
-        ]);
-      }
-
-      setCompileLogs((prev) => [
-        ...prev,
-        `[Quality Guard] Validated ${rawGeneratedTotal} raw items (${repairedCount} auto-repaired, ${droppedCount} dropped). Final healthy pool: ${compiledQuestions.length}/${safeQuestionCount} questions.`
-      ]);
-
-      if (compiledQuestions.length === 0) {
-        if (compileCancelledRef.current) {
-          setCompileProgress((prev) => ({
-            ...prev,
-            stage: 'idle',
-            statusMessage: 'Compile cancelled before any questions were generated.'
-          }));
-          return;
-        }
-        throw new Error(
-          'No usable questions could be compiled from the selected materials. Please try a different model or adjust your study materials.'
-        );
+      if (result.cancelled && compiledQuestions.length === 0) {
+        // The runner already logged the cancel and reset the progress state for this path.
+        return;
       }
 
       const parametricTotal = compiledQuestions.filter((q) => q.type === 'parametric').length;
@@ -1306,7 +959,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
       // Cancelled mid-loop: the questions already paid for were persisted by the single
       // atomic write above, but we skip the bank-creation navigation side effect.
-      if (compileCancelledRef.current) {
+      if (compileAbortRef.current?.signal.aborted) {
         const cancelledCliPrefix = renderCliProgressBar(
           compiledQuestions.length,
           safeQuestionCount,
@@ -1344,7 +997,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Batch generation failed.');
       setCompileProgress((prev) => ({ ...prev, stage: 'idle' }));
     } finally {
-      compileInFlight = false;
+      releaseCompileRun();
       setIsCompiling(false);
     }
   };
@@ -1754,7 +1407,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             </div>
 
             {/* YouTube Lecture Auto-Transcriber & Transcript Viewer */}
-            <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-booklet p-4 sm:p-5 space-y-3.5">
+            <div className="border-2 border-ink shadow-tack-3 bg-booklet p-4 sm:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Video className="w-4 h-4 text-magenta" />
@@ -1922,7 +1575,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             </div>
 
             {/* Direct Webpage & Online Syllabus Reader Tool */}
-            <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-booklet p-4 sm:p-5 space-y-3">
+            <div className="border-2 border-ink shadow-tack-3 bg-booklet p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Link2 className="w-4 h-4 text-magenta" />
@@ -1989,7 +1642,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               <button
                 type="button"
                 onClick={handleProceedToStep2}
-                className="w-full sm:w-auto px-6 py-2.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold text-sm cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+                className="w-full sm:w-auto px-6 py-2.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold text-sm cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
               >
                 Next &rarr;
               </button>
@@ -2090,9 +1743,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-3">
-                        <h4 className="font-bold text-sm text-ink truncate">
+                        <h3 className="font-bold text-sm text-ink truncate">
                           1. Syllabus & Material Balancing
-                        </h4>
+                        </h3>
                         <span
                           className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${
                             step1Status === 'done'
@@ -2140,9 +1793,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-3">
-                        <h4 className="font-bold text-sm text-ink truncate">
+                        <h3 className="font-bold text-sm text-ink truncate">
                           2. Past Exam Paper Research
-                        </h4>
+                        </h3>
                         <span
                           className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${
                             !enableWebSearch
@@ -2194,9 +1847,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-3">
-                        <h4 className="font-bold text-sm text-ink truncate">
+                        <h3 className="font-bold text-sm text-ink truncate">
                           3. AI Question & Solution Synthesis
-                        </h4>
+                        </h3>
                         <span
                           className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${
                             step3Status === 'done'
@@ -2244,9 +1897,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-3">
-                        <h4 className="font-bold text-sm text-ink truncate">
+                        <h3 className="font-bold text-sm text-ink truncate">
                           4. Offline Library Indexing
-                        </h4>
+                        </h3>
                         <span
                           className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${
                             step4Status === 'done'
@@ -2840,7 +2493,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           }
                           className={`p-3 text-left border transition-colors cursor-pointer ${
                             isSelected
-                              ? 'bg-magenta-tint border-magenta shadow-[2px_2px_0px_#BE185D]'
+                              ? 'bg-magenta-tint border-magenta shadow-tack-magenta'
                               : 'bg-white border-hairline hover:border-ink'
                           }`}
                         >
@@ -2887,7 +2540,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     value={studentHobby}
                     onChange={(e) => setStudentHobby(e.target.value)}
                     placeholder="e.g. Football, Gaming, Photography, Chess"
-                    className="w-full px-3.5 py-2.5 bg-white border border-ink text-sm text-ink font-mono-code placeholder:font-normal placeholder:text-border transition-colors focus:border-magenta focus:outline-none"
+                    className="w-full px-3.5 py-2.5 bg-white border border-ink text-sm text-ink font-mono-code placeholder:font-normal transition-colors focus:border-magenta focus:outline-none"
                   />
                   <p className="text-xs text-muted">
                     When you are stuck, Tutor Q re-explains the idea with an analogy from this
@@ -3242,7 +2895,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               type="button"
               disabled={isCompiling}
               onClick={handleCompileBank}
-              className="w-full py-3 px-5 bg-magenta hover:bg-magenta-deep disabled:opacity-85 disabled:cursor-not-allowed border border-ink shadow-[3px_3px_0px_#18181B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold text-sm flex items-center justify-center gap-2.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+              className="w-full py-3 px-5 bg-magenta hover:bg-magenta-deep disabled:opacity-85 disabled:cursor-not-allowed border border-ink shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold text-sm flex items-center justify-center gap-2.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
             >
               {isCompiling ? (
                 <>

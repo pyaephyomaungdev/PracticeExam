@@ -45,7 +45,7 @@ export const HtmlArtifactCard: React.FC<{
   const doc = useMemo(() => withArtifactCsp(html), [html]);
 
   return (
-    <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-sheet overflow-hidden">
+    <div className="border-2 border-ink shadow-tack-3 bg-sheet overflow-hidden">
       <div className="px-3 py-2 bg-ink text-booklet flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono-code text-xs font-bold uppercase tracking-wide truncate">
           {title}
@@ -86,7 +86,7 @@ export const EmbedArtifactCard: React.FC<{
   url: string;
   height?: number;
 }> = ({ title, url, height = 380 }) => (
-  <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-sheet overflow-hidden">
+  <div className="border-2 border-ink shadow-tack-3 bg-sheet overflow-hidden">
     <div className="px-3 py-2 bg-ink text-booklet flex items-center justify-between gap-2">
       <span className="font-mono-code text-xs font-bold uppercase tracking-wide truncate">
         {title}

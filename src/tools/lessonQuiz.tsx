@@ -67,7 +67,7 @@ export const LessonQuiz: React.FC<LessonQuizProps> = ({
   };
 
   return (
-    <div className="border-2 border-ink shadow-[3px_3px_0px_#18181B] bg-sheet">
+    <div className="border-2 border-ink shadow-tack-3 bg-sheet">
       <div className="px-3 py-2 bg-ink text-booklet flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono-code text-xs font-bold uppercase tracking-wide">{title}</span>
         <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-magenta text-sheet">

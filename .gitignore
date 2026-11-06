@@ -17,6 +17,12 @@ reports/
 # Agents
 .agents/
 
+# ZCode
+.zcode/
+
+# Plans
+plans/
+
 # System / OS
 .DS_Store
 Thumbs.db

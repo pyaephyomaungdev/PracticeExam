@@ -30,7 +30,7 @@ export const MemoryAidCard: React.FC<{ spec: MemoryAidSpec }> = ({ spec }) => {
   const clean = cleanMemoryAid(spec);
   if (!clean) return null;
   return (
-    <div className="p-3.5 bg-magenta-tint border-2 border-magenta shadow-[3px_3px_0px_#BE185D] space-y-1.5">
+    <div className="p-3.5 bg-magenta-tint border-2 border-magenta shadow-tack-3-magenta space-y-1.5">
       <div className="flex items-center gap-1.5 text-magenta">
         <Brain className="w-4 h-4 shrink-0" />
         <span className="font-mono-code text-xs font-bold uppercase tracking-wider">
@@ -56,7 +56,7 @@ export const ExamStrategyCard: React.FC<{ spec: ExamStrategySpec }> = ({ spec })
   const secs = clean.targetSeconds % 60;
   const time = mins > 0 ? `${mins}m${secs ? ` ${secs}s` : ''}` : `${secs}s`;
   return (
-    <div className="p-3.5 bg-amber-tint border-2 border-amber shadow-[3px_3px_0px_#B45309] space-y-1.5">
+    <div className="p-3.5 bg-amber-tint border-2 border-amber shadow-tack-3-amber space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-amber">
         <span className="flex items-center gap-1.5">
           <Timer className="w-4 h-4 shrink-0" />

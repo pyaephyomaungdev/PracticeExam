@@ -29,7 +29,7 @@ export const Eli5IntuitionCard: React.FC<Eli5IntuitionCardProps> = ({ spec }) =>
   return (
     <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
       {/* Real-World Beginner Analogy Card */}
-      <div className="md:col-span-7 p-4 bg-amber-tint border-2 border-amber shadow-[3px_3px_0px_#B45309] space-y-2">
+      <div className="md:col-span-7 p-4 bg-amber-tint border-2 border-amber shadow-tack-3-amber space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Lightbulb className="w-4 h-4 text-amber shrink-0" />
@@ -52,7 +52,7 @@ export const Eli5IntuitionCard: React.FC<Eli5IntuitionCardProps> = ({ spec }) =>
       </div>
 
       {/* Common Exam Trap Alert Box */}
-      <div className="md:col-span-5 p-4 bg-crimson-tint border-2 border-crimson shadow-[3px_3px_0px_#B91C1C] space-y-2 flex flex-col justify-between">
+      <div className="md:col-span-5 p-4 bg-crimson-tint border-2 border-crimson shadow-tack-3-crimson space-y-2 flex flex-col justify-between">
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5">
             <AlertTriangle className="w-4 h-4 text-crimson shrink-0" />
