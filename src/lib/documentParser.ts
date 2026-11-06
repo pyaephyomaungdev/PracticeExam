@@ -36,6 +36,17 @@ export interface ParsedSourceMaterial {
   pagesText?: string[];
   selectedPageRange?: [number, number];
   youtubeVideoIds?: string[];
+  /**
+   * True when the PDF is image-only (scanned / no text layer).
+   * In this case extractedText will be empty and pageImageDataUrls will contain
+   * canvas-rendered page images ready for vision OCR.
+   */
+  isScannedPdf?: boolean;
+  /**
+   * Canvas-rendered page images for scanned PDFs (data URLs, up to MAX_SCANNED_PAGES pages).
+   * Populated only when isScannedPdf === true.
+   */
+  pageImageDataUrls?: string[];
 }
 
 /**
@@ -405,9 +416,9 @@ export async function parseUploadedFile(
           }
         }
       }
-    } finally {
-      // Cleanly release PDF document instance and close worker message channels
-      await pdf.destroy().catch(() => {});
+    } catch (pdfReadErr) {
+      // Non-fatal: we still attempt scanned-PDF rendering below
+      console.warn('[documentParser] PDF text extraction error:', pdfReadErr);
     }
 
     const fullText = pages
@@ -415,6 +426,26 @@ export async function parseUploadedFile(
       .filter(Boolean)
       .join('\n\n')
       .trim();
+
+    // ── Scanned PDF detection ──────────────────────────────────────────────
+    // A PDF that produces no text content across ALL pages is almost certainly
+    // an image-only scan. Render each page to a canvas so the caller can send
+    // them to a vision OCR sub-agent rather than giving up.
+    const totalTextChars = pages.reduce((sum, p) => sum + p.length, 0);
+    const isScannedPdf = totalTextChars === 0 && pdf.numPages > 0;
+
+    let pageImageDataUrls: string[] | undefined;
+    if (isScannedPdf) {
+      try {
+        pageImageDataUrls = await renderScannedPdfPages(pdf);
+      } catch (renderErr) {
+        console.warn('[documentParser] Failed to render scanned PDF pages:', renderErr);
+        pageImageDataUrls = [];
+      }
+    }
+
+    // Cleanly release PDF document instance and close worker message channels
+    await pdf.destroy().catch(() => {});
 
     return {
       id,
@@ -427,7 +458,8 @@ export async function parseUploadedFile(
       pageCount: pdf.numPages,
       pagesText: pages,
       selectedPageRange: [1, pdf.numPages],
-      youtubeVideoIds: Array.from(discoveredYtIds)
+      youtubeVideoIds: Array.from(discoveredYtIds),
+      ...(isScannedPdf && { isScannedPdf: true, pageImageDataUrls })
     };
   }
 
@@ -500,6 +532,56 @@ export async function parseUploadedFile(
       youtubeVideoIds: []
     };
   }
+}
+
+/**
+ * Maximum number of pages to render as images for a scanned PDF.
+ * Keeps memory and upload payload reasonable while covering most lecture-note PDFs.
+ */
+const MAX_SCANNED_PDF_PAGES = 30;
+
+/**
+ * Renders each page of a scanned (image-only) PDF to a canvas and returns the pages as
+ * data-URL PNGs. Uses pdf.js's own render pipeline so fonts / rasterisation are consistent.
+ *
+ * @param pdfDoc  An already-loaded pdf.js PDFDocumentProxy (DO NOT call pdf.destroy() before this)
+ * @param scale   Render scale (1.5 = ~96 dpi equivalent; balances quality vs. memory)
+ * @returns       Array of data-URL strings, one per rendered page
+ */
+export async function renderScannedPdfPages(
+  pdfDoc: import('pdfjs-dist').PDFDocumentProxy,
+  scale = 1.5
+): Promise<string[]> {
+  const numPages = Math.min(pdfDoc.numPages, MAX_SCANNED_PDF_PAGES);
+  const dataUrls: string[] = [];
+
+  for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+    try {
+      const page = await pdfDoc.getPage(pageNum);
+      const viewport = page.getViewport({ scale });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        page.cleanup();
+        continue;
+      }
+
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      dataUrls.push(canvas.toDataURL('image/png'));
+      page.cleanup();
+
+      // Release the canvas backing store so large PDFs don't OOM the browser tab
+      canvas.width = 0;
+      canvas.height = 0;
+    } catch (renderErr) {
+      console.warn(`[documentParser] renderScannedPdfPages: page ${pageNum} failed`, renderErr);
+    }
+  }
+
+  return dataUrls;
 }
 
 /**

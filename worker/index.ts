@@ -9,6 +9,7 @@ import {
   runOrchestratedQuestionGeneration,
   runStandaloneTranslateEndpoint
 } from './tools/orchestrator';
+import { runVisionOcrSubAgent } from './tools/subAgents';
 import {
   generateChatTitle,
   runStudyChat,
@@ -455,6 +456,68 @@ app.post('/api/translate-questions', async (c) => {
     return c.json(result);
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Translation sub-agent failed', 500);
+    return c.json({ error }, status);
+  }
+});
+
+// Tool 10: Scanned PDF Vision OCR — converts page images from a scanned PDF into extracted text
+// using the student's own OpenRouter vision-capable model. Never uses the shared proxy key.
+app.post('/api/vision-ocr', async (c) => {
+  try {
+    const userKey = c.req.header('X-OpenRouter-Key')?.trim();
+    if (!userKey) {
+      throw new HttpError(
+        403,
+        'Vision OCR requires your own OpenRouter API key (add it in Settings). The shared key is not used for OCR.'
+      );
+    }
+
+    const limited = await checkRateLimit(c, 'vision-ocr', {
+      max: 30,
+      windowMs: HOUR_MS,
+      shared: false
+    });
+    if (limited) return limited;
+
+    const body = await readJsonBody<unknown>(c, 20 * 1024 * 1024); // 20 MB max for page images
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      !Array.isArray((body as any).images) ||
+      typeof (body as any).model !== 'string'
+    ) {
+      throw new HttpError(400, 'Request must include { model: string, images: string[] }');
+    }
+    const { model, images } = body as { model: string; images: string[] };
+    const safeImages = images
+      .slice(0, 30) // cap at 30 pages
+      .filter((d: unknown) => typeof d === 'string' && d.startsWith('data:image/'));
+
+    if (safeImages.length === 0) {
+      throw new HttpError(400, 'No valid image data URLs provided.');
+    }
+
+    const costBox = { usd: 0 };
+    const BATCH = 3; // vision models handle 3 pages per call without hitting context limits
+    const pageTexts: string[] = [];
+
+    for (let i = 0; i < safeImages.length; i += BATCH) {
+      const batch = safeImages.slice(i, i + BATCH).map((url: string, idx: number) => ({
+        name: `page-${i + idx + 1}`,
+        dataUrl: url
+      }));
+      const text = await runVisionOcrSubAgent(userKey, model, batch, costBox);
+      pageTexts.push(text);
+    }
+
+    const extractedText = pageTexts
+      .map((t, idx) => (t ? `[Page ${idx * BATCH + 1}–${Math.min((idx + 1) * BATCH, safeImages.length)}]\n${t}` : ''))
+      .filter(Boolean)
+      .join('\n\n');
+
+    return c.json({ extractedText, costUsd: costBox.usd });
+  } catch (err: unknown) {
+    const { error, status } = failure(err, 'Vision OCR failed', 500);
     return c.json({ error }, status);
   }
 });

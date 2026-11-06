@@ -182,6 +182,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const folderInputRef = useRef<HTMLInputElement>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  // ID of the scanned PDF currently being OCR-processed, or null when idle
+  const [isRunningOcr, setIsRunningOcr] = useState<string | null>(null);
   const [parsingProgress, setParsingProgress] = useState<{
     current: number;
     total: number;
@@ -336,6 +338,60 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     );
   };
 
+  /**
+   * Sends the pre-rendered page images of a scanned PDF to the vision OCR sub-agent
+   * (via /api/vision-ocr) and updates the material entry with the extracted text.
+   */
+  const handleRunOcrOnScannedPdf = async (fileId: string) => {
+    const material = parsedFiles.find((f) => f.id === fileId);
+    if (!material?.isScannedPdf || !material.pageImageDataUrls?.length) return;
+    const apiKey = await getDecryptedOpenRouterApiKey();
+    if (!apiKey) {
+      setErrorMsg('Vision OCR requires your OpenRouter API key. Add it in Settings.');
+      return;
+    }
+    setIsRunningOcr(fileId);
+    setErrorMsg(null);
+    try {
+      const resp = await fetch('/api/vision-ocr', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-OpenRouter-Key': apiKey
+        },
+        body: JSON.stringify({
+          model: visionModel,
+          images: material.pageImageDataUrls
+        })
+      });
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error((errData as any)?.error || `OCR request failed (HTTP ${resp.status})`);
+      }
+      const result = (await resp.json()) as { extractedText: string; costUsd: number };
+      const text = (result.extractedText || '').trim();
+      setParsedFiles((prev) =>
+        prev.map((f) =>
+          f.id === fileId
+            ? {
+                ...f,
+                extractedText: text,
+                charCount: text.length,
+                isScannedPdf: false, // OCR succeeded — clear the scanned flag
+                pageImageDataUrls: undefined // free memory
+              }
+            : f
+        )
+      );
+    } catch (ocrErr) {
+      setErrorMsg(
+        `Vision OCR failed: ${ocrErr instanceof Error ? ocrErr.message : 'Unknown error'}. Check your OpenRouter key and vision model selection.`
+      );
+    } finally {
+      setIsRunningOcr(null);
+    }
+  };
+
   const toggleToolId = (toolId: ToolId) => {
     setToolOrchestrationMode('manual');
     setEnabledTools((prev) => {
@@ -425,6 +481,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           if (
             parsed.extractedText.trim().length > 0 ||
             parsed.imageDataUrl ||
+            parsed.isScannedPdf ||
             (parsed.youtubeVideoIds && parsed.youtubeVideoIds.length > 0)
           ) {
             successCount++;
@@ -1340,6 +1397,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                     {f.youtubeVideoIds.length > 1 ? 'S' : ''} FOUND
                                   </span>
                                 )}
+                                {f.isScannedPdf && (
+                                  <span className="font-mono-code text-caption px-1.5 py-0.5 bg-amber-50 border border-amber-400 text-amber-700 font-bold">
+                                    ⚠ SCANNED PDF — NO TEXT LAYER
+                                  </span>
+                                )}
                               </div>
                               <button
                                 type="button"
@@ -1354,7 +1416,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             </div>
 
                             {/* Textbook Page-Range Slicer for Multi-Page PDFs */}
-                            {f.fileType === 'pdf' && f.pageCount && f.pageCount > 1 && (
+                            {f.fileType === 'pdf' && f.pageCount && f.pageCount > 1 && !f.isScannedPdf && (
                               <div className="pt-1.5 border-t border-panel flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs">
                                 <span className="text-pencil">
                                   Textbook Page Range Filter (1–{f.pageCount}):
@@ -1394,6 +1456,42 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                   />
                                   <span className="text-muted">of {f.pageCount}</span>
                                 </div>
+                              </div>
+                            )}
+
+                            {/* Scanned PDF OCR notice */}
+                            {f.isScannedPdf && (
+                              <div className="pt-1.5 border-t border-panel space-y-1.5">
+                                <p className="font-mono-code text-xs text-amber-700 leading-relaxed">
+                                  This PDF has no text layer (scanned image). To extract content,
+                                  run Vision OCR via your OpenRouter key. The page images are
+                                  already rendered — click "Run OCR on this PDF" below, or use
+                                  the vision sub-agent during question generation.
+                                </p>
+                                <button
+                                  type="button"
+                                  disabled={!hasUserKey || isRunningOcr === f.id}
+                                  title={
+                                    !hasUserKey
+                                      ? 'Add your OpenRouter API key in Settings to enable Vision OCR'
+                                      : undefined
+                                  }
+                                  onClick={() => void handleRunOcrOnScannedPdf(f.id)}
+                                  className="py-1 px-2 text-xs font-mono-code font-bold border border-amber-600 text-amber-700 hover:bg-amber-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  {isRunningOcr === f.id ? (
+                                    <>
+                                      <span className="animate-pulse">⟳</span>
+                                      Running OCR…
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span>🔍</span>
+                                      Run Vision OCR on this PDF
+                                      {!hasUserKey && ' (OpenRouter key required)'}
+                                    </>
+                                  )}
+                                </button>
                               </div>
                             )}
                           </div>
