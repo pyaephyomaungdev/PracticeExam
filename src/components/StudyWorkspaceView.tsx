@@ -448,19 +448,21 @@ const FlashcardsPane: React.FC<{
                             {/* Fill-blank fronts render real gaps (the exam's own splitter) —
                             the third of three flashcard renderers to lose the raw [[blank]]
                             markers (FlashcardReview round 7, ChatFlashcards + this round 8). */}
-                            {countFillBlanks(current.front) > 0
-                              ? splitFillBlankPrompt(current.front).map((part, i) => (
-                                  <React.Fragment key={i}>
-                                    {i > 0 && (
-                                      <span
-                                        className="inline-block w-24 border-b-2 border-ink align-baseline mx-0.5"
-                                        aria-label="blank"
-                                      />
-                                    )}
-                                    {part ? <MathText text={part} /> : null}
-                                  </React.Fragment>
-                                ))
-                              : <MathText text={current.front} />}
+                            {countFillBlanks(current.front) > 0 ? (
+                              splitFillBlankPrompt(current.front).map((part, i) => (
+                                <React.Fragment key={i}>
+                                  {i > 0 && (
+                                    <span
+                                      className="inline-block w-24 border-b-2 border-ink align-baseline mx-0.5"
+                                      aria-label="blank"
+                                    />
+                                  )}
+                                  {part ? <MathText text={part} /> : null}
+                                </React.Fragment>
+                              ))
+                            ) : (
+                              <MathText text={current.front} />
+                            )}
                           </div>
                         </ScrollArea>
 

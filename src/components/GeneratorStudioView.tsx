@@ -1416,48 +1416,51 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             </div>
 
                             {/* Textbook Page-Range Slicer for Multi-Page PDFs */}
-                            {f.fileType === 'pdf' && f.pageCount && f.pageCount > 1 && !f.isScannedPdf && (
-                              <div className="pt-1.5 border-t border-panel flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs">
-                                <span className="text-pencil">
-                                  Textbook Page Range Filter (1–{f.pageCount}):
-                                </span>
-                                <div className="flex items-center gap-1.5">
-                                  <span>Page</span>
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    max={f.pageCount}
-                                    value={f.selectedPageRange?.[0] ?? 1}
-                                    onChange={(e) =>
-                                      handleUpdatePdfPageRange(
-                                        f.id,
-                                        Number(e.target.value) || 1,
-                                        f.selectedPageRange?.[1] ?? f.pageCount!
-                                      )
-                                    }
-                                    aria-label="Page range start"
-                                    className="w-16 min-h-6 px-2 py-0.5 bg-white border border-ink font-bold text-ink"
-                                  />
-                                  <span>to</span>
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    max={f.pageCount}
-                                    value={f.selectedPageRange?.[1] ?? f.pageCount}
-                                    onChange={(e) =>
-                                      handleUpdatePdfPageRange(
-                                        f.id,
-                                        f.selectedPageRange?.[0] ?? 1,
-                                        Number(e.target.value) || f.pageCount!
-                                      )
-                                    }
-                                    aria-label="Page range end"
-                                    className="w-16 min-h-6 px-2 py-0.5 bg-white border border-ink font-bold text-ink"
-                                  />
-                                  <span className="text-muted">of {f.pageCount}</span>
+                            {f.fileType === 'pdf' &&
+                              f.pageCount &&
+                              f.pageCount > 1 &&
+                              !f.isScannedPdf && (
+                                <div className="pt-1.5 border-t border-panel flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs">
+                                  <span className="text-pencil">
+                                    Textbook Page Range Filter (1–{f.pageCount}):
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span>Page</span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={f.pageCount}
+                                      value={f.selectedPageRange?.[0] ?? 1}
+                                      onChange={(e) =>
+                                        handleUpdatePdfPageRange(
+                                          f.id,
+                                          Number(e.target.value) || 1,
+                                          f.selectedPageRange?.[1] ?? f.pageCount!
+                                        )
+                                      }
+                                      aria-label="Page range start"
+                                      className="w-16 min-h-6 px-2 py-0.5 bg-white border border-ink font-bold text-ink"
+                                    />
+                                    <span>to</span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={f.pageCount}
+                                      value={f.selectedPageRange?.[1] ?? f.pageCount}
+                                      onChange={(e) =>
+                                        handleUpdatePdfPageRange(
+                                          f.id,
+                                          f.selectedPageRange?.[0] ?? 1,
+                                          Number(e.target.value) || f.pageCount!
+                                        )
+                                      }
+                                      aria-label="Page range end"
+                                      className="w-16 min-h-6 px-2 py-0.5 bg-white border border-ink font-bold text-ink"
+                                    />
+                                    <span className="text-muted">of {f.pageCount}</span>
+                                  </div>
                                 </div>
-                              </div>
-                            )}
+                              )}
 
                             {/* Scanned PDF OCR notice */}
                             {f.isScannedPdf && (
@@ -1465,8 +1468,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 <p className="font-mono-code text-xs text-amber-700 leading-relaxed">
                                   This PDF has no text layer (scanned image). To extract content,
                                   run Vision OCR via your OpenRouter key. The page images are
-                                  already rendered — click "Run OCR on this PDF" below, or use
-                                  the vision sub-agent during question generation.
+                                  already rendered — click "Run OCR on this PDF" below, or use the
+                                  vision sub-agent during question generation.
                                 </p>
                                 <button
                                   type="button"

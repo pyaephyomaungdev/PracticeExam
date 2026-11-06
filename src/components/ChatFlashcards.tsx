@@ -140,19 +140,21 @@ export const ChatFlashcards: React.FC<{
                   {/* Fill-blank fronts render real gaps (the exam's own splitter) instead of
                   the raw authored [[blank]] markers — the SM-2 review flow got this fix in
                   round 7; this chat-deck renderer had the same defect (mobile sweep find). */}
-                  {countFillBlanks(current.front) > 0
-                    ? splitFillBlankPrompt(current.front).map((part, i) => (
-                        <React.Fragment key={i}>
-                          {i > 0 && (
-                            <span
-                              className="inline-block w-16 border-b-2 border-ink align-baseline mx-0.5"
-                              aria-label="blank"
-                            />
-                          )}
-                          {part ? <ChatMarkdown text={part} compact /> : null}
-                        </React.Fragment>
-                      ))
-                    : <ChatMarkdown text={current.front} compact />}
+                  {countFillBlanks(current.front) > 0 ? (
+                    splitFillBlankPrompt(current.front).map((part, i) => (
+                      <React.Fragment key={i}>
+                        {i > 0 && (
+                          <span
+                            className="inline-block w-16 border-b-2 border-ink align-baseline mx-0.5"
+                            aria-label="blank"
+                          />
+                        )}
+                        {part ? <ChatMarkdown text={part} compact /> : null}
+                      </React.Fragment>
+                    ))
+                  ) : (
+                    <ChatMarkdown text={current.front} compact />
+                  )}
                 </div>
               </ScrollArea>
               <div className="pt-1.5 border-t border-panel font-mono-code text-caption text-muted">

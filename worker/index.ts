@@ -511,7 +511,9 @@ app.post('/api/vision-ocr', async (c) => {
     }
 
     const extractedText = pageTexts
-      .map((t, idx) => (t ? `[Page ${idx * BATCH + 1}–${Math.min((idx + 1) * BATCH, safeImages.length)}]\n${t}` : ''))
+      .map((t, idx) =>
+        t ? `[Page ${idx * BATCH + 1}–${Math.min((idx + 1) * BATCH, safeImages.length)}]\n${t}` : ''
+      )
       .filter(Boolean)
       .join('\n\n');
 
