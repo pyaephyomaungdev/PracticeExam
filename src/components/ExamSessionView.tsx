@@ -1148,6 +1148,21 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           <Wrench className="w-3.5 h-3.5" />
                         </ToolButton>
                       </div>
+                      {/* Practice tutor: same Row-1 cluster on phones — Row 2's only mobile
+                      resident used to strand it alone (quality sweep, round 8 follow-up). */}
+                      {session.mode === 'practice' && (
+                        <div className="lg:hidden">
+                          <ToolButton
+                            tone={chatOpen ? 'active' : 'neutral'}
+                            onClick={toggleChat}
+                            pressed={chatOpen}
+                            title="Ask a tutor about this question (practice mode)"
+                            ariaLabel="Ask the tutor"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 text-magenta" />
+                          </ToolButton>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1226,16 +1241,18 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                         </div>
                       )}
                       {session.mode === 'practice' && (
-                        <ToolButton
-                          tone={chatOpen ? 'active' : 'neutral'}
-                          onClick={() => toggleChat()}
-                          pressed={chatOpen}
-                          title="Ask a tutor about this question (practice mode)"
-                          ariaLabel="Ask the tutor"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5 text-magenta" />
-                          <span className="hidden sm:inline">Ask tutor</span>
-                        </ToolButton>
+                        <div className="hidden lg:inline-flex">
+                          <ToolButton
+                            tone={chatOpen ? 'active' : 'neutral'}
+                            onClick={toggleChat}
+                            pressed={chatOpen}
+                            title="Ask a tutor about this question (practice mode)"
+                            ariaLabel="Ask the tutor"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 text-magenta" />
+                            <span className="hidden sm:inline">Ask tutor</span>
+                          </ToolButton>
+                        </div>
                       )}
                       {/* Wrapper div carries the lg-only visibility: putting `hidden lg:inline-flex`
                       on ToolButton itself loses to its base `inline-flex` (Tailwind v4 orders
