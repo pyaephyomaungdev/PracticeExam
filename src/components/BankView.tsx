@@ -10,7 +10,7 @@ import {
   GraduationCap,
   History,
   Layers,
-  Play,
+  MessageCircle,
   PlusCircle,
   Printer,
   ShieldAlert,
@@ -28,6 +28,7 @@ import {
   type StudentFamiliarity
 } from '../db/database';
 import { ActionMenu, Button, ConfirmModal, EmptyState, ModalDialog } from './ui';
+import { TUTOR_NAME } from '../lib/tutorIdentity';
 import { FormulaCheatSheetPanel, synthesizeFormulaSheet } from '../tools/formulaCheatSheet';
 import { exportBankToAnki } from '../tools/ankiExporter';
 import { reviewItemId } from '../lib/reviewQueue';
@@ -73,6 +74,8 @@ interface BankViewProps {
   /** Opens exam setup pre-scoped to one topic. */
   onDrillTopic: (topic: string) => void;
   onDeleted: () => void;
+  /** Opens the full-page Tutor Q chat for this bank. */
+  onOpenTutor?: () => void;
 }
 
 export const BankView: React.FC<BankViewProps> = ({
@@ -84,12 +87,14 @@ export const BankView: React.FC<BankViewProps> = ({
   onReview,
   onDrillReview,
   onDrillTopic,
-  onDeleted
+  onDeleted,
+  onOpenTutor
 }) => {
   const [currentBank, setCurrentBank] = useState<QuestionBankRecord>(bank);
   const [questions, setQuestions] = useState<QuestionRecord[]>([]);
   const [sessions, setSessions] = useState<ExamSessionRecord[]>([]);
   const [showQuestions, setShowQuestions] = useState(false);
+  const [showAllAttempts, setShowAllAttempts] = useState(false);
   const [showForge, setShowForge] = useState(false);
   const [showRoom, setShowRoom] = useState(false);
   const [roomNotice, setRoomNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -430,6 +435,17 @@ export const BankView: React.FC<BankViewProps> = ({
         <ActionMenu
           label="Bank Actions"
           items={[
+            // Tutor Q's full-page chat was only reachable from inside Study mode.
+            ...(onOpenTutor
+              ? [
+                  {
+                    id: 'tutor',
+                    label: `Ask ${TUTOR_NAME} about this bank`,
+                    icon: <MessageCircle className="w-3.5 h-3.5" />,
+                    onClick: onOpenTutor
+                  }
+                ]
+              : []),
             {
               id: 'edit',
               label: 'Edit details',
@@ -678,24 +694,16 @@ export const BankView: React.FC<BankViewProps> = ({
       <section className="space-y-2">
         <h2 className="font-bold">Past attempts</h2>
         {sessions.length === 0 ? (
+          // No second "Take an exam" here: the primary button sits right above (one primary
+          // action per page, DESIGN.md).
           <EmptyState
             icon={<History className="w-6 h-6" />}
             title="No attempts yet"
-            description="Take your first practice exam to record scores, view detailed step-by-step solutions, and track your topic readiness."
-            action={
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={onTakeExam}
-                leftIcon={<Play className="w-3.5 h-3.5 fill-current" />}
-              >
-                Take an exam
-              </Button>
-            }
+            description="Your scores, worked solutions and topic readiness appear here after your first exam."
           />
         ) : (
           <ul className="border-2 border-ink bg-white shadow-lift divide-y divide-hairline">
-            {sessions.slice(0, 8).map((s) => (
+            {(showAllAttempts ? sessions : sessions.slice(0, 8)).map((s) => (
               <li key={s.id}>
                 <button
                   type="button"
@@ -712,6 +720,17 @@ export const BankView: React.FC<BankViewProps> = ({
               </li>
             ))}
           </ul>
+        )}
+        {/* Older results were unreachable: only the latest 8 were ever listed. */}
+        {sessions.length > 8 && (
+          <button
+            type="button"
+            onClick={() => setShowAllAttempts((v) => !v)}
+            aria-expanded={showAllAttempts}
+            className="min-h-11 sm:min-h-6 py-1 font-bold text-sm text-magenta underline underline-offset-2 cursor-pointer"
+          >
+            {showAllAttempts ? 'Show the latest 8' : `Show all ${sessions.length} attempts`}
+          </button>
         )}
       </section>
 

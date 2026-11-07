@@ -58,7 +58,7 @@ import {
   type ChatAttachment
 } from '../lib/chatAttachments';
 import { parseUploadedFile } from '../lib/documentParser';
-import { STUDENT_SPEAKER, TUTOR_SPEAKER } from '../lib/tutorIdentity';
+import { STUDENT_SPEAKER, TUTOR_NAME, TUTOR_SPEAKER } from '../lib/tutorIdentity';
 import { GraduationCap } from 'lucide-react';
 import { parseChatVisuals } from '../lib/chatVisuals';
 import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
@@ -868,6 +868,21 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const abortRef = useRef<AbortController | null>(null);
     const [threadDeleteTarget, setThreadDeleteTarget] = useState<ChatThread | null>(null);
+    /** Mirrors isOverSpendCap (computed further down) for handleSend, which is defined first. */
+    const spendCapBlockedRef = useRef(false);
+    const [isOnline, setIsOnline] = useState(
+      () => typeof navigator === 'undefined' || navigator.onLine !== false
+    );
+    useEffect(() => {
+      const goOnline = () => setIsOnline(true);
+      const goOffline = () => setIsOnline(false);
+      window.addEventListener('online', goOnline);
+      window.addEventListener('offline', goOffline);
+      return () => {
+        window.removeEventListener('online', goOnline);
+        window.removeEventListener('offline', goOffline);
+      };
+    }, []);
     // Live-region text for "the reply is done" (only "Tutor is writing" was ever announced).
     const [replyFinishedNotice, setReplyFinishedNotice] = useState('');
     const wasStreamingRef = useRef(false);
@@ -1407,6 +1422,18 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         rawText?: string,
         options?: { history?: StoredChatMessage[]; branchParentId?: string }
       ) => {
+        // Every send path goes through here (Retry, teach-back, suggestions, Resend, checkpoint
+        // follow-ups), so the spend cap is enforced here instead of only on the Send button.
+        if (spendCapBlockedRef.current) {
+          setError(
+            'You reached the chat spend cap for this bank. Raise or remove it in the model menu to keep chatting.'
+          );
+          return;
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setError(`You're offline. Reconnect to the internet to ask ${TUTOR_NAME}.`);
+          return;
+        }
         const typed = (rawText ?? input).trim();
         // A pasted screenshot with no caption is a complete question on its own.
         const pending = options?.history ? [] : attachments;
@@ -2100,6 +2127,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
     }, [input.length, messages, attachments, selectedModelInfo]);
 
     const isOverSpendCap = spendCapUsd !== null && bankChatSpendUsd >= spendCapUsd;
+    spendCapBlockedRef.current = isOverSpendCap;
 
     /**
      * The bank-level empty state offers ONE primary action derived from the student's real
@@ -2600,6 +2628,21 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                 >
                   Remove cap
                 </button>
+              </div>
+            )}
+
+            {/* Offline: say so plainly instead of letting a send fail with a network error,
+                and remind the student what still works without internet. */}
+            {!isOnline && (
+              <div
+                role="status"
+                className="flex items-start gap-1.5 p-2 bg-amber-tint border border-amber text-caption text-ink leading-snug"
+              >
+                <AlertCircle className="w-3 h-3 text-amber shrink-0 mt-0.5" aria-hidden />
+                <span>
+                  You&apos;re offline. {TUTOR_NAME} needs internet; your exams, worked solutions and
+                  flashcards still work offline.
+                </span>
               </div>
             )}
 

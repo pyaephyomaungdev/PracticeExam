@@ -17,7 +17,7 @@ import {
   type SelectionStrategy
 } from './db/database';
 import { loadExampleBank } from './lib/seedBanks';
-import { selectQuestionsForExam } from './lib/parametricEngine';
+import { instantiateQuestionItem, selectQuestionsForExam } from './lib/parametricEngine';
 import { initAutoBackupCoordinator } from './lib/backup/autoBackupCoordinator';
 import { HomeView } from './components/HomeView';
 import { BankView } from './components/BankView';
@@ -184,6 +184,7 @@ function BankDetailRoute() {
         navigate(`/banks/${bank.id}/setup?topics=${encodeURIComponent(topic)}`)
       }
       onDeleted={() => navigate(APP_HOME)}
+      onOpenTutor={() => navigate(`/banks/${bank.id}/chat`)}
     />
   );
 }
@@ -501,8 +502,11 @@ function ExamReviewRoute() {
 
   const handleRetake = async (strategy: SelectionStrategy) => {
     const qs = await db.questions.where('bankId').equals(session.bankId).toArray();
+    // Same topic scope as the paper being retaken (it was dropped before, so a topic drill's
+    // retake drew from the whole bank).
     const items = selectQuestionsForExam(qs, session.totalQuestions, strategy, undefined, {
-      blueprint: session.blueprint
+      blueprint: session.blueprint,
+      topics: session.topics
     });
     // An emptied bank used to produce a zero-item paper that crashed the exam screen.
     if (items.length === 0) {
@@ -519,6 +523,10 @@ function ExamReviewRoute() {
       // The retake is submitted by hand unless its own clock runs out — never
       // inherit the previous paper's auto-submit flag.
       autoSubmitted: false,
+      // A new paper starts on its briefing card (the countdown waits for Begin) and with no
+      // time analytics from the previous attempt.
+      briefedAt: undefined,
+      itemDwellSec: undefined,
       score: 0,
       totalQuestions: items.length,
       blueprint: session.blueprint,
@@ -531,10 +539,57 @@ function ExamReviewRoute() {
     navigate(`/exams/${next.id}`);
   };
 
+  /**
+   * "Retry what I missed": an untimed practice paper of exactly the questions missed here,
+   * in a new order, with fresh numbers for parametric items. Each item keeps the marks it had
+   * on the original paper, so the score means the same thing.
+   */
+  const handleRetryMissed = async () => {
+    const missed = session.items.filter((it) => !it.isCorrect);
+    const missedIds = Array.from(new Set(missed.map((it) => it.questionId)));
+    if (missedIds.length === 0) {
+      throw new Error('You got every question right — there is nothing to retry.');
+    }
+    const records = (await db.questions.bulkGet(missedIds)).filter((q): q is QuestionRecord =>
+      Boolean(q)
+    );
+    if (records.length === 0) {
+      throw new Error('The questions you missed are no longer in this bank.');
+    }
+    const original = new Map(missed.map((it) => [it.questionId, it]));
+    const shuffled = [...records].sort(() => Math.random() - 0.5);
+    const items = shuffled.map((q) => {
+      const fresh = instantiateQuestionItem(q);
+      const was = original.get(q.id);
+      return { ...fresh, marks: was?.marks ?? fresh.marks, negativeMarks: was?.negativeMarks };
+    });
+    const totalMarks = items.reduce((sum, it) => sum + (it.marks ?? 1), 0);
+    const next: ExamSessionRecord = {
+      id: `exam-${Date.now()}`,
+      bankId: session.bankId,
+      bankTitle: session.bankTitle,
+      mode: 'practice',
+      selectionStrategy: 'retry_missed',
+      timeLimitSec: session.timeLimitSec,
+      elapsedSec: 0,
+      startedAt: Date.now(),
+      status: 'in_progress',
+      score: 0,
+      totalQuestions: items.length,
+      totalMarks,
+      maxMarks: totalMarks,
+      topics: session.topics,
+      items
+    };
+    await db.examSessions.put(next);
+    navigate(`/exams/${next.id}`);
+  };
+
   return (
     <ReviewComponent
       session={session}
       onRetakeRandomized={handleRetake}
+      onRetryMissed={handleRetryMissed}
       onBackToDashboard={() => navigate(`/banks/${session.bankId}`)}
     />
   );

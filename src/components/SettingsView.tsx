@@ -46,6 +46,7 @@ import {
   selectBackupDirectory
 } from '../lib/backup/fileSystemSync';
 import {
+  CLOUD_AUTOSYNC_STORAGE_KEY,
   connectGoogleDrive,
   disconnectGoogleDrive,
   getGoogleDriveSyncStatus,
@@ -228,7 +229,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     // throw in restricted-privacy modes — round-7 gap G2)
     if (typeof window !== 'undefined') {
       try {
-        const storedCloudSetting = window.localStorage.getItem('practice-exam-cloud-autosync');
+        const storedCloudSetting = window.localStorage.getItem(CLOUD_AUTOSYNC_STORAGE_KEY);
         if (storedCloudSetting !== null) {
           setCloudAutoSync(storedCloudSetting === 'true');
         }
@@ -345,20 +346,14 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     }
   };
 
-  // Toggle local folder auto-export triggers
-  const handleToggleAutoExportExam = async (enabled: boolean) => {
+  // One switch for the folder: the coordinator backs up after any change, so separate
+  // "on exam" / "on bank edit" switches promised a choice it never made. Both flags move
+  // together; turning it off stops automatic folder backups.
+  const handleToggleFolderAutoExport = async (enabled: boolean) => {
     if (!dirConfig) return;
     const updated = await saveDirectoryConfig({
       ...dirConfig,
-      autoExportOnExamComplete: enabled
-    });
-    setDirConfig(updated);
-  };
-
-  const handleToggleAutoExportBank = async (enabled: boolean) => {
-    if (!dirConfig) return;
-    const updated = await saveDirectoryConfig({
-      ...dirConfig,
+      autoExportOnExamComplete: enabled,
       autoExportOnBankChange: enabled
     });
     setDirConfig(updated);
@@ -443,8 +438,10 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   // Toggle Cloud Auto-Sync
   const handleToggleCloudAutoSync = (enabled: boolean) => {
     setCloudAutoSync(enabled);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('practice-exam-cloud-autosync', String(enabled));
+    try {
+      window.localStorage.setItem(CLOUD_AUTOSYNC_STORAGE_KEY, String(enabled));
+    } catch {
+      /* storage unavailable — the switch still reflects this session */
     }
   };
 
@@ -1017,14 +1014,14 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               {dirConfig && (
                 <div className="space-y-1.5 pt-2 border-t border-hairline">
                   <NeoSwitch
-                    checked={Boolean(dirConfig.autoExportOnExamComplete)}
-                    onChange={handleToggleAutoExportExam}
-                    label="Auto-export on exam session completion"
-                  />
-                  <NeoSwitch
-                    checked={Boolean(dirConfig.autoExportOnBankChange)}
-                    onChange={handleToggleAutoExportBank}
-                    label="Auto-export on question bank edits or imports"
+                    checked={
+                      !(
+                        dirConfig.autoExportOnExamComplete === false &&
+                        dirConfig.autoExportOnBankChange === false
+                      )
+                    }
+                    onChange={(enabled) => void handleToggleFolderAutoExport(enabled)}
+                    label="Back up to this folder automatically after changes"
                   />
                 </div>
               )}
@@ -1091,8 +1088,8 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </div>
 
               <p className="text-xs text-muted leading-relaxed">
-                Syncs encrypted JSON snapshots to Google Drive's private app data folder. Zero
-                server setup required.
+                Saves JSON backups to a private app folder in your own Google Drive, straight from
+                this browser. The file is not encrypted by the app.
               </p>
 
               {/* Account Connection Box */}
@@ -1160,8 +1157,12 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     <NeoSwitch
                       checked={cloudAutoSync}
                       onChange={handleToggleCloudAutoSync}
-                      label="Sync to cloud automatically when exams complete"
+                      label="Sync to Google Drive automatically after changes"
                     />
+                    <p className="mt-1 text-caption text-muted leading-snug">
+                      Runs while your Google sign-in is fresh (about an hour after you connect or
+                      press Sync now), at most every 10 minutes. After that, press Sync now once.
+                    </p>
                   </div>
                 </>
               )}

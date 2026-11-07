@@ -160,6 +160,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setErrorTitle('Import failed');
     try {
       const text = await file.text();
+      // A full app backup ({ meta, data }) dropped on Import used to fail with "Unrecognized
+      // question bank file structure". Send it to the restore flow instead.
+      let parsedJson: unknown = null;
+      try {
+        parsedJson = JSON.parse(text);
+      } catch {
+        parsedJson = null;
+      }
+      if (
+        parsedJson &&
+        typeof parsedJson === 'object' &&
+        'meta' in parsedJson &&
+        'data' in parsedJson
+      ) {
+        const payload = await importBackupFromJsonFile(file);
+        setPreloadedPayload(payload);
+        setRestoreSource('file');
+        setRestoreModalOpen(true);
+        return;
+      }
       const result = parseBankImportJson(text);
       if (result.bundles.length === 0) {
         setErrorMessage(result.report.errors.join('\n') || 'Could not import this file.');
@@ -170,7 +190,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       const existing = await Promise.all(
         result.bundles.map((b) => db.questionBanks.get(b.bank.id).then((e) => e ?? null))
       );
-      setPendingImport({ ...result, existing });
+      // Question ids are kept on import, so importing the same file twice used to move the
+      // first bank's questions into the second. Any question id owned by another bank gets the
+      // whole bundle fresh ids instead.
+      const bundles = await Promise.all(
+        result.bundles.map(async (bundle, i) => {
+          if (existing[i]) return bundle;
+          const found = await db.questions.bulkGet(bundle.questions.map((q) => q.id));
+          return found.some((q) => q && q.bankId !== bundle.bank.id)
+            ? withFreshBankId(bundle)
+            : bundle;
+        })
+      );
+      setPendingImport({ ...result, bundles, existing });
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Could not read or parse this file.');
     } finally {
@@ -385,6 +417,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </div>
                 )}
               </div>
+              {/* Itemised reasons (PRODUCT.md promises an itemised import report; only the
+                  counts were shown unless nothing at all could be imported). */}
+              {pendingImport.report.errors.length > 0 && (
+                <details className="border border-hairline bg-sheet">
+                  <summary className="min-h-11 sm:min-h-8 px-3 py-2 cursor-pointer font-bold text-ink">
+                    Why {pendingImport.report.errors.length} item
+                    {pendingImport.report.errors.length === 1 ? ' was' : 's were'} changed or
+                    dropped
+                  </summary>
+                  <ul className="px-3 pb-3 space-y-1 text-muted list-disc list-inside">
+                    {pendingImport.report.errors.slice(0, 10).map((reason, idx) => (
+                      <li key={idx} className="break-words">
+                        {reason}
+                      </li>
+                    ))}
+                    {pendingImport.report.errors.length > 10 && (
+                      <li>…and {pendingImport.report.errors.length - 10} more</li>
+                    )}
+                  </ul>
+                </details>
+              )}
               {pendingImport.bundles.length > 0 && (
                 <div className="space-y-1">
                   <span className="font-bold text-ink block">Banks to import:</span>

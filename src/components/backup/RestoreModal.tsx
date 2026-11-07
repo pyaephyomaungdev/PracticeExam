@@ -109,8 +109,14 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
           `practice-exam-safety-prerestore-${timestamp}.json`
         );
       } catch (safetyErr) {
-        // Log safety export error without blocking user restore
         console.warn('Pre-restore safety backup export notice:', safetyErr);
+        // Overwrite clears every table, so it must never run without the promised safety
+        // copy. Merge keeps local records, so it may continue.
+        if (strategy === 'overwrite') {
+          throw new Error(
+            "Couldn't save a safety copy of your current data, so nothing was changed. Download a manual backup from Settings first, or choose Merge."
+          );
+        }
       }
 
       // 2. Obtain payload (either from preloaded payload or download from Drive)

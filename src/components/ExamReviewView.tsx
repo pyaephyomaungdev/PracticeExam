@@ -43,12 +43,15 @@ interface ExamReviewViewProps {
   session: ExamSessionRecord;
   /** May return a promise; the retake buttons stay disabled until it settles. */
   onRetakeRandomized: (strategy: 'random' | 'unseen_wrong' | 'weak_topics') => void | Promise<void>;
+  /** Practice paper of exactly the questions missed on this paper (fresh numbers). */
+  onRetryMissed?: () => void | Promise<void>;
   onBackToDashboard: () => void;
 }
 
 export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
   session,
   onRetakeRandomized,
+  onRetryMissed,
   onBackToDashboard
 }) => {
   const displayLang = useDisplayLang();
@@ -67,12 +70,13 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
   const [retaking, setRetaking] = useState(false);
   const [retakeError, setRetakeError] = useState<string | null>(null);
   const filterBarRef = React.useRef<HTMLDivElement>(null);
-  const runRetake = async (strategy: 'random' | 'unseen_wrong' | 'weak_topics') => {
+  const runRetake = async (strategy: 'random' | 'unseen_wrong' | 'weak_topics' | 'missed') => {
     if (retaking) return;
     setRetaking(true);
     setRetakeError(null);
     try {
-      await onRetakeRandomized(strategy);
+      if (strategy === 'missed') await onRetryMissed?.();
+      else await onRetakeRandomized(strategy);
     } catch (err) {
       setRetakeError(
         err instanceof Error && err.message
@@ -212,6 +216,19 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
           <div className="px-4 sm:px-6 py-3 bg-ink-raised border-t border-pencil flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">
             <LangToggle languages={translationLangs} />
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              {/* The most useful next step for a student, so it leads: exactly the questions
+                  missed here, untimed, with new numbers. */}
+              {onRetryMissed && missedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void runRetake('missed')}
+                  disabled={retaking}
+                  className="px-3.5 py-2 bg-magenta hover:bg-magenta-deep border border-muted shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden />
+                  Retry the {missedCount} I missed
+                </button>
+              )}
               {/* Label matches the strategy: questions you have not seen yet come first, then
                   the ones you missed ("Retry missed" promised a paper it did not build). */}
               <button
@@ -219,7 +236,11 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 onClick={() => void runRetake('unseen_wrong')}
                 disabled={retaking}
                 title="A fresh paper that puts unseen questions first, then the ones you missed"
-                className="px-3.5 py-2 bg-magenta hover:bg-magenta-deep border border-muted shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className={`px-3.5 py-2 border shadow-tack press-tack font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  onRetryMissed && missedCount > 0
+                    ? 'bg-white hover:bg-booklet border-ink text-ink'
+                    : 'bg-magenta hover:bg-magenta-deep border-muted text-white'
+                }`}
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden />
                 New + missed first

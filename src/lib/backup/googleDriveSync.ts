@@ -804,10 +804,77 @@ export async function triggerOneClickSync(options?: {
   }
 }
 
+/** localStorage flag behind Settings' "Sync to Google Drive automatically" switch (default on). */
+export const CLOUD_AUTOSYNC_STORAGE_KEY = 'practice-exam-cloud-autosync';
+/** Background uploads are spaced at least this far apart. */
+export const CLOUD_AUTOSYNC_MIN_INTERVAL_MS = 10 * 60 * 1000;
+
+let lastBackgroundSyncAt = 0;
+
+export function isCloudAutoSyncEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(CLOUD_AUTOSYNC_STORAGE_KEY) !== 'false';
+  } catch {
+    return false;
+  }
+}
+
+export type BackgroundDriveSyncResult =
+  'synced' | 'disabled' | 'not_connected' | 'offline' | 'throttled' | 'needs_reconnect';
+
+/**
+ * The automatic Drive upload the coordinator runs after changes (the switch used to be stored
+ * but never read). It never opens a sign-in popup: browsers block popups without a click, so
+ * once the Google token is near expiry it flags "reconnect needed" for Settings instead, and
+ * "Sync now" refreshes it with the student's click.
+ */
+export async function backgroundSyncToDrive(
+  payload: PracticeExamBackupPayload,
+  options?: { force?: boolean }
+): Promise<BackgroundDriveSyncResult> {
+  if (!isCloudAutoSyncEnabled()) return 'disabled';
+  const auth = await getStoredAuth();
+  if (!auth?.connected) return 'not_connected';
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
+  const now = Date.now();
+  if (!options?.force && now - lastBackgroundSyncAt < CLOUD_AUTOSYNC_MIN_INTERVAL_MS) {
+    return 'throttled';
+  }
+  const FIVE_MINUTES_MS = 5 * 60 * 1000;
+  if (!auth.accessToken || now >= auth.expiresAt - FIVE_MINUTES_MS) {
+    currentSyncStatus.status = 'reauth_needed';
+    currentSyncStatus.lastStatus = 'reconnect_needed';
+    currentSyncStatus.lastError =
+      'Automatic Drive backup paused: sign in again with "Sync now" in Settings.';
+    return 'needs_reconnect';
+  }
+
+  lastBackgroundSyncAt = now;
+  currentSyncStatus.status = 'syncing';
+  currentSyncStatus.lastStatus = 'syncing';
+  try {
+    const uploadRes = await uploadBackupToDrive(undefined, auth.accessToken, payload);
+    const done = Date.now();
+    currentSyncStatus.lastSyncTime = done;
+    currentSyncStatus.lastSyncTimestamp = done;
+    currentSyncStatus.latestFileId = uploadRes.fileId;
+    currentSyncStatus.status = 'synced';
+    currentSyncStatus.lastStatus = 'idle';
+    currentSyncStatus.lastError = undefined;
+    return 'synced';
+  } catch (err: any) {
+    currentSyncStatus.status = 'error';
+    currentSyncStatus.lastStatus = 'error';
+    currentSyncStatus.lastError = err?.message || 'Automatic Drive backup failed';
+    throw err;
+  }
+}
+
 /**
  * Test utility to reset internal memory state.
  */
 export function resetGoogleDriveState(): void {
+  lastBackgroundSyncAt = 0;
   inMemoryAuth = null;
   gisTokenClient = null;
   activeTokenCallback = null;
