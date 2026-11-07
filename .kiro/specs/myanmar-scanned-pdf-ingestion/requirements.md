@@ -170,6 +170,8 @@ marks and maths kept, so that past papers and notes stay usable.
    THE Worker SHALL return 400 with "This model can't read images. Choose a vision model."
 7. THE Studio SHALL default OCR to a model from the vision list (done:
    `DEFAULT_VISION_SUB_AGENT_MODEL_ID`).
+8. WHEN a compile request with images names no vision model or a text-only one, THE Worker SHALL
+   read the images with the default vision model and report that model in the response.
 
 ### Requirement 7: Never pay twice, never lose a page
 

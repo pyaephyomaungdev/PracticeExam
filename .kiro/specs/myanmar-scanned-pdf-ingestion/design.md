@@ -149,6 +149,11 @@ Response:
 - Models that `isLikelyTextOnlyModel` matches get 400 "This model can't read images. Choose a
   vision model." That heuristic matches `mistralai/mistral-`, so Mistral Small 3.2 (which is in
   the vision list) must be allowlisted by id.
+- The compile path follows the same rule without failing the batch. `orchestrator.ts` falls back
+  to `DEFAULT_SUB_AGENT_MODEL` (text-only DeepSeek) when `subAgentModels.vision` is missing, and
+  app builds cached from before the fix send that model explicitly. It switches to the default
+  vision model, which is the model those builds displayed, and records it in
+  `subAgentModelsUsed.visionOcr`.
 - The prompt text lives in the prompt registry from `ai-quality-harness`, as `ocr@2`.
 
 ### Studio UI

@@ -51,8 +51,9 @@ Studio UI. On-device OCR is last and only ships if it passes the harness.
     real page numbers
     - _Requirements: 6.1, 6.2, 6.3_
   - [ ] 4.2 Throw instead of returning `''`; no image-stripping retry on OCR; 400 for text-only
-    models, with an allowlist for vision models such as Mistral Small 3.2
-    - _Requirements: 6.5, 6.6_
+    models, with an allowlist for vision models such as Mistral Small 3.2; in the compile path,
+    swap a missing or text-only vision model for the default vision model
+    - _Requirements: 6.5, 6.6, 6.8_
   - [ ] 4.3 Per-key rate limit that applies with the student's own key, MIME and size caps, 4 pages
     per request, 90 s timeout
     - _Requirements: 9.1, 9.2, 9.3_
