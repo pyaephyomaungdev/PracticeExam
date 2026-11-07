@@ -62,7 +62,7 @@ describe('RestoreModal Component', () => {
 
     expect(html).toContain('Restore from Google Drive');
     expect(html).toContain('bg-ink');
-    expect(html).toContain('1. Select Cloud Snapshot');
+    expect(html).toContain('1. Choose a Drive backup');
     expect(html).toContain('2. Restoration Strategy');
   });
 
@@ -99,8 +99,8 @@ describe('RestoreModal Component', () => {
       <RestoreModal open={true} onClose={() => {}} snapshots={sampleSnapshots} />
     );
 
-    expect(html).toContain('ACTIVE CLUSTER');
-    expect(html).toContain('ARCHIVED');
+    expect(html).toContain('LATEST');
+    expect(html).toContain('OLDER');
     expect(html).toContain('(Latest)');
     expect(html).toContain('4.2 MB');
     expect(html).toContain('4.0 MB');
@@ -128,7 +128,7 @@ describe('RestoreModal Component', () => {
       <RestoreModal open={true} onClose={() => {}} snapshots={[]} />
     );
 
-    expect(html).toContain('No snapshots found in Google Drive AppData folder.');
+    expect(html).toContain('No backups found in your Google Drive yet.');
   });
 
   it('does not render modal content when open is false', () => {

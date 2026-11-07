@@ -1,8 +1,9 @@
-import { AlertTriangle, FileText, Play } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, FileText, Play } from 'lucide-react';
 import type { ExamSessionRecord } from '../db/database';
 import { formatClock } from '../lib/examClock';
 import { enumLabel } from '../lib/labels';
 import { formatMarks } from '../lib/examScoring';
+import { Button } from './ui';
 
 /**
  * The pre-start cover card: what the student sees between "Start" on the setup screen and
@@ -15,8 +16,10 @@ import { formatMarks } from '../lib/examScoring';
 export const ExamBriefingCard: React.FC<{
   session: ExamSessionRecord;
   onBegin: () => void;
+  /** Leave without starting. The paper stays "not started" and can be opened from the bank. */
+  onLeave?: () => void;
   beginning?: boolean;
-}> = ({ session, onBegin, beginning = false }) => {
+}> = ({ session, onBegin, onLeave, beginning = false }) => {
   const sections = session.blueprint?.sections ?? [];
   const totalMarks = session.totalMarks ?? session.maxMarks ?? 0;
   const minutes = Math.round(session.timeLimitSec / 60);
@@ -103,7 +106,7 @@ export const ExamBriefingCard: React.FC<{
               {enumLabel(session.selectionStrategy)}
             </span>
             <span className="font-mono-code text-caption font-bold px-2 py-0.5 border border-hairline bg-panel text-muted">
-              A–H answer · ← → move · F flag · S submit
+              A–H answer · T/F true–false · ← → move · M flag · S submit
             </span>
           </div>
 
@@ -132,6 +135,19 @@ export const ExamBriefingCard: React.FC<{
             <Play className="w-4 h-4" />
             Begin the paper
           </button>
+          {onLeave && (
+            <Button
+              variant="ghost"
+              size="sm"
+              fullWidth
+              onClick={onLeave}
+              disabled={beginning}
+              leftIcon={<ArrowLeft className="w-3.5 h-3.5" aria-hidden />}
+              className="min-h-11 sm:min-h-9 -mt-2"
+            >
+              Not now — back to the bank
+            </Button>
+          )}
         </div>
       </div>
     </div>

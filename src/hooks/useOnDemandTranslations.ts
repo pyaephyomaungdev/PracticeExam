@@ -118,9 +118,13 @@ export function useOnDemandTranslations({
       try {
         const apiKey = await getDecryptedOpenRouterApiKey();
         if (!apiKey) {
-          console.warn(
-            'Translation sub-agent requires an OpenRouter API key (add it in Settings).'
-          );
+          // Visible, not console-only: without it a student who switched language saw
+          // untranslated text and no explanation. Covers a missing and an unreadable key.
+          if (!cancelled) {
+            showTranslationNotice(
+              'Translation needs a working OpenRouter key — add or re-enter it in Settings.'
+            );
+          }
           return;
         }
         const headers: Record<string, string> = {

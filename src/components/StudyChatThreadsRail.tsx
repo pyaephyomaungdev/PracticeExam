@@ -267,9 +267,8 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                   >
                     <MessageCircle
                       className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
-                        isActive ? 'text-magenta' : 'text-border'
+                        isActive ? 'text-magenta fill-magenta' : 'text-border fill-none'
                       }`}
-                      fill={isActive ? '#BE185D' : 'none'}
                     />
 
                     <div className="flex-1 min-w-0">

@@ -73,7 +73,7 @@ export function ScoreSparkline({ points }: { points: ScorePoint[] }) {
           cx={x(i)}
           cy={y(p.pct)}
           r="3"
-          fill={i === points.length - 1 ? '#BE185D' : '#18181B'}
+          className={i === points.length - 1 ? 'fill-magenta' : 'fill-ink'}
         />
       ))}
     </svg>

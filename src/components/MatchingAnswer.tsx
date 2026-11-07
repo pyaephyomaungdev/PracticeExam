@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { MatchingPair } from '../db/database';
 import { MathText } from './MathText';
+import { CustomSelect } from './ui/CustomSelect';
 
 interface MatchingAnswerProps {
   pairs: MatchingPair[];
@@ -72,6 +73,7 @@ export const MatchingAnswer: React.FC<MatchingAnswerProps> = ({
               <button
                 type="button"
                 disabled={disabled}
+                aria-pressed={isTarget}
                 onClick={() => setSelectedLeft((prev) => (prev === i ? null : i))}
                 className="flex-1 text-left min-h-11 sm:min-h-0 cursor-pointer"
               >
@@ -86,28 +88,25 @@ export const MatchingAnswer: React.FC<MatchingAnswerProps> = ({
                 <label className="sr-only" htmlFor={`match-select-${i}`}>
                   Match for {pair.left}
                 </label>
-                <select
+                {/* Design-system select (DESIGN.md forbids native <select>). Answers already
+                    paired with another prompt are left out, as the native list disabled them. */}
+                <CustomSelect
                   id={`match-select-${i}`}
                   disabled={disabled}
                   value={selected}
-                  onChange={(e) => {
-                    const v = e.target.value;
+                  wrapLabels
+                  className="flex-1 min-w-0"
+                  options={[
+                    { value: '', label: 'Choose…' },
+                    ...rights
+                      .filter((right) => right === selected || !chosen.includes(right))
+                      .map((right) => ({ value: right, label: right }))
+                  ]}
+                  onChange={(v) => {
                     if (!v) clear(i);
                     else assign(i, v);
                   }}
-                  className="flex-1 min-h-11 sm:min-h-0 px-2 py-2 bg-booklet border border-ink font-mono-code text-xs font-bold text-ink"
-                >
-                  <option value="">Choose…</option>
-                  {rights.map((right) => (
-                    <option
-                      key={right}
-                      value={right}
-                      disabled={chosen.includes(right) && chosen[i] !== right}
-                    >
-                      {right}
-                    </option>
-                  ))}
-                </select>
+                />
                 {selected && (
                   <button
                     type="button"
@@ -150,7 +149,7 @@ export const MatchingAnswer: React.FC<MatchingAnswerProps> = ({
                 }}
                 className="min-h-11 px-3 py-1.5 bg-white border border-ink shadow-tack font-mono-code text-xs font-bold text-ink cursor-grab active:cursor-grabbing"
               >
-                {right}
+                <MathText text={right} />
               </button>
             ))}
           </div>

@@ -90,11 +90,16 @@ export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({
       // embedded: the rail's own "Back to tools" button is suppressed — the main toolbar's
       // single "← Study workspace" button is the one way back (two back buttons confused).
       embedded
+      // Picking a conversation closes the mobile drawer; it used to stay over 85% of the
+      // screen while the transcript switched behind it.
+      onOpenThread={() => setSidebarOpen(false)}
     />
   );
 
   return (
-    <div className="h-screen flex overflow-hidden bg-sheet">
+    // h-dvh, not h-screen: 100vh is taller than the visible area while mobile browser
+    // toolbars show, which pushed the composer's Send row out of reach (the shell is fixed).
+    <div className="h-dvh flex overflow-hidden bg-sheet">
       {/* Desktop sidebar — persistent, ChatGPT-style. */}
       <aside className="hidden lg:flex lg:flex-col w-80 shrink-0 border-r-2 border-ink bg-white">
         {rail}

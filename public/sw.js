@@ -106,7 +106,7 @@ self.addEventListener('fetch', (event) => {
                 new Response(
                   '<!doctype html><meta charset="utf-8"><title>Offline</title>' +
                     '<body style="font-family:system-ui;padding:2rem">' +
-                    '<h1>PracticeExam is offline</h1>' +
+                    '<h1>Practice Exam is offline</h1>' +
                     '<p>Open this page once while online so it can be cached.</p>',
                   { headers: { 'Content-Type': 'text/html; charset=utf-8' }, status: 503 }
                 )

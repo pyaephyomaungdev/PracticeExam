@@ -20,6 +20,9 @@ export interface CustomSelectProps {
   align?: 'left' | 'right' | 'stretch';
   panelClassName?: string;
   className?: string;
+  disabled?: boolean;
+  /** Let long option labels wrap in the list instead of truncating (answer text, prompts). */
+  wrapLabels?: boolean;
 }
 
 export const CustomSelect: React.FC<CustomSelectProps> = ({
@@ -30,7 +33,9 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   size = 'md',
   align = 'stretch',
   panelClassName = '',
-  className = ''
+  className = '',
+  disabled = false,
+  wrapLabels = false
 }) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -90,9 +95,11 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
+        disabled={disabled}
+        title={wrapLabels ? selected?.label : undefined}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={handleTriggerKeyDown}
-        className={`bg-white border border-ink shadow-tack hover:bg-magenta-tint text-left items-center gap-2 cursor-pointer transition-colors ${
+        className={`bg-white border border-ink shadow-tack hover:bg-magenta-tint text-left items-center gap-2 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
           size === 'sm'
             ? 'h-8 px-2.5 py-1 inline-flex w-auto max-w-[260px]'
             : 'w-full px-3.5 py-2.5 flex justify-between'
@@ -148,7 +155,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`truncate ${size === 'sm' ? 'text-xs' : 'text-sm'} ${
+                          className={`${wrapLabels ? 'min-w-0 break-words' : 'truncate'} ${size === 'sm' ? 'text-xs' : 'text-sm'} ${
                             isSelected ? 'font-bold text-magenta' : 'font-semibold text-ink'
                           }`}
                         >

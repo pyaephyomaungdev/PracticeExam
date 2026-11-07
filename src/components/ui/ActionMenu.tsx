@@ -33,6 +33,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const isContextOpen = Boolean(contextPos);
   const isOpen = open || isContextOpen;
@@ -47,12 +48,15 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
   return (
     <div ref={containerRef} className="relative inline-block">
       <Button
+        ref={triggerRef}
         variant="secondary"
         size="sm"
         aria-haspopup="menu"
         aria-expanded={isOpen}
         title={triggerLabel}
-        aria-label={triggerLabel}
+        // A visible label is the accessible name (WCAG 2.5.3); the generic name is only for
+        // the icon-only trigger.
+        aria-label={label ? undefined : triggerLabel}
         leftIcon={<MoreVertical className="w-4 h-4" />}
         className={`px-2.5 py-1.5 gap-1 min-h-11 min-w-11 justify-center ${triggerClassName}`}
         onClick={(e) => {
@@ -82,6 +86,9 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
             type="button"
             role="menuitem"
             onClick={() => {
+              // Park focus on the trigger before the item unmounts, so a dialog the item opens
+              // returns focus here on close instead of dropping it to the top of the page.
+              triggerRef.current?.focus();
               closeMenu();
               item.onClick();
             }}

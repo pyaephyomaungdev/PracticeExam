@@ -55,7 +55,6 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       open={open}
       onClose={onCancel}
       title={title}
-      titleId="modal-dialog-title"
       icon={icon ?? defaultIcon}
       variant={variant}
       maxWidth="md"

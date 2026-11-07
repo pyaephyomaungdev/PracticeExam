@@ -178,19 +178,33 @@ export const BankView: React.FC<BankViewProps> = ({
    * compiler from a spec, and rewriting them here would break their number mutations, so they are
    * left alone.
    */
+  // Only hand-written questions that actually have warnings. The button used to show when
+  // every warning sat on a parametric question it skips, rewrote healthy questions too, and
+  // reported "N standardized" while the warning count stayed the same.
+  const fixableQuestions = questions.filter((q) => {
+    if (q.type === 'parametric') return false;
+    const v = healthStats.map.get(q.id);
+    return Boolean(v && (!v.healthy || v.issues.length > 0));
+  });
+  const fixableCount = fixableQuestions.length;
   const handleAutoFixAll = async () => {
     setFixConfirmOpen(false);
-    const toFix = questions.filter((q) => q.type !== 'parametric');
-    const repaired = toFix.map((q) => normalizeQuestionRecord(q, currentBank.id));
+    const repaired = fixableQuestions.map((q) => normalizeQuestionRecord(q, currentBank.id));
     await db.questions.bulkPut(repaired);
     const byId = new Map(repaired.map((q) => [q.id, q]));
     setQuestions((prev) => prev.map((q) => byId.get(q.id) ?? q));
+    const stillFlagged = repaired.filter((q) => {
+      const v = validateQuestionRecord(q);
+      return !v.healthy || v.issues.length > 0;
+    }).length;
+    const fixed = repaired.length - stillFlagged;
     setAutoFixMessage(
-      `${repaired.length} question${repaired.length === 1 ? '' : 's'} standardized.`
+      stillFlagged > 0
+        ? `${fixed} fixed · ${stillFlagged} still need a manual edit (open them from the list).`
+        : `${fixed} question${fixed === 1 ? '' : 's'} fixed.`
     );
-    setTimeout(() => setAutoFixMessage(null), 5000);
+    setTimeout(() => setAutoFixMessage(null), 6000);
   };
-  const fixableCount = questions.filter((q) => q.type !== 'parametric').length;
 
   useEffect(() => {
     setCurrentBank(bank);
@@ -199,6 +213,8 @@ export const BankView: React.FC<BankViewProps> = ({
     setEditSubject(bank.subject || '');
     setEditDescription(bank.description || '');
     setEditExamDate(toISODateInput(bank.examDate));
+    setEditFamiliarity(bank.studentFamiliarity);
+    setEditHobby(bank.studentHobby || '');
     setEditError(null);
   }, [bank]);
 
@@ -221,6 +237,10 @@ export const BankView: React.FC<BankViewProps> = ({
     setEditSubject(currentBank.subject || '');
     setEditDescription(currentBank.description || '');
     setEditExamDate(toISODateInput(currentBank.examDate));
+    // Reset these two as well, or a cancelled level/hobby edit came back on reopen and was
+    // written by the next Save.
+    setEditFamiliarity(currentBank.studentFamiliarity);
+    setEditHobby(currentBank.studentHobby || '');
     setEditError(null);
     setShowEditModal(true);
   };
@@ -353,7 +373,17 @@ export const BankView: React.FC<BankViewProps> = ({
     }
 
     // Always mint fresh ids: the host keeps their copy, and a rejoin must not overwrite it.
-    await saveSharedBankBundles(bundles);
+    try {
+      await saveSharedBankBundles(bundles);
+    } catch {
+      // A failed write (storage full, private mode) used to be a silent unhandled rejection.
+      setShowRoom(false);
+      setRoomNotice({
+        tone: 'error',
+        text: 'Could not save the shared bank in this browser. Free some storage and try again.'
+      });
+      return;
+    }
 
     setShowRoom(false);
     // Set before leaving: this screen unmounts on navigation, so Home shows the notice instead.
@@ -367,12 +397,22 @@ export const BankView: React.FC<BankViewProps> = ({
   };
 
   const confirmRemove = async () => {
-    await deleteBankCascade(currentBank.id);
+    try {
+      await deleteBankCascade(currentBank.id);
+    } catch {
+      // Without this the dialog stayed open with no message (unhandled rejection).
+      setShowDeleteConfirm(false);
+      setRoomNotice({
+        tone: 'error',
+        text: 'Could not delete this bank. Reload the page and try again.'
+      });
+      return;
+    }
     // Chat threads and generated artefacts are in separate databases — see HomeView.
     await Promise.all([
       deleteThreadsForBank(currentBank.id),
       deleteArtifactsForBank(currentBank.id)
-    ]);
+    ]).catch(() => {});
     setShowDeleteConfirm(false);
     onDeleted();
   };
@@ -536,6 +576,7 @@ export const BankView: React.FC<BankViewProps> = ({
 
       {roomNotice && (
         <div
+          role={roomNotice.tone === 'error' ? 'alert' : 'status'}
           className={`p-3 border text-xs leading-relaxed flex items-start justify-between gap-2 ${
             roomNotice.tone === 'ok'
               ? 'bg-emerald-tint border-emerald text-ink'
@@ -546,7 +587,7 @@ export const BankView: React.FC<BankViewProps> = ({
           <button
             type="button"
             onClick={() => setRoomNotice(null)}
-            className="py-1 font-mono-code text-xs underline cursor-pointer shrink-0"
+            className="min-h-6 py-1 font-mono-code text-xs underline cursor-pointer shrink-0"
           >
             Dismiss
           </button>
@@ -729,7 +770,7 @@ export const BankView: React.FC<BankViewProps> = ({
                   `${healthStats.reported} reported and excluded from exams.`}
               </span>
             </p>
-            {healthStats.unhealthy > 0 && (
+            {fixableCount > 0 && (
               <button
                 type="button"
                 onClick={() => setFixConfirmOpen(true)}
@@ -1161,7 +1202,7 @@ export const BankView: React.FC<BankViewProps> = ({
       <ConfirmModal
         open={fixConfirmOpen}
         title="Fix question formatting?"
-        description={`Rewrites ${fixableCount} hand-written question${fixableCount === 1 ? '' : 's'} to the standard format. Parametric questions are skipped.`}
+        description={`Rewrites the ${fixableCount} hand-written question${fixableCount === 1 ? '' : 's'} with warnings to the standard format. Parametric questions and healthy questions are left alone.`}
         confirmLabel="Fix questions"
         cancelLabel="Cancel"
         onConfirm={() => void handleAutoFixAll()}

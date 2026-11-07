@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Cloud, Download, Folder, FolderOpen, LifeBuoy, Plus, Trash2, Upload } from 'lucide-react';
+import {
+  ChevronDown,
+  Cloud,
+  Download,
+  Folder,
+  FolderOpen,
+  LifeBuoy,
+  Plus,
+  Trash2,
+  Upload
+} from 'lucide-react';
 import { Logo } from './Logo';
 import { db, type QuestionBankRecord } from '../db/database';
 import { ActionMenu, Button, ConfirmModal, ModalDialog, useContextMenu } from './ui';
@@ -69,7 +79,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [restoreModalOpen, setRestoreModalOpen] = useState(false);
   const [restoreSource, setRestoreSource] = useState<'drive' | 'local_folder' | 'file'>('drive');
   const [preloadedPayload, setPreloadedPayload] = useState<PracticeExamBackupPayload | null>(null);
-  const [disasterBannerDismissed, setDisasterBannerDismissed] = useState(false);
   const [isReadingFolder, setIsReadingFolder] = useState(false);
   const backupFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -83,7 +92,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     if (!isFileSystemAccessSupported()) {
       setErrorTitle('Browser Unsupported');
       setErrorMessage(
-        'The File System Access API is not supported in this browser. Please use "Restore from Google Drive" or "Upload Backup File".'
+        'This browser cannot open backup folders. Use "From Google Drive" or "From a backup file" instead.'
       );
       return;
     }
@@ -209,9 +218,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
   /** Imports every bundle, giving clashing banks a new id so the existing bank is left untouched. */
   const handleImportAsCopy = () => {
     if (!pendingImport) return;
-    const bundles = pendingImport.bundles.map((b, i) =>
-      pendingImport.existing[i] ? withFreshBankId(b) : b
-    );
+    const bundles = pendingImport.bundles.map((b, i) => {
+      if (!pendingImport.existing[i]) return b;
+      const copy = withFreshBankId(b);
+      // Two identical rows on Home were indistinguishable; name the copy as one.
+      return { ...copy, bank: { ...copy.bank, title: `${copy.bank.title} (copy)` } };
+    });
     void commitImport(bundles);
   };
 
@@ -456,67 +468,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <div className="max-w-xl mx-auto py-12 sm:py-20 text-center space-y-6 sm:space-y-8">
         <ResumeExamCard />
 
-        {/* Startup Disaster Recovery Banner */}
-        {!disasterBannerDismissed && (
-          <div className="p-5 sm:p-6 bg-amber-tint border-2 border-amber text-left shadow-lift space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="w-7 h-7 bg-amber text-sheet flex items-center justify-center shrink-0">
-                  <LifeBuoy className="w-4 h-4 text-sheet" />
-                </span>
-                <h2 className="font-serif-exam text-base sm:text-lg font-bold text-ink">
-                  Looking for your study materials? Did your browser cache get cleared?
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDisasterBannerDismissed(true)}
-                aria-label="Dismiss disaster recovery banner"
-                className="text-amber-deep hover:text-ink font-mono-code text-sm font-bold cursor-pointer shrink-0"
-              >
-                ✕
-              </button>
-            </div>
-
-            <p className="text-xs sm:text-sm text-ink-raised leading-relaxed">
-              Browser cache clearance or private browsing will erase local IndexedDB data. If you
-              previously configured local folder auto-exports or Google Drive cloud sync, your
-              question banks, past exam booklets, and flashcards can be restored immediately:
-            </p>
-
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <Button
-                variant="primary"
-                size="sm"
-                leftIcon={<Cloud className="w-3.5 h-3.5" />}
-                onClick={handleRestoreFromDrive}
-              >
-                Restore from Google Drive
-              </Button>
-
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={isReadingFolder}
-                loadingText="Scanning folder…"
-                leftIcon={<Folder className="w-3.5 h-3.5" />}
-                onClick={handleRestoreFromLocalFolder}
-              >
-                Restore from Local Folder
-              </Button>
-
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={<Upload className="w-3.5 h-3.5" />}
-                onClick={() => backupFileInputRef.current?.click()}
-              >
-                Upload Backup File
-              </Button>
-            </div>
-          </div>
-        )}
-
         <div className="flex justify-center">
           <Logo size={56} animated />
         </div>
@@ -531,6 +482,56 @@ export const HomeView: React.FC<HomeViewProps> = ({
           Create question bank
         </Button>
         <div className="flex justify-center">{secondary}</div>
+
+        {/* Backup restore, one tap away but quiet. It used to be an amber banner above
+            everything with its own magenta button, shown to every first-time visitor and
+            competing with "Create question bank" (DESIGN.md: the empty Home is plain with one
+            primary action; amber never marks informational states). */}
+        <details className="group text-left border border-hairline bg-sheet">
+          <summary className="min-h-11 px-4 py-2.5 flex items-center gap-2 text-sm text-pencil hover:text-ink cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+            <LifeBuoy className="w-4 h-4 shrink-0" aria-hidden />
+            <span className="flex-1">Lost your banks after clearing browser data?</span>
+            <ChevronDown
+              className="w-4 h-4 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+              aria-hidden
+            />
+          </summary>
+          <div className="px-4 pb-4 space-y-3">
+            <p className="text-xs sm:text-sm text-pencil leading-relaxed">
+              Clearing browser data or using private browsing erases the banks stored in this
+              browser. If you set up a backup folder, Google Drive sync or saved a backup file,
+              restore your banks, past papers and flashcards from it:
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Cloud className="w-3.5 h-3.5" />}
+                onClick={handleRestoreFromDrive}
+              >
+                From Google Drive
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={isReadingFolder}
+                loadingText="Scanning folder…"
+                leftIcon={<Folder className="w-3.5 h-3.5" />}
+                onClick={handleRestoreFromLocalFolder}
+              >
+                From a backup folder
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Upload className="w-3.5 h-3.5" />}
+                onClick={() => backupFileInputRef.current?.click()}
+              >
+                From a backup file
+              </Button>
+            </div>
+          </div>
+        </details>
         {modals}
       </div>
     );

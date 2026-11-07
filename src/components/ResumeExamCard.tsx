@@ -50,10 +50,16 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
       <section className="space-y-4" aria-label="Exams in progress">
         {inProgressSessions.map((session) => {
           const answered = session.items.filter(isItemAnswered).length;
+          // Never begun: the student left on the briefing card. Its countdown has not started
+          // (Begin anchors it), so showing time running down or "time ran out" would be false.
+          const notStarted = !session.briefedAt && session.elapsedSec === 0 && answered === 0;
           const wallElapsedSec = Math.floor((Date.now() - session.startedAt) / 1000);
           const remainingSec =
-            session.mode === 'timed' ? Math.max(session.timeLimitSec - wallElapsedSec, 0) : null;
+            session.mode === 'timed' && !notStarted
+              ? Math.max(session.timeLimitSec - wallElapsedSec, 0)
+              : null;
           const expired = remainingSec !== null && remainingSec <= 0;
+          const paperMinutes = Math.round(session.timeLimitSec / 60);
           const formatClock = (total: number) =>
             `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 
@@ -63,7 +69,7 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
                   crimson stays reserved for deadline-critical and destructive states. */}
               <div className="px-4 py-2 bg-amber-tint border-b border-amber flex items-center justify-between gap-2">
                 <span className="font-mono-code text-xs font-bold text-amber uppercase tracking-wide">
-                  Paper in progress
+                  {notStarted ? 'Paper not started' : 'Paper in progress'}
                 </span>
                 <span className="font-mono-code text-xs font-bold text-amber tabular-nums uppercase">
                   {session.mode === 'timed' ? 'Timed' : 'Practice'}
@@ -75,10 +81,20 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
                     {session.bankTitle}
                   </div>
                   <div className="font-mono-code text-xs text-muted mt-0.5 tabular-nums">
-                    Started {new Date(session.startedAt).toLocaleString()} · {answered}/
-                    {session.items.length} answered
-                    {remainingSec !== null && !expired && (
-                      <> · {formatClock(remainingSec)} remaining</>
+                    {notStarted ? (
+                      <>
+                        Created {new Date(session.startedAt).toLocaleString()} ·{' '}
+                        {session.items.length} questions
+                        {session.mode === 'timed' && <> · {paperMinutes}-minute paper</>}
+                      </>
+                    ) : (
+                      <>
+                        Started {new Date(session.startedAt).toLocaleString()} · {answered}/
+                        {session.items.length} answered
+                        {remainingSec !== null && !expired && (
+                          <> · {formatClock(remainingSec)} remaining</>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -102,12 +118,12 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
                     className="px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer w-full sm:w-auto justify-center"
                   >
                     {expired ? <Clock className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                    {expired ? 'Grade & review paper' : 'Resume exam'}
+                    {expired ? 'Grade & review paper' : notStarted ? 'Open paper' : 'Resume exam'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setDiscardTarget(session)}
-                    className="font-mono-code text-xs text-pencil hover:text-crimson underline underline-offset-2 inline-flex items-center gap-1 cursor-pointer"
+                    className="min-h-11 sm:min-h-6 px-1 font-mono-code text-xs text-pencil hover:text-crimson underline underline-offset-2 inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" />
                     Discard paper

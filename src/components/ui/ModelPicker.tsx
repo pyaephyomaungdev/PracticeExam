@@ -8,7 +8,8 @@ import {
   Sparkles,
   Eye,
   Coins,
-  Layers
+  Layers,
+  X
 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useDismissableLayer } from '../../hooks/useUIPrimitives';
@@ -476,10 +477,12 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                         e.stopPropagation();
                         setFreeNoticeOpen(false);
                       }}
-                      className="text-muted hover:text-ink text-xs px-1 cursor-pointer"
+                      className="inline-flex items-center justify-center min-h-6 min-w-6 text-muted hover:text-ink cursor-pointer"
                       aria-label="Close details"
                     >
-                      ✕
+                      {/* Icon, not the ✕ glyph: the self-hosted fonts have no ✕ and it rendered
+                          as a missing-glyph box wherever no system font covered it. */}
+                      <X className="w-3.5 h-3.5" aria-hidden />
                     </button>
                   </div>
                   <p className="leading-relaxed text-pencil text-[11.5px]">

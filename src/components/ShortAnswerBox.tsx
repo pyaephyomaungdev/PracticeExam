@@ -28,6 +28,7 @@ export const ShortAnswerBox: React.FC<ShortAnswerBoxProps> = ({
       <label htmlFor="short-answer" className="text-sm font-bold text-ink">
         Your answer
       </label>
+      {/* 16px on phones: iOS Safari zooms into any field under 16px when it gets focus. */}
       <textarea
         id="short-answer"
         rows={5}
@@ -35,15 +36,23 @@ export const ShortAnswerBox: React.FC<ShortAnswerBoxProps> = ({
         value={text}
         onChange={(e) => onChange(e.target.value)}
         placeholder="Write a short concept answer."
-        className="w-full px-3.5 py-2.5 bg-white border border-ink text-sm text-ink resize-y min-h-[7rem]"
+        aria-describedby="short-answer-count"
+        className="w-full px-3.5 py-2.5 bg-white border border-ink text-base sm:text-sm text-ink resize-y min-h-[7rem]"
       />
+      {/* Described by the textarea instead of a live region: a polite live counter was
+          announced after every word typed. Only crossing the limit is announced. */}
       <p
+        id="short-answer-count"
         className={`font-mono-code text-xs font-bold ${over ? 'text-crimson' : 'text-muted'}`}
-        aria-live="polite"
       >
         {count} word{count === 1 ? '' : 's'}
         {typeof wordLimit === 'number' && wordLimit > 0 ? ` / ${wordLimit}` : ''}
       </p>
+      {over && (
+        <span role="alert" className="sr-only">
+          Over the {wordLimit}-word limit.
+        </span>
+      )}
     </div>
   );
 };

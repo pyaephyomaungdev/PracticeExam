@@ -88,7 +88,7 @@ export const ChatCheckpoint: React.FC<{
   const reset = () => update(() => ({ selected: {}, eliminated: {}, index: 0 }));
 
   return (
-    <div className="my-3 bg-booklet rounded-md overflow-hidden">
+    <div className="my-3 bg-booklet overflow-hidden">
       {/* Header: title (optional) + answered count. Progress is shown by the dots below. */}
       <div className="px-4 pt-3.5 pb-1 sm:px-5 flex items-center justify-between gap-3">
         {hideTitle ? (
@@ -162,7 +162,7 @@ export const ChatCheckpoint: React.FC<{
               return (
                 <div
                   key={oi}
-                  className={`group w-full flex items-stretch rounded-md transition-colors ${
+                  className={`group w-full flex items-stretch transition-colors ${
                     showCorrect
                       ? 'bg-emerald-tint'
                       : showWrong
@@ -263,7 +263,9 @@ export const ChatCheckpoint: React.FC<{
 
           {/* Navigation */}
           <div className="flex items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-1.5" role="tablist" aria-label="Questions">
+            {/* A group of buttons, not a tablist (it had no tab children). Each dot sits in a
+                24px hit area (the bare dots were 8px) and says whether it was right. */}
+            <div className="flex items-center" role="group" aria-label="Questions">
               {questions.map((q, idx) => {
                 const isCurr = idx === safeIndex;
                 const ans = selected[idx] !== undefined;
@@ -273,20 +275,25 @@ export const ChatCheckpoint: React.FC<{
                     key={idx}
                     type="button"
                     onClick={() => goTo(idx)}
-                    aria-label={`Question ${idx + 1}`}
+                    aria-label={`Question ${idx + 1}${ans ? (right ? ', correct' : ', wrong') : ''}`}
                     aria-current={isCurr ? 'step' : undefined}
-                    className={`h-2 rounded-full transition-all cursor-pointer ${
-                      isCurr ? 'w-5 bg-ink' : 'w-2'
-                    } ${
-                      isCurr
-                        ? ''
-                        : ans
-                          ? right
-                            ? 'bg-emerald'
-                            : 'bg-crimson'
-                          : 'bg-hairline hover:bg-pencil'
-                    }`}
-                  />
+                    className="group/dot min-h-6 min-w-6 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <span
+                      aria-hidden
+                      className={`h-2 transition-[width,background-color] motion-reduce:transition-none ${
+                        isCurr ? 'w-5 bg-ink' : 'w-2'
+                      } ${
+                        isCurr
+                          ? ''
+                          : ans
+                            ? right
+                              ? 'bg-emerald'
+                              : 'bg-crimson'
+                            : 'bg-hairline group-hover/dot:bg-pencil'
+                      }`}
+                    />
+                  </button>
                 );
               })}
             </div>

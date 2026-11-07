@@ -41,7 +41,8 @@ import { formatClock } from '../lib/examClock';
 
 interface ExamReviewViewProps {
   session: ExamSessionRecord;
-  onRetakeRandomized: (strategy: 'random' | 'unseen_wrong' | 'weak_topics') => void;
+  /** May return a promise; the retake buttons stay disabled until it settles. */
+  onRetakeRandomized: (strategy: 'random' | 'unseen_wrong' | 'weak_topics') => void | Promise<void>;
   onBackToDashboard: () => void;
 }
 
@@ -61,6 +62,26 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
   const [visibleCount, setVisibleCount] = useState(20);
   const [sandboxItemMap, setSandboxItemMap] = useState<Record<string, InstantiatedExamItem>>({});
   const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
+  // One retake at a time: a double-click used to write two new papers (one became an orphan
+  // "Paper in progress" card).
+  const [retaking, setRetaking] = useState(false);
+  const [retakeError, setRetakeError] = useState<string | null>(null);
+  const filterBarRef = React.useRef<HTMLDivElement>(null);
+  const runRetake = async (strategy: 'random' | 'unseen_wrong' | 'weak_topics') => {
+    if (retaking) return;
+    setRetaking(true);
+    setRetakeError(null);
+    try {
+      await onRetakeRandomized(strategy);
+    } catch (err) {
+      setRetakeError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not build a new paper. Try again from the bank page.'
+      );
+      setRetaking(false);
+    }
+  };
 
   React.useEffect(() => {
     (async () => {
@@ -132,6 +153,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
     if (filter === 'flagged') return it.flagged;
     return true;
   });
+  // Item numbers always mean the position on the paper, so "ITEM 7" under the Incorrect
+  // filter matches the SLOWEST ITEMS panel and the student's memory of the paper.
+  const paperPosition = new Map(session.items.map((it, i) => [it, i + 1]));
 
   const handleSpawnLiveSandbox = async (questionId: string) => {
     const qRecord = await db.questions.get(questionId);
@@ -172,7 +196,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
               className="px-3 py-1.5 bg-pencil hover:bg-muted border border-muted shadow-tack text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-[background-color,transform] motion-reduce:transition-none active:translate-x-[1px] active:translate-y-[1px] shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              All banks
+              Back to bank
             </button>
             <span
               className="w-6 h-6 bg-magenta text-white flex items-center justify-center shrink-0"
@@ -188,26 +212,38 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
           <div className="px-4 sm:px-6 py-3 bg-ink-raised border-t border-pencil flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">
             <LangToggle languages={translationLangs} />
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              {/* Label matches the strategy: questions you have not seen yet come first, then
+                  the ones you missed ("Retry missed" promised a paper it did not build). */}
               <button
                 type="button"
-                onClick={() => onRetakeRandomized('unseen_wrong')}
-                aria-label="Retry unseen and missed questions"
-                className="px-3.5 py-2 bg-magenta hover:bg-magenta-deep border border-muted shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                onClick={() => void runRetake('unseen_wrong')}
+                disabled={retaking}
+                title="A fresh paper that puts unseen questions first, then the ones you missed"
+                className="px-3.5 py-2 bg-magenta hover:bg-magenta-deep border border-muted shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Retry missed
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden />
+                New + missed first
               </button>
               <button
                 type="button"
-                onClick={() => onRetakeRandomized('random')}
-                aria-label="Start a new randomized exam"
-                className="px-3.5 py-2 bg-white hover:bg-booklet border border-ink shadow-tack press-tack text-ink font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                onClick={() => void runRetake('random')}
+                disabled={retaking}
+                title="A fresh randomized paper from the whole bank"
+                className="px-3.5 py-2 bg-white hover:bg-booklet border border-ink shadow-tack press-tack text-ink font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden />
                 New exam
               </button>
             </div>
           </div>
+          {retakeError && (
+            <p
+              role="alert"
+              className="px-4 sm:px-6 py-2.5 bg-crimson-tint border-t border-crimson text-crimson-deep text-xs font-bold"
+            >
+              {retakeError}
+            </p>
+          )}
         </div>
 
         {/* Score & Topic Mastery Table */}
@@ -402,8 +438,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => onRetakeRandomized('weak_topics')}
-                className="px-3 py-2 bg-amber hover:bg-amber-deep border border-ink shadow-tack text-white font-mono-code text-xs font-bold cursor-pointer transition-[background-color,transform] motion-reduce:transition-none active:translate-x-[1px] active:translate-y-[1px]"
+                onClick={() => void runRetake('weak_topics')}
+                disabled={retaking}
+                className="px-3 py-2 bg-amber hover:bg-amber-deep border border-ink shadow-tack text-white font-mono-code text-xs font-bold cursor-pointer transition-[background-color,transform] motion-reduce:transition-none active:translate-x-[1px] active:translate-y-[1px] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Drill these weak topics
               </button>
@@ -412,7 +449,15 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 onClick={() => {
                   setFilter('wrong');
                   setVisibleCount(20);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  // The app shell scrolls inside its own viewport, never the window, so
+                  // window.scrollTo was a no-op. Bring the filtered list into view instead.
+                  const reduce =
+                    typeof window !== 'undefined' &&
+                    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+                  filterBarRef.current?.scrollIntoView({
+                    behavior: reduce ? 'auto' : 'smooth',
+                    block: 'start'
+                  });
                 }}
                 className="px-3 py-2 bg-white border border-ink shadow-tack hover:bg-booklet font-mono-code text-xs font-bold text-ink cursor-pointer transition-colors"
               >
@@ -424,7 +469,10 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
       </div>
 
       {/* Filter Bar */}
-      <div className="px-4 sm:px-5 py-3 bg-panel border-2 border-ink shadow-lift flex flex-wrap items-center justify-end gap-3">
+      <div
+        ref={filterBarRef}
+        className="scroll-mt-4 px-4 sm:px-5 py-3 bg-panel border-2 border-ink shadow-lift flex flex-wrap items-center justify-end gap-3"
+      >
         <div className="flex flex-wrap items-center gap-2 font-mono-code text-xs w-full sm:w-auto">
           {(
             [
@@ -446,6 +494,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             <button
               key={tab.id}
               type="button"
+              aria-pressed={filter === tab.id}
               onClick={() => {
                 setFilter(tab.id);
                 setVisibleCount(20);
@@ -481,7 +530,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="h-6 inline-flex items-center font-mono-code text-xs font-bold px-2 bg-ink text-booklet tabular-nums shrink-0">
-                    ITEM {idx + 1}
+                    ITEM {paperPosition.get(rawItem) ?? idx + 1}
                   </span>
                   {item.isCorrect ? (
                     <CheckCircle2 className="w-5 h-5 text-emerald shrink-0" />
@@ -676,7 +725,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     click away, so "show the work, always" still holds. */}
                 <details
                   open={!item.isCorrect}
-                  className="border-2 border-ink shadow-tack-3 formula-grid-surface"
+                  className="group border-2 border-ink shadow-tack-3 formula-grid-surface"
                 >
                   <summary className="px-4 sm:px-5 py-3 bg-panel hover:bg-magenta-tint transition-colors cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 border-b border-ink list-none [&::-webkit-details-marker]:hidden">
                     <span className="font-mono-code text-xs font-bold text-ink">
@@ -691,8 +740,13 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                             .join(', ')}
                         </span>
                       )}
-                      <span className="font-mono-code text-caption font-bold px-2 py-0.5 bg-white border border-ink text-ink">
-                        {item.isCorrect ? 'SHOW' : 'HIDE'}
+                      {/* Tracks the real open state (it used to be fixed at render time). */}
+                      <span
+                        aria-hidden
+                        className="font-mono-code text-caption font-bold px-2 py-0.5 bg-white border border-ink text-ink"
+                      >
+                        <span className="group-open:hidden">SHOW</span>
+                        <span className="hidden group-open:inline">HIDE</span>
                       </span>
                     </span>
                   </summary>

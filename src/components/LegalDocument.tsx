@@ -23,6 +23,9 @@ function jumpTo(id: string) {
   if (!el) return;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  // Move focus with the scroll: keyboard and screen-reader users were left in the contents
+  // list, so the next Tab went back through it instead of into the section they picked.
+  document.getElementById(`${id}-title`)?.focus({ preventScroll: true });
 }
 
 interface LegalDocumentProps {
@@ -143,7 +146,11 @@ export const LegalDocument: React.FC<LegalDocumentProps> = ({ title, intro, sect
               aria-labelledby={`${s.id}-title`}
               className="scroll-mt-4 py-7 sm:py-9 space-y-3.5"
             >
-              <h2 id={`${s.id}-title`} className="font-serif-exam text-xl sm:text-2xl font-bold">
+              <h2
+                id={`${s.id}-title`}
+                tabIndex={-1}
+                className="font-serif-exam text-xl sm:text-2xl font-bold"
+              >
                 {s.title}
               </h2>
               {s.content}

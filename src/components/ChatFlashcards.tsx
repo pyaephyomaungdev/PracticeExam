@@ -118,13 +118,18 @@ export const ChatFlashcards: React.FC<{
 
       <div className="p-2.5">
         <div className="[perspective:1200px]">
+          {/* The visible face is the accessible name (the hidden face is aria-hidden); an
+              aria-label here used to replace the card text entirely for screen readers. */}
           <button
             type="button"
             onClick={() => setFlipped((f) => !f)}
-            aria-label={flipped ? 'Show the prompt again' : 'Flip to reveal the answer'}
+            aria-pressed={flipped}
             className="relative block w-full h-[180px] cursor-pointer text-left [transform-style:preserve-3d] transition-transform duration-500 ease-out motion-reduce:transition-none"
             style={{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}
           >
+            <span className="sr-only">
+              {flipped ? 'Answer side. Press to show the prompt. ' : 'Prompt side. Press to flip. '}
+            </span>
             <div
               className="absolute inset-0 bg-white border border-ink p-3 flex flex-col [backface-visibility:hidden]"
               aria-hidden={flipped}

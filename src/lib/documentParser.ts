@@ -505,9 +505,32 @@ export async function parseUploadedFile(
     };
   }
 
+  // Legacy binary Word files cannot be read in the browser. They used to fall through to the
+  // text reader below and arrive as garbled characters with a green character count, which
+  // inflated the estimate and was sent to the model as source material.
+  if (ext === 'doc' || file.type === 'application/msword') {
+    throw new Error('old Word .doc format — save it as .docx or PDF');
+  }
+
   // Markdown / Plain Text / Code / LaTeX fallback
+  let fallbackText: string | null = null;
   try {
-    const rawText = await file.text();
+    fallbackText = await file.text();
+  } catch {
+    fallbackText = null;
+  }
+  // NUL bytes or many replacement characters in the first 2 KB mean a binary file renamed to
+  // a text extension; reject it the same way instead of compiling noise.
+  if (fallbackText !== null) {
+    const head = fallbackText.slice(0, 2048);
+    const replacementChars = (head.match(/\uFFFD/g) || []).length;
+    if (head.includes('\u0000') || replacementChars > 16) {
+      throw new Error('does not look like a text file');
+    }
+  }
+  try {
+    if (fallbackText === null) throw new Error('unreadable');
+    const rawText = fallbackText;
     const text = rawText.trim();
     return {
       id,

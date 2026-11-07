@@ -9,8 +9,9 @@ import {
 import { safeFetchJson } from '../lib/utils';
 
 /**
- * YouTube transcript + webpage-reader ingestion cluster, extracted verbatim from
- * GeneratorStudioView (DEBT-04 decomposition). Pure move — no behavior change.
+ * YouTube transcript + webpage-reader ingestion cluster, extracted from GeneratorStudioView
+ * (DEBT-04 decomposition). Since the move: failed transcriptions are reported instead of
+ * vanishing, and the auto-title never overwrites a title typed mid-request.
  *
  * Owns the transcript list, the URL input, and the in-flight/progress flags. Exposes
  * `transcribeYouTubeVideoIds` (also called by the file-ingestion path for videos embedded in
@@ -34,8 +35,7 @@ interface UseYouTubeTranscriptsParams {
   pastedText: string;
   /** Lifted in the parent because the compile runner + cost estimate also read it. */
   setParsedFiles: Dispatch<SetStateAction<ParsedSourceMaterial[]>>;
-  /** Webpage reader back-fills the bank title when it is still empty. */
-  bankTitle: string;
+  /** Webpage reader back-fills the bank title when it is still empty (functional update). */
   setBankTitle: Dispatch<SetStateAction<string>>;
   /** Shared one-line error notice owned by the parent. */
   setErrorMsg: Dispatch<SetStateAction<string | null>>;
@@ -44,7 +44,6 @@ interface UseYouTubeTranscriptsParams {
 export function useYouTubeTranscripts({
   pastedText,
   setParsedFiles,
-  bankTitle,
   setBankTitle,
   setErrorMsg
 }: UseYouTubeTranscriptsParams) {
@@ -54,20 +53,30 @@ export function useYouTubeTranscripts({
   const [ytProgress, setYtProgress] = useState<{ done: number; total: number } | null>(null);
   const [expandedYtIds, setExpandedYtIds] = useState<Record<string, boolean>>({});
 
-  const transcribeYouTubeVideoIds = async (videoInputs: string[], detectedFromLabel?: string) => {
+  /**
+   * Transcribes the queue and resolves to how many videos were added. Failures are reported in
+   * the shared notice: Promise.allSettled never rejects, so the catch below never ran and
+   * private or caption-less videos vanished without a word.
+   */
+  const transcribeYouTubeVideoIds = async (
+    videoInputs: string[],
+    detectedFromLabel?: string
+  ): Promise<number> => {
     const existingIds = new Set(youtubeTranscripts.map((y) => y.videoId));
     const uniqueQueue = Array.from(new Set(videoInputs)).filter((v) => !existingIds.has(v));
-    if (uniqueQueue.length === 0) return;
+    if (uniqueQueue.length === 0) return 0;
 
     setIsTranscribingYt(true);
     setYtProgress({ done: 0, total: uniqueQueue.length });
+    let addedCount = 0;
+    const failureReasons: string[] = [];
     try {
       const concurrency = 4;
       let completedCount = 0;
 
       for (let i = 0; i < uniqueQueue.length; i += concurrency) {
         const batch = uniqueQueue.slice(i, i + concurrency);
-        await Promise.allSettled(
+        const results = await Promise.allSettled(
           batch.map(async (videoInput) => {
             const { ok, data, error } = await safeFetchJson<any>('/api/youtube-transcript', {
               method: 'POST',
@@ -98,6 +107,23 @@ export function useYouTubeTranscripts({
             });
           })
         );
+        for (const result of results) {
+          if (result.status === 'fulfilled') {
+            addedCount += 1;
+          } else {
+            const reason = result.reason;
+            failureReasons.push(
+              reason instanceof Error && reason.message ? reason.message : 'unknown error'
+            );
+          }
+        }
+      }
+      if (failureReasons.length > 0) {
+        setErrorMsg(
+          `Couldn't transcribe ${failureReasons.length} of ${uniqueQueue.length} video${
+            uniqueQueue.length === 1 ? '' : 's'
+          }: ${failureReasons[0]}${failureReasons.length > 1 ? ' (and others)' : ''}. Private videos and videos without captions cannot be transcribed.`
+        );
       }
     } catch (err) {
       setErrorMsg(
@@ -107,6 +133,7 @@ export function useYouTubeTranscripts({
       setIsTranscribingYt(false);
       setYtProgress(null);
     }
+    return addedCount;
   };
 
   const handleAddYouTubeUrl = async () => {
@@ -142,11 +169,13 @@ export function useYouTubeTranscripts({
             .map((s) => s.trim())
             .filter(Boolean);
 
-    await transcribeYouTubeVideoIds(
+    const added = await transcribeYouTubeVideoIds(
       targets,
       playlistUrls.length > 0 ? 'YouTube Lecture Playlist' : 'Direct YouTube Link'
     );
-    setYoutubeUrlInput('');
+    // Keep the pasted links when nothing came through, so the student can fix and retry
+    // instead of retyping them.
+    if (added > 0) setYoutubeUrlInput('');
   };
 
   const handleScanPastedForYouTube = async () => {
@@ -178,8 +207,11 @@ export function useYouTubeTranscripts({
         youtubeVideoIds: res.youtubeVideoIds
       };
       setParsedFiles((prev) => [...prev, item]);
-      if (!bankTitle.trim() && res.title) {
-        setBankTitle(`${res.title} — Final Exam Bank`);
+      if (res.title) {
+        // Latest value, not the one captured when the request started: a title typed while
+        // the page was being read must survive.
+        const autoTitle = `${res.title} — Final Exam Bank`;
+        setBankTitle((prev) => (prev.trim() ? prev : autoTitle));
       }
       setWebpageUrlInput('');
       if (res.youtubeVideoIds && res.youtubeVideoIds.length > 0) {
