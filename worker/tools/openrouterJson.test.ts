@@ -155,7 +155,7 @@ describe('callOpenRouterJson degradation ladder', () => {
         userPrompt: 'u',
         appTitle: 'T'
       })
-    ).rejects.toThrow(/rejected your API key/i);
+    ).rejects.toThrow(/key was rejected/i);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

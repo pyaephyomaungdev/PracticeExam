@@ -9,7 +9,12 @@
  */
 
 import { salvageJson } from './jsonSalvage';
-import { callOpenRouterJson } from './openrouterJson';
+import {
+  callOpenRouterJson,
+  logUpstreamFailure,
+  OpenRouterError,
+  openRouterError
+} from './openrouterJson';
 import { HttpError } from './guards';
 import {
   buildChatToolsPromptAddendum,
@@ -781,6 +786,50 @@ export function toOpenRouterMessage(m: StudyChatMessage): {
     ]
   };
 }
+
+/**
+ * The error for a failed chat completion (streaming or not). The provider's body is only logged:
+ * it can carry routing metadata and raw upstream text.
+ */
+async function chatUpstreamError(response: Response, model: string): Promise<HttpError> {
+  const errText = await response.text();
+  let message = errText.slice(0, 300);
+  try {
+    message = JSON.parse(errText)?.error?.message || message;
+  } catch {
+    /* keep the raw slice */
+  }
+  logUpstreamFailure(model, response.status, errText);
+  // An image sent to a text-only model is a model-selection problem, not a broken request —
+  // say which, so the student knows to switch models rather than retry blindly.
+  if (
+    [400, 404, 422].includes(response.status) &&
+    /image|vision|multimodal|content.?type/i.test(message)
+  ) {
+    return new HttpError(
+      415,
+      'This model cannot read images. Pick a vision-capable model from the Model menu, or send your question as text.'
+    );
+  }
+  // Free models are often unavailable (no provider online, or the model was retired). Say so
+  // plainly instead of surfacing OpenRouter's routing jargon.
+  if (response.status === 404 || /no endpoints found/i.test(message)) {
+    return new HttpError(
+      502,
+      'That model is not available right now. Pick a different one from the Model menu.'
+    );
+  }
+  if (response.status === 429) {
+    return new OpenRouterError(
+      429,
+      'The model is rate-limited right now. Free models allow 20 requests/minute and 50/day — wait a moment, or pick a paid model.',
+      429,
+      response.headers.get('Retry-After')
+    );
+  }
+  return openRouterError(response.status, model);
+}
+
 /**
  * Calls OpenRouter with the built conversation. Returns the assistant text plus the cost so the
  * caller can add it to the bank's running total.
@@ -830,45 +879,7 @@ export async function runStudyChat(params: {
     signal: AbortSignal.timeout(120_000)
   });
 
-  if (!response.ok) {
-    const errText = await response.text();
-    let message = errText.slice(0, 300);
-    try {
-      const parsed = JSON.parse(errText);
-      message = parsed?.error?.message || message;
-    } catch {
-      /* keep the raw slice */
-    }
-    // An image sent to a text-only model is a model-selection problem, not a broken request —
-    // say which, so the student knows to switch models rather than retry blindly.
-    if (
-      [400, 404, 422].includes(response.status) &&
-      /image|vision|multimodal|content.?type/i.test(message)
-    ) {
-      throw new HttpError(
-        415,
-        'This model cannot read images. Pick a vision-capable model from the Model menu, or send your question as text.'
-      );
-    }
-    // Free models are often unavailable (no provider online, or the model was retired). Say so
-    // plainly instead of surfacing OpenRouter's routing jargon.
-    if (response.status === 404 || /no endpoints found/i.test(message)) {
-      throw new HttpError(
-        502,
-        'That model is not available right now. Pick a different one from the Model menu.'
-      );
-    }
-    if (response.status === 429) {
-      throw new HttpError(
-        429,
-        'The model is rate-limited right now. Free models allow 20 requests/minute and 50/day — wait a moment, or pick a paid model.'
-      );
-    }
-    throw new HttpError(
-      response.status === 401 || response.status === 403 ? 401 : 502,
-      `Study Chat failed (${response.status}): ${message}`
-    );
-  }
+  if (!response.ok) throw await chatUpstreamError(response, chosenModel);
 
   const data = (await response.json()) as {
     choices?: Array<{
@@ -954,10 +965,11 @@ export function describeProviderError(message: string, finishReason?: string): s
   if (lower.includes('context') && (lower.includes('length') || lower.includes('window'))) {
     return 'The conversation is longer than this model can hold. Start a new conversation or pick a model with a larger context window.';
   }
+  // Anything else stays generic: the provider's own text is logged by the caller, never shown.
   if (finishReason === 'error') {
-    return `The provider failed partway through the reply: ${message.slice(0, 160)}`;
+    return 'The provider failed partway through the reply. Try again, or pick a different model.';
   }
-  return `The tutor model failed: ${message.slice(0, 200)}`;
+  return 'The tutor model failed. Try again, or pick a different model.';
 }
 
 /**
@@ -1053,8 +1065,10 @@ export async function streamStudyChat(params: {
   body: StudyChatRequest;
   ownKey?: string;
   chosenModel: string;
+  /** The incoming request's signal, so a client that goes away also ends the upstream call. */
+  signal?: AbortSignal;
 }): Promise<ReadableStream<Uint8Array>> {
-  const { body, ownKey, chosenModel } = params;
+  const { body, ownKey, chosenModel, signal } = params;
   if (!ownKey) {
     throw new HttpError(
       403,
@@ -1091,59 +1105,28 @@ export async function streamStudyChat(params: {
       max_tokens: 3200,
       ...(toolMode ? { tools: CHAT_TOOLS, tool_choice: 'auto' } : {})
     }),
-    signal: connectController.signal
+    // The request's own abort (Stop, a closed tab) ends the upstream call and its body too.
+    signal: signal ? anySignal([connectController.signal, signal]) : connectController.signal
   }).finally(() => clearTimeout(connectTimer));
 
-  if (!response.ok) {
-    const errText = await response.text();
-    let message = errText.slice(0, 300);
-    try {
-      message = JSON.parse(errText)?.error?.message || message;
-    } catch {
-      /* keep the raw slice */
-    }
-    // Same distinction as the non-streaming path: an image on a text-only model is fixable by
-    // switching models, and saying so is more useful than "failed".
-    if (
-      [400, 404, 422].includes(response.status) &&
-      /image|vision|multimodal|content.?type/i.test(message)
-    ) {
-      throw new HttpError(
-        415,
-        'This model cannot read images. Pick a vision-capable model from the Model menu, or send your question as text.'
-      );
-    }
-    if (response.status === 404 || /no endpoints found/i.test(message)) {
-      throw new HttpError(
-        502,
-        'That model is not available right now. Pick a different one from the Model menu.'
-      );
-    }
-    if (response.status === 429) {
-      throw new HttpError(
-        429,
-        'The model is rate-limited right now. Free models allow 20 requests/minute and 50/day — wait a moment, or pick a paid model.'
-      );
-    }
-    throw new HttpError(
-      response.status === 401 || response.status === 403 ? 401 : 502,
-      `Study Chat failed (${response.status}): ${message}`
-    );
-  }
+  if (!response.ok) throw await chatUpstreamError(response, chosenModel);
 
   const encoder = new TextEncoder();
   const upstream = response.body;
   if (!upstream) {
     throw new HttpError(502, 'The tutor model returned an empty stream.');
   }
+  const reader = upstream.getReader();
+  // Set once the stream is closed or cancelled; enqueue() or close() after that would throw.
+  let closed = false;
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const emit = (event: ChatStreamEvent) => {
+        if (closed) return;
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
       };
 
-      const reader = upstream.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
       let modelUsed = chosenModel;
@@ -1212,8 +1195,7 @@ export async function streamStudyChat(params: {
                 }))
               );
               emit({ type: 'tool_calls', calls, modelUsed });
-              controller.close();
-              return;
+              return; // `finally` closes the stream
             }
           }
         }
@@ -1221,6 +1203,7 @@ export async function streamStudyChat(params: {
         if (providerErrorMessage) {
           // The provider failed mid-stream (usually a 429 or an upstream overload). Say what
           // happened instead of blaming the model for an empty reply.
+          console.warn(`Study Chat stream error from '${modelUsed}': ${providerErrorMessage}`);
           emit({
             type: 'error',
             message: describeProviderError(providerErrorMessage, finishReasonSeen)
@@ -1256,8 +1239,31 @@ export async function streamStudyChat(params: {
               : 'The reply was interrupted.'
         });
       } finally {
-        controller.close();
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
       }
+    },
+    // Stop in the client (or a closed tab) cancels this stream. Cancel the upstream read too,
+    // so OpenRouter stops generating instead of streaming into the void.
+    cancel(reason) {
+      closed = true;
+      return reader.cancel(reason).catch(() => {});
     }
   });
+}
+
+/** A signal that aborts when any input does; uses AbortSignal.any where the runtime has it. */
+function anySignal(signals: AbortSignal[]): AbortSignal {
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any(signals);
+  const controller = new AbortController();
+  for (const signal of signals) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+  }
+  return controller.signal;
 }

@@ -5,9 +5,10 @@ import { Code2, ExternalLink, Play } from 'lucide-react';
  * Renderers for the two "bring your own interface" artifacts:
  *
  *  - pe:html   — a complete HTML document written by the tutor. It runs in a sandboxed iframe
- *                (opaque origin) whose source carries a Content-Security-Policy that blocks all
- *                network access: inline CSS/JS stay fully interactive, but the artifact can
- *                never phone home, exfiltrate, or load remote payloads.
+ *                (opaque origin) whose source carries a Content-Security-Policy that blocks
+ *                fetch/XHR and remote scripts, styles, images, fonts and media, while inline
+ *                CSS/JS stay interactive. CSP cannot stop the frame navigating itself, so this
+ *                makes phoning home harder, not impossible.
  *  - pe:embed  — a trusted external interactive (H5P.com app, GeoGebra applet, YouTube lesson)
  *                shown in its own sandboxed iframe.
  *
@@ -18,17 +19,22 @@ import { Code2, ExternalLink, Play } from 'lucide-react';
 const ARTIFACT_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data:;";
 
+// The tag name must end at whitespace or `>`: a bare `<head[^>]*>` also matches `<header>`,
+// which put the meta inside <body>, where browsers ignore it.
+const HEAD_TAG = /<head(?=[\s>])[^>]*>/i;
+const HTML_TAG = /<html(?=[\s>])[^>]*>/i;
+
 /**
  * Prepends the CSP <meta> to the artifact document. If the model omitted <head>, one is
  * created — without the meta the browser would allow the document's scripts to fetch.
  */
 export function withArtifactCsp(html: string): string {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}">`;
-  if (/<head[^>]*>/i.test(html)) {
-    return html.replace(/<head[^>]*>/i, (head) => `${head}\n${meta}`);
+  if (HEAD_TAG.test(html)) {
+    return html.replace(HEAD_TAG, (head) => `${head}\n${meta}`);
   }
-  if (/<html[^>]*>/i.test(html)) {
-    return html.replace(/<html[^>]*>/i, (htmlTag) => `${htmlTag}\n<head>${meta}</head>`);
+  if (HTML_TAG.test(html)) {
+    return html.replace(HTML_TAG, (htmlTag) => `${htmlTag}\n<head>${meta}</head>`);
   }
   return `<!DOCTYPE html><html><head>${meta}</head><body>${html}</body></html>`;
 }
@@ -101,11 +107,16 @@ export const EmbedArtifactCard: React.FC<{
         <ExternalLink className="w-3.5 h-3.5" />
       </a>
     </div>
+    {/*
+      isSafeEmbedUrl only admits cross-origin player hosts, so allow-same-origin gives the player
+      its own origin, never ours. The players need it, and YouTube will not play without a referrer.
+    */}
     <iframe
       title={title}
       src={url}
-      sandbox="allow-scripts allow-presentation"
-      referrerPolicy="no-referrer"
+      sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+      referrerPolicy="strict-origin-when-cross-origin"
+      allow="fullscreen; picture-in-picture; encrypted-media"
       style={{ height, width: '100%', border: '0', background: 'var(--surface-sheet)' }}
       loading="lazy"
     />

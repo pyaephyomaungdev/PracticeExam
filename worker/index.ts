@@ -20,6 +20,7 @@ import { condenseLearnerMemory, sanitizeCondenseMemoryRequest } from './tools/le
 import { searchOnlinePastExamSources } from './tools/webSearchTool';
 import { sanitizeChatWebSearch } from './tools/chatTools';
 import { runStudyForge, sanitizeForgeRequest } from './tools/studyForge';
+import { OpenRouterError, type OpenRouterKeySource } from './tools/openrouterJson';
 import { DoRoomStoreClient, type RoomDoNamespace } from './tools/roomStore.do';
 import type { RoomStore } from './tools/studyRoom';
 import {
@@ -93,15 +94,36 @@ app.use('/api/*', async (c, next) => {
   await next();
 });
 
+/**
+ * The `{ error }` body, status and headers for a failed request.
+ *
+ * Only HttpError messages are written for students. Any other error can carry internal or
+ * upstream text, so it is logged and the route's fallback message is sent instead.
+ */
 function failure(
   err: unknown,
   fallbackMessage: string,
-  defaultStatus: ContentfulStatusCode
-): { error: string; status: ContentfulStatusCode } {
+  defaultStatus: ContentfulStatusCode,
+  keySource: OpenRouterKeySource = 'own'
+): { error: string; status: ContentfulStatusCode; headers?: Record<string, string> } {
+  if (err instanceof OpenRouterError) {
+    const { status, message } = err.forKeySource(keySource);
+    const headers =
+      status === 429 && err.retryAfter ? { 'Retry-After': err.retryAfter } : undefined;
+    return { error: message, status: status as ContentfulStatusCode, headers };
+  }
   if (err instanceof HttpError) {
     return { error: err.message, status: err.status as ContentfulStatusCode };
   }
-  return { error: err instanceof Error ? err.message : fallbackMessage, status: defaultStatus };
+  console.error(`${fallbackMessage}:`, err);
+  return { error: fallbackMessage, status: defaultStatus };
+}
+
+/** Whether a request runs on the student's own key (X-OpenRouter-Key) or the shared one. */
+function keySourceOf(c: {
+  req: { header(name: string): string | undefined };
+}): OpenRouterKeySource {
+  return c.req.header('X-OpenRouter-Key')?.trim() ? 'own' : 'shared';
 }
 
 const CURATED_MODELS = [
@@ -240,16 +262,21 @@ const CURATED_CONTEXT_LENGTH: Record<string, number> = {
 };
 
 app.get('/api/models', async (c) => {
+  const limited = await checkRateLimit(c, 'models', { max: 120, windowMs: HOUR_MS });
+  if (limited) return limited;
   try {
     const resp = await fetch('https://openrouter.ai/api/v1/models', {
       headers: {
         'HTTP-Referer': 'https://practiceexam.pages.dev',
         'X-Title': 'PracticeExam Platform'
-      }
+      },
+      // A slow catalog must not hold the request open; the curated fallback answers instead.
+      signal: AbortSignal.timeout(5000)
     });
     if (resp.ok) {
       const data = await resp.json();
-      return c.json(data);
+      // The catalog is public and changes slowly, so browsers and proxies may reuse it.
+      return c.json(data, 200, { 'Cache-Control': 'public, max-age=600' });
     }
   } catch (err) {
     console.warn('Proxy models fetch failed:', err);
@@ -283,6 +310,13 @@ app.get('/api/models', async (c) => {
   });
 });
 
+/** The YouTube tools reject a malformed link with a plain Error whose wording is ours. */
+function invalidYouTubeLinkAsHttpError(err: unknown): unknown {
+  return err instanceof Error && err.message.includes('Invalid YouTube')
+    ? new HttpError(400, err.message)
+    : err;
+}
+
 // Tool 1: YouTube Lecture Transcriber (worker/tools/youtubeTranscribeTool.ts)
 app.post('/api/youtube-transcript', async (c) => {
   try {
@@ -298,12 +332,10 @@ app.post('/api/youtube-transcript', async (c) => {
     const result = await runYouTubeTranscribeTool(body.videoInput || '');
     return c.json(result);
   } catch (err: unknown) {
-    const fallback = 'Failed to transcribe YouTube video';
-    const message = err instanceof Error ? err.message : fallback;
     const { error, status } = failure(
-      err,
-      fallback,
-      message.includes('Invalid YouTube') ? 400 : 500
+      invalidYouTubeLinkAsHttpError(err),
+      'Failed to transcribe YouTube video',
+      500
     );
     return c.json({ error }, status);
   }
@@ -324,7 +356,11 @@ app.post('/api/youtube-playlist', async (c) => {
     const result = await runYouTubePlaylistTool(body.playlistInput || '');
     return c.json(result);
   } catch (err: unknown) {
-    const { error, status } = failure(err, 'Failed to resolve YouTube playlist', 400);
+    const { error, status } = failure(
+      invalidYouTubeLinkAsHttpError(err),
+      'Failed to resolve YouTube playlist',
+      400
+    );
     return c.json({ error }, status);
   }
 });
@@ -386,8 +422,13 @@ app.post('/api/research-past-exams', async (c) => {
     });
     return c.json(result);
   } catch (err: unknown) {
-    const { error, status } = failure(err, 'Past exam web research failed', 500);
-    return c.json({ error }, status);
+    const { error, status, headers } = failure(
+      err,
+      'Past exam web research failed',
+      500,
+      keySourceOf(c)
+    );
+    return c.json({ error }, status, headers);
   }
 });
 
@@ -424,8 +465,13 @@ app.post('/api/generate-questions', async (c) => {
 
     return c.json(result);
   } catch (err: unknown) {
-    const { error, status } = failure(err, 'Unexpected compiler error', 500);
-    return c.json({ error }, status);
+    const { error, status, headers } = failure(
+      err,
+      'Unexpected compiler error',
+      500,
+      keySourceOf(c)
+    );
+    return c.json({ error }, status, headers);
   }
 });
 
@@ -455,8 +501,8 @@ app.post('/api/translate-questions', async (c) => {
     });
     return c.json(result);
   } catch (err: unknown) {
-    const { error, status } = failure(err, 'Translation sub-agent failed', 500);
-    return c.json({ error }, status);
+    const { error, status, headers } = failure(err, 'Translation sub-agent failed', 500);
+    return c.json({ error }, status, headers);
   }
 });
 
@@ -519,8 +565,8 @@ app.post('/api/vision-ocr', async (c) => {
 
     return c.json({ extractedText, costUsd: costBox.usd });
   } catch (err: unknown) {
-    const { error, status } = failure(err, 'Vision OCR failed', 500);
-    return c.json({ error }, status);
+    const { error, status, headers } = failure(err, 'Vision OCR failed', 500);
+    return c.json({ error }, status, headers);
   }
 });
 
@@ -547,7 +593,12 @@ app.post('/api/study-chat', async (c) => {
 
     // Streaming is opt-in so older clients keep working unchanged.
     if (c.req.query('stream') === '1') {
-      const stream = await streamStudyChat({ body, ownKey: userKey, chosenModel });
+      const stream = await streamStudyChat({
+        body,
+        ownKey: userKey,
+        chosenModel,
+        signal: c.req.raw.signal
+      });
       return new Response(stream, {
         headers: {
           'Content-Type': 'text/event-stream; charset=utf-8',
@@ -562,8 +613,8 @@ app.post('/api/study-chat', async (c) => {
     const result = await runStudyChat({ body, ownKey: userKey, chosenModel });
     return c.json(result);
   } catch (err: unknown) {
-    const { error, status } = failure(err, 'Study Chat failed', 500);
-    return c.json({ error }, status);
+    const { error, status, headers } = failure(err, 'Study Chat failed', 500);
+    return c.json({ error }, status, headers);
   }
 });
 
@@ -590,8 +641,8 @@ app.post('/api/study-forge', async (c) => {
     const result = await runStudyForge({ req: body, ownKey: userKey, chosenModel });
     return c.json(result);
   } catch (err: unknown) {
-    const { error, status } = failure(err, 'Study Forge failed', 500);
-    return c.json({ error }, status);
+    const { error, status, headers } = failure(err, 'Study Forge failed', 500);
+    return c.json({ error }, status, headers);
   }
 });
 
@@ -601,6 +652,11 @@ app.post('/api/study-forge', async (c) => {
 // credential replication); per-isolate memory when the binding is absent (tests, vite dev).
 function getRoomStoreFor(c: { env?: { ROOM_DO?: RoomDoNamespace } }): RoomStore {
   return c.env?.ROOM_DO ? new DoRoomStoreClient(c.env.ROOM_DO) : getSharedRoomStore();
+}
+
+/** Decimal megabytes, rounded up to one decimal so a value over the limit never reads as it. */
+function formatMegabytes(bytes: number): string {
+  return (Math.ceil(bytes / 100_000) / 10).toFixed(1);
 }
 
 app.post('/api/rooms', async (c) => {
@@ -631,10 +687,12 @@ app.post('/api/rooms', async (c) => {
     if (!bank || typeof bank.payload !== 'string' || !bank.payload.trim()) {
       throw new HttpError(400, 'A question bank snapshot is required to open a room.');
     }
-    if (bank.payload.length > ROOM_LIMITS.maxBankBytes) {
+    // UTF-8 bytes, not `payload.length`: UTF-16 units under-count Burmese text up to threefold.
+    const bankBytes = new TextEncoder().encode(bank.payload).byteLength;
+    if (bankBytes > ROOM_LIMITS.maxBankBytes) {
       throw new HttpError(
         413,
-        'This bank is too large to share. Share the exported .json file with your classmates instead.'
+        `This bank is too large to share in a room (${formatMegabytes(bankBytes)} MB; the limit is ${formatMegabytes(ROOM_LIMITS.maxBankBytes)} MB). Share it as a .json file instead.`
       );
     }
     // The payload must at least be valid JSON; we never parse it further than that.
@@ -808,8 +866,8 @@ app.post('/api/study-chat/title', async (c) => {
     // topics, so it is never left as "New conversation".
     return c.json(result ?? { title: null });
   } catch (err: unknown) {
-    const { error, status } = failure(err, 'Could not name the conversation', 500);
-    return c.json({ error }, status);
+    const { error, status, headers } = failure(err, 'Could not name the conversation', 500);
+    return c.json({ error }, status, headers);
   }
 });
 
@@ -869,8 +927,8 @@ app.post('/api/learner-memory/condense', async (c) => {
     });
     return c.json(result);
   } catch (err: unknown) {
-    const { error, status } = failure(err, 'Could not condense learner memory', 500);
-    return c.json({ error }, status);
+    const { error, status, headers } = failure(err, 'Could not condense learner memory', 500);
+    return c.json({ error }, status, headers);
   }
 });
 

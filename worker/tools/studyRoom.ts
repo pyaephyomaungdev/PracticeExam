@@ -15,7 +15,11 @@ export const ROOM_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const ROOM_CODE_LENGTH = 6;
 
 export const ROOM_LIMITS = {
-  maxBankBytes: 4 * 1024 * 1024,
+  /**
+   * UTF-8 bytes. The bank is stored inside one Durable Object value; staying well under the
+   * storage value limit gives an oversize bank a clear 413 instead of a failed storage.put.
+   */
+  maxBankBytes: 1_500_000,
   maxMembers: 40,
   maxNameChars: 40,
   maxPasswordChars: 128,
