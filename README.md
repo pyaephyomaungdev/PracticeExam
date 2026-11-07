@@ -12,7 +12,8 @@ Decision history: [plans/README.md](plans/README.md) · UI audits: [reports/](re
 ## Stack
 
 - **Client**: React 19 + TypeScript + Vite + Tailwind 4. All user data lives in the browser
-  (IndexedDB via Dexie) — no accounts, no server-side storage.
+  (IndexedDB via Dexie) — no accounts. The only server-side store is a Study Room while it is
+  open (Durable Object, 6-hour limit); see the Privacy Policy.
 - **AI proxy**: Hono on Cloudflare Workers (`worker/`), a stateless proxy to OpenRouter that uses
   either the student's own key (encrypted in their browser) or the operator's shared key (rate
   limited, model-allowlisted).
@@ -21,11 +22,13 @@ Decision history: [plans/README.md](plans/README.md) · UI audits: [reports/](re
 
 ```bash
 npm install
-npm run dev          # Vite dev server (shared-key middleware reads OPENROUTER_API_KEY)
+npm run dev          # Vite dev server on localhost (shared-key middleware reads OPENROUTER_API_KEY)
+VITE_LAN=1 npm run dev   # same, but reachable from other devices on your network
 npm run dev:worker   # wrangler dev for the AI proxy (reads .dev.vars instead)
 npm run verify       # typecheck + vitest + production build
-#                     (CI additionally runs lint, format:check, token/bundle-size/offline-asset
-#                     guards, and a production-dependency npm audit)
+#                     (CI additionally runs lint, format:check, the token/bundle-size guards,
+#                     the offline guard (needs a build: it checks dist/sw.js precaches the
+#                     exam chunks), `wrangler deploy --dry-run`, and a production npm audit)
 ```
 
 Secrets are loaded from **two different places** depending on the command: `npm run dev` reads
@@ -49,7 +52,19 @@ There are **two deploy targets** for the same Hono app — only one is canonical
 
 `public/_redirects` and the `/assets/*` immutable-cache rules are likewise Pages-only. If you
 deploy as a standalone Worker, replicate the headers in the Worker response path before relying on
-them. CI (`.github/workflows/ci.yml`) runs typecheck + tests + build on every push to `main`.
+them.
+
+**Study Rooms need the `ROOM_DO` binding.** Pages Functions cannot host the Durable Object, so on a
+Pages deploy without it the worker falls back to per-isolate memory: a classmate served by another
+isolate is told the room has closed, and "deleted when the host closes it" only covers one copy.
+Bind `ROOM_DO` (script_name of the Worker) and `RATE_LIMITER` to the Pages project, or move the
+SPA onto the Worker with static assets. Do not copy `public/_redirects` to a Worker assets deploy:
+Workers apply `_redirects` before assets, so `/* /index.html 200` would answer every asset request
+with the HTML shell; use `not_found_handling = "single-page-application"` there instead.
+
+CI (`.github/workflows/ci.yml`) runs on every push to `main` and on pull requests: lint,
+format:check, typecheck, tests, build, the token/size/offline guards, a `wrangler deploy
+--dry-run`, and `npm audit --omit=dev --audit-level=high`.
 
 ## Conventions worth keeping
 
