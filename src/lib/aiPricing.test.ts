@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { modelSupportsVision, resolveModelInfo, type ModelPricingInfo } from './aiPricing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  PROMPT_TOOL_OUTPUT_TOKENS_PER_QUESTION,
+  compileImageUsage,
+  estimateBankCompilationCost,
+  fetchOpenRouterModelCatalog,
+  modelSupportsVision,
+  resolveModelInfo,
+  type ModelPricingInfo
+} from './aiPricing';
 
 /**
  * Vision detection decides whether the composer offers image attachments.
@@ -59,5 +67,93 @@ describe('resolveModelInfo with a catalog', () => {
   it('falls back to the bundled list for a known default model', () => {
     // No catalog passed: the fallback list must still know Gemini reads images.
     expect(modelSupportsVision(resolveModelInfo('google/gemini-2.5-flash', []))).toBe(true);
+  });
+});
+
+/**
+ * The compile estimate (GS-09) must grow with what the compile really sends: every translation
+ * language, every active +TOKENS prompt tool, and every image copy across batches.
+ */
+describe('estimateBankCompilationCost', () => {
+  const estimate = (over: Partial<Parameters<typeof estimateBankCompilationCost>[0]> = {}) =>
+    estimateBankCompilationCost({
+      charCount: 20_000,
+      imageCount: 0,
+      targetQuestionCount: 100,
+      modelId: 'google/gemini-2.5-flash',
+      agentRoutingMode: 'single_model',
+      languageCount: 0,
+      promptToolCount: 0,
+      catalog,
+      ...over
+    });
+
+  it('scales translation output with the number of target languages', () => {
+    const none = estimate({ languageCount: 0 });
+    const one = estimate({ languageCount: 1 });
+    const three = estimate({ languageCount: 3 });
+    expect(one.outputTokens - none.outputTokens).toBe(100 * 95);
+    expect(three.outputTokens - none.outputTokens).toBe(3 * 100 * 95);
+    expect(three.totalCostUsd).toBeGreaterThan(one.totalCostUsd);
+  });
+
+  it('scales multi-agent translation output per language as well', () => {
+    const multi = (languageCount: number) =>
+      estimate({ agentRoutingMode: 'multi_agent', languageCount });
+    expect(multi(2).outputTokens - multi(1).outputTokens).toBe(100 * 95);
+  });
+
+  it('adds the per-question allowance for each active prompt tool', () => {
+    const base = estimate();
+    const withTools = estimate({ promptToolCount: 4 });
+    expect(withTools.outputTokens - base.outputTokens).toBe(
+      100 * PROMPT_TOOL_OUTPUT_TOKENS_PER_QUESTION * 4
+    );
+  });
+
+  it('bills every image copy: up to 3 images go with each batch', () => {
+    const noImages = estimate();
+    // 100 questions → 10 batches; 2 images ride along with every batch.
+    expect(estimate({ imageCount: 2 }).sourceTokens - noImages.sourceTokens).toBe(2 * 10 * 900);
+    // 40 images → only 3 per batch, 30 different images in total.
+    expect(estimate({ imageCount: 40 }).sourceTokens - noImages.sourceTokens).toBe(3 * 10 * 900);
+    expect(compileImageUsage(40, 10)).toEqual({ perBatch: 3, totalSends: 30, usedImages: 30 });
+    expect(compileImageUsage(5, 3)).toEqual({ perBatch: 3, totalSends: 9, usedImages: 5 });
+  });
+});
+
+describe('fetchOpenRouterModelCatalog', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('falls back to /api/models when the direct request is blocked or offline', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('https://openrouter.ai')) {
+        throw new TypeError('Failed to fetch'); // what a CSP block or no network looks like
+      }
+      return new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: 'test/proxied-model',
+              name: 'Proxied Model',
+              pricing: { prompt: '0.000001', completion: '0.000002' },
+              architecture: { input_modalities: ['text', 'image'] }
+            }
+          ]
+        }),
+        { status: 200 }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const models = await fetchOpenRouterModelCatalog();
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/models');
+    const proxied = models.find((m) => m.id === 'test/proxied-model');
+    expect(proxied?.inputPer1M).toBe(1);
+    expect(proxied?.outputPer1M).toBe(2);
+    expect(proxied?.supportsVision).toBe(true);
   });
 });

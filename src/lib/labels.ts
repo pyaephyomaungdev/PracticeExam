@@ -14,6 +14,7 @@ const LABELS: Record<string, string> = {
   weak_topics: 'Weakest topics first',
   bookmarked: 'Flagged only',
   review: 'Review drill',
+  retry_missed: 'Questions you missed',
   slide_deck: 'Slide deck',
   mind_map: 'Mind map',
   study_guide: 'Study guide',

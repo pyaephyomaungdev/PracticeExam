@@ -1,14 +1,20 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
+  appendSerialOffset,
+  buildExpandBankPatch,
+  CompileRateLimitError,
   deriveCompileLabels,
+  imagesForBatch,
   INITIAL_COMPILE_PROGRESS,
   runCompile,
+  translationTargets,
   type BatchOutcome,
   type CompileInput,
   type CompileProgressState,
   type CompileRunnerCallbacks
 } from './compileRunner';
-import { normalizeOpenRouterModelId } from './aiPricing';
+import { compileImageUsage, normalizeOpenRouterModelId } from './aiPricing';
+import type { QuestionBankRecord } from '../db/database';
 
 function baseArgs(overrides?: Partial<CompileProgressState>) {
   return {
@@ -464,5 +470,227 @@ describe('runCompile — exhausted pool', () => {
     // Each batch's items were dropped (never deduped into the seen-stem set), so the loop
     // runs up to maxAllowedBatches = max(totalBatches + 4, totalBatches * 2) = 5 replenishes.
     expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Images per batch (GS-04): the worker reads at most 3 images per request, so they are spread
+// across batches instead of going with batch 1 only.
+// ---------------------------------------------------------------------------
+
+describe('imagesForBatch', () => {
+  const letters = (n: number) => Array.from({ length: n }, (_, i) => String.fromCharCode(97 + i));
+
+  it('sends nothing when there are no images', () => {
+    expect(imagesForBatch([], 0, 3)).toEqual([]);
+  });
+
+  it('gives batch k images k*3..k*3+2 when there are enough images', () => {
+    const images = letters(10);
+    expect(imagesForBatch(images, 0, 2)).toEqual(['a', 'b', 'c']);
+    expect(imagesForBatch(images, 1, 2)).toEqual(['d', 'e', 'f']);
+    // Top-up batches reuse the planned batches' images, like their text chunks.
+    expect(imagesForBatch(images, 2, 2)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('wraps around the list when there are fewer images than slots', () => {
+    const images = letters(5);
+    expect(imagesForBatch(images, 0, 3)).toEqual(['a', 'b', 'c']);
+    expect(imagesForBatch(images, 1, 3)).toEqual(['d', 'e', 'a']);
+    expect(imagesForBatch(images, 2, 3)).toEqual(['b', 'c', 'd']);
+  });
+
+  it('never repeats an image inside one batch', () => {
+    expect(imagesForBatch(letters(2), 0, 4)).toEqual(['a', 'b']);
+    expect(imagesForBatch(letters(2), 1, 4)).toEqual(['b', 'a']);
+  });
+
+  it('matches compileImageUsage (what the estimate and the notice count)', () => {
+    for (let count = 0; count <= 12; count++) {
+      for (let batches = 1; batches <= 4; batches++) {
+        const images = letters(count);
+        const sent = Array.from({ length: batches }, (_, k) => imagesForBatch(images, k, batches));
+        const usage = compileImageUsage(count, batches);
+        expect(sent.reduce((sum, batch) => sum + batch.length, 0)).toBe(usage.totalSends);
+        expect(new Set(sent.flat()).size).toBe(usage.usedImages);
+        // Every image is used at least once while they fit in 3 × batches slots.
+        if (count <= 3 * batches) expect(new Set(sent.flat()).size).toBe(count);
+      }
+    }
+  });
+});
+
+describe('runCompile — images', () => {
+  it('sends each batch its own images instead of batch 1 only', async () => {
+    let calls = 0;
+    const fetchMock = vi.fn(async () => {
+      calls++;
+      return batchResponse(tenQuestions(`Images ${calls}`), 0.01);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const rec = recording();
+    const controller = new AbortController();
+    const imageAttachments = ['p1', 'p2', 'p3', 'p4'].map((name) => ({
+      name,
+      dataUrl: `data:image/png;base64,${name}`
+    }));
+
+    await runCompile(
+      baseInput({ safeQuestionCount: 20, totalBatches: 2, imageAttachments }),
+      rec.callbacks(controller.signal)
+    );
+
+    const sentNames = fetchMock.mock.calls.map((call) =>
+      JSON.parse((call as unknown as [string, RequestInit])[1].body as string).images.map(
+        (img: { name: string }) => img.name
+      )
+    );
+    expect(sentNames).toEqual([
+      ['p1', 'p2', 'p3'],
+      ['p4', 'p1', 'p2']
+    ]);
+  });
+});
+
+describe('translationTargets', () => {
+  it('sends no languages for English-only output', () => {
+    expect(translationTargets('en', ['my', 'zh'])).toEqual([]);
+  });
+
+  it('maps every known selected language and drops unknown codes', () => {
+    const targets = translationTargets('bilingual', ['my', 'zh', 'not-a-language']);
+    expect(targets.map((t) => t.code)).toEqual(['my', 'zh']);
+    expect(targets.every((t) => t.name.length > 0)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Rate-limit recovery (GS-09): one named model, no fixed price.
+// ---------------------------------------------------------------------------
+
+describe('runCompile — rate-limit error', () => {
+  it('ends a 429 run with a CompileRateLimitError naming one fallback model and no price', async () => {
+    vi.useFakeTimers();
+    // A 429 whose text never says "rate limit" still counts as a rate limit.
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ error: 'Too Many Requests' }), { status: 429 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const rec = recording();
+    const controller = new AbortController();
+
+    const promise = runCompile(baseInput(), rec.callbacks(controller.signal));
+    const settled = promise.then(
+      () => null,
+      (err: unknown) => err
+    );
+    // Two batches × (4s + 8s) cooldowns before the run gives up.
+    await vi.advanceTimersByTimeAsync(30_000);
+    const err = await settled;
+
+    expect(err).toBeInstanceOf(CompileRateLimitError);
+    const rateLimitErr = err as CompileRateLimitError;
+    expect(rateLimitErr.fallbackModelId).toBe('google/gemini-2.5-flash');
+    expect(rateLimitErr.message).toContain("Switch to 'google/gemini-2.5-flash'");
+    expect(rateLimitErr.message).not.toContain('$');
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Expand-bank write (GS-12)
+// ---------------------------------------------------------------------------
+
+describe('appendSerialOffset', () => {
+  it('continues after the highest serial, not the question count', () => {
+    // M02 was deleted: two questions, but serial 3 is taken.
+    expect(appendSerialOffset(['MECH-302-M01', 'MECH-302-P03'])).toBe(3);
+  });
+
+  it('reads manual and seed serial formats', () => {
+    expect(appendSerialOffset(['Q12', 'Q-301-P01'])).toBe(12);
+  });
+
+  it('never goes below the question count', () => {
+    expect(appendSerialOffset(['custom', 'other', 'third'])).toBe(3);
+    expect(appendSerialOffset([])).toBe(0);
+  });
+});
+
+describe('buildExpandBankPatch', () => {
+  const fresh: QuestionBankRecord = {
+    id: 'bank-1',
+    code: 'RENAMED-101',
+    title: 'Renamed in another tab',
+    subject: 'Physics',
+    description: 'Edited description',
+    outputLanguage: 'bilingual',
+    languages: ['my'],
+    sourceSummary: 'notes.pdf',
+    questionCount: 40,
+    parametricCount: 4,
+    webSearchEnabled: false,
+    webSources: [{ title: 'Old', url: 'https://example.com/old' }],
+    formulaSheet: [{ name: 'Ohm', latex: 'V=IR', whenToUse: '', variablesMeaning: '' }],
+    estimatedCostUsd: 0.2,
+    actualCostUsd: 0.5,
+    studentHobby: 'Chess',
+    createdAt: 1,
+    updatedAt: 2
+  };
+
+  const baseInput = {
+    fresh,
+    questionCount: 50,
+    parametricCount: 6,
+    runCostUsd: 0.25,
+    runEstimatedCostUsd: 0.3,
+    outputLanguage: 'bilingual' as const,
+    selectedLanguages: ['my', 'zh'],
+    sourceLabel: 'unit2.pdf',
+    enableWebSearch: true,
+    webSources: [
+      { title: 'Old again', url: 'https://example.com/old' },
+      { title: 'New', url: 'https://example.com/new' }
+    ],
+    enabledTools: [],
+    formulaSheet: [
+      { name: 'Ohm', latex: 'V=IR', whenToUse: '', variablesMeaning: '' },
+      { name: 'Power', latex: 'P=VI', whenToUse: '', variablesMeaning: '' }
+    ],
+    now: 99
+  };
+
+  it('adds the run cost to the stored total, not to the copy loaded with the page', () => {
+    const patch = buildExpandBankPatch(baseInput);
+    expect(patch.actualCostUsd).toBeCloseTo(0.75, 10);
+    expect(patch.estimatedCostUsd).toBeCloseTo(0.5, 10);
+    expect(patch.questionCount).toBe(50);
+    expect(patch.parametricCount).toBe(6);
+    expect(patch.updatedAt).toBe(99);
+  });
+
+  it('never writes the metadata another tab may have edited', () => {
+    const patch = buildExpandBankPatch(baseInput);
+    for (const key of ['id', 'code', 'title', 'subject', 'description', 'examDate', 'createdAt']) {
+      expect(patch).not.toHaveProperty(key);
+    }
+    // Tutor-profile fields only when the wizard changed them.
+    expect(patch).not.toHaveProperty('studentHobby');
+    expect(
+      buildExpandBankPatch({ ...baseInput, profile: { studentHobby: 'Go' } }).studentHobby
+    ).toBe('Go');
+  });
+
+  it('merges languages, sources and formulas into the stored lists without duplicates', () => {
+    const patch = buildExpandBankPatch(baseInput);
+    expect(patch.languages).toEqual(['my', 'zh']);
+    expect(patch.sourceSummary).toBe('notes.pdf + unit2.pdf');
+    expect(patch.webSearchEnabled).toBe(true);
+    expect(patch.webSources?.map((s) => s.url)).toEqual([
+      'https://example.com/old',
+      'https://example.com/new'
+    ]);
+    expect(patch.formulaSheet?.map((f) => f.name)).toEqual(['Ohm', 'Power']);
   });
 });

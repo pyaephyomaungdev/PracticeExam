@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Clock, Play, Trash2 } from 'lucide-react';
@@ -35,6 +35,18 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
         : db.examSessions.filter((s) => s.status === 'in_progress').toArray(),
     [bankId]
   );
+
+  // Re-render every 30 s while a begun timed paper is listed, so "mm:ss remaining" and the
+  // switch to "Time ran out" stay true (the live query only re-runs on database writes).
+  const hasLiveCountdown = Boolean(
+    inProgressSessions?.some((s) => s.mode === 'timed' && (s.briefedAt || s.elapsedSec > 0))
+  );
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!hasLiveCountdown) return;
+    const id = window.setInterval(() => setTick((n) => n + 1), 30_000);
+    return () => window.clearInterval(id);
+  }, [hasLiveCountdown]);
 
   if (!inProgressSessions || inProgressSessions.length === 0) return null;
 

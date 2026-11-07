@@ -5,7 +5,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 /* -------------------------------------------------------------------------- */
 
 /** Minimum time (ms) any logo-based loading indicator remains visible once triggered. */
-export const MIN_LOGO_LOAD_MS = 1500;
+// 450 ms, down from 1,500: IndexedDB answers in milliseconds, and the forced floor made every
+// page change (Home → Bank → Setup → Exam) wait 1.5 s on the loader. Long enough for the
+// logo's entrance to read as intentional, short enough not to stall a student between pages.
+export const MIN_LOGO_LOAD_MS = 450;
 
 /**
  * Resolves only after at least `minDurationMs` (default 3000ms) has elapsed since `startedAt`.

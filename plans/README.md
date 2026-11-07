@@ -78,7 +78,7 @@ All independent except 018 after 013 (both touch the finalize transaction's tabl
 
 Method: quality-loop loop control — fresh-diff audit (in-flight compile-runner refactor +
 tools diffs) + one full regression sweep + residual feasibility recon (3 parallel agents).
-Report: `reports/quality-round-8.md`.
+Report: not committed (there is no round-8 file in `reports/`); the table below is the record.
 
 | Round | Item | Outcome |
 |---|---|---|
@@ -100,7 +100,8 @@ full regression pass. Round 2 of 3 for this type.
 ### Round 7 (2026-11-06) — quality-loop full-coverage campaign (UX + consistency + proj-wide)
 
 Method: quality-loop (recon → audit → vet → report → gated batches → independent verification
-→ re-audit). Report: `reports/quality-round-7.md`. This round also absorbed the 2026-11-06
+→ re-audit). Report: not committed (there is no round-7 file in `reports/`); the table below
+is the record. This round also absorbed the 2026-11-06
 impeccable critique (37/40) + technical audit (16/20) — their findings were fixed in the
 commits below and are folded into this record.
 

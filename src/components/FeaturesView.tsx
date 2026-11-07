@@ -135,7 +135,7 @@ const GROUPS: FeatureGroup[] = [
       },
       {
         name: 'Share with a Study Room',
-        body: 'Open a temporary 6-character Study Room (with a one-click invite link and optional PBKDF2-SHA256 password) so up to 40 classmates can join and receive their own independent copy of the question bank—without ever sharing your API key.'
+        body: 'Open a temporary 6-character Study Room (with a one-click invite link and optional PBKDF2-SHA256 password) for up to 40 people, you included, so classmates can join and receive their own independent copy of the question bank—without ever sharing your API key.'
       }
     ]
   },

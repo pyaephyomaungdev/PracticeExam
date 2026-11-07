@@ -4,8 +4,19 @@
  * Extracted verbatim from `src/components/GeneratorStudioView.tsx` — no behavior change. These
  * carry no React and close over no component state, so they live here with a co-located test.
  */
-import type { QuestionType } from '../db/database';
-import { formatPrice, normalizeOpenRouterModelId, type ModelPricingInfo } from './aiPricing';
+import type {
+  DifficultyLevel,
+  OutputLanguage,
+  QuestionType,
+  StudentFamiliarity
+} from '../db/database';
+import {
+  DEFAULT_MODEL_ID,
+  formatPrice,
+  normalizeOpenRouterModelId,
+  type ModelPricingInfo
+} from './aiPricing';
+import { languageInfo } from './languages';
 import type { SelectOption } from '../components/ui/CustomSelect';
 
 export const QUESTION_TYPE_OPTIONS: Array<{
@@ -121,3 +132,172 @@ export function renderCliProgressBar(
  */
 export const FREE_TIER_INTERVAL_SEC = 4;
 export const FREE_TIER_UPSTREAM_COOLDOWN_SEC = 10;
+
+/** The model a rate-limited compile suggests switching to. */
+export const RATE_LIMIT_FALLBACK_MODEL_ID = 'google/gemini-2.5-flash';
+
+/**
+ * Model named by the rate-limit error and offered by its recovery button (both read this, so
+ * they always match). Never the model that just hit the limit.
+ */
+export function rateLimitFallbackModelId(rateLimitedModelId: string): string {
+  return normalizeOpenRouterModelId(rateLimitedModelId) === RATE_LIMIT_FALLBACK_MODEL_ID
+    ? DEFAULT_MODEL_ID
+    : RATE_LIMIT_FALLBACK_MODEL_ID;
+}
+
+/**
+ * Scanned-PDF pages per /api/vision-ocr request. One request used to carry up to 30 page
+ * images, which could pass the worker's 20 MB body cap; 4 JPEG pages stay far below it.
+ */
+export const OCR_PAGES_PER_REQUEST = 4;
+
+/** Sequential OCR requests for a list of page images, with 1-based page numbers. */
+export function ocrPageChunks<T>(
+  pages: T[],
+  perRequest: number = OCR_PAGES_PER_REQUEST
+): Array<{ firstPage: number; lastPage: number; pages: T[] }> {
+  const size = Math.max(1, Math.floor(perRequest) || 1);
+  const chunks: Array<{ firstPage: number; lastPage: number; pages: T[] }> = [];
+  for (let start = 0; start < pages.length; start += size) {
+    const slice = pages.slice(start, start + size);
+    chunks.push({ firstPage: start + 1, lastPage: start + slice.length, pages: slice });
+  }
+  return chunks;
+}
+
+/**
+ * The worker labels OCR text by page position within one request ("[Page 1–3]"). Shifts those
+ * labels by `pageOffset` so text from later requests keeps its real page numbers.
+ */
+export function offsetOcrPageLabels(text: string, pageOffset: number): string {
+  if (!pageOffset) return text;
+  return text.replace(
+    /^\[Page (\d+)–(\d+)\]/gm,
+    (_label, first: string, last: string) =>
+      `[Page ${Number(first) + pageOffset}–${Number(last) + pageOffset}]`
+  );
+}
+
+// ---------------------------------------------------------------------------
+// New-bank wizard draft (sessionStorage). Only light inputs: never files, transcripts or keys.
+// ---------------------------------------------------------------------------
+
+export const STUDIO_DRAFT_STORAGE_KEY = 'practiceexam:studio-draft-v1';
+
+/** Longer pasted notes are left out of the draft, so a restore is never silently cut short. */
+export const STUDIO_DRAFT_MAX_NOTES_CHARS = 200_000;
+
+export interface StudioDraft {
+  bankTitle: string;
+  subjectCode: string;
+  pastedText: string;
+  selectedTypes: QuestionType[];
+  targetQuestionCount: number;
+  /** Only when the student picked it; otherwise the Settings default applies on restore. */
+  outputLanguage?: OutputLanguage;
+  selectedLanguages: string[];
+  difficulty: DifficultyLevel | 'mixed';
+  studentFamiliarity?: StudentFamiliarity;
+  studentHobby: string;
+}
+
+type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+function defaultDraftStorage(): DraftStorage | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  } catch {
+    // Reading `sessionStorage` itself throws when storage is blocked.
+    return null;
+  }
+}
+
+const OUTPUT_LANGUAGES: OutputLanguage[] = ['en', 'bilingual', 'my'];
+const DIFFICULTIES: Array<DifficultyLevel | 'mixed'> = [
+  'mixed',
+  'foundation',
+  'exam_level',
+  'challenging'
+];
+const FAMILIARITIES: StudentFamiliarity[] = ['beginner', 'intermediate', 'advanced'];
+
+/** Keeps only well-formed fields, so an old or edited draft can never put the wizard in a bad state. */
+export function sanitizeStudioDraft(value: unknown): Partial<StudioDraft> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const draft: Partial<StudioDraft> = {};
+  if (typeof raw.bankTitle === 'string') draft.bankTitle = raw.bankTitle;
+  if (typeof raw.subjectCode === 'string') draft.subjectCode = raw.subjectCode;
+  if (typeof raw.pastedText === 'string' && raw.pastedText.length <= STUDIO_DRAFT_MAX_NOTES_CHARS) {
+    draft.pastedText = raw.pastedText;
+  }
+  if (Array.isArray(raw.selectedTypes)) {
+    const known = new Set<string>(QUESTION_TYPE_OPTIONS.map((o) => o.id));
+    const types = Array.from(new Set(raw.selectedTypes)).filter(
+      (t): t is QuestionType => typeof t === 'string' && known.has(t)
+    );
+    if (types.length > 0) draft.selectedTypes = types;
+  }
+  if (
+    typeof raw.targetQuestionCount === 'number' &&
+    Number.isInteger(raw.targetQuestionCount) &&
+    raw.targetQuestionCount >= 1 &&
+    raw.targetQuestionCount <= 1000
+  ) {
+    draft.targetQuestionCount = raw.targetQuestionCount;
+  }
+  if (OUTPUT_LANGUAGES.includes(raw.outputLanguage as OutputLanguage)) {
+    draft.outputLanguage = raw.outputLanguage as OutputLanguage;
+  }
+  if (Array.isArray(raw.selectedLanguages)) {
+    const codes = Array.from(new Set(raw.selectedLanguages)).filter(
+      (c): c is string => typeof c === 'string' && Boolean(languageInfo(c))
+    );
+    if (codes.length > 0) draft.selectedLanguages = codes;
+  }
+  if (DIFFICULTIES.includes(raw.difficulty as DifficultyLevel | 'mixed')) {
+    draft.difficulty = raw.difficulty as DifficultyLevel | 'mixed';
+  }
+  if (FAMILIARITIES.includes(raw.studentFamiliarity as StudentFamiliarity)) {
+    draft.studentFamiliarity = raw.studentFamiliarity as StudentFamiliarity;
+  }
+  if (typeof raw.studentHobby === 'string') draft.studentHobby = raw.studentHobby.slice(0, 60);
+  return draft;
+}
+
+export function readStudioDraft(
+  storage: DraftStorage | null = defaultDraftStorage()
+): Partial<StudioDraft> | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(STUDIO_DRAFT_STORAGE_KEY);
+    return raw ? sanitizeStudioDraft(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStudioDraft(
+  draft: StudioDraft,
+  storage: DraftStorage | null = defaultDraftStorage()
+): void {
+  if (!storage) return;
+  const stored: Partial<StudioDraft> =
+    draft.pastedText.length > STUDIO_DRAFT_MAX_NOTES_CHARS
+      ? { ...draft, pastedText: undefined }
+      : draft;
+  try {
+    storage.setItem(STUDIO_DRAFT_STORAGE_KEY, JSON.stringify(stored));
+  } catch {
+    // Quota exceeded or storage blocked: the draft is simply not kept.
+  }
+}
+
+export function clearStudioDraft(storage: DraftStorage | null = defaultDraftStorage()): void {
+  try {
+    storage?.removeItem(STUDIO_DRAFT_STORAGE_KEY);
+  } catch {
+    // Storage blocked: nothing to clear.
+  }
+}

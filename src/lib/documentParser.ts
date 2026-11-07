@@ -43,10 +43,15 @@ export interface ParsedSourceMaterial {
    */
   isScannedPdf?: boolean;
   /**
-   * Canvas-rendered page images for scanned PDFs (data URLs, up to MAX_SCANNED_PAGES pages).
-   * Populated only when isScannedPdf === true.
+   * Canvas-rendered page images for scanned PDFs (JPEG data URLs, up to MAX_SCANNED_PDF_PAGES
+   * pages). Populated only when isScannedPdf === true.
    */
   pageImageDataUrls?: string[];
+  /**
+   * OpenRouter spend (USD) on Vision OCR for this file, summed over its requests. Added to the
+   * bank's recorded cost when the bank is saved.
+   */
+  ocrCostUsd?: number;
 }
 
 /**
@@ -565,7 +570,7 @@ const MAX_SCANNED_PDF_PAGES = 30;
 
 /**
  * Renders each page of a scanned (image-only) PDF to a canvas and returns the pages as
- * data-URL PNGs. Uses pdf.js's own render pipeline so fonts / rasterisation are consistent.
+ * data-URL JPEGs. Uses pdf.js's own render pipeline so fonts / rasterisation are consistent.
  *
  * @param pdfDoc  An already-loaded pdf.js PDFDocumentProxy (DO NOT call pdf.destroy() before this)
  * @param scale   Render scale (1.5 = ~96 dpi equivalent; balances quality vs. memory)
@@ -593,7 +598,9 @@ export async function renderScannedPdfPages(
       }
 
       await page.render({ canvasContext: ctx, viewport }).promise;
-      dataUrls.push(canvas.toDataURL('image/png'));
+      // JPEG, not PNG: a scanned page is a photo-like bitmap, and a PNG page can run to
+      // megabytes. pdf.js paints a white background first, so JPEG has no alpha to lose.
+      dataUrls.push(canvas.toDataURL('image/jpeg', 0.8));
       page.cleanup();
 
       // Release the canvas backing store so large PDFs don't OOM the browser tab

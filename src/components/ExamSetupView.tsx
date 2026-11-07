@@ -151,6 +151,8 @@ export const ExamSetupView: React.FC<ExamSetupViewProps> = ({ bank, onBack, onSt
       blueprint: paper,
       totalMarks: paper.totalMarks,
       maxMarks: paper.totalMarks,
+      // Recorded so retakes and "Retry missed" stay on the topics this paper was scoped to.
+      topics: topics.length > 0 ? topics : undefined,
       items
     };
     try {

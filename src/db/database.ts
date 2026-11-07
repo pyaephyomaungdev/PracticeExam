@@ -406,7 +406,14 @@ export interface InstantiatedExamItem {
   wordLimit?: number;
 }
 
-export type SelectionStrategy = 'random' | 'unseen_wrong' | 'weak_topics' | 'bookmarked' | 'review';
+export type SelectionStrategy =
+  | 'random'
+  | 'unseen_wrong'
+  | 'weak_topics'
+  | 'bookmarked'
+  | 'review'
+  /** A practice paper made of exactly the questions missed on one finished paper. */
+  | 'retry_missed';
 
 /** A question scheduled for spaced-repetition retry (SM-2). Leaves the queue once mastered. */
 export interface ReviewItemRecord {
@@ -493,10 +500,16 @@ export interface ExamSessionRecord {
   briefedAt?: number;
   /**
    * Seconds spent per question (keyed by questionId), accumulated while each item was open.
-   * Written at finalize; absent on legacy sessions and for items never opened. Hidden-tab
-   * time accrues to the open item — consistent with the wall-clock honesty rule.
+   * Autosaved while the paper is open (so a resume keeps it) and committed at finalize;
+   * absent on legacy sessions and for items never opened. Hidden-tab time accrues to the open
+   * item — consistent with the wall-clock honesty rule.
    */
   itemDwellSec?: Record<string, number>;
+  /**
+   * Topic scope the paper was built from (drill a topic, or practise from a tutor
+   * conversation). Retakes reuse it so they stay on the same topics.
+   */
+  topics?: string[];
   /** Marks earned. Legacy sessions without a blueprint store the count of correct items. */
   score: number;
   totalQuestions: number;

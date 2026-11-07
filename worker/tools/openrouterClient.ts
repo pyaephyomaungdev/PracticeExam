@@ -1,5 +1,10 @@
 import type { ToolId } from './types';
-import { isParameterRejection } from './openrouterJson';
+import {
+  isParameterRejection,
+  logUpstreamFailure,
+  OpenRouterError,
+  openRouterError
+} from './openrouterJson';
 import { isFreeModelId } from './freeModels';
 
 /** Upper bound for a single non-streaming OpenRouter call. */
@@ -211,6 +216,7 @@ export async function callOpenRouterWithRetry(
 
   let lastErrorText = '';
   let lastStatus = 500;
+  let lastRetryAfter: string | null = null;
   /**
    * How strict the JSON contract is. Free/small models frequently cannot honour
    * `response_format` or `provider.require_parameters`, and OpenRouter then answers 404
@@ -280,6 +286,7 @@ export async function callOpenRouterWithRetry(
         // Network failure or timeout: retry once or twice, then surface a clear message.
         lastStatus = 504;
         lastErrorText = err instanceof Error ? err.message : 'network error';
+        lastRetryAfter = null;
         if (attempt < 2) {
           await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
           continue;
@@ -304,6 +311,7 @@ export async function callOpenRouterWithRetry(
 
       lastStatus = response.status;
       lastErrorText = await response.text();
+      lastRetryAfter = response.headers.get('Retry-After');
 
       // If a provider rejects the combination of tools and response_format or unsupported tool format,
       // gracefully disable tools on subsequent attempts so compilation always succeeds.
@@ -372,15 +380,8 @@ export async function callOpenRouterWithRetry(
     }
   }
 
-  let parsedErrorMsg = lastErrorText.slice(0, 300);
-  try {
-    const jsonErr = JSON.parse(lastErrorText);
-    if (jsonErr?.error?.metadata?.raw) {
-      parsedErrorMsg = jsonErr.error.metadata.raw;
-    } else if (jsonErr?.error?.message) {
-      parsedErrorMsg = jsonErr.error.message;
-    }
-  } catch {}
+  // The provider's body is only logged: it can carry routing metadata and raw upstream text.
+  logUpstreamFailure(model, lastStatus, lastErrorText);
 
   /**
    * Name the likely cause instead of echoing OpenRouter's routing jargon.
@@ -391,16 +392,21 @@ export async function callOpenRouterWithRetry(
    */
   if (isFreeModelId(model)) {
     if (lastStatus === 429) {
-      throw new Error(
-        `Free model '${model}' hit OpenRouter's free-tier limit (20 requests/minute, 50/day). Wait a minute, or add your own key for higher limits.`
+      throw new OpenRouterError(
+        429,
+        `Free model '${model}' hit OpenRouter's free-tier limit (20 requests/minute, 50/day). Wait a minute, or add your own key for higher limits.`,
+        429,
+        lastRetryAfter
       );
     }
-    if (lastStatus === 404 || /no endpoints found/i.test(parsedErrorMsg)) {
-      throw new Error(
-        `Free model '${model}' has no available provider right now — free variants are withdrawn without notice. Pick another model from the Model menu.`
+    if (lastStatus === 404 || /no endpoints found/i.test(lastErrorText)) {
+      throw new OpenRouterError(
+        502,
+        `Free model '${model}' has no available provider right now — free variants are withdrawn without notice. Pick another model from the Model menu.`,
+        lastStatus
       );
     }
   }
 
-  throw new Error(`OpenRouter API error (${lastStatus}) for model '${model}': ${parsedErrorMsg}`);
+  throw openRouterError(lastStatus, model, lastRetryAfter);
 }

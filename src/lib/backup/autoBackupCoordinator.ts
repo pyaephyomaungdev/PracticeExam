@@ -14,10 +14,11 @@
 import { db as defaultDb } from '../../db/database';
 import { createFullBackupPayload } from './backupEngine';
 import {
-  getSavedDirectoryHandle,
+  getSavedDirectoryConfig,
   queryDirectoryPermission,
   exportBackupToDirectory
 } from './fileSystemSync';
+import { backgroundSyncToDrive, type BackgroundDriveSyncResult } from './googleDriveSync';
 import type { PracticeExamBackupPayload } from './types';
 
 export const DEFAULT_DEBOUNCE_MS = 10000; // 10 seconds
@@ -255,22 +256,39 @@ export class AutoBackupCoordinator {
       if (this.onExport) {
         await this.onExport(payload);
       } else {
-        const handle = await getSavedDirectoryHandle();
-        if (!handle) {
-          this.lastExportStatus = 'idle';
+        // Folder: honour the Settings switch (its flags used to be written but never read, so
+        // turning auto-export off changed nothing).
+        const config = await getSavedDirectoryConfig();
+        const folderAutoExport =
+          Boolean(config?.handle) &&
+          !(config?.autoExportOnBankChange === false && config?.autoExportOnExamComplete === false);
+        let folderStatus: SyncStatus = 'idle';
+        if (folderAutoExport && config?.handle) {
+          const perm = await queryDirectoryPermission(config.handle);
+          if (perm !== 'granted') {
+            folderStatus = 'permission_required';
+            this.lastError = 'Directory write permission required';
+          } else {
+            await exportBackupToDirectory(config.handle, payload);
+            folderStatus = 'success';
+          }
+        }
+
+        // Google Drive: the "sync automatically" switch is now real. A Drive failure never
+        // fails the folder backup; Settings shows the Drive status on its own.
+        let driveResult: BackgroundDriveSyncResult | 'failed' = 'disabled';
+        try {
+          driveResult = await backgroundSyncToDrive(payload);
+        } catch (driveErr) {
+          driveResult = 'failed';
+          console.warn('PracticeExam: automatic Drive backup failed:', driveErr);
+        }
+
+        if (folderStatus !== 'success' && driveResult !== 'synced') {
+          this.lastExportStatus = folderStatus;
           this.dispatchTelemetry();
           return;
         }
-
-        const perm = await queryDirectoryPermission(handle);
-        if (perm !== 'granted') {
-          this.lastExportStatus = 'permission_required';
-          this.lastError = 'Directory write permission required';
-          this.dispatchTelemetry();
-          return;
-        }
-
-        await exportBackupToDirectory(handle, payload);
       }
 
       this.exportCount++;

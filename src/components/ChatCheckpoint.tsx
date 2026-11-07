@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Check, X, ArrowRight, RotateCcw, Strikethrough, Undo2 } from 'lucide-react';
 import type { CheckpointQuestion } from '../lib/chatVisuals';
 import { checkpointKey, useCheckpointState } from '../lib/checkpointState';
@@ -28,6 +28,30 @@ export const ChatCheckpoint: React.FC<{
     questions.map((q) => q.prompt)
   );
   const { state, update } = useCheckpointState(key);
+
+  // Completion is detected from the shared answer state, not inside `choose`: the artifact
+  // preview renders this card without onComplete, so finishing there used to show the summary
+  // but never record the result. The inline card stays mounted under the preview and reports
+  // the transition from here, whichever surface the last answer came from.
+  const answeredNow = Object.keys(state.selected).length;
+  const doneNow = questions.length > 0 && answeredNow === questions.length;
+  const wasDoneRef = useRef(doneNow);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  useEffect(() => {
+    if (doneNow && !wasDoneRef.current && onCompleteRef.current) {
+      const correct = questions.reduce(
+        (sum, q, i) => sum + (state.selected[i] === q.correctIndex ? 1 : 0),
+        0
+      );
+      const missed = questions
+        .filter((q, i) => state.selected[i] !== q.correctIndex)
+        .map((q) => q.prompt);
+      onCompleteRef.current({ correct, total: questions.length, missed });
+    }
+    wasDoneRef.current = doneNow;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire on the done transition only; the answers are read from the same render
+  }, [doneNow]);
 
   if (questions.length === 0) return null;
 
@@ -72,17 +96,7 @@ export const ChatCheckpoint: React.FC<{
       [safeIndex]: (eliminated[safeIndex] ?? []).filter((idx) => idx !== optionIndex)
     };
     update((s) => ({ ...s, selected: nextSelected, eliminated: nextEliminated }));
-
-    if (onComplete && Object.keys(nextSelected).length === total) {
-      const finalCorrect = questions.reduce(
-        (sum, q, i) => sum + (nextSelected[i] === q.correctIndex ? 1 : 0),
-        0
-      );
-      const missed = questions
-        .filter((q, i) => nextSelected[i] !== q.correctIndex)
-        .map((q) => q.prompt);
-      onComplete({ correct: finalCorrect, total, missed });
-    }
+    // Completion is reported by the effect above.
   };
 
   const reset = () => update(() => ({ selected: {}, eliminated: {}, index: 0 }));

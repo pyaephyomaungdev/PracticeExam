@@ -243,7 +243,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   // Time analytics for the review "TIME SPENT" panel: dwell accrues per item while it is
   // open. Hidden-tab time accrues to the open item — a timed paper runs on wall clock, so
   // the analytics must tell the same story (PRODUCT.md honest stakes).
-  const dwellMapRef = useRef<Record<string, number>>({});
+  // Seeded from the saved paper so a resumed attempt keeps the time already spent per item
+  // (it restarted from {} on every mount, while "total on the clock" covered the whole paper).
+  // handleBegin resets it for a fresh paper.
+  const dwellMapRef = useRef<Record<string, number>>(session.itemDwellSec ?? {});
   const dwellAnchorRef = useRef(Date.now());
   const dwellIndexRef = useRef(0);
   // Mirrors the briefing anchor so the autosave put keeps the Begin-time startedAt instead
@@ -485,7 +488,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       ...(briefAnchorRef.current ?? {}),
       items,
       // Read straight from the clock: fresher than a render-closure value (PERF-04).
-      elapsedSec: clock.getElapsedSec()
+      elapsedSec: clock.getElapsedSec(),
+      // Snapshot of per-item time including the open item, so a reload keeps it. The refs
+      // are not advanced here; finalize still commits the open item exactly once.
+      itemDwellSec: commitDwell(
+        dwellMapRef.current,
+        items[dwellIndexRef.current]?.questionId,
+        dwellAnchorRef.current,
+        Date.now()
+      )
     };
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = setTimeout(() => {
@@ -751,7 +762,24 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     const qRecord = await db.questions.get(currentItem.questionId);
     if (!qRecord) return;
     const freshlyMutated = instantiateQuestionItem(qRecord);
-    setItems((prev) => prev.map((it, idx) => (idx === currentIndex ? freshlyMutated : it)));
+    // Keep the paper's own fields: only the setup blueprint stamps marks, penalty and section,
+    // so a re-roll used to turn a 5-mark item into a 1-mark one with no section (full marks
+    // became unreachable and the answer sheet printed the section header twice).
+    setItems((prev) =>
+      prev.map((it, idx) =>
+        idx === currentIndex
+          ? {
+              ...freshlyMutated,
+              marks: it.marks,
+              negativeMarks: it.negativeMarks,
+              sectionId: it.sectionId,
+              sectionLabel: it.sectionLabel,
+              sectionTitle: it.sectionTitle,
+              flagged: it.flagged
+            }
+          : it
+      )
+    );
     setReRollCount((n) => n + 1);
   };
 

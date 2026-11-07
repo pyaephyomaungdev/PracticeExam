@@ -4,31 +4,97 @@
  * The product promise is that a compiled question bank can be practised with no network at all.
  * All exam data already lives in IndexedDB; this worker makes the *app itself* loadable offline.
  *
- * Caching policy, deliberately narrow:
+ * Install precaches SHELL_URLS plus PRECACHE_URLS, the list of build files that the
+ * sw-precache-manifest plugin (vite.config.ts) writes into dist/sw.js. That list leaves out
+ * source maps, KaTeX .ttf/.woff copies and the heavy Studio-parsing and export libraries an
+ * exam never loads (PDF.js, Mammoth, JSZip, PptxGenJS); those are cached on first use instead.
+ *
+ * Caching policy:
  *  - `/assets/*`  → cache-first. Vite emits content-hashed filenames, so these are immutable.
- *  - `/fonts/*`   → cache-first. Self-hosted web fonts (same immutability discipline: bump
- *                   CACHE_VERSION whenever the files under public/fonts change).
+ *                   Activate prunes the entries the current build no longer lists.
+ *  - `/fonts/*`, `/katex/*` → cache-first. Self-hosted web fonts and the print export's KaTeX
+ *                   files. Bump CACHE_VERSION when files under public/fonts or public/katex
+ *                   change in place.
+ *  - shell files  → cache-first; every install revalidates them.
  *  - navigations  → network-first, falling back to the cached shell so a reload works offline.
  *  - `/api/*`     → never cached. AI responses are not reproducible and must not be replayed.
  *
- * Bump CACHE_VERSION whenever the caching strategy changes; old caches are dropped on activate.
+ * Bump CACHE_VERSION whenever cached entries become invalid; old caches are dropped on activate.
  */
 
 const CACHE_VERSION = 'practiceexam-v3';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 
-const SHELL_URLS = ['/', '/index.html', '/logo.svg'];
+// The build rewrites both lines; BUILD_ID (a hash of the list) names the build this worker
+// precaches. Unbuilt copies keep the defaults and precache and prune nothing.
+const BUILD_ID = 'dev'; // __BUILD_ID__
+const PRECACHE_URLS = []; // __PRECACHE_MANIFEST__
+
+// No '/index.html': Pages 308-redirects it to '/', and navigations refuse redirected responses.
+const SHELL_URLS = [
+  '/',
+  '/logo.svg',
+  '/manifest.webmanifest',
+  '/fonts/fonts.css',
+  '/katex/katex.min.css',
+  '/icons/icon-192.png'
+];
+
+const isHtml = (response) => (response.headers.get('content-type') ?? '').includes('text/html');
+
+// Pages answers a missing file with the SPA shell (200, text/html), so only '/' may be HTML,
+// and '/' must not be a redirect, or the navigation fallback could not use it.
+function precache(cache, url, init) {
+  return fetch(new Request(url, init)).then((response) => {
+    const usable = url === '/' ? isHtml(response) && !response.redirected : !isHtml(response);
+    if (!response.ok || !usable) {
+      throw new Error(`Not precached: ${url} (HTTP ${response.status})`);
+    }
+    return cache.put(url, response);
+  });
+}
 
 self.addEventListener('install', (event) => {
+  // allSettled per URL: one missing file must not fail the whole install.
   event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      // A missing optional URL must not fail the whole install.
-      .then((cache) => Promise.allSettled(SHELL_URLS.map((url) => cache.add(url))))
-      .then(() => self.skipWaiting())
+    Promise.all([
+      // Shell files keep their names across deploys, so revalidate them on every install.
+      caches
+        .open(SHELL_CACHE)
+        .then((cache) =>
+          Promise.allSettled(SHELL_URLS.map((url) => precache(cache, url, { cache: 'no-cache' })))
+        ),
+      // Hashed files never change: download only the ones an earlier build did not cache.
+      caches
+        .open(ASSET_CACHE)
+        .then((cache) =>
+          Promise.allSettled(
+            PRECACHE_URLS.map((url) => cache.match(url).then((hit) => hit || precache(cache, url)))
+          )
+        )
+    ]).then(() => self.skipWaiting())
   );
 });
+
+// Drops /assets/ entries the current build does not list. A tab still running the previous
+// build loses its unloaded lazy chunks; online, staleBuildRecovery reloads it into this one.
+function pruneStaleAssets() {
+  if (PRECACHE_URLS.length === 0) return undefined;
+  const current = new Set(PRECACHE_URLS);
+  return caches.open(ASSET_CACHE).then((cache) =>
+    cache.keys().then((requests) =>
+      Promise.all(
+        requests
+          .filter((request) => {
+            const { pathname } = new URL(request.url);
+            return pathname.startsWith('/assets/') && !current.has(pathname);
+          })
+          .map((request) => cache.delete(request))
+      )
+    )
+  );
+}
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -36,11 +102,10 @@ self.addEventListener('activate', (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys
-            .filter((key) => !key.startsWith(CACHE_VERSION))
-            .map((key) => caches.delete(key))
+          keys.filter((key) => !key.startsWith(CACHE_VERSION)).map((key) => caches.delete(key))
         )
       )
+      .then(pruneStaleAssets)
       .then(() => self.clients.claim())
   );
 });
@@ -55,8 +120,12 @@ self.addEventListener('fetch', (event) => {
   // Never cache the AI proxy: a stale generation response would be worse than an error.
   if (url.pathname.startsWith('/api/')) return;
 
-  // Immutable build output: serve from cache, fill the cache on first miss.
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/')) {
+  // Immutable build output and self-hosted fonts/KaTeX: serve from cache, fill on first miss.
+  if (
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.startsWith('/fonts/') ||
+    url.pathname.startsWith('/katex/')
+  ) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>
@@ -65,18 +134,21 @@ self.addEventListener('fetch', (event) => {
             // A stale deploy makes Pages answer a missing chunk with the SPA shell
             // (200, text/html). Caching that would poison the asset cache with HTML;
             // the client-side stale-build recovery reloads into the fresh build instead.
-            const contentType = response.headers.get('content-type') ?? '';
-            if (response.ok && !contentType.includes('text/html')) {
+            if (response.ok && !isHtml(response)) {
               const copy = response.clone();
               // waitUntil keeps the cache write alive if the worker terminates early.
-              event.waitUntil(
-                caches.open(ASSET_CACHE).then((cache) => cache.put(request, copy))
-              );
+              event.waitUntil(caches.open(ASSET_CACHE).then((cache) => cache.put(request, copy)));
             }
             return response;
           })
       )
     );
+    return;
+  }
+
+  // Precached shell files (logo, manifest, icon); '/' is only served to navigations below.
+  if (request.mode !== 'navigate' && url.pathname !== '/' && SHELL_URLS.includes(url.pathname)) {
+    event.respondWith(caches.match(request).then((cached) => cached || fetch(request)));
     return;
   }
 
@@ -88,18 +160,16 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           // Only cache genuine HTML shells: an origin 5xx / captive-portal page cached here
           // would poison the offline shell until the next successful online navigation
-          // (quality-round-7 P3 — the /assets branch already had this check).
-          const contentType = response.headers.get('content-type') ?? '';
-          if (response.ok && contentType.includes('text/html')) {
+          // (round 7 P3 in plans/README.md; the /assets branch already had this check).
+          if (response.ok && isHtml(response)) {
             const copy = response.clone();
-            event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy)));
+            event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.put('/', copy)));
           }
           return response;
         })
         .catch(() =>
           caches
-            .match('/index.html')
-            .then((cached) => cached || caches.match('/'))
+            .match('/')
             .then(
               (cached) =>
                 cached ||

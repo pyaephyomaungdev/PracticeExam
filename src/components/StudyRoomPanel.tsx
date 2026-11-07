@@ -877,8 +877,9 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         )}
 
         <p className="text-xs text-muted leading-relaxed">
-          Rooms are temporary and hold only a copy of the questions — never your API key or answers.
-          A room closes automatically after six hours, or when the host closes it.
+          Rooms last up to 6 hours and hold a copy of the bank (with your practice counts) and the
+          names in the room — never your API key or exam answers. A room closes automatically after
+          six hours, or when the host closes it.
         </p>
       </div>
 

@@ -169,3 +169,44 @@ size and offline guards are all green. The flows above were re-checked in the br
   previews.
 - **To run it:** `OPENROUTER_API_KEY` (dev) or `.dev.vars` (worker), a Cloudflare account with
   the Durable Object and rate-limiter bindings, and a Google OAuth client for Drive backup.
+
+## 4. Round 2 — status of the open issues (same day)
+
+Specs for each track are in `.kiro/specs/` (`student-experience-round-2`,
+`issue-audit-worker-fixes`, `offline-precache-hardening`, `generator-studio-audit-fixes`,
+`privacy-data-claims`). After round 2: lint, format, typecheck, **1,551 tests**, build, the token,
+size (560 kB) and offline guards, the wrangler dry-run and `npm audit --omit=dev` all pass.
+
+| # | Issue | Status |
+|---|---|---|
+| 1 | Re-roll strips marks/penalty/section | **Fixed** — browser-checked: a 5-mark item stays "+5" |
+| 2 | Backup switches do nothing | **Fixed** — one real folder switch; Drive auto-sync after changes (≤ every 10 min, no popups; asks for "Sync now" once the sign-in is about an hour old) |
+| 3 | Offline exams depend on luck | **Fixed** — build-time precache list in `sw.js` (40 files, about 2.1 MB), stale assets pruned, `/katex/` cached; checked offline in headless Chrome |
+| 4 | Privacy copy contradicts the code | **Fixed** — rewritten from verified facts; needs owner/legal review before release |
+| 5 | Retake loses topics; dwell lost on resume | **Fixed** — retakes also open on the briefing card |
+| 6 | Overwrite restore without a safety copy | **Fixed** |
+| 7 | Import moves questions between banks | **Fixed** |
+| 8 | Expand-bank stale write, repeated serials | **Fixed** |
+| 9 | Estimate ignores tools/languages; fixed prices; OCR size and cost | **Fixed** |
+| 10 | Images only in batch 1 | **Fixed** — up to 3 different images per batch, round-robin |
+| 11 | Chat spend cap bypass | **Fixed** |
+| 12 | Checkpoint result lost in preview | **Fixed** |
+| 13 | Artifact CSP regex; embed sandbox | **Fixed** — embeds still need a live check |
+| 14 | Stale-build reload loop | **Fixed** |
+| 15 | CSP flip incomplete | **Partly** — policy now lists every origin the app uses; still Report-Only until a report endpoint exists and `pe:html`/jsSandbox stop inheriting it |
+| 16 | Offline print loses KaTeX | **Fixed** |
+| 17 | Large-bank room creation fails | **Fixed** — UTF-8 byte cap of 1.5 MB with a clear 413 message |
+| 18 | Pages deploy lacks ROOM_DO/RATE_LIMITER | **Open (owner decision)** — options documented in README |
+| 19 | Worker leaks upstream text, always 500 | **Fixed** — 429/401/402/503/504/502 mapped, no provider text |
+| 20 | Dev server on the LAN, no dev streaming | **Fixed** — localhost by default (`VITE_LAN=1` to opt in), streams |
+| P3 | `/api/models`, SSE close/cancel, scripts/CI, loader floor, studio typing, resume tick, duplicate CTA, plan links | **Fixed** |
+| P3 | Entry chunk growth; setup-page label style | **Open (minor)** |
+
+New for students in round 2: "Retry the N I missed" (an untimed paper with fresh numbers),
+"Show all N attempts", "Ask Tutor Q about this bank" in Bank Actions, an itemised import report,
+full backups accepted by Home → Import, a Studio draft that survives a reload, a Tutor Q offline
+notice, and faster page changes (a 450 ms loader floor instead of 1.5 s).
+
+Still open from section 3: resumable compiles and a cross-tab compile lock, cross-outs and
+section timing that survive resume, a pace readout on phones, browser E2E tests, error
+monitoring, operator contact details, and saving Forge artifacts generated from the bank page.
