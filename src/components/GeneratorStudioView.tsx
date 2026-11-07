@@ -60,6 +60,7 @@ import { ALL_TOOL_IDS, TOOL_REGISTRY, autoRecommendTools } from '../tools/regist
 import {
   DEFAULT_MODEL_ID,
   DEFAULT_SUB_AGENT_MODEL_ID,
+  DEFAULT_VISION_SUB_AGENT_MODEL_ID,
   IMAGES_PER_COMPILE_BATCH,
   MODEL_CATALOG,
   compileImageUsage,
@@ -173,7 +174,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   // Per-task sub-agent models (user-selectable). All sub-agents use the user's own OpenRouter key.
   const [translationModel, setTranslationModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
   const [researchModel, setResearchModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
-  const [visionModel, setVisionModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
+  const [visionModel, setVisionModel] = useState<string>(DEFAULT_VISION_SUB_AGENT_MODEL_ID);
   const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
   const subAgentTextOptions = useMemo(
     () => subAgentOptions(SUB_AGENT_TEXT_MODELS, modelCatalog),

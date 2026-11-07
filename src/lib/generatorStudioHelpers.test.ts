@@ -13,10 +13,15 @@ import {
   STUDIO_DRAFT_MAX_NOTES_CHARS,
   STUDIO_DRAFT_STORAGE_KEY,
   SUB_AGENT_TEXT_MODELS,
+  SUB_AGENT_VISION_MODELS,
   QUESTION_TYPE_OPTIONS,
   type StudioDraft
 } from './generatorStudioHelpers';
-import { DEFAULT_MODEL_ID, type ModelPricingInfo } from './aiPricing';
+import {
+  DEFAULT_MODEL_ID,
+  DEFAULT_VISION_SUB_AGENT_MODEL_ID,
+  type ModelPricingInfo
+} from './aiPricing';
 
 describe('renderCliProgressBar', () => {
   it('renders an empty bar at zero progress', () => {
@@ -96,6 +101,12 @@ describe('static descriptors', () => {
 
   it('includes gemini flash-lite in the text sub-agent list', () => {
     expect(SUB_AGENT_TEXT_MODELS.some((m) => m.value.includes('gemini-2.5-flash-lite'))).toBe(true);
+  });
+
+  it('starts OCR on the first vision model, never a text-only one', () => {
+    // The picker shows options[0] when its value is not in the list, so a mismatch here means
+    // the screen names one model while page images go to another.
+    expect(SUB_AGENT_VISION_MODELS[0].value).toBe(DEFAULT_VISION_SUB_AGENT_MODEL_ID);
   });
 });
 

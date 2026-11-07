@@ -40,6 +40,13 @@ export function formatPrice(perMillion: number): string {
 
 export const DEFAULT_MODEL_ID = 'google/gemini-3.8-flash';
 export const DEFAULT_SUB_AGENT_MODEL_ID = 'deepseek/deepseek-v4.1-flash';
+/**
+ * Default for scanned-PDF OCR and image reading. It must accept images: OCR used to start on
+ * DEFAULT_SUB_AGENT_MODEL_ID (text-only DeepSeek) while the picker displayed its first option,
+ * so page images went to a model that cannot see them. Keep this the first entry of
+ * SUB_AGENT_VISION_MODELS (generatorStudioHelpers.ts).
+ */
+export const DEFAULT_VISION_SUB_AGENT_MODEL_ID = 'google/gemini-2.5-flash-lite';
 
 // Bare minimum fallback ONLY used if user is completely offline before network response
 export const FALLBACK_MODELS: ModelPricingInfo[] = [
@@ -424,7 +431,7 @@ export function estimateBankCompilationCost(params: {
     params.catalog
   );
   const visionSubModel = resolveModelInfo(
-    params.subAgentModels?.vision || params.subAgentModelId || DEFAULT_SUB_AGENT_MODEL_ID,
+    params.subAgentModels?.vision || DEFAULT_VISION_SUB_AGENT_MODEL_ID,
     params.catalog
   );
   const subAgentModel = translationSubModel;
