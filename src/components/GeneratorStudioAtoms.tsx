@@ -3,7 +3,8 @@ import React from 'react';
 /**
  * Presentational atoms for the Generator Studio wizard (DEBT-04 decomposition).
  *
- * Extracted verbatim from `GeneratorStudioView.tsx` — props-only, no state, no behavior change.
+ * ConfigSection and FieldLabel were extracted verbatim from `GeneratorStudioView.tsx`
+ * (props-only, no state). PageNumberInput keeps only its own draft text.
  */
 
 /** Numbered section heading so a long configuration form reads as ordered, titled steps. */
@@ -42,3 +43,55 @@ export const FieldLabel: React.FC<{
     {children}
   </label>
 );
+
+/**
+ * Page-number field that commits on blur or Enter instead of on every keystroke.
+ *
+ * The PDF page-range inputs used to clamp each keystroke against the other bound, so with a
+ * start page of 15, typing "150" as the end page went 1 → 15 → 155 → last page, and clearing
+ * the field jumped to the last page. The PDF text was also re-sliced per keystroke.
+ */
+export const PageNumberInput: React.FC<{
+  value: number;
+  min: number;
+  max: number;
+  ariaLabel: string;
+  onCommit: (next: number) => void;
+  className?: string;
+}> = ({ value, min, max, ariaLabel, onCommit, className = '' }) => {
+  const [draft, setDraft] = React.useState(String(value));
+  React.useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  const commit = () => {
+    const parsed = Math.round(Number(draft));
+    if (draft.trim() === '' || !Number.isFinite(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    const clamped = Math.min(max, Math.max(min, parsed));
+    setDraft(String(clamped));
+    if (clamped !== value) onCommit(clamped);
+  };
+
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        }
+      }}
+      aria-label={ariaLabel}
+      className={className}
+    />
+  );
+};

@@ -29,6 +29,7 @@ import {
   ChevronUp,
   Languages,
   Heart,
+  ScanText,
   X
 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES } from '../lib/languages';
@@ -78,7 +79,7 @@ import {
   subAgentShortName,
   renderCliProgressBar
 } from '../lib/generatorStudioHelpers';
-import { ConfigSection, FieldLabel } from './GeneratorStudioAtoms';
+import { ConfigSection, FieldLabel, PageNumberInput } from './GeneratorStudioAtoms';
 import {
   claimCompileRun,
   deriveCompileLabels,
@@ -180,10 +181,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [studentHobby, setStudentHobby] = useState<string>(appendToBank?.studentHobby || '');
 
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const fileUploadInputRef = useRef<HTMLInputElement>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   // ID of the scanned PDF currently being OCR-processed, or null when idle
-  const [isRunningOcr, setIsRunningOcr] = useState<string | null>(null);
+  // A set, not one id: starting OCR on a second PDF used to re-enable the first PDF's button,
+  // which allowed a second paid run on a file that was still being read.
+  const [runningOcrIds, setRunningOcrIds] = useState<Set<string>>(() => new Set());
   const [parsingProgress, setParsingProgress] = useState<{
     current: number;
     total: number;
@@ -204,7 +208,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     };
   }, []);
 
+  // The batch already in flight finishes before the abort lands (plan 006), so the button
+  // says so instead of looking unresponsive for up to one batch.
+  const [cancelRequested, setCancelRequested] = useState(false);
   const cancelCompile = useCallback(() => {
+    setCancelRequested(true);
     compileAbortRef.current?.abort();
   }, []);
 
@@ -230,7 +238,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   } = useYouTubeTranscripts({
     pastedText,
     setParsedFiles,
-    bankTitle,
     setBankTitle,
     setErrorMsg
   });
@@ -350,7 +357,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       setErrorMsg('Vision OCR requires your OpenRouter API key. Add it in Settings.');
       return;
     }
-    setIsRunningOcr(fileId);
+    if (runningOcrIds.has(fileId)) return;
+    setRunningOcrIds((prev) => new Set(prev).add(fileId));
     setErrorMsg(null);
     try {
       const resp = await fetch('/api/vision-ocr', {
@@ -388,19 +396,50 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         `Vision OCR failed: ${ocrErr instanceof Error ? ocrErr.message : 'Unknown error'}. Check your OpenRouter key and vision model selection.`
       );
     } finally {
-      setIsRunningOcr(null);
+      setRunningOcrIds((prev) => {
+        const next = new Set(prev);
+        next.delete(fileId);
+        return next;
+      });
     }
   };
 
+  // The tools a compile will really use. In Auto mode the run picks autoRecommendTools(...)
+  // at compile time, while the switches, the "N OF M ACTIVE" chip and the progress panel
+  // showed the raw state (every tool on by default) — so the screen listed tools that never
+  // ran. Everything visible now reads this, using the same inputs as the run.
+  const effectiveTools: ToolId[] = useMemo(
+    () =>
+      toolOrchestrationMode === 'auto'
+        ? autoRecommendTools({
+            subjectCode,
+            subjectTitle: appendToBank ? appendToBank.title : bankTitle.trim(),
+            hasYoutubeLinks: youtubeTranscripts.length > 0,
+            enableWebSearch,
+            questionTypes: selectedTypes
+          })
+        : enabledTools,
+    [
+      toolOrchestrationMode,
+      subjectCode,
+      appendToBank,
+      bankTitle,
+      youtubeTranscripts.length,
+      enableWebSearch,
+      selectedTypes,
+      enabledTools
+    ]
+  );
+
   const toggleToolId = (toolId: ToolId) => {
+    // Leaving Auto starts from what the screen showed, not from the hidden raw state.
+    const base = toolOrchestrationMode === 'auto' ? effectiveTools : enabledTools;
     setToolOrchestrationMode('manual');
-    setEnabledTools((prev) => {
-      const next = prev.includes(toolId) ? prev.filter((id) => id !== toolId) : [...prev, toolId];
-      if (toolId === 'web_search') {
-        setEnableWebSearch(next.includes('web_search'));
-      }
-      return next.length > 0 ? next : [toolId];
-    });
+    const next = base.includes(toolId) ? base.filter((id) => id !== toolId) : [...base, toolId];
+    if (toolId === 'web_search') {
+      setEnableWebSearch(next.includes('web_search'));
+    }
+    setEnabledTools(next.length > 0 ? next : [toolId]);
   };
 
   const handleSetAutoTools = () => {
@@ -449,10 +488,23 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   };
 
   const processSelectedFiles = async (rawFiles: File[] | FileList, sourceFolderName?: string) => {
-    const supportedFiles = filterSupportedStudyFiles(rawFiles);
+    const allFiles = Array.from(rawFiles);
+    const supportedFiles = filterSupportedStudyFiles(allFiles);
+    // Every file that does not make it in is named, with the reason. Skips used to go to the
+    // console only, so a folder upload could silently lose half its files.
+    const skipped: string[] = allFiles
+      .filter((f) => !supportedFiles.includes(f))
+      .map((f) => `${f.name} (unsupported type)`);
+    const describeSkipped = () =>
+      `${skipped.slice(0, 5).join('; ')}${skipped.length > 5 ? `; and ${skipped.length - 5} more` : ''}`;
     if (supportedFiles.length === 0) {
+      // A drop sets the busy flag before calling in; clear it here or the "Reading files…"
+      // indicator spun forever after dropping only unsupported items.
+      setIsParsing(false);
       setErrorMsg(
-        'No supported study files (.pdf, .docx, .html, .md, .txt, .tex, images) found in the selected folder/files.'
+        `No supported study files (.pdf, .docx, .html, .md, .txt, .tex, images) found in the selected folder/files.${
+          skipped.length > 0 ? ` Skipped: ${describeSkipped()}.` : ''
+        }`
       );
       return;
     }
@@ -492,6 +544,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               }
               return [...prev, parsed];
             });
+          } else {
+            skipped.push(`${displayLabel} (no readable text)`);
           }
           if (parsed.youtubeVideoIds && parsed.youtubeVideoIds.length > 0) {
             detectedYtMap.push({
@@ -501,40 +555,53 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           }
         } catch (fileErr) {
           console.warn(`[Ingest] Skipping unreadable file ${displayLabel}:`, fileErr);
+          skipped.push(
+            `${displayLabel} (${fileErr instanceof Error && fileErr.message ? fileErr.message : 'unreadable'})`
+          );
         }
       }
 
       if (successCount === 0) {
-        setErrorMsg('Could not extract readable text or content from the selected files.');
+        setErrorMsg(
+          `Could not extract readable text or content from the selected files.${
+            skipped.length > 0 ? ` Skipped: ${describeSkipped()}.` : ''
+          }`
+        );
+      } else if (skipped.length > 0) {
+        setErrorMsg(
+          `Added ${successCount} file${successCount === 1 ? '' : 's'}. Skipped ${skipped.length}: ${describeSkipped()}.`
+        );
       }
 
-      // Automatically infer course code if still empty
-      if (!subjectCode.trim() && sourceFolderName) {
+      // Fill the course code and title only while they are still empty — read the latest
+      // value, not the one captured when parsing started, so anything typed during a long
+      // folder parse is kept.
+      if (sourceFolderName) {
         const codeMatch = sourceFolderName.match(
           /\b([A-Za-z]{2,5})[-_\s]+(\d{3,4}(?:[-_]\d{1,2})?)\b/
         );
         if (codeMatch) {
-          setSubjectCode(`${codeMatch[1].toUpperCase()} ${codeMatch[2].replace('_', '-')}`);
+          const inferredCode = `${codeMatch[1].toUpperCase()} ${codeMatch[2].replace('_', '-')}`;
+          setSubjectCode((prev) => (prev.trim() ? prev : inferredCode));
         }
       }
 
-      if (!bankTitle.trim()) {
-        if (sourceFolderName) {
-          const cleanTitle = sourceFolderName.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
-          setBankTitle(`${cleanTitle} — Final Exam Bank`);
-        } else if (supportedFiles[0]) {
-          const rel =
-            (supportedFiles[0] as any).customRelativePath ||
-            supportedFiles[0].webkitRelativePath ||
-            '';
-          const topFolder = rel.includes('/') ? rel.split('/')[0] : '';
-          if (topFolder) {
-            setBankTitle(`${topFolder.replace(/[_-]+/g, ' ')} — Final Exam Bank`);
-          } else {
-            const cleanName = supportedFiles[0].name.replace(/\.[^.]+$/, '');
-            setBankTitle(`${cleanName} — Final Exam Bank`);
-          }
-        }
+      let autoTitle = '';
+      if (sourceFolderName) {
+        const cleanTitle = sourceFolderName.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+        autoTitle = `${cleanTitle} — Final Exam Bank`;
+      } else if (supportedFiles[0]) {
+        const rel =
+          (supportedFiles[0] as any).customRelativePath ||
+          supportedFiles[0].webkitRelativePath ||
+          '';
+        const topFolder = rel.includes('/') ? rel.split('/')[0] : '';
+        autoTitle = topFolder
+          ? `${topFolder.replace(/[_-]+/g, ' ')} — Final Exam Bank`
+          : `${supportedFiles[0].name.replace(/\.[^.]+$/, '')} — Final Exam Bank`;
+      }
+      if (autoTitle) {
+        setBankTitle((prev) => (prev.trim() ? prev : autoTitle));
       }
 
       // Automatically transcribe any YouTube videos embedded/linked inside uploaded files (isolated)
@@ -599,8 +666,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           '';
         const folderName = firstRel.includes('/') ? firstRel.split('/')[0] : '';
         await processSelectedFiles(extractedFiles, folderName);
-      } catch (err) {
+      } catch {
         setErrorMsg('Failed to read dropped folder or files.');
+      } finally {
         setIsParsing(false);
       }
     } else if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
@@ -669,6 +737,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     const abortController = new AbortController();
     compileAbortRef.current = abortController;
     const compileStartedAt = Date.now();
+    setCancelRequested(false);
     setIsCompiling(true);
     setCompileLogs(['Initializing Question Bank Compiler Script...']);
     const batchSize = 10;
@@ -1056,8 +1125,22 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     } finally {
       releaseCompileRun();
       setIsCompiling(false);
+      setCancelRequested(false);
     }
   };
+
+  // A reload, tab close or back-swipe mid-compile loses every paid batch (results are only
+  // written at the end), so ask first. In-app navigation is already handled by the unmount
+  // abort, which keeps what was compiled.
+  useEffect(() => {
+    if (!isCompiling) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isCompiling]);
 
   const handleProceedToStep2 = () => {
     setStep1Validated(true);
@@ -1080,8 +1163,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       (enableWebSearch && Boolean(bankTitle.trim() || customSearchQuery.trim()));
 
     if (!hasMaterials) {
+      // The online-search switch lives on step 2, which needs materials first — so the old
+      // advice ("or enable online search") pointed at a control the student could not reach.
       setErrorMsg(
-        'Please add study materials: upload a document or folder, paste notes, or enable online search.'
+        'Add at least one source: upload files or a folder, paste notes, or add a YouTube or webpage link.'
       );
       return;
     }
@@ -1094,8 +1179,19 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     <div className="max-w-2xl mx-auto space-y-4">
       <button
         type="button"
-        onClick={isCompiling ? cancelCompile : step === 1 ? onCancel : () => setStep(1)}
-        className={`min-h-11 sm:min-h-0 inline-flex items-center px-3 py-1.5 bg-white border shadow-tack press-tack font-mono-code text-xs font-bold cursor-pointer ${
+        onClick={
+          isCompiling
+            ? cancelCompile
+            : step === 1
+              ? onCancel
+              : () => {
+                  // A stale compile error would otherwise reappear under the drop zone.
+                  setErrorMsg(null);
+                  setStep(1);
+                }
+        }
+        disabled={isCompiling && cancelRequested}
+        className={`min-h-11 sm:min-h-0 inline-flex items-center px-3 py-1.5 bg-white border shadow-tack press-tack font-mono-code text-xs font-bold cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
           isCompiling
             ? 'border-magenta text-magenta hover:bg-magenta-tint'
             : 'border-ink text-ink hover:bg-magenta-tint'
@@ -1103,8 +1199,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       >
         {isCompiling ? (
           <span className="inline-flex items-center gap-1.5">
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
-            Cancel compile
+            {cancelRequested ? (
+              <Spinner className="w-3.5 h-3.5" />
+            ) : (
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            {cancelRequested ? 'Cancelling after this batch…' : 'Cancel compile'}
           </span>
         ) : (
           <span>← {step === 1 ? 'Cancel' : 'Back to materials'}</span>
@@ -1274,31 +1374,40 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   </div>
                 )}
 
+                {/* Real buttons: the old <label>s pointed at display:none inputs, which left the
+                    main way to add materials unreachable by keyboard (WCAG 2.1.1). */}
                 <div className="mt-4 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-3">
-                  <label
-                    htmlFor="material-folder-upload"
-                    className="min-h-11 px-4 py-2.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack text-white font-mono-code text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors select-none"
+                  <button
+                    type="button"
+                    onClick={() => folderInputRef.current?.click()}
+                    disabled={isParsing}
+                    className="min-h-11 px-4 py-2.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack text-white font-mono-code text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors select-none disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <FolderUp className="w-4 h-4 shrink-0" />
+                    <FolderUp className="w-4 h-4 shrink-0" aria-hidden />
                     <span>
                       Upload folder<span className="hidden sm:inline"> (with subfolders)</span>
                     </span>
-                  </label>
+                  </button>
 
-                  <label
-                    htmlFor="material-file-upload"
-                    className="min-h-11 px-4 py-2.5 bg-white hover:bg-booklet border border-ink shadow-tack text-ink font-mono-code text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors select-none"
+                  <button
+                    type="button"
+                    onClick={() => fileUploadInputRef.current?.click()}
+                    disabled={isParsing}
+                    className="min-h-11 px-4 py-2.5 bg-white hover:bg-booklet border border-ink shadow-tack text-ink font-mono-code text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors select-none disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <FileUp className="w-4 h-4 shrink-0" />
+                    <FileUp className="w-4 h-4 shrink-0" aria-hidden />
                     <span>Upload files</span>
-                  </label>
+                  </button>
                 </div>
 
                 <input
+                  ref={fileUploadInputRef}
                   id="material-file-upload"
                   type="file"
                   multiple
-                  accept=".pdf,.docx,.doc,.html,.htm,.xhtml,.md,.markdown,.txt,.tex,.rtf,.json,.csv,.png,.jpg,.jpeg,.webp"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  accept=".pdf,.docx,.html,.htm,.xhtml,.md,.markdown,.txt,.tex,.rtf,.json,.csv,.png,.jpg,.jpeg,.webp"
                   onChange={handleFileChange}
                   className="hidden"
                 />
@@ -1307,6 +1416,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   id="material-folder-upload"
                   type="file"
                   multiple
+                  tabIndex={-1}
+                  aria-hidden="true"
                   {...({ webkitdirectory: '', directory: '' } as any)}
                   onChange={handleFolderChange}
                   className="hidden"
@@ -1314,12 +1425,27 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               </div>
 
               {errorMsg && (
-                <div className="mt-4 p-3 bg-crimson-tint border border-crimson text-xs text-crimson flex items-start gap-2">
+                <div
+                  role="alert"
+                  className="mt-4 p-3 bg-crimson-tint border border-crimson text-xs text-crimson flex items-start gap-2"
+                >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
                     <div className="font-bold">Notice:</div>
                     <div>{errorMsg}</div>
                   </div>
+                </div>
+              )}
+
+              {/* The compiler forwards images with the first batch only and the worker reads
+                  at most three, so a pile of screenshots was silently mostly ignored. */}
+              {totalImages > 3 && (
+                <div className="mt-4 p-3 bg-amber-tint border border-amber text-xs text-amber-deep flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber" aria-hidden />
+                  <span>
+                    You added {totalImages} images, but the compiler reads only the first 3. Keep
+                    the most important screenshots first, or paste their text into the notes box.
+                  </span>
                 </div>
               )}
 
@@ -1398,8 +1524,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                   </span>
                                 )}
                                 {f.isScannedPdf && (
-                                  <span className="font-mono-code text-caption px-1.5 py-0.5 bg-amber-50 border border-amber-400 text-amber-700 font-bold">
-                                    ⚠ SCANNED PDF — NO TEXT LAYER
+                                  <span className="font-mono-code text-caption px-1.5 py-0.5 bg-amber-tint border border-amber text-amber-deep font-bold inline-flex items-center gap-1">
+                                    <AlertCircle className="w-3 h-3" aria-hidden />
+                                    SCANNED PDF — NO TEXT LAYER
                                   </span>
                                 )}
                               </div>
@@ -1426,36 +1553,28 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                   </span>
                                   <div className="flex items-center gap-1.5">
                                     <span>Page</span>
-                                    <input
-                                      type="number"
+                                    <PageNumberInput
                                       min={1}
                                       max={f.pageCount}
                                       value={f.selectedPageRange?.[0] ?? 1}
-                                      onChange={(e) =>
-                                        handleUpdatePdfPageRange(
-                                          f.id,
-                                          Number(e.target.value) || 1,
-                                          f.selectedPageRange?.[1] ?? f.pageCount!
-                                        )
-                                      }
-                                      aria-label="Page range start"
-                                      className="w-16 min-h-6 px-2 py-0.5 bg-white border border-ink font-bold text-ink"
+                                      onCommit={(start) => {
+                                        const end = f.selectedPageRange?.[1] ?? f.pageCount!;
+                                        handleUpdatePdfPageRange(f.id, start, Math.max(start, end));
+                                      }}
+                                      ariaLabel="Page range start"
+                                      className="w-16 min-h-6 px-2 py-0.5 bg-white border border-ink font-bold text-base sm:text-xs text-ink"
                                     />
                                     <span>to</span>
-                                    <input
-                                      type="number"
+                                    <PageNumberInput
                                       min={1}
                                       max={f.pageCount}
                                       value={f.selectedPageRange?.[1] ?? f.pageCount}
-                                      onChange={(e) =>
-                                        handleUpdatePdfPageRange(
-                                          f.id,
-                                          f.selectedPageRange?.[0] ?? 1,
-                                          Number(e.target.value) || f.pageCount!
-                                        )
-                                      }
-                                      aria-label="Page range end"
-                                      className="w-16 min-h-6 px-2 py-0.5 bg-white border border-ink font-bold text-ink"
+                                      onCommit={(end) => {
+                                        const start = f.selectedPageRange?.[0] ?? 1;
+                                        handleUpdatePdfPageRange(f.id, Math.min(start, end), end);
+                                      }}
+                                      ariaLabel="Page range end"
+                                      className="w-16 min-h-6 px-2 py-0.5 bg-white border border-ink font-bold text-base sm:text-xs text-ink"
                                     />
                                     <span className="text-muted">of {f.pageCount}</span>
                                   </div>
@@ -1465,31 +1584,33 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                             {/* Scanned PDF OCR notice */}
                             {f.isScannedPdf && (
                               <div className="pt-1.5 border-t border-panel space-y-1.5">
-                                <p className="font-mono-code text-xs text-amber-700 leading-relaxed">
-                                  This PDF has no text layer (scanned image). To extract content,
-                                  run Vision OCR via your OpenRouter key. The page images are
-                                  already rendered — click "Run OCR on this PDF" below, or use the
-                                  vision sub-agent during question generation.
+                                {/* Honest copy: scanned pages are never sent to the compiler on
+                                    their own (only uploaded images are), so OCR is the only way
+                                    this file's content reaches the question bank. */}
+                                <p className="font-mono-code text-xs text-amber-deep leading-relaxed">
+                                  This PDF has no text layer (scanned image), so the compiler cannot
+                                  read it yet. Run Vision OCR with your OpenRouter key to turn its
+                                  pages into text first.
                                 </p>
                                 <button
                                   type="button"
-                                  disabled={!hasUserKey || isRunningOcr === f.id}
+                                  disabled={!hasUserKey || runningOcrIds.has(f.id)}
                                   title={
                                     !hasUserKey
                                       ? 'Add your OpenRouter API key in Settings to enable Vision OCR'
                                       : undefined
                                   }
                                   onClick={() => void handleRunOcrOnScannedPdf(f.id)}
-                                  className="py-1 px-2 text-xs font-mono-code font-bold border border-amber-600 text-amber-700 hover:bg-amber-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer"
+                                  className="min-h-11 sm:min-h-8 py-1 px-2 text-xs font-mono-code font-bold border border-amber text-amber-deep bg-sheet hover:bg-amber-tint disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer"
                                 >
-                                  {isRunningOcr === f.id ? (
+                                  {runningOcrIds.has(f.id) ? (
                                     <>
-                                      <span className="animate-pulse">⟳</span>
+                                      <Spinner className="w-3.5 h-3.5" />
                                       Running OCR…
                                     </>
                                   ) : (
                                     <>
-                                      <span>🔍</span>
+                                      <ScanText className="w-3.5 h-3.5" aria-hidden />
                                       Run Vision OCR on this PDF
                                       {!hasUserKey && ' (OpenRouter key required)'}
                                     </>
@@ -1531,9 +1652,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   type="text"
                   value={youtubeUrlInput}
                   onChange={(e) => setYoutubeUrlInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && youtubeUrlInput.trim() && !isTranscribingYt) {
+                      e.preventDefault();
+                      void handleAddYouTubeUrl();
+                    }
+                  }}
                   placeholder="Paste 1 or more YouTube URLs or a Playlist link (?list=PL...)"
-                  aria-label="Paste 1 or more YouTube URLs or a Playlist link (?list=PL...)"
-                  className="flex-1 px-3 py-2 bg-white border border-ink text-xs font-semibold text-ink"
+                  aria-label="YouTube video or playlist URLs"
+                  className="flex-1 px-3 py-2 bg-white border border-ink text-base sm:text-xs font-semibold text-ink"
                 />
                 <button
                   type="button"
@@ -1695,9 +1822,15 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   type="url"
                   value={webpageUrlInput}
                   onChange={(e) => setWebpageUrlInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && webpageUrlInput.trim() && !isReadingWebpage) {
+                      e.preventDefault();
+                      void handleReadWebpageUrl();
+                    }
+                  }}
                   placeholder="https://en.wikipedia.org/wiki/Quadratic_function or course syllabus URL..."
-                  aria-label="https://en.wikipedia.org/wiki/Quadratic_function or course syllabus URL..."
-                  className="flex-1 px-3 py-2 bg-white border border-ink text-xs font-semibold text-ink"
+                  aria-label="Webpage or syllabus URL"
+                  className="flex-1 px-3 py-2 bg-white border border-ink text-base sm:text-xs font-semibold text-ink"
                 />
                 <button
                   type="button"
@@ -1782,7 +1915,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 <div className="flex items-center justify-between font-mono-code text-xs">
                   <span className="font-bold text-ink flex items-center gap-2 min-w-0">
                     <Spinner className="w-3.5 h-3.5 text-magenta shrink-0" />
-                    <span className="truncate">
+                    {/* Polite live region: batch-level status reaches screen readers. */}
+                    <span className="truncate" aria-live="polite">
                       {compileProgress.statusMessage || 'Preparing compilation script...'}
                     </span>
                   </span>
@@ -1792,7 +1926,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
 
                 {/* Progress track & bar */}
-                <div className="w-full h-3 bg-panel border border-ink overflow-hidden">
+                <div
+                  role="progressbar"
+                  aria-label="Compile progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={progressPercent}
+                  className="w-full h-3 bg-panel border border-ink overflow-hidden"
+                >
                   <div
                     className="h-full bg-magenta transition-[width] duration-500 ease-out"
                     style={{ width: `${progressPercent}%` }}
@@ -1843,8 +1984,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-3">
-                        <h3 className="font-bold text-sm text-ink truncate">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <h3 className="min-w-0 font-bold text-sm text-ink text-pretty">
                           1. Syllabus & Material Balancing
                         </h3>
                         <span
@@ -1893,8 +2034,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-3">
-                        <h3 className="font-bold text-sm text-ink truncate">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <h3 className="min-w-0 font-bold text-sm text-ink text-pretty">
                           2. Past Exam Paper Research
                         </h3>
                         <span
@@ -1947,8 +2088,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-3">
-                        <h3 className="font-bold text-sm text-ink truncate">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <h3 className="min-w-0 font-bold text-sm text-ink text-pretty">
                           3. AI Question & Solution Synthesis
                         </h3>
                         <span
@@ -1997,8 +2138,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-3">
-                        <h3 className="font-bold text-sm text-ink truncate">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <h3 className="min-w-0 font-bold text-sm text-ink text-pretty">
                           4. Offline Library Indexing
                         </h3>
                         <span
@@ -2029,10 +2170,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               <div className="p-3 bg-white border border-ink">
                 <div className="flex items-center gap-1.5 font-mono-code text-xs font-bold text-ink mb-2">
                   <Wrench className="w-3.5 h-3.5 text-magenta" />
-                  <span>ACTIVE STUDY SUITE ({enabledTools.length} TOOLS)</span>
+                  <span>ACTIVE STUDY SUITE ({effectiveTools.length} TOOLS)</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {enabledTools.map((tid) => {
+                  {effectiveTools.map((tid) => {
                     const toolDef = TOOL_REGISTRY.find((t) => t.id === tid);
                     return (
                       <span
@@ -2158,12 +2299,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       <button
                         key={opt.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => toggleQuestionType(opt.id)}
                         className={`w-full text-left p-3 flex items-start gap-3 transition-colors cursor-pointer ${
                           active ? 'bg-magenta-tint' : 'hover:bg-booklet'
                         }`}
                       >
-                        <div className="mt-0.5 text-magenta">
+                        <div className="mt-0.5 text-magenta" aria-hidden>
                           {active ? (
                             <CheckSquare className="w-4 h-4" />
                           ) : (
@@ -2193,6 +2335,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     <button
                       key={preset}
                       type="button"
+                      aria-pressed={safeQuestionCount === preset}
                       onClick={() => {
                         setTargetQuestionCount(preset);
                         setCustomCountInput(String(preset));
@@ -2258,7 +2401,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   </span>
                   <span className="font-mono-code text-caption font-bold px-2 py-0.5 bg-panel border border-hairline text-pencil">
                     {
-                      enabledTools.filter(
+                      effectiveTools.filter(
                         (id) => TOOL_REGISTRY.find((t) => t.id === id)?.kind === 'prompt'
                       ).length
                     }{' '}
@@ -2274,6 +2417,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     <div className="flex items-center gap-2 font-mono-code text-xs">
                       <button
                         type="button"
+                        aria-pressed={toolOrchestrationMode === 'auto'}
                         onClick={handleSetAutoTools}
                         className={`min-h-11 sm:min-h-0 px-3 sm:px-2 py-1 border font-bold cursor-pointer ${
                           toolOrchestrationMode === 'auto'
@@ -2307,7 +2451,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {TOOL_REGISTRY.filter((tool) => tool.kind === 'prompt').map((tool) => {
-                      const isChecked = enabledTools.includes(tool.id);
+                      const isChecked = effectiveTools.includes(tool.id);
                       return (
                         <button
                           key={tool.id}
@@ -2379,10 +2523,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
+                    role="switch"
+                    aria-checked={enableWebSearch}
                     onClick={() => setEnableWebSearch((v) => !v)}
                     className="min-h-11 sm:min-h-0 flex items-center gap-2.5 text-left cursor-pointer"
                   >
-                    <div className="text-magenta">
+                    <div className="text-magenta" aria-hidden>
                       {enableWebSearch ? (
                         <CheckSquare className="w-4 h-4" />
                       ) : (
@@ -2417,6 +2563,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <button
                           key={opt.ratio}
                           type="button"
+                          aria-pressed={pastExamBlendRatio === opt.ratio}
                           onClick={() => setPastExamBlendRatio(opt.ratio)}
                           className={`p-2 border text-left cursor-pointer ${
                             pastExamBlendRatio === opt.ratio
@@ -2527,6 +2674,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <button
                           key={lang.code}
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={() => {
                             setSelectedLanguages((prev) =>
                               isSelected
@@ -2726,8 +2874,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <div className="flex items-center gap-1.5 font-mono-code text-xs">
                           <button
                             type="button"
+                            aria-pressed={agentRoutingMode === 'multi_agent'}
                             onClick={() => setAgentRoutingMode('multi_agent')}
-                            className={`px-2.5 py-1 border font-bold cursor-pointer ${
+                            className={`min-h-11 sm:min-h-0 px-2.5 py-1 border font-bold cursor-pointer ${
                               agentRoutingMode === 'multi_agent'
                                 ? 'bg-ink border-ink text-white'
                                 : 'bg-white border-hairline text-pencil'
@@ -2737,8 +2886,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           </button>
                           <button
                             type="button"
+                            aria-pressed={agentRoutingMode === 'single_model'}
                             onClick={() => setAgentRoutingMode('single_model')}
-                            className={`px-2.5 py-1 border font-bold cursor-pointer ${
+                            className={`min-h-11 sm:min-h-0 px-2.5 py-1 border font-bold cursor-pointer ${
                               agentRoutingMode === 'single_model'
                                 ? 'bg-ink border-ink text-white'
                                 : 'bg-white border-hairline text-pencil'
@@ -2939,9 +3089,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               </div>
 
               {errorMsg && (
-                <div className="p-4 bg-crimson-tint border border-crimson text-xs text-crimson space-y-2.5">
+                <div
+                  role="alert"
+                  className="p-4 bg-crimson-tint border border-crimson text-xs text-crimson space-y-2.5"
+                >
                   <div className="flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden />
                     <div className="space-y-1">
                       <span className="font-bold block">Compilation Notice:</span>
                       <p className="whitespace-pre-line leading-relaxed text-ink">{errorMsg}</p>

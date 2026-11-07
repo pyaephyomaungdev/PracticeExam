@@ -32,7 +32,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ModelPicker } from './ui/ModelPicker';
-import { EmptyNote, Spinner } from './ui';
+import { ConfirmModal, EmptyNote, Spinner } from './ui';
 import { ChatMarkdown } from './ChatMarkdown';
 import { CopyButton } from './CopyButton';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -413,7 +413,7 @@ const MessageEntry: React.FC<{
                   onClick={() => onRegenerate(entry.id)}
                   disabled={isStreaming}
                   title="Ask the tutor to redo this answer"
-                  className="inline-flex items-center gap-1 font-mono-code text-caption font-bold text-muted hover:text-ink cursor-pointer transition-colors"
+                  className="min-h-6 px-1 inline-flex items-center gap-1 font-mono-code text-caption font-bold text-muted hover:text-ink cursor-pointer transition-colors"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>Retry</span>
@@ -438,7 +438,7 @@ const MessageEntry: React.FC<{
                 if (e.key === 'Escape') onEditCancel();
               }}
               aria-label="Edit your question"
-              className="w-full px-2 py-1.5 bg-white border border-ink text-xs text-ink resize-none"
+              className="w-full px-2 py-1.5 bg-white border border-ink text-base sm:text-xs text-ink resize-none"
             />
             <div className="flex items-center gap-1.5">
               <button
@@ -456,8 +456,9 @@ const MessageEntry: React.FC<{
               >
                 Cancel
               </button>
+              {/* Resend creates a sibling branch; the original replies stay reachable. */}
               <span className="font-mono-code text-caption text-muted">
-                Replies after this point are replaced.
+                Sends as a new branch — the original stays under ‹ ›.
               </span>
             </div>
           </div>
@@ -866,6 +867,18 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
     const userScrolledUpRef = useRef(false);
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const abortRef = useRef<AbortController | null>(null);
+    const [threadDeleteTarget, setThreadDeleteTarget] = useState<ChatThread | null>(null);
+    // Live-region text for "the reply is done" (only "Tutor is writing" was ever announced).
+    const [replyFinishedNotice, setReplyFinishedNotice] = useState('');
+    const wasStreamingRef = useRef(false);
+    useEffect(() => {
+      if (isStreaming) {
+        setReplyFinishedNotice('');
+      } else if (wasStreamingRef.current && !error) {
+        setReplyFinishedNotice('Tutor finished replying.');
+      }
+      wasStreamingRef.current = isStreaming;
+    }, [isStreaming, error]);
     /**
      * Mirrors `activeId` so `persist` always sees the thread it just created.
      *
@@ -1314,6 +1327,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
     };
 
     const removeThread = async (thread: ChatThread) => {
+      // A reply still streaming into this thread would otherwise keep writing to it.
+      if (thread.id === activeId) abortRef.current?.abort();
       await deleteThread(thread.id);
       const remaining = threads.filter((t) => t.id !== thread.id);
       setThreads(remaining);
@@ -2316,17 +2331,34 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                 </button>
                 <button
                   type="button"
-                  onClick={() => void removeThread(t)}
+                  onClick={() => setThreadDeleteTarget(t)}
                   title="Delete conversation"
                   aria-label={`Delete ${t.title}`}
                   className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
                 >
-                  <Trash2 className="w-3 h-3" />
+                  <Trash2 className="w-3 h-3" aria-hidden />
                 </button>
               </div>
             ))}
           </ScrollArea>
         )}
+
+        {/* Same confirmation as the threads rail: one mis-tap in this list (live inside the
+            exam tutor) used to delete a whole transcript permanently. */}
+        <ConfirmModal
+          open={Boolean(threadDeleteTarget)}
+          title="Delete this conversation?"
+          description={`"${threadDeleteTarget?.title ?? ''}" and its full transcript will be permanently deleted. This cannot be undone.`}
+          confirmLabel="Delete conversation"
+          cancelLabel="Keep it"
+          variant="danger"
+          onConfirm={() => {
+            const target = threadDeleteTarget;
+            setThreadDeleteTarget(null);
+            if (target) void removeThread(target);
+          }}
+          onCancel={() => setThreadDeleteTarget(null)}
+        />
 
         {savedFlashcardNotice && (
           <div className="px-3 py-1.5 bg-emerald-tint border-b border-emerald text-xs font-semibold text-emerald shrink-0">
@@ -2334,9 +2366,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           </div>
         )}
 
-        {/* aria-live: streaming and errors announce politely; the transcript itself stays quiet. */}
+        {/* aria-live: streaming and errors announce politely; the transcript itself stays quiet.
+            The end of a reply is announced too, so screen-reader users know it is ready. */}
         <span className="sr-only" role="status" aria-live="polite">
-          {isStreaming ? 'Tutor is writing' : error ? error : ''}
+          {isStreaming ? 'Tutor is writing' : error ? error : replyFinishedNotice}
         </span>
 
         <ScrollArea
@@ -2499,7 +2532,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                   placeholder="sk-or-v1-…"
                   aria-label="OpenRouter API key"
                   autoComplete="off"
-                  className="flex-1 min-w-0 min-h-11 sm:min-h-0 px-2.5 py-2 bg-white border border-amber font-mono-code text-xs text-ink placeholder:text-muted"
+                  className="flex-1 min-w-0 min-h-11 sm:min-h-0 px-2.5 py-2 bg-white border border-amber font-mono-code text-base sm:text-xs text-ink placeholder:text-muted"
                 />
                 <button
                   type="submit"
@@ -2632,7 +2665,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
               aria-label="Ask about this question, or what to revise next"
               placeholder="Ask about this question, or what to revise next…"
               title="Enter to send · Shift+Enter for a new line · paste a screenshot or attach a file"
-              className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-tack-magenta focus:outline-none text-xs text-ink resize-none transition-shadow"
+              // 16px below sm: iOS Safari zooms into any field under 16px when it gets focus,
+              // which threw the fixed-height chat layout off on every tap into the composer.
+              className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-tack-magenta focus:outline-none text-base sm:text-xs text-ink resize-none transition-shadow"
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Left cluster: attachments only. The model picker and the cost estimate live on the

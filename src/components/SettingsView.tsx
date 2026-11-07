@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
@@ -157,14 +158,22 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [preloadedPayload, setPreloadedPayload] = useState<PracticeExamBackupPayload | null>(null);
   const [restoreSource, setRestoreSource] = useState<'drive' | 'local_folder' | 'file'>('drive');
   const [dismissedWarnings, setDismissedWarnings] = useState(false);
+  // Export/restore failures show in a design-system dialog (window.alert is banned by DESIGN.md).
+  const [archiveError, setArchiveError] = useState<{ title: string; text: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fsaSupported = isFileSystemAccessSupported();
 
-  // Load initial settings, directory config, drive auth, and storage state
+  // Load initial settings, directory config, drive auth, and storage state — once.
+  // This effect used to depend on `settings` while also calling setSettings with a fresh Dexie
+  // object, so it re-ran forever (~2,000 settings reads per second measured in the browser)
+  // and every pass overwrote unsaved model/language choices with the stored copy. The key
+  // status now refreshes explicitly after a save or clear (refreshKeyStatus below).
   useEffect(() => {
-    getOrCreateSettings().then(setSettings);
     let cancelled = false;
+    getOrCreateSettings().then((loaded) => {
+      if (!cancelled) setSettings(loaded);
+    });
 
     getOpenRouterKeyStatus().then((res) => {
       if (!cancelled) setKeyStatus(res.status);
@@ -244,7 +253,13 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         window.removeEventListener(SYNC_STATUS_EVENT, handleSyncEvent);
       }
     };
-  }, [settings, fsaSupported]);
+  }, [fsaSupported]);
+
+  const refreshKeyStatus = () => {
+    getOpenRouterKeyStatus()
+      .then((res) => setKeyStatus(res.status))
+      .catch(() => {});
+  };
 
   // Request storage persistence
   const handleRequestPersistence = async () => {
@@ -441,7 +456,10 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       const payload = await createFullBackupPayload(db);
       await exportBackupToJsonFile(payload, `practice-exam-all-banks-backup-${timestamp}.json`);
     } catch (err: any) {
-      alert(`Manual export failed: ${err?.message || String(err)}`);
+      setArchiveError({
+        title: 'Backup download failed',
+        text: `Manual export failed: ${err?.message || String(err)}`
+      });
     } finally {
       setIsExporting(false);
     }
@@ -457,7 +475,10 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       setRestoreSource('file');
       setRestoreModalOpen(true);
     } catch (err: any) {
-      alert(`Invalid backup file: ${err?.message || 'Could not parse JSON payload'}`);
+      setArchiveError({
+        title: 'This backup file cannot be restored',
+        text: `Invalid backup file: ${err?.message || 'Could not parse JSON payload'}`
+      });
     } finally {
       e.target.value = '';
     }
@@ -502,6 +523,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     };
     await db.settings.put(updated);
     setSettings(updated);
+    refreshKeyStatus();
     setNewApiKeyInput('');
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
@@ -515,6 +537,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     };
     await db.settings.put(updated);
     setSettings(updated);
+    refreshKeyStatus();
     setNewApiKeyInput('');
     setKeyCheck(null);
   };
@@ -532,12 +555,6 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const pendingWarningsCount =
     (isFolderPermissionNeeded ? 1 : 0) + (isDriveSessionExpired ? 1 : 0) + (isOfflineError ? 1 : 0);
 
-  // Active triggers count
-  const activeTriggersCount =
-    (dirConfig?.autoExportOnExamComplete ? 1 : 0) +
-    (dirConfig?.autoExportOnBankChange ? 1 : 0) +
-    (driveAuth?.connected && cloudAutoSync ? 1 : 0);
-
   // True once any backup destination is configured — gates the recommended-first-step CTA.
   const hasAnyBackupConfigured = Boolean(dirConfig) || Boolean(driveAuth?.connected);
 
@@ -549,7 +566,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         leftIcon={<ArrowLeft className="w-3.5 h-3.5" />}
         onClick={onBack}
       >
-        Back to Dashboard
+        All banks
       </Button>
 
       <div className="bg-sheet border-2 border-ink shadow-lift">
@@ -1261,9 +1278,10 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
         {/* Settings Footer Strip */}
         <div className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-wrap items-center justify-between gap-3">
+          {/* Honest save semantics: the backup switches apply on tap, but the key, model and
+              language only persist on Save ("Auto-save active" suggested otherwise). */}
           <div className="font-mono-code text-caption text-muted">
-            Auto-save active • {activeTriggersCount} backup trigger
-            {activeTriggersCount === 1 ? '' : 's'} configured
+            Key, model and language changes apply when you press Save.
           </div>
           <div className="flex items-center gap-2.5 ml-auto">
             {saved && (
@@ -1273,7 +1291,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </span>
             )}
             <Button variant="secondary" onClick={onBack} className="hover:bg-booklet">
-              Done
+              Cancel
             </Button>
             <Button
               type="submit"
@@ -1287,6 +1305,39 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
         </div>
       </div>
+
+      {/* The app had no visible route to the public pages (only a logo double-click). */}
+      <nav
+        aria-label="About Practice Exam"
+        className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted"
+      >
+        <Link to="/" className="min-h-11 sm:min-h-6 inline-flex items-center hover:text-ink">
+          About Practice Exam
+        </Link>
+        <Link
+          to="/features"
+          className="min-h-11 sm:min-h-6 inline-flex items-center hover:text-ink"
+        >
+          Features
+        </Link>
+        <Link to="/privacy" className="min-h-11 sm:min-h-6 inline-flex items-center hover:text-ink">
+          Privacy Policy
+        </Link>
+        <Link to="/terms" className="min-h-11 sm:min-h-6 inline-flex items-center hover:text-ink">
+          Terms
+        </Link>
+      </nav>
+
+      <ConfirmModal
+        open={Boolean(archiveError)}
+        title={archiveError?.title ?? 'Backup problem'}
+        description={archiveError?.text}
+        confirmLabel="OK"
+        variant="danger"
+        hideCancel
+        onConfirm={() => setArchiveError(null)}
+        onCancel={() => setArchiveError(null)}
+      />
 
       <ConfirmModal
         open={clearKeyOpen}

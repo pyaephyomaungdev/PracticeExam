@@ -54,7 +54,8 @@ describe('active conversation styling', () => {
   it('the active row is distinguished by more than one cue', () => {
     // Colour alone is not a signal: ring + filled icon + weight all change together.
     expect(rail).toContain('ring-1 ring-magenta');
-    expect(rail).toMatch(/fill=\{isActive \? '#BE185D'/);
+    // Filled icon via the fill-magenta token (was a raw '#BE185D' fill attribute).
+    expect(rail).toMatch(/isActive \? 'text-magenta fill-magenta'/);
     expect(rail).toContain("'font-bold text-ink'");
     expect(rail).toMatch(/isActive\s*\n?\s*\?\s*'font-bold text-ink'/);
   });

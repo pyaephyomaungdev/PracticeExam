@@ -56,18 +56,24 @@ export const ArtifactCardWrapper: React.FC<{
 }> = ({ visual, title, children }) => {
   const preview = useArtifactPreview();
   if (!preview) return <>{children}</>;
+  // A labelled chip in normal flow under the card. The old hover-only overlay was invisible on
+  // touch screens (no hover) yet still caught taps in each card's top-right corner, and on
+  // desktop it covered the cards' own counters ("1 / N", "N/M answered").
   return (
-    <div className="relative group/artifact">
+    <div>
       {children}
-      <button
-        type="button"
-        onClick={() => preview.openArtifact(visual, title)}
-        title="Open in artifact preview"
-        aria-label="Open in artifact preview"
-        className="absolute top-1.5 right-1.5 z-10 p-1.5 bg-sheet border border-ink shadow-tack opacity-0 group-hover/artifact:opacity-100 focus:opacity-100 hover:bg-magenta-tint text-ink cursor-pointer transition-opacity"
-      >
-        <Maximize2 className="w-3.5 h-3.5 text-magenta" />
-      </button>
+      <div className="mt-1 flex justify-end">
+        <button
+          type="button"
+          onClick={() => preview.openArtifact(visual, title)}
+          title="Open in artifact preview"
+          aria-label={`Expand ${title || 'this card'}`}
+          className="min-h-6 px-1.5 inline-flex items-center gap-1 bg-sheet border border-ink shadow-tack hover:bg-magenta-tint text-ink font-mono-code text-caption font-bold cursor-pointer transition-colors"
+        >
+          <Maximize2 className="w-3 h-3 text-magenta" aria-hidden />
+          Expand
+        </button>
+      </div>
     </div>
   );
 };

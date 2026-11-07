@@ -146,7 +146,7 @@ export function LandingView() {
   const plan = useMemo(() => [...PLAN.slice(1), PLAN[0]], []);
 
   return (
-    <main id="main">
+    <main id="main" tabIndex={-1} className="focus:outline-none">
       {/* First viewport: promise, action, proof */}
       <section className="bg-booklet">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 sm:pt-16 pb-10 sm:pb-16">
@@ -416,7 +416,7 @@ export function LandingView() {
                 </span>
                 <Link
                   to="/app"
-                  className="font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep inline-flex items-center gap-1 underline underline-offset-4"
+                  className="min-h-11 sm:min-h-6 py-2 sm:py-1 font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep inline-flex items-center gap-1 underline underline-offset-4"
                 >
                   Open Study Mode <span className="sr-only">with {TUTOR_NAME}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -503,7 +503,7 @@ export function LandingView() {
                     <span className="font-mono-code font-bold text-magenta shrink-0">01</span>
                     <span>
                       <strong>Unambiguous 6-character code &amp; invite link:</strong> drawn from a
-                      32-character alphabet with no look-alike{' '}
+                      31-character alphabet with no look-alike{' '}
                       <code className="font-mono-code text-xs">0/O</code> or{' '}
                       <code className="font-mono-code text-xs">1/I/L</code> glyphs, plus a direct{' '}
                       <code className="font-mono-code text-xs">/app?room=CODE</code> link.
@@ -534,7 +534,7 @@ export function LandingView() {
                 </span>
                 <Link
                   to="/app"
-                  className="font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep inline-flex items-center gap-1 underline underline-offset-4"
+                  className="min-h-11 sm:min-h-6 py-2 sm:py-1 font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep inline-flex items-center gap-1 underline underline-offset-4"
                 >
                   Host or join a room <ArrowRight className="w-3.5 h-3.5" />
                 </Link>

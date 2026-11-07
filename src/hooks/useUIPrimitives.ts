@@ -242,6 +242,9 @@ export function useContextMenu<T = string>() {
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Open dialogs in opening order; only the last one (the topmost) handles Tab and Escape. */
+const openDialogStack: object[] = [];
+
 /**
  * Manages modal dialog accessibility:
  * - Moves focus into the dialog when opened and restores focus to the trigger when closed.
@@ -269,7 +272,14 @@ export function useDialogFocusTrap(
 
   useEffect(() => {
     if (!open) return;
+    // Stacked dialogs (Discard-changes over the question editor, an error over the import
+    // dialog): every open dialog used to handle every key, so Tab bounced focus back to the
+    // top dialog's first control on each press and Escape closed both. Only the topmost
+    // dialog handles keys now.
+    const token = {};
+    openDialogStack.push(token);
     const handleKey = (e: KeyboardEvent) => {
+      if (openDialogStack[openDialogStack.length - 1] !== token) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         onCloseRef.current();
@@ -294,7 +304,11 @@ export function useDialogFocusTrap(
       }
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      const idx = openDialogStack.lastIndexOf(token);
+      if (idx >= 0) openDialogStack.splice(idx, 1);
+    };
   }, [open, panelRef]);
 }
 

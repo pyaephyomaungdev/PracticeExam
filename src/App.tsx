@@ -79,7 +79,11 @@ const MARKETING_PATHS = ['/', '/features', '/privacy', '/terms'];
 
 function MarketingPage({ children }: { children: React.ReactNode }) {
   return (
-    <main id="main" className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
+    <main
+      id="main"
+      tabIndex={-1}
+      className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 focus:outline-none"
+    >
       {children}
     </main>
   );
@@ -314,27 +318,46 @@ function ReviewDrillRoute() {
 /** Full-page Tutor Q chat: the ChatGPT-style conversation shell for one bank. */
 function ChatFullscreenRoute() {
   const { bankId } = useParams<{ bankId: string }>();
-  useNavigate();
   const [bank, setBank] = useState<QuestionBankRecord | null | undefined>(undefined);
-  const [questions, setQuestions] = useState<QuestionRecord[]>([]);
-  const showLoading = useMinLoadingDuration(bank === undefined, MIN_LOGO_LOAD_MS, bankId);
+  // Waits for the questions too: the view copies them into state once, so mounting before
+  // they arrived left topics and mastery empty for the whole visit on slow devices.
+  const [questions, setQuestions] = useState<QuestionRecord[] | undefined>(undefined);
+  const isDataLoading = bank === undefined || questions === undefined;
+  const showLoading = useMinLoadingDuration(isDataLoading, MIN_LOGO_LOAD_MS, bankId);
 
   useEffect(() => {
+    let cancelled = false;
     setBank(undefined);
+    setQuestions(undefined);
     if (!bankId) {
       setBank(null);
+      setQuestions([]);
       return;
     }
-    db.questionBanks.get(bankId).then((record) => setBank(record ?? null));
+    db.questionBanks
+      .get(bankId)
+      .then((record) => {
+        if (!cancelled) setBank(record ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setBank(null);
+      });
     db.questions
       .where('bankId')
       .equals(bankId)
       .toArray()
-      .then(setQuestions)
-      .catch(() => setQuestions([]));
+      .then((rows) => {
+        if (!cancelled) setQuestions(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setQuestions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [bankId]);
 
-  if (showLoading || bank === undefined) {
+  if (showLoading || bank === undefined || questions === undefined) {
     return <LogoLoader label="Preparing Tutor Q" />;
   }
   if (bank === null) return <Navigate to={APP_HOME} replace />;
@@ -481,6 +504,10 @@ function ExamReviewRoute() {
     const items = selectQuestionsForExam(qs, session.totalQuestions, strategy, undefined, {
       blueprint: session.blueprint
     });
+    // An emptied bank used to produce a zero-item paper that crashed the exam screen.
+    if (items.length === 0) {
+      throw new Error('This bank has no questions to build a new paper from.');
+    }
     const next: ExamSessionRecord = {
       ...session,
       id: `exam-${Date.now()}`,
@@ -600,9 +627,17 @@ export function App() {
     // Re-verify scroll at top on next animation frame and after short microtasks for async view rendering
     const rafId = requestAnimationFrame(resetAllScrolls);
     const timers = [setTimeout(resetAllScrolls, 40), setTimeout(resetAllScrolls, 150)];
+
+    // The bank/session lookups below are async: a slow result must never paint the previous
+    // route's title and back target onto the page the student has already moved to.
+    let cancelled = false;
     const cleanup = () => {
+      cancelled = true;
       cancelAnimationFrame(rafId);
       timers.forEach(clearTimeout);
+    };
+    const setHeaderIfCurrent = (next: HeaderContextInfo) => {
+      if (!cancelled) setHeaderContext(next);
     };
 
     const path = location.pathname;
@@ -618,43 +653,60 @@ export function App() {
       setHeaderContext({ backLabel: 'Back', backTo: APP_HOME, title: 'Settings' });
       return cleanup;
     }
+    if (path === '/progress') {
+      setHeaderContext({ backLabel: 'All banks', backTo: APP_HOME, title: 'Progress & readiness' });
+      return cleanup;
+    }
 
     const setupMatch = path.match(/^\/banks\/([^/]+)\/setup\/?$/);
     if (setupMatch) {
       const bId = setupMatch[1];
-      db.questionBanks.get(bId).then((b) => {
-        setHeaderContext({
-          backLabel: 'Back',
-          backTo: `/banks/${bId}`,
-          title: b ? `Set up your exam — ${b.title}` : 'Set up your exam'
-        });
-      });
+      setHeaderContext(null);
+      db.questionBanks
+        .get(bId)
+        .then((b) => {
+          setHeaderIfCurrent({
+            backLabel: 'Back',
+            backTo: `/banks/${bId}`,
+            title: b ? `Set up your exam — ${b.title}` : 'Set up your exam'
+          });
+        })
+        .catch(() => {});
       return cleanup;
     }
 
     const bankMatch = path.match(/^\/banks\/([^/]+)\/?$/);
     if (bankMatch) {
       const bId = bankMatch[1];
-      db.questionBanks.get(bId).then((b) => {
-        setHeaderContext({
-          backLabel: 'All banks',
-          backTo: APP_HOME,
-          title: b ? b.title : 'Question Bank'
-        });
-      });
+      setHeaderContext(null);
+      db.questionBanks
+        .get(bId)
+        .then((b) => {
+          setHeaderIfCurrent({
+            backLabel: 'All banks',
+            backTo: APP_HOME,
+            title: b ? b.title : 'Question Bank'
+          });
+        })
+        .catch(() => {});
       return cleanup;
     }
 
     const reviewMatch = path.match(/^\/exams\/([^/]+)\/review\/?$/);
     if (reviewMatch) {
       const sId = reviewMatch[1];
-      db.examSessions.get(sId).then((s) => {
-        setHeaderContext({
-          backLabel: 'All banks',
-          backTo: s ? `/banks/${s.bankId}` : '/',
-          title: s ? `Results — ${s.bankTitle}` : 'Results'
-        });
-      });
+      setHeaderContext(null);
+      db.examSessions
+        .get(sId)
+        .then((s) => {
+          // Same destination as the page's own button: the bank the paper came from.
+          setHeaderIfCurrent({
+            backLabel: s ? 'Back to bank' : 'All banks',
+            backTo: s ? `/banks/${s.bankId}` : APP_HOME,
+            title: s ? `Results — ${s.bankTitle}` : 'Results'
+          });
+        })
+        .catch(() => {});
       return cleanup;
     }
 
@@ -843,40 +895,44 @@ export function App() {
         className="flex-1 min-h-0"
       >
         <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8">
-          <Routes>
-            <Route path={APP_HOME} element={<HomeRoute />} />
-            <Route path="/progress" element={<ProgressRoute />} />
-            <Route
-              path="/create/*"
-              element={
-                <Suspense fallback={<RouteFallback />}>
-                  <CreateBankRoute />
-                </Suspense>
-              }
-            />
-            <Route path="/banks/:bankId" element={<BankDetailRoute />} />
-            {/* Study mode is rendered in its own full-screen frame above, not in the app shell. */}
-            <Route
-              path="/banks/:bankId/expand/*"
-              element={
-                <Suspense fallback={<RouteFallback />}>
-                  <ExpandBankRoute />
-                </Suspense>
-              }
-            />
-            <Route path="/banks/:bankId/setup" element={<ExamSetupRoute />} />
-            <Route path="/banks/:bankId/review" element={<ReviewDrillRoute />} />
-            <Route
-              path="/exams/:sessionId/review"
-              element={
-                <Suspense fallback={<RouteFallback />}>
-                  <ExamReviewRoute />
-                </Suspense>
-              }
-            />
-            <Route path="/settings" element={<SettingsRoute />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          {/* Keyed by path so moving to another page clears a caught error. Without it, one
+              malformed imported record blanked the whole app, header included. */}
+          <ErrorBoundary key={location.pathname}>
+            <Routes>
+              <Route path={APP_HOME} element={<HomeRoute />} />
+              <Route path="/progress" element={<ProgressRoute />} />
+              <Route
+                path="/create/*"
+                element={
+                  <Suspense fallback={<RouteFallback />}>
+                    <CreateBankRoute />
+                  </Suspense>
+                }
+              />
+              <Route path="/banks/:bankId" element={<BankDetailRoute />} />
+              {/* Study mode is rendered in its own full-screen frame above, not in the app shell. */}
+              <Route
+                path="/banks/:bankId/expand/*"
+                element={
+                  <Suspense fallback={<RouteFallback />}>
+                    <ExpandBankRoute />
+                  </Suspense>
+                }
+              />
+              <Route path="/banks/:bankId/setup" element={<ExamSetupRoute />} />
+              <Route path="/banks/:bankId/review" element={<ReviewDrillRoute />} />
+              <Route
+                path="/exams/:sessionId/review"
+                element={
+                  <Suspense fallback={<RouteFallback />}>
+                    <ExamReviewRoute />
+                  </Suspense>
+                }
+              />
+              <Route path="/settings" element={<SettingsRoute />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </ErrorBoundary>
         </main>
       </ScrollArea>
 

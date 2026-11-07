@@ -196,13 +196,15 @@ function MarketingHeader({
 
   return (
     <header className="shrink-0 relative bg-ink text-white border-b border-pencil z-30 pt-[env(safe-area-inset-top)]">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+      {/* gap-2 on phones and a shrinkable brand: at 360px the row already ran 11px into its
+          own padding, and below that the menu button was clipped by the overflow-hidden root. */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
         <Link
           to="/"
-          className="font-serif-exam text-lg font-bold inline-flex items-center gap-2.5 sm:gap-3 text-white shrink-0"
+          className="min-w-0 font-serif-exam text-lg font-bold inline-flex items-center gap-2.5 sm:gap-3 text-white"
         >
-          <Logo />
-          <span>Practice Exam</span>
+          <Logo className="shrink-0" />
+          <span className="truncate">Practice Exam</span>
         </Link>
 
         <nav aria-label="Primary" className="hidden md:flex items-center gap-6 lg:gap-7">
@@ -230,9 +232,9 @@ function MarketingHeader({
         <div className="flex items-center gap-2 shrink-0">
           <Link
             to="/app"
-            className="h-10 md:h-9 px-3.5 md:px-4 bg-magenta hover:bg-magenta-deep text-white text-sm font-bold border border-white/30 shadow-tack inline-flex items-center gap-1.5 transition-colors"
+            className="h-10 md:h-9 px-3 sm:px-3.5 md:px-4 bg-magenta hover:bg-magenta-deep text-white text-sm font-bold border border-white/30 shadow-tack inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
-            Open app <ArrowRight className="w-4 h-4" />
+            Open app <ArrowRight className="w-4 h-4 hidden min-[380px]:inline" aria-hidden />
           </Link>
           <button
             type="button"
@@ -278,6 +280,21 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-booklet text-ink">
+      {/* Skip link (keyboard users tabbed through every header control first). It focuses the
+          page's <main> directly instead of changing the URL hash: a hash change re-runs the
+          route effect, which resets every scroll container to the top. */}
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault();
+          const main = document.getElementById('main');
+          main?.focus({ preventScroll: true });
+          main?.scrollIntoView({ block: 'start' });
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:px-4 focus:py-2 focus:bg-white focus:text-ink focus:border-2 focus:border-ink focus:font-bold focus:text-sm"
+      >
+        Skip to content
+      </a>
       <MarketingHeader menuOpen={menuOpen} onToggleMenu={() => setMenuOpen((v) => !v)} />
       <MobileMenu
         open={menuOpen}

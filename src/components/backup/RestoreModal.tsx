@@ -247,8 +247,9 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
             {/* Section 1: Snapshot Selection */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
+                {/* "Cloud" was wrong for folder and file restores; say what is being picked. */}
                 <h3 className="font-sans text-xs font-bold uppercase tracking-wider text-muted">
-                  1. Select Cloud Snapshot
+                  {preloadedPayload ? '1. Backup to restore' : '1. Choose a Drive backup'}
                 </h3>
                 {source === 'drive' && !preloadedPayload && (
                   <button
@@ -266,7 +267,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
               {isLoadingSnapshots ? (
                 <div className="p-6 border border-hairline bg-booklet flex flex-col items-center justify-center gap-2 text-xs font-mono-code text-muted">
                   <Spinner className="w-4 h-4 text-magenta" />
-                  <span>Querying Google Drive AppData snapshots…</span>
+                  <span>Looking for backups in your Google Drive…</span>
                 </div>
               ) : loadError ? (
                 <div className="p-3 bg-amber-tint border border-amber text-amber-deep flex items-start justify-between gap-2 text-xs">
@@ -306,7 +307,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                 <div className="p-6 border border-hairline bg-booklet text-center space-y-2">
                   <Cloud className="w-6 h-6 text-muted mx-auto" />
                   <p className="text-xs font-mono-code text-muted">
-                    No snapshots found in Google Drive AppData folder.
+                    No backups found in your Google Drive yet.
                   </p>
                 </div>
               ) : (
@@ -348,7 +349,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                         }}
                         onClick={() => setSelectedSnapshotId(snapId)}
                         className={cn(
-                          'p-3 border cursor-pointer transition-all flex items-start gap-3',
+                          'p-3 border cursor-pointer transition-colors flex items-start gap-3',
                           isSelected
                             ? 'border-2 border-magenta bg-magenta-tint/30 shadow-tack'
                             : 'border-hairline bg-sheet hover:bg-booklet'
@@ -371,15 +372,16 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                               {formatSnapshotTime(snap.modifiedTime)}
                               {isLatest && ' (Latest)'}
                             </span>
+                            {/* Plain words, neutral ink: emerald is reserved for grading truth. */}
                             <span
                               className={cn(
                                 'font-mono-code text-micro px-1.5 py-0.5 border font-bold',
                                 isLatest
-                                  ? 'border-emerald text-emerald bg-emerald-tint'
+                                  ? 'border-ink text-ink bg-sheet'
                                   : 'border-hairline text-muted bg-panel'
                               )}
                             >
-                              {isLatest ? 'ACTIVE CLUSTER' : 'ARCHIVED'}
+                              {isLatest ? 'LATEST' : 'OLDER'}
                             </span>
                           </div>
                           <div className="font-mono-code text-caption text-muted">

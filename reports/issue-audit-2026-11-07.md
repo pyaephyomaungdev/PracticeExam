@@ -1,0 +1,171 @@
+# Project issue audit — 2026-11-07
+
+Scope: the whole repo (client, worker, deploy/PWA, marketing). Method: five parallel code audits
+(exam, banks/settings/backup, Generator Studio, study surfaces, worker/infra), each finding
+checked against the code, plus a browser pass at 1440 px and 360/390 px on 13 routes. Items
+already marked DONE / by-design in `plans/README.md` were excluded.
+
+Starting state: lint, format, typecheck, 1,522 tests, build, token/size/offline guards and
+`npm audit --omit=dev` all passed. The issues below are ones those gates do not catch.
+
+Browser-confirmed before fixing:
+
+- Settings re-read its record about **2,100 times per second** (effect loop) and reverted
+  model/language changes. After the fix: 4 reads on load, then 0.
+- Reloading on the exam briefing skipped the briefing; the countdown had been running since the
+  paper was created (`elapsedSec` 41 with no `briefedAt`). After the fix: the briefing returns
+  and `elapsedSec` stays 0.
+- The empty Home screen led with an amber "Did your browser cache get cleared?" banner. Its
+  magenta button competed with "Create question bank", which fell below the fold at 360 px.
+
+## 1. Fixed in this branch (UI/UX)
+
+### Exam
+
+| Fix | Files |
+|---|---|
+| Briefing no longer skipped and the clock no longer runs before Begin. Autosave waits for Begin. | `ExamSessionView.tsx` |
+| The briefing has a way out ("Not now — back to the bank"). The Resume card shows "Paper not started" instead of a false countdown or "time ran out". | `ExamBriefingCard.tsx`, `ResumeExamCard.tsx` |
+| Shortcuts: T/F answer true/false items, A–H reach every option (F included), flag moved to **M**. Both shortcut lists updated. | `ExamSessionView.tsx`, `ExamBriefingCard.tsx` |
+| Review: "All banks" → "Back to bank" in the page and in the header (it opens the bank). The fallback is `/app`, not the landing page. Late header lookups can no longer show the previous route's title. | `ExamReviewView.tsx`, `App.tsx` |
+| "Retry missed" → "New + missed first", which matches what the strategy does. Accessible names now contain the visible text. | `ExamReviewView.tsx` |
+| Retake buttons lock while the new paper is built (a double-click made two papers). An empty bank shows an error instead of creating a 0-item paper. | `ExamReviewView.tsx`, `App.tsx` |
+| Item numbers keep their paper position under filters. The SHOW/HIDE chip follows the real state. "Read only the N missed answers" now scrolls the list into view. | `ExamReviewView.tsx` |
+| A11y: `aria-pressed` on options and filter tabs; rail rows announce answered/flagged. The word counter is no longer read out after every word. | `ExamSessionView.tsx`, `ExamReviewView.tsx`, `ShortAnswerBox.tsx` |
+| Matching answers use the design-system select instead of a native `<select>`. `CustomSelect` gained `disabled` and `wrapLabels`. | `MatchingAnswer.tsx`, `ui/CustomSelect.tsx` |
+| Copy, colour and size: mobile "OMR (n/m)" → "Sheet (n/m)". In the submit dialog, unanswered is amber and flagged is crimson. Contrast of the "/" divider fixed. "Discard paper" got a 44 px touch target. | `ExamSessionView.tsx`, `ResumeExamCard.tsx` |
+
+### Home, bank, settings, shared UI
+
+| Fix | Files |
+|---|---|
+| Settings effect loop fixed. Model and language choices persist (verified: change → Save → reload). | `SettingsView.tsx` |
+| `window.alert` replaced by a dialog. "Back to Dashboard" → "All banks", "Done" → "Cancel". The misleading "Auto-save active • N triggers" caption is gone. Added links to Features/Privacy/Terms, which the app had no visible route to. | `SettingsView.tsx` |
+| Empty Home has one primary action. Restore now sits in a quiet, collapsed "Lost your banks…?" section. | `HomeView.tsx` |
+| With two dialogs open, only the top one handles Tab and Escape. Before, Tab kept jumping back and Escape closed both. Dialog title ids are unique, titles wrap instead of truncating, and the close buttons got bigger. | `useUIPrimitives.ts`, `ConfirmModal.tsx`, `ModalDialog.tsx` |
+| Action menu: focus returns to its trigger after a dialog closes, and the visible label is the accessible name. | `ui/ActionMenu.tsx` |
+| App-shell routes sit behind an error boundary (a render error blanked the whole app). | `App.tsx` |
+| Edit-bank dialog resets level and hobby. Delete and join failures show an alert. "Fix automatically" only appears when something can be fixed and reports the real result. An imported copy is named "(copy)". | `BankView.tsx`, `HomeView.tsx` |
+| Restore dialog copy no longer says "Cloud Snapshot" for files, "ACTIVE CLUSTER" or "AppData". Its badge is neutral. | `backup/RestoreModal.tsx` |
+| Raw hex and tofu glyphs replaced (sparkline dots; ✕ rendered as a box). | `BankProgressPanel.tsx`, `ui/ModelPicker.tsx` |
+
+### Generator Studio
+
+| Fix | Files |
+|---|---|
+| "Upload folder/files" are real buttons. They were labels pointing at `display:none` inputs, which keyboard users could not reach. | `GeneratorStudioView.tsx` |
+| Dropping unsupported items no longer leaves the spinner running forever. Skipped files are listed with reasons. `.doc` and binary files are rejected with a clear message instead of being read as garbage. | `GeneratorStudioView.tsx`, `lib/documentParser.ts` |
+| YouTube failures are reported (`allSettled` had swallowed them), and the pasted links are kept. A translation attempt without a key shows a notice. | `hooks/useYouTubeTranscripts.ts`, `hooks/useOnDemandTranslations.ts` |
+| The toolbelt shows the tools the compile will actually use in Auto mode. | `GeneratorStudioView.tsx` |
+| Cancel shows "Cancelling after this batch…". The browser asks before a reload or close mid-compile. A stale error is cleared on Back. | `GeneratorStudioView.tsx` |
+| PDF page-range fields commit on blur/Enter (they were clamped on every keystroke). | `GeneratorStudioAtoms.tsx`, `GeneratorStudioView.tsx` |
+| Scanned-PDF block: honest copy, design tokens, shared Spinner. Starting OCR on a second PDF can no longer re-enable the first one's button. A warning appears when more than 3 images are added. | `GeneratorStudioView.tsx` |
+| A11y and copy: `aria-pressed`/`switch` on selections, `role="alert"` on errors, a live status line, a progressbar, real labels on the URL fields, Enter submits. Step titles wrap on phones, and the step-1 error points to controls the student can reach. | `GeneratorStudioView.tsx` |
+| The auto-filled title and code never overwrite what the student typed. | `GeneratorStudioView.tsx`, `hooks/useYouTubeTranscripts.ts` |
+
+### Study (tutor, flashcards, Forge)
+
+| Fix | Files |
+|---|---|
+| Flashcard review no longer skips every other card, and its counter no longer runs backwards. Double-tap is guarded. The dead "Review again" button became "Practise all N cards (schedule unchanged)". | `FlashcardReview.tsx` |
+| Screen readers can read flashcard text (an `aria-label` replaced it). | `FlashcardReview.tsx`, `ChatFlashcards.tsx` |
+| Deleting a conversation from the chat panel asks first, and a reply still streaming into it is aborted. The end of a reply is announced. The edit hint now matches branching. | `StudyChatPanel.tsx` |
+| The full-page chat uses `h-dvh`, which keeps the composer visible on phones. The drawer closes after you pick a conversation. The route waits for the questions to load. | `ChatFullscreenView.tsx`, `App.tsx` |
+| Inputs are 16 px on phones, so iOS no longer zooms in on focus. | chat, studio, Forge, short answer |
+| Forge: picking a tile no longer discards the paid artifact. The focus field has a visible label, tile descriptions show without hover, Generate explains why it is disabled, and PPTX shows busy and error states. | `ForgeStudioPanel.tsx` |
+| The artifact "Expand" button is visible on touch and no longer covers counters. Copy/Retry/checkpoint-dot targets reach 24 px. The tablist became a group. Rounded corners were removed. | `ArtifactPreview.tsx`, `CopyButton.tsx`, `ChatCheckpoint.tsx`, `StudyChatThreadsRail.tsx` |
+
+### Marketing and PWA
+
+| Fix | Files |
+|---|---|
+| Skip link added. The legal contents list moves focus to the chosen section. The header fits 320–360 px. Card links reach 44 px on phones. "32-character alphabet" corrected to 31. | `MarketingLayout.tsx`, `LegalDocument.tsx`, `LandingView.tsx`, `App.tsx` |
+| Manifest name is now "Practice Exam". Added `id`, PNG 192/512, a maskable icon and an apple-touch-icon, Open Graph tags and `<noscript>`. The offline page shows the brand name. | `public/manifest.webmanifest`, `public/icons/*`, `index.html`, `public/sw.js` |
+
+Verification after the fixes: typecheck, lint, format, **1,522/1,522 tests**, build, token,
+size and offline guards are all green. The flows above were re-checked in the browser.
+
+## 2. Open issues (not changed here — functional, security or a product decision)
+
+### P1
+
+1. **"New numbers" strips marks, penalty and section from a blueprint item.** The re-rolled
+   item is worth 1 mark, so full marks become unreachable. `ExamSessionView.tsx`
+   `runMutateCurrentParametric`; only `stampSection` in `parametricEngine.ts` adds those fields.
+2. **Backup switches do nothing.** The folder triggers and cloud auto-sync are written but never
+   read, and automatic Drive sync never runs (`autoBackupCoordinator.ts`). Decide: wire them or
+   remove them.
+3. **Offline exams depend on luck.** `sw.js` precaches only `/`, `/index.html` and `/logo.svg`.
+   A lazy exam chunk never fetched since the last deploy fails offline, and old assets are never
+   pruned. A build-time precache manifest is needed.
+4. **The Privacy Policy and landing copy contradict the code.** Study Rooms store the bank, names
+   and a password hash in Durable Objects for up to 6 h. Chat, Forge, OCR and translation also
+   send material. Google Drive is not listed. The rate limiter is keyed by IP. Google Fonts and
+   jsDelivr are no longer used. Owner/legal review required (`PrivacyView.tsx`, `LandingView.tsx`).
+
+### P2
+
+5. A retake loses the topic scope (the session has no `topics` field). Per-item dwell is lost on
+   resume.
+6. Overwrite restore proceeds even when the safety copy fails (`RestoreModal.tsx`).
+7. Import keeps question ids, so importing the same file twice can move questions out of the
+   first bank (`questionQuality.ts` / `HomeView.tsx`).
+8. Expand-bank writes a stale bank record: concurrent cost and metadata changes are lost and
+   serial codes can repeat (`GeneratorStudioView.tsx`).
+9. The cost estimate ignores tools and the number of languages. The recovery buttons quote fixed
+   prices. OCR cost is neither estimated nor recorded, and OCR sends up to 30 PNG pages in one
+   request (20 MB cap).
+10. Images go only with batch 1 and at most 3 are read. The UI now warns; the root cause is
+    still open.
+11. The chat spend cap is enforced only on Send/Enter. Retry, teach-back, suggestions and
+    resend bypass it.
+12. A checkpoint finished inside the artifact preview does not record its result.
+13. In `htmlArtifacts.tsx` the CSP-injection regex also matches `<header>`, so the meta tag can
+    land in the body and be ignored. The embed iframe sandbox and `no-referrer` probably break
+    YouTube/GeoGebra (needs a live test).
+14. Stale-build recovery can reload forever because its guard is cleared on every boot.
+15. The CSP is still Report-Only. Its documented flip would break openrouter.ai, Google Drive and
+    GIS, and there is no report endpoint.
+16. Offline print loses KaTeX styling (`/katex/` is not cached by the service worker).
+17. Creating a room fails with a raw 500 for banks around 2–4 MB (Durable Object value limit).
+18. On a Pages deploy, ROOM_DO and RATE_LIMITER are missing, so rooms fall back to per-isolate
+    memory. A standalone Worker deploy lacks the `_headers` security headers.
+19. The worker returns raw upstream error text, and every OpenRouter failure becomes HTTP 500.
+20. The dev server binds to the LAN (`host: true`) with the developer's key as the shared key.
+    The dev middleware also buffers streams.
+
+### P3
+
+- `/api/models` has no timeout, rate limit or cache. The chat SSE stream closes twice and Stop
+  does not cancel upstream.
+- `scripts/check-bundle-size.sh`: the backticks in its error message run `npm run build`. CI has
+  no `permissions:` block, runs `tsc` twice, and has no `wrangler deploy --dry-run`.
+- The entry chunk is now about 550 kB against the 452 kB recorded in `plans/` (budget 600 kB).
+- Every route waits at least 1.5 s on the logo loader (`MIN_LOGO_LOAD_MS`; product decision).
+- The Studio re-renders the hidden step 2 on every keystroke (performance).
+- The Resume card's remaining time does not tick. Retakes copy `briefedAt` and skip the briefing
+  (confirm this is intended).
+- The bank page has two primary "Take an exam" buttons in its empty state. Setup-page field
+  labels are tiny mono, against DESIGN.md's label rule.
+- `plans/README.md` links `reports/quality-round-7.md` and `quality-round-8.md`, which do not
+  exist.
+
+## 3. Requirements and gaps (what the product still needs)
+
+- **Study loop:** a real "retry the questions I missed" paper. Cross-outs and section timing that
+  survive resume. A pace readout on phones. A "show all" for past attempts (only 8 are listed).
+- **Compile:** save each batch so a compile can resume, keep a wizard draft, add a cross-tab
+  compile lock, per-page OCR for mixed PDFs, `.pptx` support, and studio file-size limits with
+  reasons.
+- **Data:** itemised import reports, and recognising a full backup when it is dropped on Home
+  Import. Persist Forge artifacts generated from the bank page.
+- **Quality:** browser E2E tests (offline exam, service-worker update, marketing routes,
+  axe/Lighthouse). Component tests for `ExamSessionView` and `ExamReviewView`.
+- **Operations:** error reporting (Sentry/Logpush, CSP reports, `[observability]`), one
+  canonical deploy target with all bindings and headers, preview environments, and a
+  service-worker update prompt with a "ready offline" indicator.
+- **Legal/SEO:** operator contact (`CONTACT_EMAIL` is empty), a way to delete room data, an
+  updated privacy policy, `robots.txt`/`sitemap.xml`, and prerendered marketing pages for link
+  previews.
+- **To run it:** `OPENROUTER_API_KEY` (dev) or `.dev.vars` (worker), a Cloudflare account with
+  the Durable Object and rate-limiter bindings, and a Google OAuth client for Drive backup.

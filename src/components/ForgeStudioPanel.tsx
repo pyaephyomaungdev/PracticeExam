@@ -247,6 +247,7 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
   };
 
   const [pdfNotice, setPdfNotice] = useState<string | null>(null);
+  const [pptxBusy, setPptxBusy] = useState(false);
 
   const handleDownload = () => {
     if (!artifact) return;
@@ -303,12 +304,14 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
               <button
                 key={k.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => {
+                  // Picking a tile no longer clears the last result: it existed only in state
+                  // and was already paid for, so one exploratory tap used to erase it.
+                  // handleGenerate replaces it when a new artifact is made.
                   setKind(k.id);
-                  setArtifact(null);
                   setError(null);
                 }}
-                title={k.blurb}
                 className={`p-2.5 border text-left transition-colors cursor-pointer ${
                   active
                     ? 'bg-magenta-tint border-magenta'
@@ -316,7 +319,10 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-1.5">
-                  <Icon className={`w-3.5 h-3.5 ${active ? 'text-magenta' : 'text-muted'}`} />
+                  <Icon
+                    className={`w-3.5 h-3.5 ${active ? 'text-magenta' : 'text-muted'}`}
+                    aria-hidden
+                  />
                   <span
                     className={`font-mono-code text-xs font-bold ${
                       active ? 'text-magenta' : 'text-ink'
@@ -325,6 +331,8 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
                     {k.label}
                   </span>
                 </div>
+                {/* Visible on every device (it was a hover-only title tooltip). */}
+                <p className="mt-1 text-caption text-muted leading-snug">{k.blurb}</p>
               </button>
             );
           })}
@@ -333,13 +341,16 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
         {/* Model + focus */}
         <div className="space-y-2">
           <ModelPicker value={model} onChange={(id) => setModel(id)} bordered />
+          <label htmlFor="forge-focus-input" className="block text-sm font-bold text-ink">
+            Focus (optional)
+          </label>
           <input
+            id="forge-focus-input"
             type="text"
             value={focus}
             onChange={(e) => setFocus(e.target.value)}
             placeholder="e.g. focus on chapter 4, or target a 10-minute presentation"
-            aria-label="e.g. focus on chapter 4, or target a 10-minute presentation"
-            className="w-full px-3 py-2 bg-sheet border border-ink text-xs text-ink"
+            className="w-full px-3 py-2 bg-sheet border border-ink text-base sm:text-xs text-ink"
           />
         </div>
 
@@ -371,6 +382,11 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
           >
             {`Generate ${KINDS.find((k) => k.id === kind)?.label}`}
           </Button>
+          {usableQuestions.length === 0 && (
+            <span className="font-mono-code text-caption text-muted">
+              Needs at least one question with text in this bank.
+            </span>
+          )}
 
           {artifact && (
             <Button
@@ -389,9 +405,21 @@ export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps> = ({
                 variant="secondary"
                 tactile={false}
                 leftIcon={<Download className="w-3.5 h-3.5" />}
+                loading={pptxBusy}
+                loadingText="Building PPTX…"
                 onClick={async () => {
-                  const blob = await slideDeckToPptx(artifact);
-                  downloadBlob(`${slideDeckFileBase(artifact.title)}.pptx`, blob);
+                  // Busy state + visible failure: the lazy PPTX chunk can fail offline or
+                  // after a redeploy, which used to be a silent unhandled rejection.
+                  setPptxBusy(true);
+                  try {
+                    const blob = await slideDeckToPptx(artifact);
+                    downloadBlob(`${slideDeckFileBase(artifact.title)}.pptx`, blob);
+                    setPdfNotice(null);
+                  } catch {
+                    setPdfNotice('Could not build the PPTX — check your connection and try again.');
+                  } finally {
+                    setPptxBusy(false);
+                  }
                 }}
                 className="px-3 py-2 hover:bg-booklet"
               >

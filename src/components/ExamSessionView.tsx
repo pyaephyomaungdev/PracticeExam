@@ -155,6 +155,7 @@ const OptionRow: React.FC<OptionRowProps> = ({
     <button
       type="button"
       onClick={onSelect}
+      aria-pressed={isSelected}
       className={`flex-1 min-w-0 text-left p-4 flex items-start gap-4 cursor-pointer transition-opacity ${
         isEliminated ? 'opacity-40' : ''
       }`}
@@ -472,6 +473,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     };
     if (session.status !== 'in_progress' || isSubmitting) return;
     if (sessionCompletedRef.current) return;
+    // Nothing to save while the briefing card is up (the student cannot answer yet). Writing
+    // here stored a non-zero elapsedSec before Begin, so a reload or resume skipped the
+    // briefing and the countdown had been running since the paper was created. Begin writes
+    // its own anchor (handleBegin), and the first answer after it resumes autosave.
+    if (!briefedRef.current) return;
     autosavePayloadRef.current = {
       ...session,
       // Keep the briefing anchor once Begin has run: the session prop still carries the
@@ -916,9 +922,13 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
    * Exam keyboard shortcuts. Only active on the exam screen, and never while the student is typing
    * in the scratchpad or a numeric answer box.
    *
-   *  A-F / 1-6  select option        → / N  next question
-   *  ← / P      previous question     F      flag for review
-   *  S          open submit review    Esc    close any open dialog
+   *  A-H / 1-8  select option        → / N  next question
+   *  T / F      true / false items    ← / P  previous question
+   *  M          flag for review       S      open submit review
+   *  Esc        close any open dialog
+   *
+   * Flag lives on M (mark) so it never collides with an answer key: F used to flag, which made
+   * the "F" oval on true/false items and option F on six-option MCQs unreachable by keyboard.
    */
   useEffect(() => {
     const isTypingTarget = (target: EventTarget | null): boolean => {
@@ -952,7 +962,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         setCurrentIndex((i) => Math.max(i - 1, 0));
         return;
       }
-      if (lower === 'f') {
+      if (lower === 'm') {
         event.preventDefault();
         void handleToggleFlag();
         return;
@@ -963,9 +973,23 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         return;
       }
 
+      // True/false ovals are printed "T" and "F", so those are the keys that answer them.
+      if (item.type === 'true_false' && (lower === 't' || lower === 'f')) {
+        const target = lower === 't' ? 'True' : 'False';
+        const optionText = item.shuffledOptions.find((opt) => opt === target);
+        if (optionText) {
+          event.preventDefault();
+          handleSelectSingleAnswer(optionText);
+        }
+        return;
+      }
+
       // Option selection: A-H letters, or 1-8 digits, mapping onto the visible option order.
       if (item.type === 'mcq_single' || item.type === 'mcq_multi' || item.type === 'true_false') {
-        const letterIdx = /^[a-h]$/i.test(key) ? key.toUpperCase().charCodeAt(0) - 65 : -1;
+        const letterIdx =
+          item.type !== 'true_false' && /^[a-h]$/i.test(key)
+            ? key.toUpperCase().charCodeAt(0) - 65
+            : -1;
         const digitIdx = /^[1-8]$/.test(key) ? Number(key) - 1 : -1;
         const optIdx = letterIdx >= 0 ? letterIdx : digitIdx;
         if (optIdx >= 0 && optIdx < item.shuffledOptions.length) {
@@ -1023,7 +1047,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   return (
     <main className="min-h-dvh lg:h-dvh" style={{ ['--rail' as string]: `${railWidth}px` }}>
       {!briefed ? (
-        <ExamBriefingCard session={session} onBegin={handleBegin} beginning={beginning} />
+        <ExamBriefingCard
+          session={session}
+          onBegin={handleBegin}
+          onLeave={onExitSession}
+          beginning={beginning}
+        />
       ) : (
         <>
           <ExamClockAnnouncer clock={clock} mode={session.mode} />
@@ -1058,7 +1087,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   onClick={() => setMobileSheetOpen((v) => !v)}
                   className="min-h-11 sm:min-h-0 px-2.5 py-1 bg-magenta text-white font-mono-code text-xs font-bold cursor-pointer"
                 >
-                  {mobileSheetOpen ? 'Close Sheet' : `OMR (${answeredCount}/${items.length})`}
+                  {mobileSheetOpen ? 'Close sheet' : `Sheet (${answeredCount}/${items.length})`}
                 </button>
                 <button
                   type="button"
@@ -1085,7 +1114,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     <div className="flex min-w-0 flex-1 items-center gap-x-3">
                       <h2 className="h-8 m-0 inline-flex items-center whitespace-nowrap font-mono-code text-xs font-bold px-3 bg-ink text-booklet tabular-nums">
                         ITEM {currentIndex + 1}
-                        <span className="mx-1.5 text-muted">/</span>
+                        <span className="mx-1.5 text-panel">/</span>
                         {items.length}
                       </h2>
                       <div className="flex min-w-0 flex-col leading-tight">
@@ -1949,12 +1978,20 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                                   {String(idx + 1).padStart(2, '0')}.
                                 </span>
                                 {item.flagged && (
-                                  <Bookmark className="w-3.5 h-3.5 text-crimson fill-crimson" />
+                                  <Bookmark
+                                    className="w-3.5 h-3.5 text-crimson fill-crimson"
+                                    aria-hidden
+                                  />
                                 )}
+                                {/* Bubble fill and the bookmark are visual-only; say the state too. */}
+                                <span className="sr-only">
+                                  {hasAnswer ? 'answered' : 'unanswered'}
+                                  {item.flagged ? ', flagged' : ''}
+                                </span>
                               </span>
 
                               {bubbleType ? (
-                                <span className="flex items-center gap-1.5">
+                                <span className="flex items-center gap-1.5" aria-hidden>
                                   {item.shuffledOptions.map((opt, oIdx) => {
                                     const letter =
                                       item.type === 'true_false'
@@ -2033,7 +2070,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     </summary>
                     <ul className="mt-2 space-y-1 font-mono-code text-xs text-muted">
                       <li>
-                        <span className="font-bold text-ink">A–F / 1–6</span> — select answer
+                        <span className="font-bold text-ink">A–H / 1–8</span> — select answer
+                      </li>
+                      <li>
+                        <span className="font-bold text-ink">T / F</span> — true or false
                       </li>
                       <li>
                         <span className="font-bold text-ink">N / →</span> — next question
@@ -2042,7 +2082,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                         <span className="font-bold text-ink">P / ←</span> — previous question
                       </li>
                       <li>
-                        <span className="font-bold text-ink">F</span> — flag for review
+                        <span className="font-bold text-ink">M</span> — flag for review
                       </li>
                       <li>
                         <span className="font-bold text-ink">S</span> — open submit review
@@ -2078,7 +2118,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   Answered: <strong>{answeredCount}</strong> of <strong>{items.length}</strong>
                 </div>
                 {unansweredIdx.length > 0 && (
-                  <div className="text-crimson">
+                  <div className="text-amber-deep">
                     Unanswered: {unansweredIdx.length} (Q
                     {unansweredIdx
                       .slice(0, 8)
@@ -2088,7 +2128,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   </div>
                 )}
                 {flaggedIdx.length > 0 && (
-                  <div className="text-amber">Flagged for review: {flaggedIdx.length}</div>
+                  <div className="text-crimson">Flagged for review: {flaggedIdx.length}</div>
                 )}
               </div>
             }

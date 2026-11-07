@@ -95,9 +95,11 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
                     {icon}
                   </span>
                 )}
+                {/* Wraps instead of truncating: dialog titles are often whole questions
+                    ("This backup file cannot be restored") and were cut off on phones. */}
                 <h2
                   id={resolvedTitleId}
-                  className="font-serif-exam text-base sm:text-lg font-bold truncate"
+                  className="min-w-0 font-serif-exam text-base sm:text-lg font-bold leading-snug break-words"
                 >
                   {title}
                 </h2>
@@ -105,11 +107,11 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close modal"
+                aria-label="Close dialog"
                 title="Close"
-                className="text-panel hover:text-white cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 -my-2 -mr-2 text-panel hover:text-white cursor-pointer shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden />
               </button>
             </div>
           )}
