@@ -6,7 +6,7 @@
 students actually study: read the textbook, practise past questions, write answers on paper,
 check them, and revise weak topics.
 
-The app already has a lot (verified on branch `fix/ui-ux-audit-2026-11-07`):
+The app already has a lot (verified on `main` at 97c44a2):
 
 - 19 compile tools, 12 of which add output tokens on every batch. Between 4 and 10 are on for a
   typical course.
