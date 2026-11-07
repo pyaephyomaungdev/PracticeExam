@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import {
@@ -60,11 +60,14 @@ import { ALL_TOOL_IDS, TOOL_REGISTRY, autoRecommendTools } from '../tools/regist
 import {
   DEFAULT_MODEL_ID,
   DEFAULT_SUB_AGENT_MODEL_ID,
+  IMAGES_PER_COMPILE_BATCH,
   MODEL_CATALOG,
+  compileImageUsage,
   estimateBankCompilationCost,
   fetchOpenRouterModelCatalog,
   isFreeModel,
   normalizeOpenRouterModelId,
+  resolveModelInfo,
   type ModelPricingInfo
 } from '../lib/aiPricing';
 import { CustomSelect } from './ui/CustomSelect';
@@ -72,20 +75,32 @@ import { ModelPicker } from './ui/ModelPicker';
 import { Spinner } from './ui';
 import { safeFetchJson } from '../lib/utils';
 import {
+  OCR_PAGES_PER_REQUEST,
   QUESTION_TYPE_OPTIONS,
+  STUDIO_DRAFT_MAX_NOTES_CHARS,
   SUB_AGENT_TEXT_MODELS,
   SUB_AGENT_VISION_MODELS,
+  clearStudioDraft,
+  ocrPageChunks,
+  offsetOcrPageLabels,
+  readStudioDraft,
   subAgentOptions,
   subAgentShortName,
-  renderCliProgressBar
+  renderCliProgressBar,
+  writeStudioDraft,
+  type StudioDraft
 } from '../lib/generatorStudioHelpers';
 import { ConfigSection, FieldLabel, PageNumberInput } from './GeneratorStudioAtoms';
 import {
+  appendSerialOffset,
+  buildExpandBankPatch,
   claimCompileRun,
+  CompileRateLimitError,
   deriveCompileLabels,
   INITIAL_COMPILE_PROGRESS,
   releaseCompileRun,
   runCompile,
+  translationTargets,
   type CompileProgressState
 } from '../lib/compileRunner';
 import { useYouTubeTranscripts } from '../hooks/useYouTubeTranscripts';
@@ -94,6 +109,17 @@ interface GeneratorStudioViewProps {
   onBankCreated: (bankId: string) => void;
   onCancel: () => void;
   appendToBank?: QuestionBankRecord;
+}
+
+/** What a Vision OCR run on a scanned PDF will send, shown before it is paid for. */
+function describeOcrRequest(material: ParsedSourceMaterial, visionModelName: string): string {
+  const pages = material.pageImageDataUrls?.length ?? 0;
+  if (pages === 0) {
+    return 'Its pages could not be turned into images, so OCR cannot run on this file. Try exporting the PDF again.';
+  }
+  const ofTotal =
+    material.pageCount && material.pageCount > pages ? ` (of ${material.pageCount} pages)` : '';
+  return `Sends ${pages} page image${pages === 1 ? '' : 's'}${ofTotal} to ${visionModelName}, ${OCR_PAGES_PER_REQUEST} per request, billed to your OpenRouter key.`;
 }
 
 export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
@@ -109,24 +135,36 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     navigate(nextStep === 2 ? `${baseRoute}/configure` : baseRoute);
   };
   const minAllowedQuestions = appendToBank ? 1 : 5;
-  const [bankTitle, setBankTitle] = useState(appendToBank?.title || '');
-  const [subjectCode, setSubjectCode] = useState(appendToBank?.code || '');
+  // A refresh of /create used to lose everything typed. New banks restore the light inputs
+  // saved in this tab's sessionStorage (read once, before the state below is initialised).
+  const [restoredDraft] = useState(() => (appendToBank ? null : readStudioDraft()));
+  const initialQuestionCount = restoredDraft?.targetQuestionCount
+    ? Math.max(minAllowedQuestions, Math.min(1000, restoredDraft.targetQuestionCount))
+    : appendToBank
+      ? 50
+      : 100;
+  const [bankTitle, setBankTitle] = useState(appendToBank?.title || restoredDraft?.bankTitle || '');
+  const [subjectCode, setSubjectCode] = useState(
+    appendToBank?.code || restoredDraft?.subjectCode || ''
+  );
   const [step1Validated, setStep1Validated] = useState(false);
-  const [pastedText, setPastedText] = useState('');
+  const [pastedText, setPastedText] = useState(restoredDraft?.pastedText ?? '');
   const [parsedFiles, setParsedFiles] = useState<ParsedSourceMaterial[]>([]);
-  const [selectedTypes, setSelectedTypes] = useState<QuestionType[]>([
-    'parametric',
-    'mcq_single',
-    'numerical'
-  ]);
-  const [targetQuestionCount, setTargetQuestionCount] = useState<number>(appendToBank ? 50 : 100);
-  const [customCountInput, setCustomCountInput] = useState<string>(appendToBank ? '50' : '100');
-  const [difficulty, setDifficulty] = useState<DifficultyLevel | 'mixed'>('mixed');
+  const [selectedTypes, setSelectedTypes] = useState<QuestionType[]>(
+    restoredDraft?.selectedTypes ?? ['parametric', 'mcq_single', 'numerical']
+  );
+  const [targetQuestionCount, setTargetQuestionCount] = useState<number>(initialQuestionCount);
+  const [customCountInput, setCustomCountInput] = useState<string>(String(initialQuestionCount));
+  const [difficulty, setDifficulty] = useState<DifficultyLevel | 'mixed'>(
+    restoredDraft?.difficulty ?? 'mixed'
+  );
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>(
-    appendToBank?.outputLanguage || 'bilingual'
+    appendToBank?.outputLanguage || restoredDraft?.outputLanguage || 'bilingual'
   );
   const [selectedLanguages, setSelectedLanguages] = useState<string[]>(
-    appendToBank?.languages && appendToBank.languages.length > 0 ? appendToBank.languages : ['my']
+    appendToBank?.languages && appendToBank.languages.length > 0
+      ? appendToBank.languages
+      : (restoredDraft?.selectedLanguages ?? ['my'])
   );
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_ID);
   const [agentRoutingMode, setAgentRoutingMode] = useState<'multi_agent' | 'single_model'>(
@@ -152,13 +190,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [enableWebSearch, setEnableWebSearch] = useState<boolean>(
     appendToBank ? Boolean(appendToBank.webSearchEnabled) : false
   );
-  const [customSearchQuery] = useState<string>('');
   const [pastExamBlendRatio, setPastExamBlendRatio] = useState<number>(50);
   const [discoveredWebSources, setDiscoveredWebSources] = useState<WebSearchSourceItem[]>(
     appendToBank?.webSources || []
   );
   const [cachedPastExamDigest, setCachedPastExamDigest] = useState<string>('');
-  const [previewResearchCostUsd] = useState<number>(0);
   const [hasUserKey, setHasUserKey] = useState<boolean>(true);
 
   // Inline OpenRouter key entry — lets the student fix the missing sub-agent key without
@@ -176,9 +212,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
   // Optional Learner Persona & Tutor Q Personalization
   const [studentFamiliarity, setStudentFamiliarity] = useState<StudentFamiliarity | undefined>(
-    appendToBank?.studentFamiliarity
+    appendToBank ? appendToBank.studentFamiliarity : restoredDraft?.studentFamiliarity
   );
-  const [studentHobby, setStudentHobby] = useState<string>(appendToBank?.studentHobby || '');
+  const [studentHobby, setStudentHobby] = useState<string>(
+    appendToBank?.studentHobby || restoredDraft?.studentHobby || ''
+  );
 
   const folderInputRef = useRef<HTMLInputElement>(null);
   const fileUploadInputRef = useRef<HTMLInputElement>(null);
@@ -188,6 +226,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   // A set, not one id: starting OCR on a second PDF used to re-enable the first PDF's button,
   // which allowed a second paid run on a file that was still being read.
   const [runningOcrIds, setRunningOcrIds] = useState<Set<string>>(() => new Set());
+  // Synchronous twin of runningOcrIds: two clicks before the next render both saw an empty set
+  // after the key lookup, and both started a paid run.
+  const ocrInFlightRef = useRef<Set<string>>(new Set());
+  // Per scanned PDF: "Reading pages 5–8 of 20…" while its OCR requests run.
+  const [ocrProgress, setOcrProgress] = useState<Record<string, string>>({});
   const [parsingProgress, setParsingProgress] = useState<{
     current: number;
     total: number;
@@ -196,6 +239,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [isCompiling, setIsCompiling] = useState(false);
   const [compileLogs, setCompileLogs] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Set from a CompileRateLimitError together with its message: the switch button offers the
+  // model that message names, and only while that message is the one on screen.
+  const [rateLimitRecovery, setRateLimitRecovery] = useState<{
+    message: string;
+    modelId: string;
+  } | null>(null);
   // Per-run AbortController (plan-006 cancel semantics carried over plan-014's runner seam):
   // the Cancel control and unmount abort the current run's controller, and the compile runner
   // checks `signal.aborted` at the exact plan-006 check points.
@@ -296,7 +345,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
   useEffect(() => {
     getOrCreateSettings().then((s) => {
-      if (!appendToBank) {
+      // A restored draft keeps the language the student had picked.
+      if (!appendToBank && !restoredDraft?.outputLanguage) {
         setOutputLanguage(s.defaultOutputLanguage);
       }
       if (s.preferredModel) {
@@ -307,15 +357,77 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only settings/catalog hydration; re-running on appendToBank would re-fetch the catalog and clobber a language the user already picked
   }, []);
 
+  // New-bank draft: saved 400 ms after the last change, flushed on pagehide so a reload right
+  // after typing keeps it. Stopped (and cleared) by Cancel or a successful compile.
+  const draftRef = useRef<StudioDraft | null>(null);
+  const draftStoppedRef = useRef(false);
+  // The language is saved only once the student picks one: a draft written right after mount
+  // would otherwise pin today's Settings default over a later change there.
+  const outputLanguageChosenRef = useRef(Boolean(restoredDraft?.outputLanguage));
+  useEffect(() => {
+    if (appendToBank || draftStoppedRef.current) return;
+    const draft: StudioDraft = {
+      bankTitle,
+      subjectCode,
+      pastedText,
+      selectedTypes,
+      targetQuestionCount,
+      outputLanguage: outputLanguageChosenRef.current ? outputLanguage : undefined,
+      selectedLanguages,
+      difficulty,
+      studentFamiliarity,
+      studentHobby
+    };
+    draftRef.current = draft;
+    const timer = window.setTimeout(() => {
+      if (!draftStoppedRef.current) writeStudioDraft(draft);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [
+    appendToBank,
+    bankTitle,
+    subjectCode,
+    pastedText,
+    selectedTypes,
+    targetQuestionCount,
+    outputLanguage,
+    selectedLanguages,
+    difficulty,
+    studentFamiliarity,
+    studentHobby
+  ]);
+  useEffect(() => {
+    if (appendToBank) return;
+    const flush = () => {
+      if (!draftStoppedRef.current && draftRef.current) writeStudioDraft(draftRef.current);
+    };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, [appendToBank]);
+  const stopDraft = () => {
+    if (appendToBank) return;
+    draftStoppedRef.current = true;
+    clearStudioDraft();
+  };
+
+  // Each keystroke in the notes box re-renders the whole studio. What is derived from the notes
+  // (YouTube link scan, char total, estimate, model ranking) reads this deferred copy, so the
+  // urgent render that echoes the keystroke skips that work.
+  const deferredPastedText = useDeferredValue(pastedText);
+  const pastedYouTubeIds = useMemo(
+    () => extractYouTubeVideoIds(deferredPastedText),
+    [deferredPastedText]
+  );
+  const pastedChars = deferredPastedText.trim().length;
+
   const totalSourceChars =
-    pastedText.trim().length +
+    pastedChars +
     parsedFiles.filter((f) => f.fileType !== 'image').reduce((acc, f) => acc + f.charCount, 0) +
     youtubeTranscripts.reduce((acc, yt) => acc + yt.charCount, 0);
   const totalImages = parsedFiles.filter((f) => f.fileType === 'image').length;
   const safeQuestionCount = Math.max(minAllowedQuestions, targetQuestionCount || 100);
 
-  const finalTitle =
-    bankTitle.trim() || customSearchQuery.trim() || 'Custom Course Final Question Bank';
+  const finalTitle = bankTitle.trim() || 'Custom Course Final Question Bank';
 
   const compileLabels = deriveCompileLabels({
     compileProgress,
@@ -324,7 +436,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     selectedModel,
     parsedFilesCount: parsedFiles.length,
     youtubeTranscriptsCount: youtubeTranscripts.length,
-    hasPastedText: Boolean(pastedText.trim()),
+    hasPastedText: pastedChars > 0,
     discoveredWebSourcesCount: discoveredWebSources.length
   });
   const {
@@ -347,58 +459,105 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
   /**
    * Sends the pre-rendered page images of a scanned PDF to the vision OCR sub-agent
-   * (via /api/vision-ocr) and updates the material entry with the extracted text.
+   * (via /api/vision-ocr), OCR_PAGES_PER_REQUEST pages per request in page order, and
+   * replaces the material's text with the result. One request used to carry every page, which
+   * could pass the worker's 20 MB cap. The spend is kept on the material (`ocrCostUsd`) and
+   * added to the bank's recorded cost at save time; it used to be dropped.
    */
   const handleRunOcrOnScannedPdf = async (fileId: string) => {
     const material = parsedFiles.find((f) => f.id === fileId);
-    if (!material?.isScannedPdf || !material.pageImageDataUrls?.length) return;
+    const pages = material?.isScannedPdf ? (material.pageImageDataUrls ?? []) : [];
+    if (!material || pages.length === 0 || ocrInFlightRef.current.has(fileId)) return;
+    ocrInFlightRef.current.add(fileId);
     const apiKey = await getDecryptedOpenRouterApiKey();
     if (!apiKey) {
+      ocrInFlightRef.current.delete(fileId);
       setErrorMsg('Vision OCR requires your OpenRouter API key. Add it in Settings.');
       return;
     }
-    if (runningOcrIds.has(fileId)) return;
     setRunningOcrIds((prev) => new Set(prev).add(fileId));
     setErrorMsg(null);
-    try {
-      const resp = await fetch('/api/vision-ocr', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-OpenRouter-Key': apiKey
-        },
-        body: JSON.stringify({
-          model: visionModel,
-          images: material.pageImageDataUrls
-        })
-      });
-      if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({}));
-        throw new Error((errData as any)?.error || `OCR request failed (HTTP ${resp.status})`);
-      }
-      const result = (await resp.json()) as { extractedText: string; costUsd: number };
-      const text = (result.extractedText || '').trim();
+
+    let spentUsd = 0;
+    let range = '';
+    let failedStatus: number | undefined;
+    // Cost is recorded on every path, including failures: those requests were billed too.
+    const recordOcrResult = (patch?: Partial<ParsedSourceMaterial>) => {
+      if (!patch && spentUsd <= 0) return;
       setParsedFiles((prev) =>
         prev.map((f) =>
-          f.id === fileId
-            ? {
-                ...f,
-                extractedText: text,
-                charCount: text.length,
-                isScannedPdf: false, // OCR succeeded — clear the scanned flag
-                pageImageDataUrls: undefined // free memory
-              }
-            : f
+          f.id === fileId ? { ...f, ...patch, ocrCostUsd: (f.ocrCostUsd || 0) + spentUsd } : f
         )
       );
+    };
+    try {
+      const texts: string[] = [];
+      for (const chunk of ocrPageChunks(pages)) {
+        range =
+          chunk.firstPage === chunk.lastPage
+            ? `page ${chunk.firstPage}`
+            : `pages ${chunk.firstPage}–${chunk.lastPage}`;
+        setOcrProgress((prev) => ({ ...prev, [fileId]: `Reading ${range} of ${pages.length}…` }));
+        const resp = await fetch('/api/vision-ocr', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-OpenRouter-Key': apiKey
+          },
+          body: JSON.stringify({
+            model: visionModel,
+            images: chunk.pages
+          })
+        });
+        if (!resp.ok) {
+          failedStatus = resp.status;
+          const errData = await resp.json().catch(() => ({}));
+          throw new Error((errData as any)?.error || `OCR request failed (HTTP ${resp.status})`);
+        }
+        const result = (await resp.json()) as { extractedText?: string; costUsd?: number };
+        spentUsd += Number(result.costUsd) || 0;
+        const text = (result.extractedText || '').trim();
+        if (text) texts.push(offsetOcrPageLabels(text, chunk.firstPage - 1));
+      }
+      const fullText = texts.join('\n\n');
+      if (!fullText) {
+        // Keep the scanned state (and its page images) so the student can try again.
+        recordOcrResult();
+        setErrorMsg(
+          `Vision OCR found no text on the ${pages.length} page${pages.length === 1 ? '' : 's'} of ${material.fileName}. Try again, or pick another Vision / OCR model in step 2.`
+        );
+        return;
+      }
+      recordOcrResult({
+        extractedText: fullText,
+        charCount: fullText.length,
+        isScannedPdf: false, // OCR succeeded — clear the scanned flag
+        pageImageDataUrls: undefined, // free memory
+        // The text layer was empty on every page; without this the page-range filter would
+        // rebuild the text from those empty pages and wipe the OCR result.
+        pagesText: undefined,
+        selectedPageRange: [1, pages.length]
+      });
     } catch (ocrErr) {
+      recordOcrResult();
+      const detail = ocrErr instanceof Error && ocrErr.message ? ocrErr.message : 'Unknown error';
+      // Only a 401 is about the key; naming the key for every failure sent students to the
+      // wrong fix.
       setErrorMsg(
-        `Vision OCR failed: ${ocrErr instanceof Error ? ocrErr.message : 'Unknown error'}. Check your OpenRouter key and vision model selection.`
+        failedStatus === 401
+          ? `Vision OCR failed: ${detail}. Check your OpenRouter key in Settings.`
+          : `Vision OCR stopped at ${range} of ${pages.length} in ${material.fileName}: ${detail}. Try again, or pick another Vision / OCR model in step 2.`
       );
     } finally {
+      ocrInFlightRef.current.delete(fileId);
       setRunningOcrIds((prev) => {
         const next = new Set(prev);
         next.delete(fileId);
+        return next;
+      });
+      setOcrProgress((prev) => {
+        const next = { ...prev };
+        delete next[fileId];
         return next;
       });
     }
@@ -461,22 +620,70 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     selectedModel
   );
 
-  const costEstimate = estimateBankCompilationCost({
-    charCount: totalSourceChars,
-    imageCount: totalImages,
-    targetQuestionCount: safeQuestionCount,
-    modelId: selectedModel,
-    subAgentModelId: translationModel,
-    subAgentModels: {
-      translation: translationModel,
-      research: researchModel,
-      vision: visionModel
-    },
-    agentRoutingMode,
-    hasTranslations: outputLanguage !== 'en',
-    enableWebSearch,
-    catalog: modelCatalog
-  });
+  // The +TOKENS tools this compile will run, and the languages it translates into: the
+  // estimate used to ignore both, though each one adds output to every question.
+  const promptToolCount = useMemo(
+    () =>
+      effectiveTools.filter((id) => TOOL_REGISTRY.find((t) => t.id === id)?.kind === 'prompt')
+        .length,
+    [effectiveTools]
+  );
+  const languageCount = translationTargets(outputLanguage, selectedLanguages).length;
+
+  const estimateInput: Parameters<typeof estimateBankCompilationCost>[0] = useMemo(
+    () => ({
+      charCount: totalSourceChars,
+      imageCount: totalImages,
+      targetQuestionCount: safeQuestionCount,
+      modelId: selectedModel,
+      subAgentModelId: translationModel,
+      subAgentModels: {
+        translation: translationModel,
+        research: researchModel,
+        vision: visionModel
+      },
+      agentRoutingMode,
+      languageCount,
+      promptToolCount,
+      enableWebSearch,
+      catalog: modelCatalog
+    }),
+    [
+      totalSourceChars,
+      totalImages,
+      safeQuestionCount,
+      selectedModel,
+      translationModel,
+      researchModel,
+      visionModel,
+      agentRoutingMode,
+      languageCount,
+      promptToolCount,
+      enableWebSearch,
+      modelCatalog
+    ]
+  );
+  const costEstimate = useMemo(() => estimateBankCompilationCost(estimateInput), [estimateInput]);
+  const imageUsage = compileImageUsage(totalImages, costEstimate.batchCount);
+
+  // Live estimate for the model the rate-limit notice suggests (no fixed price in the copy).
+  const rateLimitSwitchCostUsd = useMemo(() => {
+    if (!rateLimitRecovery) return null;
+    if (resolveModelInfo(rateLimitRecovery.modelId, modelCatalog).priceKnown === false) return null;
+    return estimateBankCompilationCost({ ...estimateInput, modelId: rateLimitRecovery.modelId })
+      .totalCostUsd;
+  }, [rateLimitRecovery, modelCatalog, estimateInput]);
+
+  const modelRecommendation = useMemo(
+    () => ({
+      subjectCode,
+      bankTitle,
+      sourceText: deferredPastedText.slice(0, 4000),
+      imageCount: totalImages,
+      sourceChars: totalSourceChars
+    }),
+    [subjectCode, bankTitle, deferredPastedText, totalImages, totalSourceChars]
+  );
 
   const toggleQuestionType = (t: QuestionType) => {
     setSelectedTypes((prev) => {
@@ -690,6 +897,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
   const handleCompileBank = async () => {
     setErrorMsg(null);
+    setRateLimitRecovery(null);
     const combinedText = [
       pastedText.trim(),
       ...parsedFiles.filter((f) => f.fileType !== 'image').map((f) => f.extractedText),
@@ -765,14 +973,27 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         headers['X-OpenRouter-Key'] = decryptedApiKey;
       }
 
-      let totalCostUsd = 0;
+      // Scanned-PDF OCR was paid for on step 1 and joins this bank's single cost write.
+      // Remember what was counted, so a second compile from this page cannot count it again.
+      const ocrCostByFile = new Map(
+        parsedFiles.flatMap((f) =>
+          f.ocrCostUsd && f.ocrCostUsd > 0 ? [[f.id, f.ocrCostUsd] as const] : []
+        )
+      );
+      let totalCostUsd = Array.from(ocrCostByFile.values()).reduce((sum, c) => sum + c, 0);
+      if (totalCostUsd > 0) {
+        setCompileLogs((prev) => [
+          ...prev,
+          `[Vision OCR] Adding $${totalCostUsd.toFixed(4)} of scanned-PDF OCR spend to this bank's recorded cost.`
+        ]);
+      }
       // Phase 1: "Search Once, Compile Batches" Online Past Exam Research Pass
       let activePastExamDigest = cachedPastExamDigest;
       let activeWebSources: WebSearchSourceItem[] = discoveredWebSources;
 
       if (enableWebSearch) {
         if (activePastExamDigest && activeWebSources.length > 0) {
-          totalCostUsd += previewResearchCostUsd;
+          // A reused digest was paid for by the earlier run that fetched it; nothing to add.
           setCompileLogs((prev) => [
             ...prev,
             `[Web Search Pass] Reusing cached online past-exam research (${activeWebSources.length} references discovered during preview).`
@@ -797,7 +1018,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   subjectCode: finalSubjectCode,
                   subjectTitle: finalTitle,
                   sampleText: combinedText.slice(0, 2500),
-                  customSearchQuery: customSearchQuery.trim(),
+                  customSearchQuery: '',
                   agentRoutingMode,
                   model: agentRoutingMode === 'multi_agent' ? researchModel : selectedModel
                 })
@@ -893,7 +1114,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       const existingBankQuestions = appendToBank
         ? await db.questions.where('bankId').equals(appendToBank.id).toArray()
         : [];
-      const baseSerialOffset = existingBankQuestions.length;
+      // After the highest serial in the bank, not the count: deletions left the count below
+      // the top serial, so appended codes repeated existing ones.
+      const baseSerialOffset = appendToBank
+        ? appendSerialOffset(existingBankQuestions.map((q) => q.serialCode))
+        : 0;
 
       const existingSyllabusFallback =
         appendToBank && existingBankQuestions.length > 0
@@ -913,11 +1138,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         stratified.batchChunks.length > 0
           ? stratified.batchChunks
           : [
-              [
-                activePastExamDigest,
-                existingSyllabusFallback,
-                `${finalTitle} ${customSearchQuery}`.trim()
-              ]
+              [activePastExamDigest, existingSyllabusFallback, finalTitle.trim()]
                 .filter(Boolean)
                 .join('\n\n')
             ];
@@ -978,9 +1199,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           onLog: (line) => setCompileLogs((prev) => [...prev, line]),
           onProgress: (patch) => setCompileProgress((prev) => ({ ...prev, ...patch })),
           onBatchResult: () => {
-            // Cost persistence deliberately stays in the single final db.transaction below
-            // (verbatim behavior): newBank.actualCostUsd already carries the runner's total,
-            // so a per-batch addBankCost here would double-count once the bank record lands.
+            // Cost persistence deliberately stays in the single final db.transaction below:
+            // the new record (or the expand patch) carries the runner's total, so a per-batch
+            // addBankCost here would double-count once the bank record lands (plans D3).
           }
         }
       );
@@ -1000,19 +1221,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         (q) => q.sourceType === 'past_exam_web' || q.sourceType === 'hybrid'
       ).length;
 
-      const mergedWebSources = [...(appendToBank?.webSources || []), ...activeWebSources].filter(
-        (item, index, self) =>
-          item.url && self.findIndex((other) => other.url === item.url) === index
-      );
-
-      const mergedFormulaSheet = [
-        ...(appendToBank?.formulaSheet || []),
-        ...compiledFormulaSheet
-      ].filter(
-        (item, index, self) =>
-          item.name && self.findIndex((other) => other.name === item.name) === index
-      );
-
       const newSourceLabel =
         [
           parsedFiles.map((f) => f.relativePath || f.fileName).join(', '),
@@ -1022,64 +1230,102 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           .filter(Boolean)
           .join(' + ') || 'Direct Lecture & Quiz Paste';
 
-      const newBank: QuestionBankRecord = appendToBank
-        ? {
-            ...appendToBank,
-            code: (subjectCode || appendToBank.code).toUpperCase(),
-            title: finalTitle,
-            outputLanguage,
-            languages:
-              outputLanguage === 'en'
-                ? []
-                : Array.from(new Set([...(appendToBank.languages || []), ...selectedLanguages])),
-            sourceSummary: `${appendToBank.sourceSummary} + ${newSourceLabel}`,
-            questionCount: baseSerialOffset + compiledQuestions.length,
-            parametricCount: (appendToBank.parametricCount || 0) + parametricTotal,
-            webSearchEnabled: Boolean(appendToBank.webSearchEnabled || enableWebSearch),
-            webSources: mergedWebSources,
-            enabledTools: activeToolsForRun,
-            formulaSheet: mergedFormulaSheet,
-            estimatedCostUsd: (appendToBank.estimatedCostUsd || 0) + costEstimate.totalCostUsd,
-            actualCostUsd: (appendToBank.actualCostUsd || 0) + totalCostUsd,
-            studentFamiliarity,
-            studentHobby: studentHobby.trim() || undefined,
-            updatedAt: Date.now()
-          }
-        : {
-            id: bankId,
-            code: finalSubjectCode,
-            title: finalTitle,
-            subject: finalSubjectCode,
-            description: `Compiled from ${parsedFiles.length} file(s), ${youtubeTranscripts.length} YouTube lecture(s), ${combinedText.length.toLocaleString()} chars${
-              enableWebSearch ? `, and ${activeWebSources.length} online past-exam source(s)` : ''
-            } via ${usedSourceLabel}.`,
-            outputLanguage,
-            languages: outputLanguage === 'en' ? [] : selectedLanguages,
-            sourceSummary: newSourceLabel,
-            questionCount: compiledQuestions.length,
-            parametricCount: parametricTotal,
-            webSearchEnabled: enableWebSearch,
-            webSources: activeWebSources,
-            enabledTools: activeToolsForRun,
-            formulaSheet: compiledFormulaSheet,
-            estimatedCostUsd: costEstimate.totalCostUsd,
-            actualCostUsd: totalCostUsd,
-            studentFamiliarity,
-            studentHobby: studentHobby.trim() || undefined,
-            createdAt: Date.now(),
-            updatedAt: Date.now()
-          };
-
       setCompileProgress((prev) => ({
         ...prev,
         stage: 'saving',
         statusMessage: `Saving ${compiledQuestions.length} questions, formulas & offline assets to local database...`
       }));
 
-      await db.transaction('rw', db.questionBanks, db.questions, async () => {
-        await db.questionBanks.put(newBank);
-        await db.questions.bulkPut(compiledQuestions);
-      });
+      if (appendToBank) {
+        // Only the tutor-profile fields changed in this wizard are written, so an edit made
+        // in another tab is not reverted to the values loaded with the page.
+        const hobby = studentHobby.trim() || undefined;
+        const profile: Partial<QuestionBankRecord> = {};
+        if (studentFamiliarity !== appendToBank.studentFamiliarity) {
+          profile.studentFamiliarity = studentFamiliarity;
+        }
+        if (hobby !== (appendToBank.studentHobby?.trim() || undefined)) {
+          profile.studentHobby = hobby;
+        }
+        await db.transaction('rw', db.questionBanks, db.questions, async () => {
+          // `appendToBank` was read when the page loaded. Writing it back would undo spend
+          // recorded meanwhile (addBankCost from translations, tutor, Forge), revert edits made
+          // in another tab, or recreate a bank deleted there — so re-read and patch fields.
+          const fresh = await db.questionBanks.get(bankId);
+          if (!fresh) {
+            throw new Error(
+              `This bank was deleted while the new questions were being compiled, so the ${compiledQuestions.length} new questions were not saved.`
+            );
+          }
+          await db.questions.bulkPut(compiledQuestions);
+          const inBank = () => db.questions.where('bankId').equals(bankId);
+          await db.questionBanks.update(
+            bankId,
+            buildExpandBankPatch({
+              fresh,
+              questionCount: await inBank().count(),
+              parametricCount: await inBank()
+                .filter((q) => q.type === 'parametric')
+                .count(),
+              runCostUsd: totalCostUsd,
+              runEstimatedCostUsd: costEstimate.totalCostUsd,
+              outputLanguage,
+              selectedLanguages,
+              sourceLabel: newSourceLabel,
+              enableWebSearch,
+              webSources: activeWebSources,
+              enabledTools: activeToolsForRun,
+              formulaSheet: compiledFormulaSheet,
+              profile,
+              now: Date.now()
+            })
+          );
+        });
+      } else {
+        const newBank: QuestionBankRecord = {
+          id: bankId,
+          code: finalSubjectCode,
+          title: finalTitle,
+          subject: finalSubjectCode,
+          description: `Compiled from ${parsedFiles.length} file(s), ${youtubeTranscripts.length} YouTube lecture(s), ${combinedText.length.toLocaleString()} chars${
+            enableWebSearch ? `, and ${activeWebSources.length} online past-exam source(s)` : ''
+          } via ${usedSourceLabel}.`,
+          outputLanguage,
+          languages: outputLanguage === 'en' ? [] : selectedLanguages,
+          sourceSummary: newSourceLabel,
+          questionCount: compiledQuestions.length,
+          parametricCount: parametricTotal,
+          webSearchEnabled: enableWebSearch,
+          webSources: activeWebSources,
+          enabledTools: activeToolsForRun,
+          formulaSheet: compiledFormulaSheet,
+          estimatedCostUsd: costEstimate.totalCostUsd,
+          actualCostUsd: totalCostUsd,
+          studentFamiliarity,
+          studentHobby: studentHobby.trim() || undefined,
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        };
+        await db.transaction('rw', db.questionBanks, db.questions, async () => {
+          await db.questionBanks.put(newBank);
+          await db.questions.bulkPut(compiledQuestions);
+        });
+      }
+
+      // The OCR spend is now on a bank record; a second compile from this page (after a
+      // cancel) must not record it again. OCR that finished during the compile is kept.
+      if (ocrCostByFile.size > 0) {
+        setParsedFiles((prev) =>
+          prev.map((f) =>
+            ocrCostByFile.has(f.id)
+              ? {
+                  ...f,
+                  ocrCostUsd: Math.max(0, (f.ocrCostUsd || 0) - (ocrCostByFile.get(f.id) || 0))
+                }
+              : f
+          )
+        );
+      }
 
       await waitMinLoadingDuration(compileStartedAt);
 
@@ -1115,12 +1361,18 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         statusMessage: `Complete! All ${compiledQuestions.length} questions ready for offline practice.`
       }));
 
+      // The bank exists now; a reload must not bring the finished wizard back.
+      stopDraft();
       setTimeout(() => {
         onBankCreated(bankId);
       }, 700);
     } catch (err) {
       await waitMinLoadingDuration(compileStartedAt);
-      setErrorMsg(err instanceof Error ? err.message : 'Batch generation failed.');
+      const message = err instanceof Error ? err.message : 'Batch generation failed.';
+      setErrorMsg(message);
+      setRateLimitRecovery(
+        err instanceof CompileRateLimitError ? { message, modelId: err.fallbackModelId } : null
+      );
       setCompileProgress((prev) => ({ ...prev, stage: 'idle' }));
     } finally {
       releaseCompileRun();
@@ -1160,7 +1412,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       parsedFiles.length > 0 ||
       youtubeTranscripts.length > 0 ||
       Boolean(appendToBank) ||
-      (enableWebSearch && Boolean(bankTitle.trim() || customSearchQuery.trim()));
+      (enableWebSearch && Boolean(bankTitle.trim()));
 
     if (!hasMaterials) {
       // The online-search switch lives on step 2, which needs materials first — so the old
@@ -1183,7 +1435,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           isCompiling
             ? cancelCompile
             : step === 1
-              ? onCancel
+              ? () => {
+                  // Leaving the wizard on purpose discards the saved draft.
+                  stopDraft();
+                  onCancel();
+                }
               : () => {
                   // A stale compile error would otherwise reappear under the drop zone.
                   setErrorMsg(null);
@@ -1437,14 +1693,18 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
               )}
 
-              {/* The compiler forwards images with the first batch only and the worker reads
-                  at most three, so a pile of screenshots was silently mostly ignored. */}
-              {totalImages > 3 && (
+              {/* The worker reads at most 3 images per batch request, and the compiler spreads
+                  the images across batches in upload order. Shown only when some of them
+                  cannot fit at the current question count. */}
+              {imageUsage.usedImages < totalImages && (
                 <div className="mt-4 p-3 bg-amber-tint border border-amber text-xs text-amber-deep flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber" aria-hidden />
                   <span>
-                    You added {totalImages} images, but the compiler reads only the first 3. Keep
-                    the most important screenshots first, or paste their text into the notes box.
+                    Up to {IMAGES_PER_COMPILE_BATCH} images go with each batch, so{' '}
+                    {imageUsage.usedImages} of your {totalImages} images will be used (
+                    {costEstimate.batchCount} batch{costEstimate.batchCount === 1 ? '' : 'es'} for{' '}
+                    {safeQuestionCount} questions). Put the most important screenshots first, ask
+                    for more questions, or paste their text into the notes box.
                   </span>
                 </div>
               )}
@@ -1542,11 +1802,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               </button>
                             </div>
 
-                            {/* Textbook Page-Range Slicer for Multi-Page PDFs */}
+                            {/* Textbook Page-Range Slicer for Multi-Page PDFs (not for OCR text,
+                                which has no per-page text layer to slice) */}
                             {f.fileType === 'pdf' &&
                               f.pageCount &&
                               f.pageCount > 1 &&
-                              !f.isScannedPdf && (
+                              !f.isScannedPdf &&
+                              Boolean(f.pagesText?.length) && (
                                 <div className="pt-1.5 border-t border-panel flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs">
                                   <span className="text-pencil">
                                     Textbook Page Range Filter (1–{f.pageCount}):
@@ -1592,9 +1854,17 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                   read it yet. Run Vision OCR with your OpenRouter key to turn its
                                   pages into text first.
                                 </p>
+                                {/* What a run will send, before it is paid for. */}
+                                <p className="font-mono-code text-xs text-pencil leading-relaxed">
+                                  {describeOcrRequest(f, subAgentShortName(visionModel))}
+                                </p>
                                 <button
                                   type="button"
-                                  disabled={!hasUserKey || runningOcrIds.has(f.id)}
+                                  disabled={
+                                    !hasUserKey ||
+                                    runningOcrIds.has(f.id) ||
+                                    !f.pageImageDataUrls?.length
+                                  }
                                   title={
                                     !hasUserKey
                                       ? 'Add your OpenRouter API key in Settings to enable Vision OCR'
@@ -1606,16 +1876,21 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                   {runningOcrIds.has(f.id) ? (
                                     <>
                                       <Spinner className="w-3.5 h-3.5" />
-                                      Running OCR…
+                                      {ocrProgress[f.id] ?? 'Starting OCR…'}
                                     </>
                                   ) : (
                                     <>
                                       <ScanText className="w-3.5 h-3.5" aria-hidden />
-                                      Run Vision OCR on this PDF
+                                      Run Vision OCR on {f.pageImageDataUrls?.length ?? 0} page
+                                      {f.pageImageDataUrls?.length === 1 ? '' : 's'}
                                       {!hasUserKey && ' (OpenRouter key required)'}
                                     </>
                                   )}
                                 </button>
+                                {/* Present before the run starts, so each progress step is read out. */}
+                                <span className="sr-only" role="status" aria-live="polite">
+                                  {runningOcrIds.has(f.id) ? (ocrProgress[f.id] ?? '') : ''}
+                                </span>
                               </div>
                             )}
                           </div>
@@ -1635,14 +1910,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   <Video className="w-4 h-4 text-magenta" />
                   <span className="font-bold text-sm text-ink">YouTube Lecture Transcriber</span>
                 </div>
-                {extractYouTubeVideoIds(pastedText).length > 0 && (
+                {pastedYouTubeIds.length > 0 && (
                   <button
                     type="button"
                     disabled={isTranscribingYt}
                     onClick={handleScanPastedForYouTube}
                     className="py-1 font-mono-code text-xs text-magenta underline underline-offset-2 cursor-pointer"
                   >
-                    Transcribe {extractYouTubeVideoIds(pastedText).length} link(s) from notes
+                    Transcribe {pastedYouTubeIds.length} link(s) from notes
                   </button>
                 )}
               </div>
@@ -1852,6 +2127,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </label>
                 <span className="font-mono-code text-xs text-muted">
                   {pastedText.length.toLocaleString()} chars
+                  {!appendToBank && pastedText.length > STUDIO_DRAFT_MAX_NOTES_CHARS && (
+                    <span className="text-amber-deep"> · too long to keep if the page reloads</span>
+                  )}
                 </span>
               </div>
               <textarea
@@ -2400,12 +2678,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </span>
                   </span>
                   <span className="font-mono-code text-caption font-bold px-2 py-0.5 bg-panel border border-hairline text-pencil">
-                    {
-                      effectiveTools.filter(
-                        (id) => TOOL_REGISTRY.find((t) => t.id === id)?.kind === 'prompt'
-                      ).length
-                    }{' '}
-                    OF {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length} ACTIVE
+                    {promptToolCount} OF {TOOL_REGISTRY.filter((t) => t.kind === 'prompt').length}{' '}
+                    ACTIVE
                   </span>
                 </summary>
 
@@ -2606,7 +2880,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   <CustomSelect
                     id="compiler-lang-select"
                     value={outputLanguage}
-                    onChange={(val) => setOutputLanguage(val as OutputLanguage)}
+                    onChange={(val) => {
+                      outputLanguageChosenRef.current = true;
+                      setOutputLanguage(val as OutputLanguage);
+                    }}
                     options={[
                       {
                         value: 'bilingual',
@@ -2852,13 +3129,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           setSelectedModel(id);
                           setModelCatalog(cat);
                         }}
-                        recommendation={{
-                          subjectCode,
-                          bankTitle,
-                          sourceText: pastedText.slice(0, 4000),
-                          imageCount: totalImages,
-                          sourceChars: totalSourceChars
-                        }}
+                        recommendation={modelRecommendation}
                       />
                     </div>
 
@@ -3063,8 +3334,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     <span className="font-bold text-ink tabular-nums">
                       ~{costEstimate.outputTokens.toLocaleString()}
                     </span>
+                    {/* Names what the output estimate covers: tools and languages add to it. */}
                     <span className="text-caption text-muted block mt-0.5">
-                      ${costEstimate.outputCostUsd.toFixed(5)} ({safeQuestionCount} Qs + steps)
+                      ${costEstimate.outputCostUsd.toFixed(5)} ({safeQuestionCount} Qs + steps ·{' '}
+                      {promptToolCount} tool{promptToolCount === 1 ? '' : 's'} · {languageCount}{' '}
+                      language{languageCount === 1 ? '' : 's'})
                     </span>
                   </div>
 
@@ -3100,18 +3374,24 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       <p className="whitespace-pre-line leading-relaxed text-ink">{errorMsg}</p>
                     </div>
                   </div>
-                  {(errorMsg.includes('429') || errorMsg.toLowerCase().includes('rate limit')) && (
+                  {/* Only for the runner's rate-limit error: the button offers the model its
+                      message names, priced with the live estimate (no fixed figure to go stale). */}
+                  {rateLimitRecovery && rateLimitRecovery.message === errorMsg && (
                     <div className="pt-2 border-t border-hairline flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => {
-                          setSelectedModel('google/gemini-2.5-flash');
+                          setSelectedModel(rateLimitRecovery.modelId);
                           setErrorMsg(null);
+                          setRateLimitRecovery(null);
                         }}
                         className="px-3 py-1.5 bg-magenta hover:bg-magenta-deep text-white font-bold text-xs cursor-pointer flex items-center gap-1.5"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
-                        Switch to Gemini 2.5 Flash (~$0.05) & Clear Error
+                        Switch to {rateLimitRecovery.modelId}
+                        {rateLimitSwitchCostUsd !== null &&
+                          ` (est. $${rateLimitSwitchCostUsd.toFixed(4)})`}{' '}
+                        & Clear Error
                       </button>
                       <button
                         type="button"

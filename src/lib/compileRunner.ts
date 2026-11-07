@@ -5,10 +5,11 @@
  * the values the view already computed each render (no React, no state writes), so the step
  * status/description strings can be unit-tested and the view stays a thin consumer.
  */
-import { normalizeOpenRouterModelId } from './aiPricing';
+import { IMAGES_PER_COMPILE_BATCH, normalizeOpenRouterModelId } from './aiPricing';
 import {
   FREE_TIER_INTERVAL_SEC,
   FREE_TIER_UPSTREAM_COOLDOWN_SEC,
+  rateLimitFallbackModelId,
   renderCliProgressBar
 } from './generatorStudioHelpers';
 import { languageInfo } from './languages';
@@ -19,6 +20,7 @@ import type {
   DifficultyLevel,
   FormulaSheetItem,
   OutputLanguage,
+  QuestionBankRecord,
   QuestionRecord,
   QuestionSourceType,
   QuestionType,
@@ -251,11 +253,133 @@ export interface CompileInput {
   enabledTools: ToolId[];
   isFreeModel: boolean;
   bankId: string;
+  /** Serial numbers of this run start after this (see `appendSerialOffset`). */
   baseSerialOffset: number;
   /** `questionText` values already in the bank — seeded into the cross-batch dedup set. */
   existingQuestionStems: string[];
-  /** Research-pass spend accrued before the loop, keeping the cost addition order unchanged. */
+  /**
+   * Spend accrued before the loop (scanned-PDF OCR and the research pass). It seeds the run
+   * total, so the bank's single cost write includes it.
+   */
   researchCostUsd: number;
+}
+
+/**
+ * Thrown when a compile stops on an upstream rate limit. `fallbackModelId` is the model the
+ * message suggests, so the recovery button can offer exactly that model.
+ */
+export class CompileRateLimitError extends Error {
+  readonly fallbackModelId: string;
+
+  constructor(message: string, fallbackModelId: string) {
+    super(message);
+    this.name = 'CompileRateLimitError';
+    this.fallbackModelId = fallbackModelId;
+  }
+}
+
+/** The translation languages a compile sends to the worker (none for English-only output). */
+export function translationTargets(
+  outputLanguage: OutputLanguage,
+  selectedLanguages: string[]
+): Array<{ code: string; name: string }> {
+  if (outputLanguage === 'en') return [];
+  return selectedLanguages.flatMap((c) => {
+    const info = languageInfo(c);
+    return info ? [{ code: info.code, name: info.name }] : [];
+  });
+}
+
+/**
+ * The images sent with batch `batchIndex`. The worker reads at most 3 per request, so batch k
+ * takes images k*3..k*3+2. With fewer images than slots (3 × totalBatches) the indices wrap
+ * around the list: every image is used at least once and each batch still carries up to 3
+ * different images. Top-up batches (index ≥ totalBatches) reuse the planned batches' images,
+ * the same way they reuse the text chunks.
+ */
+export function imagesForBatch<T>(images: T[], batchIndex: number, totalBatches: number): T[] {
+  const count = images.length;
+  if (count === 0) return [];
+  const batches = Math.max(1, Math.floor(totalBatches) || 1);
+  const start = (Math.max(0, batchIndex) % batches) * IMAGES_PER_COMPILE_BATCH;
+  if (count >= batches * IMAGES_PER_COMPILE_BATCH) {
+    return images.slice(start, start + IMAGES_PER_COMPILE_BATCH);
+  }
+  const picked: T[] = [];
+  for (let j = 0; j < Math.min(IMAGES_PER_COMPILE_BATCH, count); j++) {
+    picked.push(images[(start + j) % count]);
+  }
+  return picked;
+}
+
+/**
+ * Where an append run starts numbering: after the highest serial number already in the bank
+ * (the digits after the type letter: `MECH-302-M07` → 7, `Q12` → 12), and never below the
+ * question count. Numbering from the count alone repeated codes once questions were deleted.
+ */
+export function appendSerialOffset(existingSerialCodes: string[]): number {
+  let highest = 0;
+  for (const code of existingSerialCodes) {
+    const match = /[A-Za-z](\d+)\s*$/.exec(code || '');
+    if (match) highest = Math.max(highest, Number(match[1]));
+  }
+  return Math.max(highest, existingSerialCodes.length);
+}
+
+/** What an append (expand) run changes on the stored bank record. */
+export interface ExpandBankPatchInput {
+  /** The bank as stored now, re-read inside the save transaction. */
+  fresh: QuestionBankRecord;
+  /** Counted from the questions table after this run's questions were inserted. */
+  questionCount: number;
+  parametricCount: number;
+  /** Everything this run spent (OCR, research, batches). */
+  runCostUsd: number;
+  runEstimatedCostUsd: number;
+  outputLanguage: OutputLanguage;
+  selectedLanguages: string[];
+  sourceLabel: string;
+  enableWebSearch: boolean;
+  webSources: WebSearchSourceItem[];
+  enabledTools: ToolId[];
+  formulaSheet: FormulaSheetItem[];
+  /** Only the tutor-profile fields the student changed in the wizard. */
+  profile?: Partial<Pick<QuestionBankRecord, 'studentFamiliarity' | 'studentHobby'>>;
+  now: number;
+}
+
+/**
+ * Field patch for `db.questionBanks.update` after an append run. Built from the fresh record,
+ * so spend recorded meanwhile (translations, tutor, Forge) and metadata edits made in another
+ * tab survive: title, code, subject, description and exam date are never written.
+ */
+export function buildExpandBankPatch(input: ExpandBankPatchInput): Partial<QuestionBankRecord> {
+  const { fresh } = input;
+  const webSources = [...(fresh.webSources || []), ...input.webSources].filter(
+    (item, index, self) => item.url && self.findIndex((other) => other.url === item.url) === index
+  );
+  const formulaSheet = [...(fresh.formulaSheet || []), ...input.formulaSheet].filter(
+    (item, index, self) =>
+      item.name && self.findIndex((other) => other.name === item.name) === index
+  );
+  return {
+    outputLanguage: input.outputLanguage,
+    languages:
+      input.outputLanguage === 'en'
+        ? []
+        : Array.from(new Set([...(fresh.languages || []), ...input.selectedLanguages])),
+    sourceSummary: `${fresh.sourceSummary} + ${input.sourceLabel}`,
+    questionCount: input.questionCount,
+    parametricCount: input.parametricCount,
+    webSearchEnabled: Boolean(fresh.webSearchEnabled || input.enableWebSearch),
+    webSources,
+    enabledTools: input.enabledTools,
+    formulaSheet,
+    estimatedCostUsd: (fresh.estimatedCostUsd || 0) + input.runEstimatedCostUsd,
+    actualCostUsd: (fresh.actualCostUsd || 0) + input.runCostUsd,
+    ...input.profile,
+    updatedAt: input.now
+  };
 }
 
 /** One completed (accepted) batch, delivered to the adapter as it happens. */
@@ -380,6 +504,8 @@ export async function runCompile(
 
     let batchData: any = null;
     let lastBatchErr = '';
+    // A 429 whose error text never says "rate limit" must still end in the rate-limit notice.
+    let lastBatchRateLimited = false;
 
     for (let attempt = 1; attempt <= 3; attempt++) {
       if (cb.signal.aborted) break;
@@ -388,20 +514,13 @@ export async function runCompile(
         headers,
         body: JSON.stringify({
           chunkText: chunkForBatch,
-          images: i === 0 ? imageAttachments : [],
+          // Was batch 1 only, so at most 3 images were ever read; now each batch carries its own.
+          images: imagesForBatch(imageAttachments, i, totalBatches),
           questionTypes: selectedTypes,
           count: currentBatchCount,
           difficulty,
           outputLanguage,
-          languages:
-            outputLanguage === 'en'
-              ? []
-              : selectedLanguages
-                  .map((c) => {
-                    const info = languageInfo(c);
-                    return info ? { code: info.code, name: info.name } : null;
-                  })
-                  .filter(Boolean),
+          languages: translationTargets(outputLanguage, selectedLanguages),
           subjectTitle: finalTitle,
           model: normalizedModel,
           agentRoutingMode,
@@ -450,6 +569,7 @@ export async function runCompile(
       }
 
       lastBatchErr = error || `Batch ${i + 1} failed to compile.`;
+      lastBatchRateLimited = Boolean(isRateLimit);
       break;
     }
 
@@ -482,12 +602,17 @@ export async function runCompile(
         );
       }
       if (
+        lastBatchRateLimited ||
         lastBatchErr.includes('429') ||
         lastBatchErr.toLowerCase().includes('rate-limit') ||
         lastBatchErr.toLowerCase().includes('rate limit')
       ) {
-        throw new Error(
-          `OpenRouter Rate Limit (429): Upstream provider for '${normalizedModel}' is temporarily rate-limited. Switch to 'Google: Gemini 2.5 Flash Lite' or 'Google: Gemini 2.0 Flash' (which costs ~$0.01 with zero rate limits), or add your free Google AI Studio key at openrouter.ai/settings/integrations.`
+        // No price here: a fixed figure goes stale. The Studio's recovery button shows the
+        // live estimate for this same model.
+        const fallbackModelId = rateLimitFallbackModelId(normalizedModel);
+        throw new CompileRateLimitError(
+          `OpenRouter Rate Limit (429): Upstream provider for '${normalizedModel}' is temporarily rate-limited. Switch to '${fallbackModelId}' and retry, or add your free Google AI Studio key at openrouter.ai/settings/integrations.`,
+          fallbackModelId
         );
       }
       throw new Error(lastBatchErr);

@@ -176,8 +176,15 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
   }
 
   try {
-    let resp = await fetch('https://openrouter.ai/api/v1/models');
-    if (!resp.ok) {
+    let resp: Response | null = null;
+    try {
+      resp = await fetch('https://openrouter.ai/api/v1/models');
+    } catch {
+      // A blocked request (CSP, privacy extension) or no network rejects instead of returning
+      // a response; it must still reach the proxy below.
+      resp = null;
+    }
+    if (!resp || !resp.ok) {
       // Fallback through proxy route if direct browser fetch is blocked by privacy plugins
       resp = await fetch('/api/models');
     }
@@ -355,6 +362,36 @@ export function isFreeModel(info: ModelPricingInfo | null | undefined, modelId?:
   return id.endsWith(':free') || id.trim().toLowerCase() === 'openrouter/free';
 }
 
+/** Images the worker reads per generate request (`body.images.slice(0, 3)` in the orchestrator). */
+export const IMAGES_PER_COMPILE_BATCH = 3;
+
+/**
+ * Output tokens allowed per question for each active +TOKENS prompt tool (diagram specs, hint
+ * ladders, ELI5 blocks…). An estimate: the model adds these blocks only where they fit, and
+ * their size varies by subject.
+ */
+export const PROMPT_TOOL_OUTPUT_TOKENS_PER_QUESTION = 25;
+
+/**
+ * How a compile uses uploaded images: each batch carries up to IMAGES_PER_COMPILE_BATCH of
+ * them, rotating through the list (see `imagesForBatch` in compileRunner.ts).
+ * `usedImages` is how many different images reach the model; `totalSends` counts every copy
+ * sent, which is what the image tokens are billed on.
+ */
+export function compileImageUsage(
+  imageCount: number,
+  batchCount: number
+): { perBatch: number; totalSends: number; usedImages: number } {
+  const images = Math.max(0, Math.floor(imageCount) || 0);
+  const batches = Math.max(1, Math.floor(batchCount) || 1);
+  const perBatch = Math.min(images, IMAGES_PER_COMPILE_BATCH);
+  return {
+    perBatch,
+    totalSends: perBatch * batches,
+    usedImages: Math.min(images, IMAGES_PER_COMPILE_BATCH * batches)
+  };
+}
+
 export function estimateBankCompilationCost(params: {
   charCount: number;
   imageCount: number;
@@ -367,7 +404,13 @@ export function estimateBankCompilationCost(params: {
     vision?: string;
   };
   agentRoutingMode?: 'multi_agent' | 'single_model';
-  hasTranslations?: boolean;
+  /**
+   * Translation target languages the compile sends (0 when the output is English-only). The
+   * worker translates every question into each of them. Omitted means 1.
+   */
+  languageCount?: number;
+  /** Active +TOKENS prompt tools; each adds PROMPT_TOOL_OUTPUT_TOKENS_PER_QUESTION per question. */
+  promptToolCount?: number;
   enableWebSearch?: boolean;
   catalog?: ModelPricingInfo[];
 }): TokenCostEstimate {
@@ -386,7 +429,8 @@ export function estimateBankCompilationCost(params: {
   );
   const subAgentModel = translationSubModel;
   const agentRoutingMode = params.agentRoutingMode || 'multi_agent';
-  const hasTranslations = params.hasTranslations !== false;
+  const languageCount = Math.max(0, Math.floor(params.languageCount ?? 1) || 0);
+  const promptToolCount = Math.max(0, Math.floor(params.promptToolCount ?? 0) || 0);
 
   const safeQuestions = Math.max(1, params.targetQuestionCount || 20);
   const batchCount = Math.max(1, Math.ceil(safeQuestions / 10));
@@ -397,7 +441,9 @@ export function estimateBankCompilationCost(params: {
     Math.ceil(Math.max(params.charCount, 400) / 4),
     batchCount * maxChunkTokensPerBatch
   );
-  const imageTokens = Math.min(params.imageCount * 900, 3 * 900);
+  // ~900 tokens per image copy. Every batch carries up to 3 images, so this grows with the
+  // batch count as well as the image count.
+  const imageTokens = compileImageUsage(params.imageCount, batchCount).totalSends * 900;
   const sourceTokens = rawTextTokens + imageTokens;
 
   const systemPromptTokensPerBatch = 650;
@@ -409,10 +455,14 @@ export function estimateBankCompilationCost(params: {
   const webSearchOutputTokens = params.enableWebSearch ? 500 : 0;
   const webSearchTokens = webSearchInputTokens + webSearchOutputTokens;
 
-  // Core English question + derivation output tokens vs Translation tokens
-  const coreOutputTokens = safeQuestions * 120;
-  const translationOutputTokens = hasTranslations ? safeQuestions * 95 : 0;
-  const translationInputTokens = hasTranslations ? safeQuestions * 90 : 0;
+  // Core English question + derivation output tokens, plus the structured blocks the active
+  // prompt tools ask for (written by the main model).
+  const coreOutputTokens =
+    safeQuestions * 120 + safeQuestions * PROMPT_TOOL_OUTPUT_TOKENS_PER_QUESTION * promptToolCount;
+  // Translation: the English items go in once per batch and one translation per target
+  // language comes back, so only the output scales with the language count.
+  const translationOutputTokens = safeQuestions * 95 * languageCount;
+  const translationInputTokens = languageCount > 0 ? safeQuestions * 90 : 0;
 
   // Single-model baseline (everything runs on the main model)
   const singleInputTokens =
