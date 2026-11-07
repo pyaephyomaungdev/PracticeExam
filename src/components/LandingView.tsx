@@ -27,7 +27,7 @@ const BENEFITS = [
   },
   {
     title: 'AI is paid for once, not every session.',
-    body: 'AI writes your question bank in one batch, and you see an estimated cost before it starts. Practising, grading and retaking never call an AI. Pick a free model or bring your own OpenRouter key.'
+    body: 'AI writes your question bank in one batch, and you see an estimated cost before it starts. Practising, grading and retaking need no AI. Pick a free model or bring your own OpenRouter key.'
   },
   {
     title: 'It aims at what you keep missing.',
@@ -95,7 +95,7 @@ const FAQ = [
   },
   {
     q: 'Can I share a bank with classmates in a Study Room?',
-    a: 'Yes. Open "Share with a study room" from any bank to get a 6-character room code (and a one-click invite link) with optional password protection. Classmates who join receive their own independent copy of the question bank in their browser—everyone rolls their own numbers and keeps their own answers and score, and your API key is never shared. You can also export any bank as a .json file.'
+    a: 'Yes. Open "Share with a study room" from any bank to get a 6-character room code (and a one-click invite link) with optional password protection. Classmates who join receive their own independent copy of the question bank in their browser—everyone rolls their own numbers and keeps their own answers and score, and your API key is never shared. While the room is open, our server keeps the bank and everyone’s display names. Both are deleted when the host closes the room or after 6 hours. You can also export any bank as a .json file.'
   },
   {
     q: 'How do I know the questions and answers are right?',
@@ -111,7 +111,7 @@ const FAQ = [
   },
   {
     q: 'Where is my data kept?',
-    a: 'In your browser. There is no account and no server-side library. Clearing site data removes your banks, so export the ones you want to keep. Material is sent away only when you generate questions. The privacy policy has the details.'
+    a: 'In your browser. There is no account and no server-side library. Clearing site data removes your banks, so export or back up the ones you want to keep. Material leaves your device only when you use an AI feature, share a bank in a Study Room (kept for up to 6 hours), or back up to your own Google Drive. The privacy policy has the details.'
   }
 ];
 
@@ -674,8 +674,9 @@ export function LandingView() {
               Your question bank lives in your browser.
             </h2>
             <p className="text-lg text-panel leading-relaxed max-w-[52ch]">
-              There is no account and no server-side library of your material. When you generate
-              questions, only what you chose to include is sent, through our proxy to OpenRouter.
+              There is no account and no server-side library of your material. When you use an AI
+              feature, only what you include is sent, through our proxy to OpenRouter. A Study Room
+              keeps a copy of the bank you share for up to 6 hours.
             </p>
             <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold">
               <Link
@@ -694,7 +695,7 @@ export function LandingView() {
           </div>
           <div className="lg:col-span-5 grid sm:grid-cols-2 lg:grid-cols-1 gap-x-8 gap-y-5 text-sm self-end">
             <div className="p-4 bg-ink-raised border border-white/25 shadow-lift-magenta space-y-2">
-              <h3 className="font-bold text-white text-base">Stays on your device</h3>
+              <h3 className="font-bold text-white text-base">Saved on your device</h3>
               <ul className="space-y-1.5 text-panel leading-snug">
                 <li>Question banks and exam history</li>
                 <li>Scratchpad notes and flags</li>
@@ -702,11 +703,11 @@ export function LandingView() {
               </ul>
             </div>
             <div className="p-4 bg-ink-raised border border-white/25 shadow-lift-magenta space-y-2">
-              <h3 className="font-bold text-white text-base">Sent only when you generate</h3>
+              <h3 className="font-bold text-white text-base">Sent only when a feature needs it</h3>
               <ul className="space-y-1.5 text-panel leading-snug">
-                <li>The files and text you add</li>
-                <li>Your question-type choices</li>
-                <li>Never during practice or grading</li>
+                <li>Material and chats you send to the AI</li>
+                <li>A bank you share in a Study Room, for up to 6 hours</li>
+                <li>Backups, if you turn on Google Drive</li>
               </ul>
             </div>
           </div>

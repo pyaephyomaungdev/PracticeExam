@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { LegalDocument, LegalList, LegalP, type LegalSection } from './LegalDocument';
+import { TUTOR_NAME } from '../lib/tutorIdentity';
 
 const sections: LegalSection[] = [
   {
@@ -8,13 +9,21 @@ const sections: LegalSection[] = [
     content: (
       <>
         <LegalP>
-          Practice Exam has no accounts and no sign-in. Your question banks, exam history and
-          settings are saved in your own browser, not on our servers.
+          Practice Exam has no accounts, and you do not need to sign in to use it. Your question
+          banks, exam history and settings are saved in your own browser, not on our servers.
         </LegalP>
+        <LegalP>Your material leaves your device only when you use a feature that needs it:</LegalP>
+        <LegalList>
+          <li>AI features send it through our proxy to OpenRouter and the AI model you picked.</li>
+          <li>
+            Hosting a Study Room stores a copy of the bank, and the names of everyone in the room,
+            on Cloudflare for up to 6 hours.
+          </li>
+          <li>Google Drive backup, if you turn it on, saves a copy in your own Google Drive.</li>
+        </LegalList>
         <LegalP>
-          Material leaves your device only when you ask the app to generate questions with AI. In
-          that case it is sent through our proxy to OpenRouter and the AI model you picked.
-          Practicing, grading and reviewing exams never contact an AI service.
+          Grading always happens on your device. Exams use AI only if you have saved your own API
+          key, in the cases listed below.
         </LegalP>
       </>
     )
@@ -25,12 +34,16 @@ const sections: LegalSection[] = [
     content: (
       <>
         <LegalP>
-          The app stores the following in your browser using IndexedDB and local storage. We never
-          receive a copy.
+          The app stores the following in your browser using IndexedDB and local storage. None of it
+          is uploaded unless you use one of the features described below.
         </LegalP>
         <LegalList>
           <li>Question banks, individual questions, parametric templates and formula sheets.</li>
           <li>Exam sessions: your answers, scratchpad notes, flags, scores and timing.</li>
+          <li>
+            Study Mode content: {TUTOR_NAME} chats, Study Forge results, flashcard progress and the
+            app&apos;s notes on your mistakes.
+          </li>
           <li>Settings, including your default AI model and output language.</li>
           <li>
             Your OpenRouter API key, if you add one. It is encrypted with a non-extractable
@@ -38,21 +51,29 @@ const sections: LegalSection[] = [
             is shown in Settings.
           </li>
           <li>
+            Study Room details: the display name you last used, the rooms you are in and, for a room
+            you host, its password and host key.
+          </li>
+          <li>
+            If you connect Google Drive, a short-lived Google sign-in token and, if Google shares
+            it, your Google email address.
+          </li>
+          <li>
             Small interface preferences: answer-sheet width and visibility, display language, and a
             cached list of AI models.
           </li>
         </LegalList>
         <LegalP>
-          Because this data lives only in your browser, clearing site data, switching browsers or
+          Because this data lives in your browser, clearing site data, switching browsers or
           devices, or using a private window will remove or hide it. Use Export on a bank to keep a
-          copy as a <code className="font-mono-code text-sm">.json</code> file.
+          copy as a <code className="font-mono-code text-sm">.json</code> file, or set up a backup.
         </LegalP>
       </>
     )
   },
   {
-    id: 'ai-generation',
-    title: 'What is sent when you generate with AI',
+    id: 'ai-features',
+    title: 'What is sent when you use AI',
     content: (
       <>
         <LegalP>
@@ -64,21 +85,73 @@ const sections: LegalSection[] = [
             The text extracted from the files, pasted notes, web pages and YouTube transcripts you
             chose to include, split into batches.
           </li>
-          <li>Any images you uploaded, with the first batch.</li>
+          <li>Any images you uploaded.</li>
           <li>
             Your generation choices: subject code and title, question types, difficulty, count and
             output language.
           </li>
           <li>
             If you turn on past-exam research, a short sample of your material and your search
-            terms.
+            terms. The model may also search the web for them.
           </li>
         </LegalList>
+        <LegalP>The other AI features work the same way and need your own API key:</LegalP>
+        <LegalList>
+          <li>
+            {TUTOR_NAME}: your messages and any files or images you attach, the question you are on,
+            your accuracy by topic, the app&apos;s notes on your mistakes, and the familiarity level
+            and hobby you set for the bank. Your first message is also used to name the chat.
+          </li>
+          <li>Study Forge: up to 40 questions from the bank, with answers and worked solutions.</li>
+          <li>Translation: the questions, options and worked steps to translate.</li>
+          <li>Reading a scanned PDF: images of its pages.</li>
+        </LegalList>
         <LegalP>
-          Our proxy is stateless. It does not write your material, the generated questions or your
-          API key to any database, and the app does not keep a server-side copy of your banks. Once
-          your content reaches OpenRouter and the model provider, their terms and privacy policies
-          apply to it. Do not include material you are not comfortable sharing with them.
+          With your own key, three things in an exam use AI: asking {TUTOR_NAME} in practice mode,
+          switching a question to a language it has not been translated into, and, after you submit,
+          condensing the app&apos;s notes on your mistakes once enough have built up.
+        </LegalP>
+        <LegalP>
+          Our proxy passes these requests on without saving them. It does not store your material,
+          the AI&apos;s replies or your API key. When a request fails, it logs the error message.
+          Once your content reaches OpenRouter and the model provider, their terms and privacy
+          policies apply to it. Do not include material you are not comfortable sharing with them.
+        </LegalP>
+      </>
+    )
+  },
+  {
+    id: 'study-rooms',
+    title: 'Study Rooms',
+    content: (
+      <>
+        <LegalP>
+          When you host a Study Room, our proxy stores it on Cloudflare until the room closes. A
+          room holds:
+        </LegalP>
+        <LegalList>
+          <li>
+            A copy of the bank, the same as an exported{' '}
+            <code className="font-mono-code text-sm">.json</code> file: the questions with answers
+            and worked solutions, your practice counts for each question, and the bank&apos;s
+            details, such as the names of the files it was made from and any exam date or hobby you
+            added.
+          </li>
+          <li>The display name of the host and of everyone who joins, and when they joined.</li>
+          <li>
+            A salted hash of the room password, if the host sets one. The room never stores the
+            password itself.
+          </li>
+          <li>A hashed host key, so only the host can manage or close the room.</li>
+        </LegalList>
+        <LegalP>
+          Anyone with the room code can see the bank&apos;s title, how many questions it has and the
+          names in the room. Joining downloads the whole bank and needs the password, if there is
+          one. Classmates keep their copy after the room closes.
+        </LegalP>
+        <LegalP>
+          The room and everything in it is deleted when the host closes it, or automatically 6 hours
+          after it opens. Your API key and your exam answers are never added to a room.
         </LegalP>
       </>
     )
@@ -90,13 +163,15 @@ const sections: LegalSection[] = [
       <>
         <LegalP>
           Adding your own key is optional. If you do, the app decrypts it in your browser when you
-          generate and sends it to our proxy in a request header over HTTPS so the proxy can call
-          OpenRouter on your behalf. The proxy uses the key for that request only and does not store
-          it.
+          use an AI feature and sends it to our proxy in a request header over HTTPS so the proxy
+          can call OpenRouter on your behalf. The proxy uses the key for that request only and does
+          not store it. When you save a key, your browser also sends it directly to OpenRouter once
+          to check that it works.
         </LegalP>
         <LegalP>
-          If you leave the key empty, requests use a shared key held by the operator, with a rate
-          limit. You can remove your stored key at any time in Settings.
+          Without your own key, compiling a bank uses a shared key held by the operator, with a rate
+          limit. The other AI features need your own key. You can remove your stored key at any time
+          in Settings.
         </LegalP>
       </>
     )
@@ -123,12 +198,43 @@ const sections: LegalSection[] = [
             Past-exam research queries public sources such as GitHub, Stack Exchange and Wikipedia
             using terms drawn from your subject and sample text.
           </li>
+          <li>
+            {TUTOR_NAME} can use the same tools in a chat: it can search GitHub, Stack Exchange and
+            Wikipedia, read a web page or fetch a YouTube transcript.
+          </li>
         </LegalList>
         <LegalP>
           Those services receive the request details they would receive from any visitor and may log
           them under their own policies.
         </LegalP>
       </>
+    )
+  },
+  {
+    id: 'backups',
+    title: 'Backups',
+    content: (
+      <LegalList>
+        <li>
+          If you choose a backup folder in Settings, the app saves backup files to that folder
+          automatically. They stay on your device. The app also downloads a safety copy before any
+          restore.
+        </li>
+        <li>
+          Google Drive backup is optional. To use it you sign in with Google, and each sync saves a
+          backup to a private app folder in your own Drive. It goes straight from your browser to
+          Google, so we never receive it. The app does not encrypt this file.
+        </li>
+        <li>
+          A backup contains your banks, exam history, Study Mode content and settings, but never
+          your API key.
+        </li>
+        <li>
+          Disconnecting Google Drive in Settings signs this browser out. Backups already in your
+          Drive stay there until you delete them: in Google Drive&apos;s settings, open Manage apps
+          and choose Delete hidden app data for this app.
+        </li>
+      </LegalList>
     )
   },
   {
@@ -139,19 +245,34 @@ const sections: LegalSection[] = [
         <LegalP>Loading and using the app involves these outside services:</LegalP>
         <LegalList>
           <li>
-            <strong>Cloudflare</strong> hosts the site and the proxy. Like any host, it processes
-            request data such as IP address and user agent to deliver the service and may keep
-            operational logs.
+            <strong>Cloudflare</strong> hosts the site and runs our proxy, the Study Room store and
+            the rate limiter. Like any host, it processes request data such as IP address and user
+            agent to deliver the service and may keep operational logs.
           </li>
           <li>
-            <strong>Google Fonts</strong> and <strong>jsDelivr</strong> serve the typefaces and the
-            KaTeX math stylesheet. Your browser requests them directly, so they see your IP address.
+            <strong>OpenRouter</strong> receives your AI requests and passes them to the provider
+            that runs the model you picked. Your browser also contacts OpenRouter directly to load
+            its public model list and to check a key when you save one.
           </li>
           <li>
-            <strong>OpenRouter</strong> receives AI generation requests, and your browser also
-            fetches its public model list directly to show model names and prices.
+            <strong>Google</strong>, only if you turn on Drive backup. Your browser then loads
+            Google sign-in and sends backups to your Drive, so Google sees your IP address and your
+            Google account.
+          </li>
+          <li>
+            <strong>Websites, YouTube and public sources</strong> that you read or search with the
+            tools above. Our proxy contacts them, not your browser.
+          </li>
+          <li>
+            <strong>YouTube, GeoGebra and H5P</strong>, when {TUTOR_NAME} embeds a video or
+            interactive in a chat. Your browser loads it straight from that site, which sees your IP
+            address.
           </li>
         </LegalList>
+        <LegalP>
+          Fonts and the math renderer are served from this site itself, not from a font or code
+          service.
+        </LegalP>
       </>
     )
   },
@@ -160,9 +281,12 @@ const sections: LegalSection[] = [
     title: 'Rate limiting',
     content: (
       <LegalP>
-        To keep the shared key from being exhausted, the proxy counts generation batches per IP
-        address in short-lived memory, up to 25 per hour when you use the shared key. This counter
-        is not written to storage and resets as the proxy restarts. Using your own key skips it.
+        To prevent abuse, the proxy counts requests from each IP address. The counts are kept by
+        Cloudflare&apos;s rate limiter and in the proxy&apos;s memory, cover one hour at most, and
+        are used for nothing else. Compiling with the shared key is limited to 25 batches an hour.
+        Requests that use no key, such as loading the model list, opening or joining a Study Room,
+        and the web page, web search and YouTube tools, are counted for everyone. AI requests made
+        with your own key are not counted.
       </LegalP>
     )
   },
@@ -173,6 +297,8 @@ const sections: LegalSection[] = [
       <LegalP>
         The app does not set cookies and does not include analytics, advertising or tracking
         scripts. The browser storage described above is used only to make the app work.
+        Google&apos;s sign-in for Drive backup, and videos or interactives embedded in a chat, may
+        set their own cookies.
       </LegalP>
     )
   },
@@ -184,15 +310,17 @@ const sections: LegalSection[] = [
         <LegalList>
           <li>Delete a bank from the home page to remove its questions and exam history.</li>
           <li>Remove your stored API key in Settings.</li>
+          <li>Close a Study Room you host to delete it from Cloudflare straight away.</li>
+          <li>Disconnect Google Drive in Settings, and delete old backups as described above.</li>
           <li>
-            Clear this site&apos;s data in your browser to erase everything the app has saved.
+            Clear this site&apos;s data in your browser to erase everything the app has saved in it.
           </li>
           <li>Export banks as JSON before clearing data if you want to keep them.</li>
         </LegalList>
         <LegalP>
-          We hold no account or profile for you, so there is nothing for us to look up, export or
-          delete on our side. Material you sent to OpenRouter or a model provider is governed by
-          their policies.
+          We hold no account or profile for you. Apart from an open Study Room and the short-lived
+          rate-limit counters, there is nothing on our side to look up, export or delete. Material
+          you sent to OpenRouter or a model provider is governed by their policies.
         </LegalP>
       </>
     )
@@ -202,9 +330,10 @@ const sections: LegalSection[] = [
     title: 'Students and young users',
     content: (
       <LegalP>
-        Practice Exam is made for students. We do not collect names, emails or ages. Because
-        generation sends your material to AI providers, a parent or teacher should supervise use by
-        younger students.
+        Practice Exam is made for students. You never need to give us your email address or age.
+        Study Rooms ask for a display name and show it to anyone with the room code, so a first name
+        or nickname is enough. Because AI features send your material to AI providers, a parent or
+        teacher should supervise use by younger students.
       </LegalP>
     )
   },
