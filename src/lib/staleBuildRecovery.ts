@@ -20,14 +20,18 @@ function isDynamicImportFailure(reason: unknown): boolean {
 }
 
 function reloadIntoFreshBuild(): void {
-  if (typeof sessionStorage === 'undefined') return;
   // An offline reload cannot fetch anything new, so retrying would just loop.
   if (!navigator.onLine) return;
-  const lastAt = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) ?? 0);
-  if (Number.isFinite(lastAt) && Date.now() - lastAt < RELOAD_COOLDOWN_MS) {
+  try {
+    const lastAt = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) ?? 0);
+    if (Number.isFinite(lastAt) && Date.now() - lastAt < RELOAD_COOLDOWN_MS) {
+      return;
+    }
+    sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now()));
+  } catch {
+    // Storage is blocked or full. Without a stored guard a reload could loop, so stay put.
     return;
   }
-  sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now()));
   window.location.reload();
 }
 
@@ -35,9 +39,8 @@ export function installStaleBuildRecovery(): void {
   if (import.meta.env.DEV) return;
   if (typeof window === 'undefined') return;
 
-  // A completed boot proves the tab is on the current build again, so re-arm
-  // recovery for the next deploy.
-  sessionStorage.removeItem(RELOAD_GUARD_KEY);
+  // The guard is not cleared on boot: the timestamp cooldown alone re-arms recovery. Clearing
+  // it here let a chunk that keeps failing while online reload the tab forever.
 
   // Vite dispatches this when a chunk's modulepreload dependencies fail.
   window.addEventListener('vite:preloadError', (event) => {

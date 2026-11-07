@@ -1,22 +1,26 @@
 # Cloudflare Pages security headers (applied to every path on the Pages deploy)
 #
-# CSP still ships Report-Only. Before flipping to an enforcing
-# Content-Security-Policy, reconcile in dev/staging:
-#   1. worker-src must gain `blob:` — src/lib/jsSandbox.ts builds its sandbox
-#      worker from a Blob URL, and the Report-Only policy below (worker-src 'self')
-#      would block it the moment CSP enforces.
-#   2. KaTeX is SELF-HOSTED (src/main.tsx imports katex/dist/katex.min.css; the print
-#      export references the same bundled stylesheet via Vite's ?url import), so
-#      style-src/font-src no longer need cdn.jsdelivr.net.
-#   3. Web fonts are SELF-HOSTED (public/fonts/fonts.css + woff2, service-worker cached)
-#      — style-src/font-src no longer list fonts.googleapis.com / fonts.gstatic.com and
-#      the last offline typography gap is closed.
-#   4. style-src 'unsafe-inline' stays: React/Tailwind injected <style> tags and KaTeX
-#      inline style attributes require it.
-# Flip = replace the Report-Only header name below with `Content-Security-Policy` and
-# change `worker-src 'self'` to `worker-src 'self' blob:`.
+# The CSP ships Report-Only. It lists every origin the app loads today:
+#   connect-src  openrouter.ai (key check, model prices: src/lib/apiKeyCheck.ts, aiPricing.ts);
+#                www.googleapis.com (Drive backup, userinfo) and oauth2.googleapis.com (token
+#                revoke) for src/lib/backup/googleDriveSync.ts; accounts.google.com/gsi/ (GIS)
+#   script-src   accounts.google.com/gsi/client, loaded on demand by the Drive connect flow
+#   frame-src    accounts.google.com/gsi/ (GIS) and the pe:embed hosts with their subdomains;
+#                keep in sync with EMBED_HOST_SUFFIXES in src/lib/chatVisuals.ts
+#   worker-src   blob: for the run_javascript sandbox (src/lib/jsSandbox.ts)
+#   style-src    'unsafe-inline' for React/Tailwind/KaTeX inline styles and the <style> GIS injects
+# KaTeX and the web fonts are self-hosted (public/katex, public/fonts), so no CDN origins.
+#
+# Before enforcing:
+#   1. Add a report endpoint (Reporting-Endpoints header + report-to directive). Until then
+#      violations only reach each visitor's console.
+#   2. srcdoc frames and blob: workers inherit this policy. pe:html artifacts
+#      (src/tools/htmlArtifacts.tsx) run inline scripts and the jsSandbox worker calls
+#      `new Function`, so script-src 'self' blocks both. Load them from a URL that carries
+#      its own header, or accept 'unsafe-inline' 'unsafe-eval' in script-src.
+# After that, the flip is renaming the header to Content-Security-Policy.
 /*
-  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://openrouter.ai https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/ https://h5p.com https://*.h5p.com https://geogebra.org https://*.geogebra.org https://youtube.com https://*.youtube.com https://youtu.be https://*.youtu.be https://youtube-nocookie.com https://*.youtube-nocookie.com; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin

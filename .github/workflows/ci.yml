@@ -1,9 +1,18 @@
-# Verification gate for every push/PR: lint, format, typecheck, unit suite, production build.
+# Verification gate for every push/PR: lint, format, typecheck, unit suite, production build,
+# offline/size/token guards, a Worker bundle dry-run and a production-dependency audit.
 name: CI
 on:
   push:
     branches: [main]
   pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the run it supersedes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
@@ -19,11 +28,15 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
+      # `npm run build` would repeat the `tsc -b` that typecheck just ran.
+      - run: npx vite build
       # Guardrails: keep the campaign's zeros from regressing.
       - run: npm run check:tokens
       - run: npm run check:size
       - run: npm run check:offline
+      # Bundles the standalone Worker and validates wrangler.toml bindings. Needs no
+      # Cloudflare credentials or network.
+      - run: npx wrangler deploy --dry-run --outdir .wrangler/dry
       # Production-dependency guard: dev-only advisories are tracked separately (quality
       # ledger); a HIGH+ in prod deps must fail the build.
       - run: npm audit --omit=dev --audit-level=high

@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 MAX_BYTES="${1:-614400}"   # 600 kB
 entry="$(ls -S dist/assets/index-*.js 2>/dev/null | head -1)"
 if [[ -z "$entry" ]]; then
-  echo "✗ no entry chunk found — run `npm run build` first"
+  echo "✗ no entry chunk found — run 'npm run build' first"
   exit 1
 fi
 bytes="$(wc -c < "$entry")"

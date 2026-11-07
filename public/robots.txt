@@ -1,0 +1,12 @@
+# The public pages (/, /features, /privacy, /terms) may be crawled. App routes read the
+# visitor's own browser data and show a crawler nothing; /api/ is the AI proxy.
+User-agent: *
+Disallow: /app
+Disallow: /banks/
+Disallow: /exams/
+Disallow: /settings
+Disallow: /create
+Disallow: /progress
+Disallow: /api/
+
+Sitemap: https://practiceexam.pages.dev/sitemap.xml
