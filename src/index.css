@@ -1,18 +1,18 @@
 @import 'tailwindcss';
 
-/* Myanmar Unicode first-class script fallback (@font-face) */
-@font-face {
-  font-family: 'Padauk';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src:
-    local('Noto Sans Myanmar'), local('Padauk'), local('Pyidaungsu'), local('Myanmar Text'),
-    local('Myanmar MN');
-  unicode-range: U+1000-109F, U+AA60-AA7F, U+A9E0-A9FF;
-}
+/* Myanmar script: 'Noto Sans Myanmar' and 'Padauk' are self-hosted in public/fonts/fonts.css
+   (precached by the service worker) and chained into every font stack below. */
 
 @theme inline {
+  /* Tailwind's font-sans / font-serif / font-mono (and the preflight defaults for body text and
+     <code>) use the same chains as :root, .font-serif-exam and .font-mono-code, so Myanmar text
+     in those utilities gets the Myanmar faces instead of whatever the system falls back to. */
+  --font-sans:
+    'Atkinson Hyperlegible', 'Noto Sans Myanmar', 'Padauk', -apple-system, BlinkMacSystemFont,
+    sans-serif;
+  --font-serif: 'Source Serif 4', 'Noto Sans Myanmar', 'Padauk', Georgia, serif;
+  --font-mono: 'JetBrains Mono', 'Noto Sans Myanmar', 'Padauk', monospace;
+
   --color-border: var(--border);
   --color-ring: var(--ring);
 
@@ -153,6 +153,16 @@
     overflow: hidden;
     overscroll-behavior: contain;
   }
+}
+
+/* Myanmar script needs a taller line box: stacked medials and vowel signs (ကြို, ပုစ္ဆာ) touch
+   the next line at Tailwind's 1.25–1.5 and are cut off inside truncate/overflow-hidden boxes.
+   scriptAttrs() in src/lib/lang.ts sets lang="my" or data-script="my" on user and AI text.
+   Unlayered on purpose: it must beat the leading-* and text-* line heights in @layer utilities.
+   KaTeX keeps its own line height because .katex declares one directly. */
+[lang='my'],
+[data-script='my'] {
+  line-height: 1.8;
 }
 
 .font-serif-exam {

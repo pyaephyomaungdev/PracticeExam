@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useDismissableLayer, useListboxKeyboardNav } from '../../hooks/useUIPrimitives';
+import { scriptAttrs } from '../../lib/lang';
 import { DropdownPanel } from './DropdownPanel';
 
 export interface SelectOption {
@@ -21,7 +22,11 @@ export interface CustomSelectProps {
   panelClassName?: string;
   className?: string;
   disabled?: boolean;
-  /** Let long option labels wrap in the list instead of truncating (answer text, prompts). */
+  /**
+   * Let long labels wrap instead of truncating, in the list and in the closed control (answer
+   * text, prompts, language names). Use it wherever a label can be Myanmar or longer than the
+   * control: truncation hides the end of the label and clips stacked Myanmar marks.
+   */
   wrapLabels?: boolean;
 }
 
@@ -96,20 +101,20 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
-        title={wrapLabels ? selected?.label : undefined}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={handleTriggerKeyDown}
         className={`bg-white border border-ink shadow-tack hover:bg-magenta-tint text-left items-center gap-2 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
           size === 'sm'
-            ? 'h-8 px-2.5 py-1 inline-flex w-auto max-w-[260px]'
+            ? `${wrapLabels ? 'min-h-8' : 'h-8'} px-2.5 py-1 inline-flex w-auto max-w-[260px]`
             : 'w-full px-3.5 py-2.5 flex justify-between'
         }`}
       >
         <div className={`min-w-0 flex items-center gap-1.5 ${size === 'sm' ? '' : 'flex-1'}`}>
           <span
-            className={`font-semibold text-ink truncate ${
-              size === 'sm' ? 'font-mono-code text-xs font-bold' : 'text-sm'
-            }`}
+            {...scriptAttrs(selected?.label || value)}
+            className={`font-semibold text-ink ${
+              wrapLabels ? 'min-w-0 break-words whitespace-normal text-left' : 'truncate'
+            } ${size === 'sm' ? 'font-mono-code text-xs font-bold' : 'text-sm'}`}
           >
             {selected?.label || value}
           </span>
@@ -140,10 +145,14 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
           >
             {options.map((opt, optIdx) => {
               const isSelected = opt.value === value;
+              // The option role sits on the focusable button itself, so screen readers announce
+              // "option, selected" instead of a generic button inside an option.
               return (
-                <li key={opt.value} role="option" aria-selected={isSelected}>
+                <li key={opt.value} role="none">
                   <button
                     type="button"
+                    role="option"
+                    aria-selected={isSelected}
                     ref={(el) => {
                       optionRefs.current[optIdx] = el;
                     }}
@@ -155,6 +164,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span
+                          {...scriptAttrs(opt.label)}
                           className={`${wrapLabels ? 'min-w-0 break-words' : 'truncate'} ${size === 'sm' ? 'text-xs' : 'text-sm'} ${
                             isSelected ? 'font-bold text-magenta' : 'font-semibold text-ink'
                           }`}

@@ -13,17 +13,29 @@ export interface LogoProps {
   /** When true, runs the continuous falling-blocks loop animation (ideal for loading states & heroes). */
   animated?: boolean;
   className?: string;
+  /**
+   * Hides the mark from assistive tech. Use it next to the visible "Practice Exam" wordmark (or
+   * any other label), which already names it; otherwise screen readers say the name twice.
+   */
+  decorative?: boolean;
 }
 
-export function Logo({ size = 28, animated = false, className = '' }: LogoProps) {
+export function Logo({
+  size = 28,
+  animated = false,
+  className = '',
+  decorative = false
+}: LogoProps) {
   const modeClass = animated ? 'logo-mark--animated' : 'logo-mark--entrance';
+  const a11y = decorative
+    ? ({ 'aria-hidden': true } as const)
+    : ({ role: 'img', 'aria-label': 'Practice Exam' } as const);
   return (
     <svg
       viewBox="0 0 32 32"
       width={size}
       height={size}
-      role="img"
-      aria-label="Practice Exam"
+      {...a11y}
       className={`logo-mark ${modeClass} shrink-0 overflow-hidden ${className}`.trim()}
     >
       <rect width="32" height="32" className="fill-magenta" />
@@ -98,7 +110,8 @@ export const LogoLoader: React.FC<LogoLoaderProps> = ({
       aria-label={label}
     >
       <div className="p-1.5 bg-white border-2 border-ink shadow-tack-3">
-        <Logo size={size} animated />
+        {/* The status label names this region; the mark is decoration here. */}
+        <Logo size={size} animated decorative />
       </div>
       <div className="space-y-1">
         <span className="block font-mono-code text-xs font-bold uppercase tracking-[0.2em] text-ink">

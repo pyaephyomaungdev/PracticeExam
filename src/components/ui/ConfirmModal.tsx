@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { AlertTriangle, CheckCircle2, Trash2 } from 'lucide-react';
+import { scriptAttrs } from '../../lib/lang';
 import { Button } from './Button';
 import { ModalDialog } from './ModalDialog';
 
@@ -16,6 +17,12 @@ export interface ConfirmModalProps {
   loading?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /**
+   * Escape, the ✕ button and a backdrop tap. Defaults to `onCancel`. Pass it when the Cancel
+   * button starts a follow-up step (for example a second question), so dismissing the dialog
+   * just closes it.
+   */
+  onDismiss?: () => void;
 }
 
 export const ConfirmModal: React.FC<ConfirmModalProps> = ({
@@ -30,7 +37,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   hideCancel = false,
   loading = false,
   onConfirm,
-  onCancel
+  onCancel,
+  onDismiss
 }) => {
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
@@ -53,7 +61,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   return (
     <ModalDialog
       open={open}
-      onClose={onCancel}
+      onClose={onDismiss ?? onCancel}
       title={title}
       icon={icon ?? defaultIcon}
       variant={variant}
@@ -83,7 +91,12 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         </>
       }
     >
-      {description && <p className="text-sm text-ink leading-relaxed">{description}</p>}
+      {description && (
+        // Descriptions often quote a bank title, which can be Myanmar.
+        <p {...scriptAttrs(description)} className="text-sm text-ink leading-relaxed">
+          {description}
+        </p>
+      )}
       {details && (
         <div className="p-3 bg-booklet border border-hairline font-mono-code text-xs text-pencil">
           {details}
