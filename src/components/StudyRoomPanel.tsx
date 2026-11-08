@@ -19,8 +19,57 @@ import {
   type RoomSummary
 } from '../../worker/tools/studyRoom';
 import { safeFetchJson } from '../lib/utils';
-import { Button, Spinner, waitMinLoadingDuration } from './ui';
+import { scriptAttrs } from '../lib/lang';
+import { Button, waitMinLoadingDuration } from './ui';
 import { ScrollArea } from './ui/scroll-area';
+
+/**
+ * How the server keeps rooms. 'memory' means one isolate only, so classmates routed to another
+ * isolate cannot find the room. Older servers omit the field.
+ */
+type RoomStorage = 'durable' | 'memory';
+
+function readStorage(data: unknown): RoomStorage | null {
+  const value = (data as { storage?: unknown } | null)?.storage;
+  return value === 'durable' || value === 'memory' ? value : null;
+}
+
+/** Plain, actionable copy for a failed join. `serverError` is the worker's own message. */
+function joinErrorMessage(status: number, serverError: string | undefined, code: string): string {
+  const text = serverError ?? '';
+  if (status === 0) {
+    return "Can't reach the room server. Check your internet connection, then try again.";
+  }
+  if (status === 404) {
+    return `No open room has the code ${code}. Check the code with the host — rooms close after 6 hours, or when the host closes them.`;
+  }
+  if (status === 401) {
+    return /needs a password/i.test(text)
+      ? 'This room needs a password. Ask the host for it, type it in the Password box, then try again.'
+      : 'That password is not right. Check it with the host, then try again.';
+  }
+  if (status === 429) {
+    return /full/i.test(text)
+      ? `This room is full (${ROOM_LIMITS.maxMembers} people). Ask the host to share the bank as a file instead.`
+      : 'Too many tries from this network. Wait a few minutes, then try again.';
+  }
+  if (status >= 500) return 'The room server had a problem. Try again in a minute.';
+  return text || 'Could not join the room. Try again.';
+}
+
+/** Plain, actionable copy for a failed "Open room". */
+function hostErrorMessage(status: number, serverError: string | undefined): string {
+  if (status === 0) {
+    return "Can't reach the room server. Check your internet connection, then try again.";
+  }
+  if (status === 429 && !/full/i.test(serverError ?? '')) {
+    return 'Too many rooms opened from this network in the last hour. Wait a while, or share the bank as a file instead.';
+  }
+  // 413 (bank too large) and 503 (no free code) already say what to do.
+  if (status === 413 || status === 503) return serverError || 'Could not open the room.';
+  if (status >= 500) return 'The room server had a problem. Try again in a minute.';
+  return serverError || 'Could not open the room. Try again.';
+}
 
 export interface JoinedRoom {
   code: string;
@@ -172,6 +221,16 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
   );
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  /** From the room responses; 'memory' gets one plain warning line for the host. */
+  const [storage, setStorage] = useState<RoomStorage | null>(null);
+  /** Why the hosted room is gone (expired, or no longer on the server). */
+  const [roomEndedNotice, setRoomEndedNotice] = useState<string | null>(null);
+  /** The last status check could not reach the server; the room may still be open. */
+  const [syncTrouble, setSyncTrouble] = useState(false);
+  /** Inline "close for everyone?" step: closing stops the code working for classmates. */
+  const [confirmClose, setConfirmClose] = useState(false);
+  /** The invite link, shown as text when the clipboard refused it. */
+  const [inviteLinkFallback, setInviteLinkFallback] = useState<string | null>(null);
 
   // Remember the student's name so joining a second room is one field.
   useEffect(() => {
@@ -217,7 +276,13 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
 
     const syncRoom = async () => {
       if (Date.now() >= createdRoom.expiresAt) {
-        if (!cancelled) updateHostedRoomState(null);
+        if (!cancelled) {
+          // The host used to be dropped back to the share form with no explanation.
+          setRoomEndedNotice(
+            `Room ${createdRoom.code} closed after its 6 hours. Classmates who joined keep their copy of the bank. Open a new room to share again.`
+          );
+          updateHostedRoomState(null);
+        }
         return;
       }
       const { ok, status, data } = await safeFetchJson<{ room?: RoomSummary }>(
@@ -225,7 +290,15 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       );
       if (cancelled) return;
       if (ok && data?.room) {
+        setSyncTrouble(false);
+        const mode = readStorage(data);
+        if (mode) setStorage(mode);
         updateHostedRoomState(data.room);
+        return;
+      }
+      if (status === 0 || status >= 500) {
+        // A dropped connection says nothing about the room; keep showing it and say so.
+        setSyncTrouble(true);
         return;
       }
       // If server returned 404 before expiry and we have the bank payload, rehydrate with same code
@@ -249,14 +322,30 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
             })
           }
         );
-        if (!cancelled && rehydrate.ok && rehydrate.data?.room) {
+        if (cancelled) return;
+        if (rehydrate.ok && rehydrate.data?.room) {
+          setSyncTrouble(false);
+          const mode = readStorage(rehydrate.data);
+          if (mode) setStorage(mode);
           updateHostedRoomState(rehydrate.data.room);
           // Reuse rotates the host secret — persist the fresh one or the next close/rehydrate
           // would fail authorization.
           if (rehydrate.data.hostSecret && cached) {
             saveLocalRoomCacheEntry({ ...cached, hostSecret: rehydrate.data.hostSecret });
           }
+          return;
         }
+        if (rehydrate.status === 0 || rehydrate.status >= 500) {
+          setSyncTrouble(true);
+          return;
+        }
+        // The room is gone and its code could not be re-opened: stop showing it as open
+        // (the panel used to keep claiming the room was live).
+        removeLocalRoomCacheEntry(createdRoom.code);
+        setRoomEndedNotice(
+          `Room ${createdRoom.code} is no longer open. Classmates who joined keep their copy of the bank. Open a new room to share again.`
+        );
+        updateHostedRoomState(null);
       }
     };
 
@@ -315,11 +404,13 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
       const roomPassword = protectRoom && password ? password : undefined;
       const {
         ok,
+        status,
         data,
         error: err
       } = await safeFetchJson<{
         room?: RoomSummary;
         error?: string;
+        storage?: RoomStorage;
       }>('/api/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -333,8 +424,12 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
           }
         })
       });
-      if (!ok || !data?.room) throw new Error(err || 'Could not open the room.');
+      if (!ok || !data?.room) throw new Error(hostErrorMessage(status, err));
       await waitMinLoadingDuration(startedAt);
+      setStorage(readStorage(data));
+      setRoomEndedNotice(null);
+      setSyncTrouble(false);
+      setConfirmClose(false);
       updateHostedRoomState(data.room);
       saveLocalRoomCacheEntry({
         summary: data.room,
@@ -360,23 +455,38 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
   };
 
   const handleCloseHostedRoom = async () => {
-    if (!createdRoom) return;
+    if (!createdRoom || closingRoom) return;
+    setConfirmClose(false);
     setClosingRoom(true);
     setError(null);
+    const closingCode = createdRoom.code;
+    const closesAt = new Date(createdRoom.expiresAt).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit'
+    });
     try {
       // The per-room host secret (stored at creation) proves ownership — the display name is
       // public information and proves nothing.
-      const cached = readLocalRoomCache()[createdRoom.code];
-      await safeFetchJson(`/api/rooms/${createdRoom.code}`, {
+      const cached = readLocalRoomCache()[closingCode];
+      const result = await safeFetchJson(`/api/rooms/${closingCode}`, {
         method: 'DELETE',
         headers: {
           'X-Room-Host': cached?.hostSecret ?? ''
         }
       });
+      // 404 means it was already gone. Anything else: say the code may keep working, instead
+      // of claiming the room is closed when the server never heard the request.
+      setRoomEndedNotice(
+        result.ok || result.status === 404
+          ? `Room ${closingCode} is closed. Classmates who joined keep their copy of the bank.`
+          : result.status === 403
+            ? `Only the browser that opened room ${closingCode} can close it early. The code stops working at ${closesAt}, when the room closes by itself.`
+            : `Couldn't reach the room server, so code ${closingCode} may keep working until ${closesAt}, when the room closes by itself.`
+      );
     } catch {
       /* Even if network fails, clear local state so host isn't stuck */
     } finally {
-      removeLocalRoomCacheEntry(createdRoom.code);
+      removeLocalRoomCacheEntry(closingCode);
       updateHostedRoomState(null);
       setClosingRoom(false);
       onRoomClosed?.();
@@ -388,7 +498,9 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
     const normalized = normalizeRoomCode(code);
     if (!isValidRoomCode(normalized)) {
       setError(
-        'Room codes are 6 characters (letters A–Z and digits 2–9). Check the code and try again.'
+        normalized.length !== 6
+          ? `Room codes have 6 characters; this one has ${normalized.length}. Check the code with the host.`
+          : 'That is not a room code: codes use letters A–Z (no I, L or O) and digits 2–9. Check it with the host.'
       );
       return;
     }
@@ -441,10 +553,10 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         if (localEntry && localEntry.summary.expiresAt > Date.now()) {
           if (localEntry.summary.hasPassword) {
             if (!password) {
-              throw new Error('This room needs a password.');
+              throw new Error(joinErrorMessage(401, 'This room needs a password.', normalized));
             }
             if (localEntry.passwordPlain && localEntry.passwordPlain !== password) {
-              throw new Error('That password is not correct.');
+              throw new Error(joinErrorMessage(401, 'That password is not correct.', normalized));
             }
           }
           const existingMembers = localEntry.summary.members ?? [
@@ -487,7 +599,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         }
       }
 
-      throw new Error(err || 'Could not join the room.');
+      throw new Error(joinErrorMessage(status, err, normalized));
     } catch (err) {
       await waitMinLoadingDuration(startedAt);
       setError(err instanceof Error ? err.message : 'Could not join the room.');
@@ -517,10 +629,13 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
     if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
+      setInviteLinkFallback(null);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);
     } catch {
-      /* ignore */
+      // Clipboard blocked (permissions, insecure context): show the link so it can be copied
+      // by hand — unlike the code, the link is not on screen otherwise.
+      setInviteLinkFallback(url);
     }
   };
 
@@ -539,57 +654,78 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span
-              className="w-6 h-6 bg-emerald text-sheet flex items-center justify-center shrink-0"
+              className="w-6 h-6 bg-magenta text-sheet flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
-              <ShieldCheck className="w-3.5 h-3.5" />
+              <Users className="w-3.5 h-3.5" />
             </span>
             <h2 id={titleId} className="font-serif-exam text-base sm:text-lg font-bold">
-              Study Room Open ({createdRoom.code})
+              Study room open: {createdRoom.code}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close modal"
+            aria-label="Close"
             className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-panel hover:text-sheet cursor-pointer"
-            title="Close dialog"
+            title="Close (the room stays open)"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden />
           </button>
         </div>
 
         {shareableBank && (
-          <div className="grid grid-cols-2 border-b border-hairline bg-booklet font-mono-code text-xs font-bold">
+          <div
+            role="group"
+            aria-label="Study room mode"
+            className="grid grid-cols-2 border-b border-hairline bg-booklet font-mono-code text-xs font-bold"
+          >
             <button
               type="button"
+              aria-pressed
               onClick={() => setMode('host')}
-              className="py-2.5 px-3 bg-sheet text-magenta border-b-2 border-magenta cursor-pointer"
+              className="min-h-11 sm:min-h-0 py-2.5 px-3 bg-sheet text-magenta border-b-2 border-magenta cursor-pointer"
             >
-              HOSTING ({createdRoom.code})
+              Hosting {createdRoom.code}
             </button>
             <button
               type="button"
+              aria-pressed={false}
               onClick={() => {
                 setError(null);
                 setMode('join');
               }}
-              className="py-2.5 px-3 text-muted hover:text-ink cursor-pointer"
+              className="min-h-11 sm:min-h-0 py-2.5 px-3 text-muted hover:text-ink cursor-pointer"
             >
-              JOIN ANOTHER ROOM
+              Join another room
             </button>
           </div>
         )}
 
         <div className="p-5 space-y-4">
+          {/* The lead's worker reports `storage: 'memory'` when this server keeps rooms in one
+              isolate only; older servers omit the field, which shows nothing. */}
+          {storage === 'memory' && (
+            <p role="status" className="text-xs text-ink leading-relaxed">
+              On this server, some classmates may not be able to join. If someone can&apos;t, share
+              the bank as a file instead.
+            </p>
+          )}
+          {syncTrouble && (
+            <p role="status" className="text-xs text-pencil leading-relaxed">
+              Can&apos;t reach the room server right now, so the list below may be out of date.
+              Still trying…
+            </p>
+          )}
           <div className="p-4 bg-magenta-tint border-2 border-magenta shadow-tack-3 text-center space-y-2">
-            <div className="font-mono-code text-xs font-bold text-magenta-deep uppercase tracking-wider inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald" />
-              6-CHARACTER ROOM CODE
+            <div className="font-mono-code text-xs font-bold text-magenta-deep inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-magenta" aria-hidden />
+              Room code
             </div>
             <button
               type="button"
               onClick={() => void copyCode()}
+              aria-label={`Copy room code ${createdRoom.code}`}
               className="font-mono-code text-3xl sm:text-4xl font-bold tracking-[0.3em] text-magenta hover:text-magenta-deep cursor-pointer block mx-auto"
               title="Copy room code"
             >
@@ -599,40 +735,56 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void copyCode()}
-                className="px-3 py-1.5 bg-sheet border border-ink shadow-tack press-tack hover:bg-booklet font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-9 px-3 py-1.5 bg-sheet border border-ink shadow-tack press-tack hover:bg-booklet font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer"
               >
                 {copiedCode ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-emerald" /> Code copied
+                    <Check className="w-3.5 h-3.5" aria-hidden /> Code copied
                   </>
                 ) : (
                   <>
-                    <Copy className="w-3.5 h-3.5" /> Copy code
+                    <Copy className="w-3.5 h-3.5" aria-hidden /> Copy code
                   </>
                 )}
               </button>
               <button
                 type="button"
                 onClick={() => void copyInviteLink()}
-                className="px-3 py-1.5 bg-ink hover:bg-pencil border border-ink shadow-tack-magenta active:translate-x-[1px] active:translate-y-[1px] active:shadow-press-magenta font-mono-code text-xs font-bold text-sheet inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+                className="min-h-9 px-3 py-1.5 bg-ink hover:bg-pencil border border-ink shadow-tack-magenta active:translate-x-[1px] active:translate-y-[1px] active:shadow-press-magenta font-mono-code text-xs font-bold text-sheet inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
               >
                 {copiedLink ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-emerald-bright" /> Link copied
+                    <Check className="w-3.5 h-3.5" aria-hidden /> Link copied
                   </>
                 ) : (
                   <>
-                    <Link2 className="w-3.5 h-3.5" /> Copy invite link
+                    <Link2 className="w-3.5 h-3.5" aria-hidden /> Copy invite link
                   </>
                 )}
               </button>
+              {/* A changed button label is not announced; this is. */}
+              <span className="sr-only" role="status">
+                {copiedCode ? 'Room code copied' : copiedLink ? 'Invite link copied' : ''}
+              </span>
             </div>
+            {inviteLinkFallback && (
+              <p className="text-xs text-ink">
+                Copying is blocked here. Select and copy the link:{' '}
+                <span className="font-mono-code font-bold select-all [overflow-wrap:anywhere]">
+                  {inviteLinkFallback}
+                </span>
+              </p>
+            )}
           </div>
 
           <div className="p-3 bg-booklet border border-ink shadow-tack space-y-1.5 font-mono-code text-xs">
             <div className="flex justify-between gap-2">
-              <span className="text-muted">Bank</span>
-              <span className="text-ink font-bold truncate text-right">
+              <span className="text-muted shrink-0">Bank</span>
+              {/* Bank titles are often Myanmar: wrap instead of truncating. */}
+              <span
+                {...scriptAttrs(createdRoom.bankTitle)}
+                className="min-w-0 break-words text-ink font-bold text-right"
+              >
                 {createdRoom.bankTitle}
               </span>
             </div>
@@ -659,14 +811,13 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
 
           {/* Live Classmates Joined Roster */}
           <div className="border-2 border-ink shadow-tack-3 bg-sheet">
-            <div className="px-3 py-2 bg-booklet border-b border-ink flex items-center justify-between font-mono-code text-xs">
-              <span className="font-bold text-ink inline-flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-magenta" />
-                PARTICIPANTS ({membersList.length}/{ROOM_LIMITS.maxMembers})
-              </span>
-              <span className="text-caption text-emerald inline-flex items-center gap-1">
-                <Spinner className="w-3 h-3" /> Live sync
-              </span>
+            <div className="px-3 py-2 bg-booklet border-b border-ink flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-mono-code text-xs">
+              <h3 className="font-bold text-ink inline-flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-magenta" aria-hidden />
+                In the room ({membersList.length} of {ROOM_LIMITS.maxMembers})
+              </h3>
+              {/* A still label instead of a spinner that never stopped. */}
+              <span className="text-xs text-muted">Updates every few seconds</span>
             </div>
             <ScrollArea className="max-h-36">
               <ul className="divide-y divide-panel font-mono-code text-xs">
@@ -676,16 +827,22 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
                   return (
                     <li
                       key={m.id || idx}
-                      className="px-3 py-2 flex items-center justify-between gap-2"
+                      className="px-3 py-2 flex items-start justify-between gap-2"
                     >
-                      <span className="font-bold text-ink truncate">{m.name}</span>
+                      {/* Names are often Myanmar: wrap them instead of truncating. */}
+                      <span
+                        {...scriptAttrs(m.name)}
+                        className="min-w-0 break-words font-bold text-ink"
+                      >
+                        {m.name}
+                      </span>
                       {isHostMember ? (
-                        <span className="text-caption px-1.5 py-0.5 bg-ink text-sheet font-bold">
-                          HOST
+                        <span className="shrink-0 text-xs px-1.5 py-0.5 bg-ink text-sheet font-bold">
+                          Host
                         </span>
                       ) : (
-                        <span className="text-caption px-1.5 py-0.5 bg-emerald-tint border border-emerald text-emerald font-bold">
-                          JOINED
+                        <span className="shrink-0 text-xs px-1.5 py-0.5 bg-white border border-hairline text-pencil font-bold">
+                          Joined
                         </span>
                       )}
                     </li>
@@ -697,28 +854,71 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
 
           <p className="text-xs text-muted leading-relaxed">
             Share the 6-character code or invite link with classmates. Closing this dialog keeps the
-            room open in the background.
+            room open in the background. Everyone who joins keeps their own copy of the bank.
           </p>
+
+          {error && (
+            <div
+              role="alert"
+              className="p-2.5 bg-crimson-tint border border-crimson text-xs text-ink flex items-start gap-1.5 leading-relaxed"
+            >
+              <AlertCircle className="w-3.5 h-3.5 text-crimson shrink-0 mt-0.5" aria-hidden />
+              <span>{error}</span>
+            </div>
+          )}
         </div>
 
-        <div className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-          <button
-            type="button"
-            disabled={closingRoom}
-            onClick={() => void handleCloseHostedRoom()}
-            className="px-4 py-2 bg-sheet border border-crimson shadow-tack press-tack hover:bg-crimson-tint disabled:opacity-50 font-mono-code text-xs font-bold text-crimson inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Power className="w-3.5 h-3.5" />
-            {closingRoom ? 'Closing…' : 'Close room'}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-sheet cursor-pointer"
-          >
-            Keep open &amp; return
-          </button>
-        </div>
+        {/* Closing stops the code working for everyone, so it asks once (inline, so no second
+            dialog stacks over this one). */}
+        {confirmClose ? (
+          <div className="px-5 py-3.5 bg-crimson-tint border-t border-crimson space-y-2.5">
+            <p className="text-sm font-bold text-ink">
+              Close room {createdRoom.code} for everyone?
+            </p>
+            <p className="text-xs text-ink leading-relaxed">
+              The code stops working right away. Classmates who already joined keep their copy of
+              the bank.
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+              <Button
+                variant="secondary"
+                onClick={() => setConfirmClose(false)}
+                className="min-h-11 sm:min-h-0"
+              >
+                Keep it open
+              </Button>
+              <Button
+                variant="danger"
+                loading={closingRoom}
+                loadingText="Closing…"
+                leftIcon={<Power className="w-3.5 h-3.5" aria-hidden />}
+                onClick={() => void handleCloseHostedRoom()}
+                className="min-h-11 sm:min-h-0"
+              >
+                Close room
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={closingRoom}
+              onClick={() => setConfirmClose(true)}
+              className="min-h-11 sm:min-h-0 px-4 py-2 bg-sheet border border-crimson shadow-tack press-tack hover:bg-crimson-tint disabled:opacity-50 font-mono-code text-xs font-bold text-crimson inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Power className="w-3.5 h-3.5" aria-hidden />
+              {closingRoom ? 'Closing…' : 'Close room…'}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-11 sm:min-h-0 px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-sheet cursor-pointer"
+            >
+              Keep open and return
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -741,64 +941,89 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
             )}
           </span>
           <h2 id={titleId} className="font-serif-exam text-base sm:text-lg font-bold">
-            {mode === 'host' ? 'Share with a Study Room?' : 'Join a Study Room'}
+            {mode === 'host' ? 'Share this bank in a study room' : 'Join a study room'}
           </h2>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close modal"
+          aria-label="Close"
           className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-panel hover:text-sheet cursor-pointer"
           title="Close"
         >
-          <X className="w-4 h-4" />
+          <X className="w-4 h-4" aria-hidden />
         </button>
       </div>
 
       {shareableBank && (
-        <div className="grid grid-cols-2 border-b border-hairline bg-booklet font-mono-code text-xs font-bold">
+        <div
+          role="group"
+          aria-label="Study room mode"
+          className="grid grid-cols-2 border-b border-hairline bg-booklet font-mono-code text-xs font-bold"
+        >
           <button
             type="button"
+            aria-pressed={mode === 'host'}
             onClick={() => {
               setError(null);
               setMode('host');
             }}
-            className={`py-2.5 px-3 cursor-pointer transition-colors ${
+            className={`min-h-11 sm:min-h-0 py-2.5 px-3 cursor-pointer transition-colors ${
               mode === 'host'
                 ? 'bg-sheet text-magenta border-b-2 border-magenta'
                 : 'text-muted hover:text-ink'
             }`}
           >
-            HOST THIS BANK
+            Host this bank
           </button>
           <button
             type="button"
+            aria-pressed={mode === 'join'}
             onClick={() => {
               setError(null);
               setMode('join');
             }}
-            className={`py-2.5 px-3 cursor-pointer transition-colors ${
+            className={`min-h-11 sm:min-h-0 py-2.5 px-3 cursor-pointer transition-colors ${
               mode === 'join'
                 ? 'bg-sheet text-magenta border-b-2 border-magenta'
                 : 'text-muted hover:text-ink'
             }`}
           >
-            JOIN A ROOM
+            Join a room
           </button>
         </div>
       )}
 
       <div className="p-5 space-y-3.5">
+        {/* Why the hosted room ended (expired, closed, or gone from the server). */}
+        {roomEndedNotice && mode === 'host' && (
+          <div
+            role="status"
+            className="p-2.5 bg-booklet border border-hairline text-xs text-ink leading-relaxed flex items-start justify-between gap-2"
+          >
+            <span>{roomEndedNotice}</span>
+            <button
+              type="button"
+              onClick={() => setRoomEndedNotice(null)}
+              className="min-h-6 shrink-0 px-1 font-mono-code text-xs font-bold underline cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {mode === 'host' && shareableBank && (
-          <div className="p-3 bg-booklet border border-hairline font-mono-code text-xs">
+          <div className="p-3 bg-booklet border border-hairline font-mono-code text-xs break-words">
             <span className="text-muted">Sharing: </span>
-            <strong className="text-ink">{shareableBank.title}</strong>
+            <strong {...scriptAttrs(shareableBank.title)} className="text-ink">
+              {shareableBank.title}
+            </strong>
             <span className="text-muted"> · {shareableBank.questionCount} questions</span>
           </div>
         )}
 
         <div>
-          <label htmlFor="room-your-name" className="block text-xs font-bold text-ink mb-1">
+          <label htmlFor="room-your-name" className="block text-sm font-bold text-ink mb-1.5">
             Your name
           </label>
           <input
@@ -807,13 +1032,15 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
             value={name}
             onChange={(e) => persistName(e.target.value.slice(0, ROOM_LIMITS.maxNameChars))}
             placeholder="e.g. Aung"
-            className="w-full px-3 py-2 bg-sheet border border-ink text-sm text-ink"
+            autoComplete="nickname"
+            {...scriptAttrs(name)}
+            className="w-full px-3 py-2 bg-sheet border border-ink text-base sm:text-sm text-ink"
           />
         </div>
 
         {mode === 'join' && (
           <div>
-            <label htmlFor="room-code" className="block text-xs font-bold text-ink mb-1">
+            <label htmlFor="room-code" className="block text-sm font-bold text-ink mb-1.5">
               Room code
             </label>
             <input
@@ -831,15 +1058,15 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
 
         {mode === 'host' ? (
           <div className="space-y-1.5">
-            <label className="flex items-center gap-2 cursor-pointer">
+            <label className="min-h-6 flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={protectRoom}
                 onChange={(e) => setProtectRoom(e.target.checked)}
-                className="w-3.5 h-3.5 accent-magenta"
+                className="w-4 h-4 accent-magenta"
               />
-              <span className="text-xs text-ink flex items-center gap-1">
-                <KeyRound className="w-3 h-3 text-muted" />
+              <span className="text-sm text-ink flex items-center gap-1">
+                <KeyRound className="w-3.5 h-3.5 text-muted" aria-hidden />
                 Require a password to join
               </span>
             </label>
@@ -850,13 +1077,14 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
                 onChange={(e) => setPassword(e.target.value.slice(0, ROOM_LIMITS.maxPasswordChars))}
                 placeholder="Room password"
                 aria-label="Room password"
-                className="w-full px-3 py-2 bg-sheet border border-ink text-sm text-ink"
+                autoComplete="new-password"
+                className="w-full px-3 py-2 bg-sheet border border-ink text-base sm:text-sm text-ink"
               />
             )}
           </div>
         ) : (
           <div>
-            <label htmlFor="room-password" className="block text-xs font-bold text-ink mb-1">
+            <label htmlFor="room-password" className="block text-sm font-bold text-ink mb-1.5">
               Password <span className="font-normal text-muted">(only if the host set one)</span>
             </label>
             <input
@@ -864,14 +1092,18 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value.slice(0, ROOM_LIMITS.maxPasswordChars))}
-              className="w-full px-3 py-2 bg-sheet border border-ink text-sm text-ink"
+              autoComplete="off"
+              className="w-full px-3 py-2 bg-sheet border border-ink text-base sm:text-sm text-ink"
             />
           </div>
         )}
 
         {error && (
-          <div className="p-2.5 bg-crimson-tint border border-crimson text-xs text-ink flex items-start gap-1.5 leading-relaxed">
-            <AlertCircle className="w-3.5 h-3.5 text-crimson shrink-0 mt-0.5" />
+          <div
+            role="alert"
+            className="p-2.5 bg-crimson-tint border border-crimson text-xs text-ink flex items-start gap-1.5 leading-relaxed"
+          >
+            <AlertCircle className="w-3.5 h-3.5 text-crimson shrink-0 mt-0.5" aria-hidden />
             <span>{error}</span>
           </div>
         )}
@@ -879,12 +1111,19 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
         <p className="text-xs text-muted leading-relaxed">
           Rooms last up to 6 hours and hold a copy of the bank (with your practice counts) and the
           names in the room — never your API key or exam answers. A room closes automatically after
-          six hours, or when the host closes it.
+          six hours, or when the host closes it.{' '}
+          {mode === 'host'
+            ? 'Each classmate who joins gets their own copy of the bank, which stays after the room closes.'
+            : 'When you join, the bank is saved in your browser and stays there after the room closes.'}
         </p>
       </div>
 
       <div className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-        <Button variant="secondary" onClick={onClose} className="hover:bg-booklet">
+        <Button
+          variant="secondary"
+          onClick={onClose}
+          className="hover:bg-booklet min-h-11 sm:min-h-0"
+        >
           Cancel
         </Button>
         <Button
@@ -892,9 +1131,14 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
           loading={busy}
           loadingText="Connecting…"
           leftIcon={
-            mode === 'host' ? <Home className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />
+            mode === 'host' ? (
+              <Home className="w-3.5 h-3.5" aria-hidden />
+            ) : (
+              <LogIn className="w-3.5 h-3.5" aria-hidden />
+            )
           }
           onClick={() => void (mode === 'host' ? handleHost() : handleJoin())}
+          className="min-h-11 sm:min-h-0"
         >
           {mode === 'host' ? 'Open room' : 'Join room'}
         </Button>

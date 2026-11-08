@@ -14,6 +14,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { ConfirmModal } from './ui/ConfirmModal';
 import { EmptyNote } from './ui';
 import { downloadTextFile } from '../lib/download';
+import { scriptAttrs } from '../lib/lang';
 import {
   deleteThread,
   listThreads,
@@ -55,6 +56,8 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
   embedded = false
 }) => {
   const [threads, setThreads] = useState<ChatThread[]>([]);
+  /** False until the first read: "No conversations yet" used to flash before the list came in. */
+  const [loaded, setLoaded] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [query, setQuery] = useState('');
@@ -78,6 +81,7 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
   const refresh = () => {
     void listThreads(bankId).then((list) => {
       setThreads(list);
+      setLoaded(true);
       // Fall back to the newest thread when nothing (or a deleted one) is selected.
       setActiveId((current) =>
         current && list.some((t) => t.id === current) ? current : (list[0]?.id ?? null)
@@ -212,32 +216,40 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
         </button>
       </div>
 
-      <div className="shrink-0 px-3 py-1.5 font-mono-code text-caption font-bold text-pencil uppercase tracking-wider flex items-center gap-2">
+      <h2 className="shrink-0 px-3 py-1.5 font-mono-code text-xs font-bold text-pencil uppercase tracking-wider flex items-center gap-2">
         <span>Conversations ({threads.length})</span>
-      </div>
+      </h2>
 
       {/* Search matters once a bank has more than a screenful of conversations: the generated
-          titles are short, so the topic the student remembers is usually only in the transcript. */}
+          titles are short, so the topic the student remembers is usually only in the transcript.
+          16px text on phones: iOS zooms the page into any smaller field on focus. */}
       {threads.length > 2 && (
         <div className="shrink-0 px-2.5 pb-2 relative">
-          <Search className="w-3 h-3 text-muted absolute left-4.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search
+            className="w-3.5 h-3.5 text-muted absolute left-4.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden
+          />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search conversations"
             aria-label="Search conversations"
-            className="w-full pl-6 pr-2 py-1.5 bg-white border border-ink shadow-tack font-mono-code text-caption text-ink outline-none focus:border-magenta"
+            className="w-full min-h-9 pl-7 pr-2 py-1.5 bg-white border border-ink shadow-tack text-base sm:text-sm text-ink outline-none focus:border-magenta"
           />
         </div>
       )}
 
       <ScrollArea className="flex-1 min-h-0">
-        {threads.length === 0 ? (
+        {!loaded ? (
+          <p role="status" className="px-3 py-2 text-xs text-muted">
+            Loading conversations…
+          </p>
+        ) : threads.length === 0 ? (
           <div className="p-2.5">
             <p className="p-3 bg-white border border-hairline text-xs text-muted leading-relaxed">
-              No conversations yet. Ask the tutor something and it will be saved here, named by the
-              tutor after your first question.
+              No conversations yet. Ask Tutor Q something and the conversation is saved here, named
+              after your first question.
             </p>
           </div>
         ) : visible.length === 0 ? (
@@ -284,7 +296,8 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             }}
                             maxLength={80}
                             aria-label="Conversation name"
-                            className="flex-1 min-w-0 px-1 py-0.5 border border-ink font-mono-code text-xs text-ink"
+                            {...scriptAttrs(draftTitle)}
+                            className="flex-1 min-w-0 min-h-8 px-1.5 py-0.5 border border-ink text-base sm:text-sm text-ink"
                           />
                           <button
                             type="button"
@@ -313,13 +326,17 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             className="block w-full text-left cursor-pointer"
                           >
                             <span
+                              {...scriptAttrs(t.title)}
                               className={`block text-xs break-words leading-snug ${
                                 isActive ? 'font-bold text-ink' : 'font-semibold text-pencil'
                               }`}
                             >
                               {t.title}
                             </span>
-                            <span className="block font-mono-code text-caption text-muted mt-0.5">
+                            <span
+                              {...scriptAttrs(t.questionLabel)}
+                              className="block font-mono-code text-xs text-muted mt-0.5 break-words"
+                            >
                               {t.messages.length} message{t.messages.length === 1 ? '' : 's'}
                               {t.costUsd && t.costUsd > 0
                                 ? ` · $${t.costUsd.toFixed(t.costUsd < 0.01 ? 4 : 2)}`
@@ -329,7 +346,10 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                             {/* Why this row matched: the remembered topic is usually buried in
                                 the transcript, not in the generated title. */}
                             {snippet && (
-                              <span className="block text-caption text-muted mt-0.5 break-words leading-snug">
+                              <span
+                                {...scriptAttrs(snippet)}
+                                className="block text-xs text-muted mt-0.5 break-words"
+                              >
                                 {snippet}
                               </span>
                             )}
@@ -339,9 +359,10 @@ export const StudyChatThreadsRail: React.FC<StudyChatThreadsRailProps> = ({
                     </div>
 
                     {/* On touch there is no hover — keep the row actions quietly visible
-                        instead of gated behind a gesture phones don't have. */}
+                        instead of gated behind a gesture phones don't have. Keyed on the input
+                        (pointer-fine), not the width: a wide touch tablet has no hover either. */}
                     {!isEditing && (
-                      <div className="flex items-center gap-0.5 shrink-0 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-0.5 shrink-0 opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-within:opacity-100 transition-opacity motion-reduce:transition-none">
                         <button
                           type="button"
                           onClick={() => exportThread(t)}

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronDown,
   MessageCircle,
   Send,
   X,
@@ -32,7 +33,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ModelPicker } from './ui/ModelPicker';
-import { ConfirmModal, EmptyNote, Spinner } from './ui';
+import { Button, ConfirmModal, EmptyNote, Spinner } from './ui';
+import { verifyOpenRouterKey } from '../lib/apiKeyCheck';
 import { ChatMarkdown } from './ChatMarkdown';
 import { CopyButton } from './CopyButton';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -105,7 +107,7 @@ import { CodeRunnerSandboxCard } from '../tools/codeRunnerSandbox';
 import { StepDiagramCard } from '../tools/stepDiagram';
 import { FormulaCheatSheetPanel } from '../tools/formulaCheatSheet';
 import { normalizeSolutionSteps } from '../lib/parametricEngine';
-import { localizeItem } from '../lib/lang';
+import { localizeItem, scriptAttrs } from '../lib/lang';
 import {
   buildRollingSummary,
   createThread,
@@ -158,6 +160,35 @@ interface StudyChatPanelProps {
 
 const REPLAY_TURNS = 12;
 const SPEND_CAP_PREFIX = 'pe-chat-spend-cap:';
+/** Unsent composer text per bank, so a tool switch, Back or reload does not lose a question. */
+const DRAFT_PREFIX = 'pe-chat-draft:';
+/**
+ * Long transcripts render their newest messages first; older ones load on request. Opening a
+ * 200-message thread used to lay out (and typeset) every reply at once on a low-end phone.
+ */
+const MESSAGE_WINDOW = 60;
+
+function readDraft(bankId: string): string {
+  try {
+    return window.sessionStorage.getItem(`${DRAFT_PREFIX}${bankId}`) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeDraft(bankId: string, text: string): void {
+  try {
+    if (text) window.sessionStorage.setItem(`${DRAFT_PREFIX}${bankId}`, text);
+    else window.sessionStorage.removeItem(`${DRAFT_PREFIX}${bankId}`);
+  } catch {
+    /* storage can be blocked; the draft is a convenience */
+  }
+}
+
+/** A rejected or missing key, which the student fixes in Settings (matches the worker's copy). */
+function isKeyProblem(message: string | undefined): boolean {
+  return Boolean(message && /openrouter (api )?key/i.test(message));
+}
 const SPEND_CAP_PRESETS: Array<{ label: string; value: number | null }> = [
   { label: 'No cap', value: null },
   { label: '$0.10', value: 0.1 },
@@ -244,13 +275,16 @@ const ToolCallChips: React.FC<{
               type="button"
               onClick={() => setOpenId(open ? null : call.id)}
               aria-expanded={open}
-              className="px-2 py-0.5 bg-white border border-hairline hover:border-ink font-mono-code text-caption font-bold text-pencil inline-flex items-center gap-1 cursor-pointer transition-colors max-w-full"
+              className="min-h-6 px-2 py-0.5 bg-white border border-hairline hover:border-ink font-mono-code text-xs font-bold text-pencil inline-flex items-center gap-1 cursor-pointer transition-colors max-w-full text-left"
             >
-              <Icon className="w-3 h-3 shrink-0 text-magenta" />
-              <span className="truncate">{call.summary || call.name}</span>
+              <Icon className="w-3 h-3 shrink-0 text-magenta" aria-hidden />
+              {/* Summaries can quote a Myanmar search query: wrap, never cut. */}
+              <span {...scriptAttrs(call.summary)} className="min-w-0 break-words">
+                {call.summary || call.name}
+              </span>
             </button>
             {open && (
-              <pre className="mt-1 p-2 bg-booklet border border-hairline text-micro leading-snug font-mono-code text-pencil overflow-auto max-h-44 whitespace-pre-wrap">
+              <pre className="mt-1 p-2 bg-booklet border border-hairline text-xs font-mono-code text-pencil overflow-auto max-h-44 whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {`→ ${call.name}(${call.argsJson})
 
 ${call.resultJson ?? '(no result)'}`}
@@ -288,6 +322,8 @@ const MessageEntry: React.FC<{
     result: { correct: number; total: number; missed: string[] }
   ) => void | Promise<void>;
   onAsk: (rawText?: string, options?: { history?: StoredChatMessage[] }) => Promise<void>;
+  /** Opens Settings — the fix for a rejected key or an empty OpenRouter account. */
+  onOpenSettings: () => void;
   /** Quiz answers keyed by serialCode write into these real questions' stats. */
   bankQuestions?: QuestionRecord[];
   /** animate-text: soft rise-in on mount — passed only for the latest row, so thread
@@ -316,18 +352,22 @@ const MessageEntry: React.FC<{
     onRegenerate,
     onCheckpointCompleted,
     onAsk,
+    onOpenSettings,
     bankQuestions,
     branch
   }) => {
+    const failureText = entry.errorMessage || (entry.error ? entry.content : undefined);
     return (
       <div
         /**
          * Back-and-forth layout: the student's own words sit right, the tutor answers on
          * the left, so a long tutoring session reads as a dialogue instead of one wall of
          * text. Widths differ because tutor replies carry maths, diagrams and cards.
+         * min-w-0 + break-words: a long URL or unbroken token used to push the bubble (and
+         * the whole transcript) sideways at 360 px.
          */
         className={cn(
-          'p-3 border border-ink shadow-tack',
+          'p-3 border border-ink shadow-tack min-w-0 break-words',
           animateEntry && 'bubble-enter',
           entry.role === 'user'
             ? 'ml-auto max-w-[85%] bg-magenta-tint border-ink'
@@ -343,7 +383,7 @@ const MessageEntry: React.FC<{
           <div className="flex items-center gap-2">
             <div
               className={cn(
-                'font-mono-code text-caption font-bold',
+                'font-mono-code text-xs font-bold',
                 entry.role === 'user'
                   ? 'text-magenta'
                   : entry.error || (!isPending && !entry.content.trim())
@@ -354,14 +394,14 @@ const MessageEntry: React.FC<{
               {entry.role === 'user'
                 ? STUDENT_SPEAKER
                 : entry.error || (!isPending && !entry.content.trim())
-                  ? 'ERROR'
+                  ? `${TUTOR_SPEAKER} · NO ANSWER`
                   : TUTOR_SPEAKER}
             </div>
             {entry.role === 'assistant' &&
               typeof entry.costUsd === 'number' &&
               entry.costUsd > 0 && (
                 <span
-                  className="font-mono-code text-caption text-muted tabular-nums"
+                  className="font-mono-code text-xs text-muted tabular-nums"
                   title={
                     entry.modelUsed
                       ? `Model: ${entry.modelUsed} · Cost: $${entry.costUsd.toFixed(5)}`
@@ -387,7 +427,7 @@ const MessageEntry: React.FC<{
                   onClick={() => onSaveFlashcard(entry.content)}
                   title="Save this explanation as a flashcard"
                   aria-label="Save this explanation as a flashcard"
-                  className="min-h-6 min-w-6 inline-flex items-center justify-center font-mono-code text-caption font-bold text-muted hover:text-emerald cursor-pointer transition-colors"
+                  className="min-h-6 min-w-6 inline-flex items-center justify-center font-mono-code text-xs font-bold text-muted hover:text-magenta cursor-pointer transition-colors"
                 >
                   <Bookmark className="w-3 h-3" />
                 </button>
@@ -402,7 +442,7 @@ const MessageEntry: React.FC<{
                   }}
                   title="Edit and resend this question"
                   aria-label="Edit and resend this question"
-                  className="min-h-6 min-w-6 inline-flex items-center justify-center font-mono-code text-caption font-bold text-muted hover:text-ink cursor-pointer transition-colors"
+                  className="min-h-6 min-w-6 inline-flex items-center justify-center font-mono-code text-xs font-bold text-muted hover:text-ink cursor-pointer transition-colors"
                 >
                   <Pencil className="w-3 h-3" />
                 </button>
@@ -412,10 +452,10 @@ const MessageEntry: React.FC<{
                   type="button"
                   onClick={() => onRegenerate(entry.id)}
                   disabled={isStreaming}
-                  title="Ask the tutor to redo this answer"
-                  className="min-h-6 px-1 inline-flex items-center gap-1 font-mono-code text-caption font-bold text-muted hover:text-ink cursor-pointer transition-colors"
+                  title={`Ask ${TUTOR_NAME} to redo this answer`}
+                  className="min-h-6 px-1 inline-flex items-center gap-1 font-mono-code text-xs font-bold text-muted hover:text-ink cursor-pointer transition-colors"
                 >
-                  <RotateCcw className="w-3 h-3" />
+                  <RotateCcw className="w-3 h-3" aria-hidden />
                   <span>Retry</span>
                 </button>
               )}
@@ -438,27 +478,28 @@ const MessageEntry: React.FC<{
                 if (e.key === 'Escape') onEditCancel();
               }}
               aria-label="Edit your question"
-              className="w-full px-2 py-1.5 bg-white border border-ink text-base sm:text-xs text-ink resize-none"
+              {...scriptAttrs(editingDraft)}
+              className="w-full px-2 py-1.5 bg-white border border-ink text-base sm:text-sm text-ink resize-none"
             />
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => onCommitEdit(entry.id)}
                 disabled={!editingDraft.trim()}
-                className="px-2 py-1 bg-magenta hover:bg-magenta-deep disabled:opacity-40 text-white font-mono-code text-caption font-bold cursor-pointer"
+                className="min-h-6 px-2 py-1 bg-magenta hover:bg-magenta-deep disabled:bg-panel disabled:text-muted disabled:cursor-not-allowed text-white font-mono-code text-xs font-bold cursor-pointer"
               >
                 Resend
               </button>
               <button
                 type="button"
                 onClick={onEditCancel}
-                className="px-2 py-1 bg-white border border-hairline hover:border-ink font-mono-code text-caption font-bold text-pencil cursor-pointer"
+                className="min-h-6 px-2 py-1 bg-white border border-hairline hover:border-ink font-mono-code text-xs font-bold text-pencil cursor-pointer"
               >
                 Cancel
               </button>
               {/* Resend creates a sibling branch; the original replies stay reachable. */}
-              <span className="font-mono-code text-caption text-muted">
-                Sends as a new branch — the original stays under ‹ ›.
+              <span className="text-xs text-muted">
+                Your first version and its answer stay available under ‹ ›.
               </span>
             </div>
           </div>
@@ -477,17 +518,17 @@ const MessageEntry: React.FC<{
               <button
                 type="button"
                 onClick={() => onRegenerate(entry.id)}
-                className="px-2.5 py-1 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack font-mono-code text-caption font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                className="min-h-6 px-2.5 py-1 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-3 h-3" aria-hidden />
                 <span>Retry</span>
               </button>
             )}
           </div>
         ) : (
-          <div className="text-xs sm:text-sm text-ink space-y-2.5">
+          <div className="text-xs sm:text-sm text-ink space-y-2.5 min-w-0">
             {branch && branch.count > 1 && (
-              <div className="flex items-center gap-1 font-mono-code text-micro font-bold text-muted">
+              <div className="flex items-center gap-1 font-mono-code text-xs font-bold text-muted">
                 {/* Branch browsing is paused while a reply streams: the guarded finalize would
                     otherwise yank the transcript back to the streaming branch (CORRECTNESS-12). */}
                 <button
@@ -612,10 +653,12 @@ const MessageEntry: React.FC<{
                             if (isStreaming) return;
                             void onAsk(suggestion);
                           }}
-                          className="px-2.5 py-1 bg-white border border-ink shadow-tack hover:bg-magenta-tint active:shadow-press active:translate-x-[1px] active:translate-y-[1px] disabled:opacity-50 font-mono-code text-caption font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none text-left"
+                          className="min-h-6 max-w-full px-2.5 py-1 bg-white border border-ink shadow-tack hover:bg-magenta-tint active:shadow-press active:translate-x-[1px] active:translate-y-[1px] disabled:opacity-50 font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none text-left"
                         >
-                          <ArrowUpRight className="w-3 h-3 shrink-0 text-magenta" />
-                          <span>{suggestion}</span>
+                          <ArrowUpRight className="w-3 h-3 shrink-0 text-magenta" aria-hidden />
+                          <span {...scriptAttrs(suggestion)} className="min-w-0 break-words">
+                            {suggestion}
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -665,11 +708,11 @@ const MessageEntry: React.FC<{
                     can either continue from where it broke or retry the whole question. */}
             {entry.interrupted && !isStreaming && (
               <div className="p-2.5 bg-crimson-tint border border-crimson space-y-2">
-                <div className="flex items-start gap-1.5 text-xs text-crimson">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <div className="flex items-start gap-1.5 text-xs text-crimson-deep">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden />
                   <span>
-                    Stream interrupted ({entry.errorMessage || 'network error'}). Partial answer
-                    saved — you can continue or retry below.
+                    The answer stopped partway ({entry.errorMessage || 'connection lost'}). What
+                    arrived is saved — continue from there, or retry the question.
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -680,31 +723,41 @@ const MessageEntry: React.FC<{
                         'Please continue your previous answer from the exact point where it was interrupted.'
                       )
                     }
-                    className="px-2.5 py-1 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack font-mono-code text-caption font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    className="min-h-6 px-2.5 py-1 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
                   >
-                    Continue answer <ArrowRight className="w-3 h-3" />
+                    Continue answer <ArrowRight className="w-3 h-3" aria-hidden />
                   </button>
                   <button
                     type="button"
                     onClick={() => onRegenerate(entry.id)}
-                    className="px-2.5 py-1 bg-white hover:bg-booklet border border-ink shadow-tack font-mono-code text-caption font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    className="min-h-6 px-2.5 py-1 bg-white hover:bg-booklet border border-ink shadow-tack font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
                   >
-                    <RotateCcw className="w-3 h-3" /> Retry
+                    <RotateCcw className="w-3 h-3" aria-hidden /> Retry
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Error bubble when no text arrived before failure */}
+            {/* Error bubble when no text arrived before failure. A rejected key or an empty
+                account cannot be fixed by retrying, so those also offer the way to Settings. */}
             {entry.error && !isStreaming && (
-              <div className="pt-1">
+              <div className="pt-1 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => onRegenerate(entry.id)}
-                  className="px-2.5 py-1 bg-white hover:bg-booklet border border-ink shadow-tack font-mono-code text-caption font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-6 px-2.5 py-1 bg-white hover:bg-booklet border border-ink shadow-tack font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <RotateCcw className="w-3 h-3" /> Retry
+                  <RotateCcw className="w-3 h-3" aria-hidden /> Retry
                 </button>
+                {isKeyProblem(failureText) && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="min-h-6 px-2.5 py-1 bg-white hover:bg-booklet border border-ink shadow-tack font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <SettingsIcon className="w-3 h-3" aria-hidden /> Check your key in Settings
+                  </button>
+                )}
               </div>
             )}
 
@@ -712,8 +765,8 @@ const MessageEntry: React.FC<{
             {entry.truncated && !isStreaming && (
               <div className="p-2.5 bg-amber-tint border border-amber flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-amber-deep flex items-center gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0" />
-                  Reply reached the token limit — click continue to keep reading.
+                  <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0" aria-hidden />
+                  This reply hit its length limit. Continue to read the rest.
                 </span>
                 <button
                   type="button"
@@ -722,9 +775,9 @@ const MessageEntry: React.FC<{
                       'Please continue your explanation and derivation from where it was cut off.'
                     )
                   }
-                  className="px-2.5 py-1 bg-amber hover:bg-amber-deep border border-ink shadow-tack font-mono-code text-caption font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="min-h-6 px-2.5 py-1 bg-amber hover:bg-amber-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
-                  Continue answer <ArrowRight className="w-3 h-3" />
+                  Continue answer <ArrowRight className="w-3 h-3" aria-hidden />
                 </button>
               </div>
             )}
@@ -738,18 +791,22 @@ const MessageEntry: React.FC<{
             {entry.attachments.map((attachment) => (
               <li
                 key={attachment.id}
-                className="flex items-center gap-1.5 px-1 py-0.5 bg-white border border-hairline"
+                className="flex min-w-0 max-w-full items-center gap-1.5 px-1 py-0.5 bg-white border border-hairline"
               >
                 {attachment.dataUrl ? (
                   <img
                     src={attachment.dataUrl}
-                    alt={attachment.name}
-                    className="w-6 h-6 object-cover border border-hairline"
+                    alt=""
+                    className="w-6 h-6 shrink-0 object-cover border border-hairline"
                   />
                 ) : (
-                  <FileText className="w-3.5 h-3.5 text-muted" />
+                  <FileText className="w-3.5 h-3.5 shrink-0 text-muted" aria-hidden />
                 )}
-                <span className="font-mono-code text-caption text-pencil max-w-[140px] truncate">
+                {/* File names wrap anywhere (they have no spaces) instead of being cut at 140 px. */}
+                <span
+                  {...scriptAttrs(attachment.name)}
+                  className="min-w-0 font-mono-code text-xs text-pencil [overflow-wrap:anywhere]"
+                >
                   {attachment.name}
                 </span>
               </li>
@@ -785,9 +842,27 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
     void variant; // consumed by the artifact-preview split (Phase B); the frame differs outside
 
     const [threads, setThreads] = useState<ChatThread[]>([]);
+    /**
+     * False until the saved conversations are read. The "Ask anything" start screen used to
+     * flash for a moment before the last conversation appeared.
+     */
+    const [threadsLoaded, setThreadsLoaded] = useState(false);
     const [activeId, setActiveId] = useState<string | null>(null);
     const [messages, setMessages] = useState<StoredChatMessage[]>([]);
-    const [input, setInput] = useState('');
+    // Restored from this tab's session: switching to Flashcards, going Back or reloading used to
+    // throw away a half-typed question.
+    const [input, setInput] = useState(() => readDraft(bankId));
+    const draftBankRef = useRef(bankId);
+    useEffect(() => {
+      if (draftBankRef.current !== bankId) {
+        draftBankRef.current = bankId;
+        setInput(readDraft(bankId));
+        return;
+      }
+      writeDraft(bankId, input);
+    }, [bankId, input]);
+    /** How many of the newest messages are rendered; older ones load on request. */
+    const [messageWindow, setMessageWindow] = useState(MESSAGE_WINDOW);
     const [isStreaming, setIsStreaming] = useState(false);
     const [model, setModel] = useState(DEFAULT_MODEL_ID);
     const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(FALLBACK_MODELS);
@@ -802,11 +877,22 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
     const [tutorKeyState, setTutorKeyState] = useState<'idle' | 'saving' | 'saved' | 'error'>(
       'idle'
     );
+    /** Why the inline key was not saved (rejected by OpenRouter, or storage failed). */
+    const [tutorKeyMessage, setTutorKeyMessage] = useState<string | null>(null);
     const saveInlineTutorKey = async () => {
       const trimmed = tutorKeyInput.trim();
       if (!trimmed || tutorKeyState === 'saving') return;
       setTutorKeyState('saving');
+      setTutorKeyMessage(null);
       try {
+        // Same check as Settings: a mistyped key used to be saved here and then every question
+        // failed with "key rejected". Offline (unverified) still saves, as Settings does.
+        const verdict = await verifyOpenRouterKey(trimmed);
+        if (verdict.status === 'invalid') {
+          setTutorKeyState('error');
+          setTutorKeyMessage(verdict.message);
+          return;
+        }
         const { encryptOpenRouterKey } = await import('../lib/secretVault');
         const encrypted = await encryptOpenRouterKey(trimmed);
         const settings = await getOrCreateSettings();
@@ -819,6 +905,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         setHasKey(true);
       } catch {
         setTutorKeyState('error');
+        setTutorKeyMessage(
+          'Could not save the key in this browser. Try again, or add it in Settings.'
+        );
       }
     };
     /** One-line confirmation after a tutor explanation is saved to the bank's flashcard deck. */
@@ -890,7 +979,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
       if (isStreaming) {
         setReplyFinishedNotice('');
       } else if (wasStreamingRef.current && !error) {
-        setReplyFinishedNotice('Tutor finished replying.');
+        setReplyFinishedNotice(`${TUTOR_NAME} finished replying.`);
       }
       wasStreamingRef.current = isStreaming;
     }, [isStreaming, error]);
@@ -918,6 +1007,25 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
      * into — the question appeared late, nothing streamed, and only a reload showed the answer.
      */
     const isStreamingRef = useRef(false);
+    /**
+     * Set synchronously when a send starts. `isStreaming` only flips after the key is decrypted
+     * (an await), so a quick double tap on Send used to post the same question twice.
+     */
+    const sendLockRef = useRef(false);
+    /**
+     * True while this panel dispatches its own `study-chat-threads-changed`. The reload handler
+     * skips those: local state is already current, and re-reading a save that has not landed
+     * yet replaced the visible branch with the whole flattened message tree.
+     */
+    const selfDispatchRef = useRef(false);
+    const announceThreadsChanged = useCallback(() => {
+      selfDispatchRef.current = true;
+      try {
+        window.dispatchEvent(new Event('study-chat-threads-changed'));
+      } finally {
+        selfDispatchRef.current = false;
+      }
+    }, []);
 
     useEffect(() => {
       activeIdRef.current = activeId;
@@ -932,24 +1040,29 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
     }, [threads]);
 
     useEffect(() => {
-      if (typeof window === 'undefined' || !window.localStorage) return;
-      const raw = window.localStorage.getItem(`${SPEND_CAP_PREFIX}${bankId}`);
-      const parsed = raw ? Number(raw) : NaN;
-      setSpendCapUsd(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
+      // Guarded like the initializer: in restricted-privacy modes even reading
+      // `window.localStorage` throws, which crashed the panel on mount.
+      try {
+        if (typeof window === 'undefined' || !window.localStorage) return;
+        const raw = window.localStorage.getItem(`${SPEND_CAP_PREFIX}${bankId}`);
+        const parsed = raw ? Number(raw) : NaN;
+        setSpendCapUsd(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
+      } catch {
+        setSpendCapUsd(null);
+      }
     }, [bankId]);
 
     const updateSpendCap = (nextCap: number | null) => {
       setSpendCapUsd(nextCap);
-      if (typeof window !== 'undefined' && window.localStorage) {
-        try {
-          if (nextCap === null) {
-            window.localStorage.removeItem(`${SPEND_CAP_PREFIX}${bankId}`);
-          } else {
-            window.localStorage.setItem(`${SPEND_CAP_PREFIX}${bankId}`, String(nextCap));
-          }
-        } catch {
-          /* ignore quota errors */
+      try {
+        if (typeof window === 'undefined' || !window.localStorage) return;
+        if (nextCap === null) {
+          window.localStorage.removeItem(`${SPEND_CAP_PREFIX}${bankId}`);
+        } else {
+          window.localStorage.setItem(`${SPEND_CAP_PREFIX}${bankId}`, String(nextCap));
         }
+      } catch {
+        /* storage blocked or full: the cap still applies for this visit */
       }
     };
 
@@ -1028,6 +1141,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         if (cancelled) return;
         setThreads(stored);
         threadsRef.current = stored;
+        setThreadsLoaded(true);
         if (stored.length === 0) return;
 
         // Prefer the thread anchored to this question, so reopening the tutor resumes the
@@ -1036,7 +1150,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         const chosen = forQuestion ?? stored[0];
         setActiveId(chosen.id);
         activeIdRef.current = chosen.id;
-        setMessages(chosen.messages);
+        // The stored messages are the whole branch tree. Showing them as-is put an edited
+        // question and its original side by side after a reload; show the branch that was open.
+        treeRef.current = chosen.messages;
+        setMessages(resolveActivePath(chosen.messages, chosen.activeLeafId));
       })();
       return () => {
         cancelled = true;
@@ -1074,8 +1191,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         const stillExists = stored.find((t) => t.id === activeIdRef.current);
         if (stillExists) {
           // Refresh the transcript in case the thread was continued elsewhere — but never during a
-          // reply, which may have started while the read above was in flight.
-          if (!isStreamingRef.current) setMessages(stillExists.messages);
+          // reply, which may have started while the read above was in flight. The stored record
+          // is the branch tree, so resolve the branch that is open.
+          if (!isStreamingRef.current) {
+            treeRef.current = stillExists.messages;
+            setMessages(resolveActivePath(stillExists.messages, stillExists.activeLeafId));
+          }
           return;
         }
         if (isStreamingRef.current) return;
@@ -1083,15 +1204,22 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         if (stored.length > 0) {
           setActiveId(stored[0].id);
           activeIdRef.current = stored[0].id;
-          setMessages(stored[0].messages);
+          treeRef.current = stored[0].messages;
+          setMessages(resolveActivePath(stored[0].messages, stored[0].activeLeafId));
         } else {
           setActiveId(null);
           activeIdRef.current = null;
+          treeRef.current = [];
           setMessages([]);
         }
       };
 
-      const handler = () => void reload();
+      // This panel's own saves and renames already updated local state (see
+      // announceThreadsChanged); only changes made elsewhere (the rail) need a re-read.
+      const handler = () => {
+        if (selfDispatchRef.current) return;
+        void reload();
+      };
       window.addEventListener('study-chat-threads-changed', handler);
       return () => window.removeEventListener('study-chat-threads-changed', handler);
     }, [bankId]);
@@ -1115,7 +1243,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         isStreamingRef.current = false;
         setIsStreaming(false);
 
+        setMessageWindow(MESSAGE_WINDOW);
         if (!detail.threadId) {
+          treeRef.current = [];
           setMessages([]);
           setActiveId(null);
           activeIdRef.current = null;
@@ -1142,11 +1272,24 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
 
     useEffect(() => {
       if (userScrolledUpRef.current) return;
-      bottomRef.current?.scrollIntoView({
-        behavior: isStreaming ? 'auto' : 'smooth',
-        block: 'end'
-      });
+      // Scroll the transcript itself. scrollIntoView also scrolled every ancestor — the exam
+      // page around the docked tutor, and the visual viewport while the phone keyboard is open.
+      const viewport = scrollViewportRef.current;
+      if (!viewport) return;
+      viewport.scrollTo({ top: viewport.scrollHeight, behavior: isStreaming ? 'auto' : 'smooth' });
     }, [messages, isStreaming]);
+
+    // When the transcript area shrinks (the on-screen keyboard opens, the composer grows), keep
+    // the newest message in view if the student was reading at the bottom.
+    useEffect(() => {
+      const viewport = scrollViewportRef.current;
+      if (!viewport || typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(() => {
+        if (!userScrolledUpRef.current) viewport.scrollTop = viewport.scrollHeight;
+      });
+      observer.observe(viewport);
+      return () => observer.disconnect();
+    }, []);
 
     /**
      * Announce which conversation is open, so the section header and the conversation rail can show
@@ -1183,12 +1326,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
      * without this the rail would update (it re-reads on the change event) while the section header
      * kept showing "New conversation" until a reload.
      */
-    const applyThreadTitle = useCallback(async (threadId: string, title: string) => {
-      await renameThread(threadId, title);
-      threadsRef.current = threadsRef.current.map((t) => (t.id === threadId ? { ...t, title } : t));
-      setThreads(threadsRef.current);
-      window.dispatchEvent(new Event('study-chat-threads-changed'));
-    }, []);
+    const applyThreadTitle = useCallback(
+      async (threadId: string, title: string) => {
+        await renameThread(threadId, title);
+        threadsRef.current = threadsRef.current.map((t) =>
+          t.id === threadId ? { ...t, title } : t
+        );
+        setThreads(threadsRef.current);
+        announceThreadsChanged();
+      },
+      [announceThreadsChanged]
+    );
 
     /**
      * Replaces the placeholder title with one the model derives from the first message.
@@ -1289,7 +1437,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
               })
         });
         // Let the conversation rail (which lists threads) refresh without prop drilling.
-        window.dispatchEvent(new Event('study-chat-threads-changed'));
+        announceThreadsChanged();
         activeIdRef.current = updated.id;
         threadsRef.current = [updated, ...threadsRef.current.filter((t) => t.id !== updated.id)];
         setThreads(threadsRef.current);
@@ -1319,12 +1467,16 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           });
         }
       },
-      [bankId, item, topics, subject, nameThread, applyThreadTitle]
+      [bankId, item, topics, subject, nameThread, applyThreadTitle, announceThreadsChanged]
     );
 
     const startNewThread = () => {
       abortRef.current?.abort();
+      // Clear the branch tree too: persist() merges into it, so the next conversation used to
+      // be saved with the previous one's messages inside it (and showed them as "branches").
+      treeRef.current = [];
       setMessages([]);
+      setMessageWindow(MESSAGE_WINDOW);
       setActiveId(null);
       activeIdRef.current = null;
       setError(null);
@@ -1336,7 +1488,10 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
       abortRef.current?.abort();
       setActiveId(thread.id);
       activeIdRef.current = thread.id;
-      setMessages(thread.messages);
+      // Same as every other switch: show the open branch, keep the tree for branch arrows.
+      treeRef.current = thread.messages;
+      setMessages(resolveActivePath(thread.messages, thread.activeLeafId));
+      setMessageWindow(MESSAGE_WINDOW);
       setError(null);
       setShowThreads(false);
     };
@@ -1345,15 +1500,21 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
       // A reply still streaming into this thread would otherwise keep writing to it.
       if (thread.id === activeId) abortRef.current?.abort();
       await deleteThread(thread.id);
-      const remaining = threads.filter((t) => t.id !== thread.id);
+      const remaining = threadsRef.current.filter((t) => t.id !== thread.id);
+      threadsRef.current = remaining;
       setThreads(remaining);
+      // The rail lists threads too; let it drop the deleted row.
+      announceThreadsChanged();
       if (activeId === thread.id) {
         if (remaining.length > 0) {
           setActiveId(remaining[0].id);
+          activeIdRef.current = remaining[0].id;
           treeRef.current = remaining[0].messages;
           setMessages(resolveActivePath(remaining[0].messages, remaining[0].activeLeafId));
         } else {
           setActiveId(null);
+          activeIdRef.current = null;
+          treeRef.current = [];
           setMessages([]);
         }
       }
@@ -1437,17 +1598,26 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         const typed = (rawText ?? input).trim();
         // A pasted screenshot with no caption is a complete question on its own.
         const pending = options?.history ? [] : attachments;
-        if ((!typed && pending.length === 0) || isStreaming) return;
+        if ((!typed && pending.length === 0) || isStreaming || sendLockRef.current) return;
+        // Taken before the first await and released in `finally` (or on the no-key return).
+        sendLockRef.current = true;
         const text = composeMessageContent(typed, pending);
 
         // Regenerating rewinds the transcript to just before the failed/unsatisfying answer, so the
         // caller passes the shortened history instead of letting us append to the full one.
         const base = options?.history ?? messages;
 
-        const apiKey = await getDecryptedOpenRouterApiKey();
+        let apiKey = '';
+        try {
+          apiKey = await getDecryptedOpenRouterApiKey();
+        } catch {
+          // A saved key this device can no longer decrypt: ask for it again.
+          setKeyStatus('unreadable');
+        }
         if (!apiKey) {
           // No key: refuse quietly. The composer is replaced by a key gate, so this only fires
           // if the key vanished mid-session — never persist an error-only conversation.
+          sendLockRef.current = false;
           setHasKey(false);
           setError(null);
           return;
@@ -1574,6 +1744,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                 message = JSON.parse(body)?.error || message;
               } catch {
                 /* keep the slice */
+              }
+              // Say what the student can do next, not only what went wrong.
+              if (response.status === 429) {
+                message = `${message} If it keeps happening, pick another model in the menu next to Send. Free models have a daily limit.`;
+              } else if (response.status === 402) {
+                message = `${message} Add credits at openrouter.ai, or pick a model marked Free in the menu next to Send.`;
               }
               throw new Error(message);
             }
@@ -1750,7 +1926,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
             if (isCurrentThread()) setMessages(stopped);
             persist(stopped, activeId);
           } else {
-            const message = err instanceof Error ? err.message : 'The tutor could not be reached.';
+            const raw = err instanceof Error ? err.message : '';
+            // The browser's own wording ("Failed to fetch", "Load failed") tells a student
+            // nothing; a dropped connection gets a plain next step.
+            const message = /failed to fetch|networkerror|load failed|network error/i.test(raw)
+              ? `Couldn't reach ${TUTOR_NAME}. Check your internet connection, then try again.`
+              : raw || 'The tutor could not be reached.';
             setError(message);
             // Preserve partial streamed text when a network/stream error occurs mid-reply,
             // instead of destroying what the student was already reading.
@@ -1780,11 +1961,20 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           }
         } finally {
           abortRef.current = null;
+          sendLockRef.current = false;
           // Clear the mirror before the state update, for the same reason as above: the finish also
           // persists, and that dispatch must be allowed to refresh the list afterwards.
           isStreamingRef.current = false;
           setIsStreaming(false);
-          inputRef.current?.focus();
+          // Back to the composer on desktop. On phones this re-opened the keyboard over the reply
+          // the student was about to read.
+          if (
+            typeof window !== 'undefined' &&
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(pointer: fine)').matches
+          ) {
+            inputRef.current?.focus();
+          }
         }
       },
       [
@@ -2059,13 +2249,57 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
               .trim()
               .slice(0, 180);
         if (!back.trim()) return;
-        saveChatFlashcardsToDeck(bankId, [{ front, back: back.slice(0, 1500), topic: 'Tutor' }]);
-        setSavedFlashcardNotice('Saved to your Flashcards deck — Study mode → Flashcards.');
+        saveChatFlashcardsToDeck(bankId, [{ front, back: back.slice(0, 1500), topic: TUTOR_NAME }]);
+        setSavedFlashcardNotice('Saved to your flashcards. Find it in Study → Flashcards.');
         window.dispatchEvent(new Event('study-flashcards-saved'));
         setTimeout(() => setSavedFlashcardNotice(null), 4000);
       },
       [bankId, messages]
     );
+
+    /**
+     * Stable callbacks for the memoized transcript rows. handleSend, regenerate, submitEdit and
+     * saveMessageAsFlashcard close over `messages`, so they change on every streamed flush —
+     * which re-rendered every row (and re-parsed every reply) about ten times a second while a
+     * reply streamed. Rows call through this ref instead, so only the live reply re-renders.
+     */
+    const rowHandlersRef = useRef({
+      handleSend,
+      regenerate,
+      submitEdit,
+      saveMessageAsFlashcard,
+      handleCheckpointCompleted
+    });
+    rowHandlersRef.current = {
+      handleSend,
+      regenerate,
+      submitEdit,
+      saveMessageAsFlashcard,
+      handleCheckpointCompleted
+    };
+    const askFromRow = useCallback(
+      (rawText?: string, options?: { history?: StoredChatMessage[] }) =>
+        rowHandlersRef.current.handleSend(rawText, options),
+      []
+    );
+    const regenerateFromRow = useCallback(
+      (assistantMessageId: string) => rowHandlersRef.current.regenerate(assistantMessageId),
+      []
+    );
+    const commitEditFromRow = useCallback(
+      (messageId: string) => rowHandlersRef.current.submitEdit(messageId),
+      []
+    );
+    const saveFlashcardFromRow = useCallback(
+      (content: string) => rowHandlersRef.current.saveMessageAsFlashcard(content),
+      []
+    );
+    const checkpointCompletedFromRow = useCallback(
+      (messageId: string, result: { correct: number; total: number; missed: string[] }) =>
+        rowHandlersRef.current.handleCheckpointCompleted(messageId, result),
+      []
+    );
+    const openSettingsFromRow = useCallback(() => navigate('/settings'), [navigate]);
 
     /**
      * Topics worth practising right now.
@@ -2169,6 +2403,18 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
             : 'What is the most common mistake in this course?'
         ];
 
+    const hiddenMessageCount = Math.max(0, messages.length - messageWindow);
+    const visibleMessages = hiddenMessageCount > 0 ? messages.slice(hiddenMessageCount) : messages;
+    // The failure is already in the transcript as an error or interrupted bubble with Retry;
+    // the banner below repeated the same sentence a second time.
+    const lastMessage = messages[messages.length - 1];
+    const errorShownInTranscript = Boolean(
+      error &&
+      lastMessage?.role === 'assistant' &&
+      (lastMessage.error || lastMessage.interrupted) &&
+      (lastMessage.errorMessage === error || lastMessage.content === error)
+    );
+
     const chatColumn = (
       <div
         className={cn(
@@ -2185,14 +2431,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
               hideHeader ? 'bg-white' : 'bg-ink-raised text-booklet border-b-pencil'
             )}
           >
+            {/* The visible text is the accessible name: aria-label="Conversations" dropped the
+                count and failed label-in-name. */}
             <button
               type="button"
               onClick={() => setShowThreads((v) => !v)}
               aria-pressed={showThreads}
-              aria-label="Conversations"
-              title="Conversations"
               className={cn(
-                'inline-flex items-center gap-1.5 whitespace-nowrap min-w-0 font-mono-code text-caption font-bold px-1.5 py-1 cursor-pointer transition-colors',
+                'min-h-6 inline-flex items-center gap-1.5 whitespace-nowrap min-w-0 font-mono-code text-xs font-bold px-1.5 py-1 cursor-pointer transition-colors',
                 hideHeader
                   ? showThreads
                     ? 'text-magenta bg-magenta-tint'
@@ -2200,15 +2446,15 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                   : 'hover:bg-pencil'
               )}
             >
-              <PanelLeft className="w-3.5 h-3.5" />
-              CONVERSATIONS ({threads.length})
+              <PanelLeft className="w-3.5 h-3.5" aria-hidden />
+              Conversations ({threads.length})
             </button>
 
             <div className="flex items-center gap-1 shrink-0">
               {activeThreadCostUsd > 0 && (
                 <span
                   className={cn(
-                    'font-mono-code text-caption tabular-nums whitespace-nowrap px-1.5 py-0.5 border',
+                    'font-mono-code text-xs tabular-nums whitespace-nowrap px-1.5 py-0.5 border',
                     hideHeader
                       ? 'bg-booklet border-hairline text-muted'
                       : 'bg-ink border-pencil text-border'
@@ -2228,11 +2474,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                   title="Save this conversation as Markdown"
                   aria-label="Save this conversation as Markdown"
                   className={cn(
-                    'inline-flex items-center gap-1 font-mono-code text-caption font-bold px-1.5 py-1 cursor-pointer transition-colors',
+                    'min-h-6 min-w-6 inline-flex items-center justify-center gap-1 font-mono-code text-xs font-bold px-1.5 py-1 cursor-pointer transition-colors',
                     hideHeader ? 'text-pencil hover:text-magenta' : 'hover:bg-pencil'
                   )}
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5" aria-hidden />
                 </button>
               )}
               <button
@@ -2241,21 +2487,21 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                 title="New conversation"
                 aria-label="New conversation"
                 className={cn(
-                  'inline-flex items-center gap-1 font-mono-code text-caption font-bold px-1.5 py-1 cursor-pointer transition-colors',
+                  'min-h-6 inline-flex items-center gap-1 font-mono-code text-xs font-bold px-1.5 py-1 cursor-pointer transition-colors',
                   hideHeader ? 'text-magenta hover:underline' : 'hover:bg-pencil'
                 )}
               >
-                <Plus className="w-3.5 h-3.5" /> New
+                <Plus className="w-3.5 h-3.5" aria-hidden /> New
               </button>
               {!hideHeader && (
                 <button
                   type="button"
                   onClick={onClose}
-                  title="Close study chat"
-                  aria-label="Close study chat"
-                  className="p-1 hover:bg-pencil cursor-pointer"
+                  title={`Close ${TUTOR_NAME}`}
+                  aria-label={`Close ${TUTOR_NAME}`}
+                  className="min-h-6 min-w-6 inline-flex items-center justify-center p-1 hover:bg-pencil cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4" aria-hidden />
                 </button>
               )}
             </div>
@@ -2270,20 +2516,24 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="font-mono-code text-xs font-bold">{TUTOR_SPEAKER}</span>
                   {currentBank?.studentFamiliarity && (
-                    <span className="font-mono-code text-caption px-1.5 py-0.5 bg-muted text-white font-bold">
+                    <span className="font-mono-code text-xs px-1.5 py-0.5 bg-muted text-white font-bold">
                       {currentBank.studentFamiliarity.toUpperCase()}
                     </span>
                   )}
                   {currentBank?.studentHobby && (
                     <span
-                      className="font-mono-code text-caption px-1.5 py-0.5 bg-magenta text-white font-bold truncate max-w-[130px]"
-                      title={`Hobby: ${currentBank.studentHobby}`}
+                      {...scriptAttrs(currentBank.studentHobby)}
+                      className="min-w-0 break-words font-mono-code text-xs px-1.5 py-0.5 bg-magenta text-white font-bold"
                     >
-                      HOBBY: {currentBank.studentHobby}
+                      Hobby: {currentBank.studentHobby}
                     </span>
                   )}
                 </div>
-                <div className="font-mono-code text-caption text-border truncate">
+                {/* Topic and bank names are often Myanmar: wrap instead of truncating. */}
+                <div
+                  {...scriptAttrs(item ? item.topic : bankTitle)}
+                  className="font-mono-code text-xs text-border min-w-0 break-words"
+                >
                   {item ? `${item.serialCode} · ${item.topic}` : bankTitle}
                 </div>
               </div>
@@ -2292,11 +2542,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
               <button
                 type="button"
                 onClick={onClose}
-                title="Close study chat"
-                aria-label="Close study chat"
-                className="p-1 hover:bg-pencil cursor-pointer"
+                title={`Close ${TUTOR_NAME}`}
+                aria-label={`Close ${TUTOR_NAME}`}
+                className="min-h-6 min-w-6 inline-flex items-center justify-center p-1 hover:bg-pencil cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden />
               </button>
             </div>
           </div>
@@ -2306,15 +2556,15 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
         {showThreads && (
           <ScrollArea className="shrink-0 border-b border-ink bg-booklet max-h-[40%]">
             <div className="px-2 py-1.5 flex items-center justify-between">
-              <span className="font-mono-code text-caption font-bold text-muted">
-                CONVERSATIONS ({threads.length})
+              <span className="font-mono-code text-xs font-bold text-muted">
+                Conversations ({threads.length})
               </span>
               <button
                 type="button"
                 onClick={startNewThread}
-                className="font-mono-code text-caption font-bold text-magenta underline cursor-pointer"
+                className="min-h-6 px-1 font-mono-code text-xs font-bold text-magenta underline cursor-pointer"
               >
-                New
+                New conversation
               </button>
             </div>
             {threads.length === 0 && (
@@ -2341,18 +2591,25 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                       'w-3 h-3 shrink-0 mt-0.5',
                       t.id === activeId ? 'text-magenta fill-magenta' : 'text-border'
                     )}
+                    aria-hidden
                   />
+                  {/* Same wrapping as the conversation rail: titles are often Myanmar, and a
+                      truncated one is unreadable. */}
                   <span className="min-w-0">
                     <span
+                      {...scriptAttrs(t.title)}
                       className={cn(
-                        'block text-xs truncate',
+                        'block text-xs break-words',
                         t.id === activeId ? 'font-bold text-ink' : 'font-semibold text-pencil'
                       )}
                     >
                       {t.title}
                     </span>
-                    <span className="block font-mono-code text-caption text-muted truncate">
-                      {t.messages.length} messages
+                    <span
+                      {...scriptAttrs(t.questionLabel)}
+                      className="block font-mono-code text-xs text-muted break-words"
+                    >
+                      {t.messages.length} message{t.messages.length === 1 ? '' : 's'}
                       {t.questionLabel ? ` · ${t.questionLabel}` : ''}
                     </span>
                   </span>
@@ -2388,27 +2645,39 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           onCancel={() => setThreadDeleteTarget(null)}
         />
 
+        {/* A saved card is a status, not a grade: neutral styling, announced politely. */}
         {savedFlashcardNotice && (
-          <div className="px-3 py-1.5 bg-emerald-tint border-b border-emerald text-xs font-semibold text-emerald shrink-0">
+          <div
+            role="status"
+            className="px-3 py-1.5 bg-booklet border-b border-hairline text-xs font-semibold text-ink shrink-0"
+          >
             {savedFlashcardNotice}
           </div>
         )}
 
         {/* aria-live: streaming and errors announce politely; the transcript itself stays quiet.
-            The end of a reply is announced too, so screen-reader users know it is ready. */}
+            The end of a reply is announced too, so screen-reader users know it is ready. The
+            text changes once per reply (start, end), never per streamed token. */}
         <span className="sr-only" role="status" aria-live="polite">
-          {isStreaming ? 'Tutor is writing' : error ? error : replyFinishedNotice}
+          {isStreaming ? `${TUTOR_NAME} is writing` : error ? error : replyFinishedNotice}
         </span>
 
         <ScrollArea
           viewportRef={scrollViewportRef}
           onViewportScroll={handleViewportScroll}
           className="flex-1 min-h-0 bg-sheet"
+          viewportClassName="overscroll-contain"
         >
           {/* Booklet measure: a capped, centered column keeps tutor explanations readable no matter
             how wide the chat column gets (with tools hidden it used to stretch past 120ch). */}
           <div className="py-4 px-4 sm:px-6 space-y-3.5 max-w-[760px] mx-auto w-full">
-            {messages.length === 0 && (
+            {!threadsLoaded && messages.length === 0 && (
+              <p role="status" className="flex items-center gap-1.5 text-xs text-muted">
+                <Spinner className="w-3.5 h-3.5" />
+                Opening your conversation…
+              </p>
+            )}
+            {threadsLoaded && messages.length === 0 && (
               <div className="bg-white p-4 sm:p-5 space-y-3">
                 <div className="flex items-start gap-2.5">
                   <span className="w-7 h-7 bg-magenta border border-ink shadow-tack text-white flex items-center justify-center shrink-0">
@@ -2419,8 +2688,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                       <>
                         Ask anything about <strong className="text-ink">this question</strong>.{' '}
                         {answerRevealed
-                          ? 'The tutor can see the question, its options and the verified solution.'
-                          : 'The tutor can see the question and its options — but not the answer, so it will guide you instead of telling you.'}
+                          ? `${TUTOR_NAME} can see the question, its options and the verified solution.`
+                          : `${TUTOR_NAME} can see the question and its options — but not the answer, so it will guide you instead of telling you.`}
                       </>
                     ) : (
                       <>
@@ -2437,8 +2706,9 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                   <button
                     type="button"
                     onClick={() => void handleSend(primarySuggestion)}
-                    disabled={isStreaming}
-                    className="w-full text-left px-3 py-2.5 bg-magenta-tint border border-ink shadow-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta-deep cursor-pointer transition-colors disabled:opacity-50"
+                    disabled={isStreaming || hasKey === false}
+                    {...scriptAttrs(primarySuggestion)}
+                    className="w-full min-h-11 sm:min-h-0 text-left px-3 py-2.5 bg-magenta-tint border border-ink shadow-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta-deep cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed break-words"
                   >
                     {primarySuggestion}
                   </button>
@@ -2449,17 +2719,35 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                       key={s}
                       type="button"
                       onClick={() => void handleSend(s)}
-                      disabled={isStreaming}
-                      className="block w-full text-left px-2.5 py-1.5 bg-booklet border border-hairline hover:border-ink hover:bg-white text-xs text-pencil hover:text-magenta font-medium cursor-pointer transition-colors disabled:opacity-50"
+                      disabled={isStreaming || hasKey === false}
+                      {...scriptAttrs(s)}
+                      className="block w-full min-h-8 text-left px-2.5 py-1.5 bg-booklet border border-hairline hover:border-ink hover:bg-white text-xs text-pencil hover:text-magenta font-medium cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed break-words"
                     >
                       {s}
                     </button>
                   ))}
                 </div>
+                {hasKey === false && (
+                  <p className="text-xs text-muted">Add your OpenRouter key below to use these.</p>
+                )}
               </div>
             )}
 
-            {messages.map((entry, idx) => {
+            {hiddenMessageCount > 0 && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setMessageWindow((n) => n + MESSAGE_WINDOW)}
+                  className="min-h-8 px-3 py-1.5 bg-white border border-ink shadow-tack hover:bg-magenta-tint font-mono-code text-xs font-bold text-ink cursor-pointer transition-colors"
+                >
+                  Show {Math.min(hiddenMessageCount, MESSAGE_WINDOW)} earlier message
+                  {Math.min(hiddenMessageCount, MESSAGE_WINDOW) === 1 ? '' : 's'}
+                </button>
+              </div>
+            )}
+
+            {visibleMessages.map((entry, visibleIdx) => {
+              const idx = hiddenMessageCount + visibleIdx;
               const isLast = idx === messages.length - 1;
               const isPending =
                 isStreaming && isLast && entry.role === 'assistant' && !entry.content;
@@ -2474,16 +2762,17 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                   isStreaming={isStreaming}
                   isEditing={isEditing}
                   editingDraft={isEditing ? editingDraft : ''}
-                  onCommitEdit={submitEdit}
+                  onCommitEdit={commitEditFromRow}
                   onEditStart={startEdit}
                   onEditDraft={setEditingDraft}
                   onEditCancel={cancelEdit}
                   bankId={bankId}
                   bankTitle={bankTitle}
-                  onSaveFlashcard={saveMessageAsFlashcard}
-                  onRegenerate={regenerate}
-                  onCheckpointCompleted={handleCheckpointCompleted}
-                  onAsk={handleSend}
+                  onSaveFlashcard={saveFlashcardFromRow}
+                  onRegenerate={regenerateFromRow}
+                  onCheckpointCompleted={checkpointCompletedFromRow}
+                  onAsk={askFromRow}
+                  onOpenSettings={openSettingsFromRow}
                   bankQuestions={bankQuestions}
                   branch={(() => {
                     const siblings = treeRef.current.filter(
@@ -2513,15 +2802,15 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
             })}
 
             {isStreaming && messages[messages.length - 1]?.content && (
-              <div className="flex items-center gap-1.5 font-mono-code text-caption text-muted">
-                <Sparkles className="w-3 h-3 animate-pulse" />
-                Tutor is writing…
+              <div className="flex items-center gap-1.5 font-mono-code text-xs text-muted">
+                <Sparkles className="w-3 h-3 animate-pulse" aria-hidden />
+                {TUTOR_NAME} is writing…
               </div>
             )}
 
-            {error && !isStreaming && (
+            {error && !isStreaming && !errorShownInTranscript && (
               <div className="p-2 bg-crimson-tint border border-crimson text-xs text-ink flex items-start gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 text-crimson shrink-0 mt-0.5" />
+                <AlertCircle className="w-3.5 h-3.5 text-crimson shrink-0 mt-0.5" aria-hidden />
                 <span>{error}</span>
               </div>
             )}
@@ -2532,61 +2821,127 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
 
         {hasKey === false ? (
           /* The key gate replaces the composer: one honest screen for the most common
-           first-run state, instead of a send that errors and a saved error thread. */
-          <div className="p-4 border-t border-hairline shrink-0 bg-amber-tint space-y-2">
-            <div className="font-mono-code text-xs font-bold text-amber">
-              Add your OpenRouter key to start
+           first-run state, instead of a send that errors and a saved error thread. One path:
+           a labelled field and one Save button, a short how-to, and a quiet Settings link
+           (it used to offer a second, competing Settings button next to Save). */
+          <div className="p-4 border-t border-hairline shrink-0 bg-amber-tint space-y-3 max-h-[60%] overflow-y-auto">
+            <div className="space-y-1">
+              <h2 className="font-mono-code text-xs font-bold text-amber-deep">
+                {keyStatus === 'unreadable'
+                  ? 'Enter your OpenRouter key again'
+                  : `Add your OpenRouter key to use ${TUTOR_NAME}`}
+              </h2>
+              <p className="text-xs text-ink leading-relaxed">
+                {keyStatus === 'unreadable'
+                  ? `Your saved key can't be read on this device. Paste it again to keep using ${TUTOR_NAME}.`
+                  : `${TUTOR_NAME} runs on your own OpenRouter key. Your conversations are saved in this browser; each question is sent to the AI model to get an answer.`}
+              </p>
             </div>
-            <p className="text-xs text-ink leading-relaxed">
-              {keyStatus === 'unreadable'
-                ? 'Your saved key could not be decrypted on this device — re-enter it in Settings to restore AI features.'
-                : 'Study Chat runs on your own key, so it never drains the shared quota and your questions stay on this device either way.'}
-            </p>
-            {keyStatus === 'none' && (
-              <form
-                className="flex flex-col sm:flex-row gap-1.5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void saveInlineTutorKey();
-                }}
-              >
+            <form
+              className="space-y-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveInlineTutorKey();
+              }}
+            >
+              <label htmlFor={`tutor-key-${bankId}`} className="block text-sm font-bold text-ink">
+                OpenRouter API key
+              </label>
+              <div className="flex flex-col sm:flex-row gap-1.5">
                 <input
+                  id={`tutor-key-${bankId}`}
                   type="password"
                   value={tutorKeyInput}
                   onChange={(e) => {
                     setTutorKeyInput(e.target.value);
                     setTutorKeyState('idle');
+                    setTutorKeyMessage(null);
                   }}
                   placeholder="sk-or-v1-…"
-                  aria-label="OpenRouter API key"
                   autoComplete="off"
-                  className="flex-1 min-w-0 min-h-11 sm:min-h-0 px-2.5 py-2 bg-white border border-amber font-mono-code text-base sm:text-xs text-ink placeholder:text-muted"
+                  spellCheck={false}
+                  aria-invalid={tutorKeyState === 'error'}
+                  aria-describedby={tutorKeyMessage ? `tutor-key-error-${bankId}` : undefined}
+                  className="flex-1 min-w-0 min-h-11 sm:min-h-0 px-3 py-2 bg-white border border-ink font-mono-code text-base sm:text-sm text-ink placeholder:text-muted"
                 />
-                <button
+                {/* A normal disabled look until something is typed: the old pale-orange block
+                    with white text read as broken and failed contrast. */}
+                <Button
                   type="submit"
-                  disabled={!tutorKeyInput.trim() || tutorKeyState === 'saving'}
-                  className="min-h-11 sm:min-h-0 px-3 py-2 bg-amber hover:bg-amber-deep disabled:opacity-50 disabled:cursor-not-allowed border border-ink shadow-tack text-white font-mono-code text-xs font-bold cursor-pointer shrink-0"
+                  variant="primary"
+                  loading={tutorKeyState === 'saving'}
+                  loadingText="Checking…"
+                  disabled={!tutorKeyInput.trim()}
+                  className="min-h-11 sm:min-h-0 shrink-0 disabled:opacity-100 disabled:bg-panel disabled:text-muted disabled:border-hairline disabled:shadow-none"
                 >
-                  {tutorKeyState === 'saving'
-                    ? 'Saving…'
-                    : tutorKeyState === 'saved'
-                      ? 'Saved ✓'
-                      : 'Save key'}
-                </button>
-                {tutorKeyState === 'error' && (
-                  <p className="text-xs text-crimson font-semibold sm:basis-full">
-                    Could not encrypt and store the key — try again, or add it in Settings.
-                  </p>
-                )}
-              </form>
-            )}
-            <button
-              type="button"
-              onClick={() => navigate('/settings')}
-              className="px-3 py-2 bg-amber hover:bg-amber-deep border border-ink shadow-tack text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <SettingsIcon className="w-3.5 h-3.5" /> Add a key in Settings
-            </button>
+                  Save key
+                </Button>
+              </div>
+              {tutorKeyMessage && (
+                <p
+                  id={`tutor-key-error-${bankId}`}
+                  role="alert"
+                  className="text-xs text-crimson font-semibold"
+                >
+                  {tutorKeyMessage}
+                </p>
+              )}
+            </form>
+            <details className="group">
+              <summary className="min-h-6 inline-flex items-center gap-1 cursor-pointer font-mono-code text-xs font-bold text-ink underline underline-offset-2">
+                How do I get a key?
+                <ChevronDown
+                  className="w-3.5 h-3.5 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+                  aria-hidden
+                />
+              </summary>
+              <ol className="mt-2 pl-5 list-decimal space-y-1 text-xs text-ink leading-relaxed">
+                <li>
+                  Sign in or create an account at{' '}
+                  <a
+                    href="https://openrouter.ai"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold text-magenta underline underline-offset-2"
+                  >
+                    openrouter.ai
+                  </a>
+                  .
+                </li>
+                <li>
+                  Open{' '}
+                  <a
+                    href="https://openrouter.ai/settings/keys"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold text-magenta underline underline-offset-2"
+                  >
+                    API Keys
+                  </a>
+                  , create a key and copy it. It starts with &quot;sk-or-&quot;.
+                </li>
+                <li>
+                  Paste it above and choose Save key. It is checked with OpenRouter, then stored
+                  encrypted in this browser only.
+                </li>
+                <li>
+                  No credits? After saving, pick a model marked &quot;Free&quot; in the model menu
+                  next to Send. Free models cost nothing, but OpenRouter limits them to about 50
+                  requests a day on accounts that have never bought credits.
+                </li>
+              </ol>
+            </details>
+            <p className="text-xs text-pencil">
+              You can also manage your key in{' '}
+              <button
+                type="button"
+                onClick={() => navigate('/settings')}
+                className="min-h-6 font-bold text-ink underline underline-offset-2 cursor-pointer"
+              >
+                Settings
+              </button>
+              .
+            </p>
           </div>
         ) : (
           <div
@@ -2615,16 +2970,16 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
             <DropHint active={isDraggingFiles} />
 
             {isOverSpendCap && (
-              <div className="flex items-center justify-between gap-2 p-2 bg-crimson-tint border border-crimson text-xs text-crimson">
-                <span className="flex items-center gap-1.5 font-mono-code text-caption font-bold">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  Bank chat spend (${bankChatSpendUsd.toFixed(3)}) reached your $
-                  {spendCapUsd?.toFixed(2)} cap.
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-crimson-tint border border-crimson text-xs text-crimson-deep">
+                <span className="flex items-start gap-1.5 font-mono-code text-xs font-bold">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden />
+                  This bank&apos;s chat spend (${bankChatSpendUsd.toFixed(3)}) reached your $
+                  {spendCapUsd?.toFixed(2)} cap. Remove the cap to keep chatting.
                 </span>
                 <button
                   type="button"
                   onClick={() => updateSpendCap(null)}
-                  className="min-h-6 inline-flex items-center px-2 py-0.5 bg-white border border-ink font-mono-code text-caption font-bold text-ink cursor-pointer"
+                  className="min-h-6 inline-flex items-center px-2 py-0.5 bg-white border border-ink font-mono-code text-xs font-bold text-ink cursor-pointer"
                 >
                   Remove cap
                 </button>
@@ -2636,12 +2991,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
             {!isOnline && (
               <div
                 role="status"
-                className="flex items-start gap-1.5 p-2 bg-amber-tint border border-amber text-caption text-ink leading-snug"
+                className="flex items-start gap-1.5 p-2 bg-amber-tint border border-amber text-xs text-ink leading-relaxed"
               >
-                <AlertCircle className="w-3 h-3 text-amber shrink-0 mt-0.5" aria-hidden />
+                <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0 mt-0.5" aria-hidden />
                 <span>
-                  You&apos;re offline. {TUTOR_NAME} needs internet; your exams, worked solutions and
-                  flashcards still work offline.
+                  You&apos;re offline. {TUTOR_NAME} needs the internet, so Send waits until you
+                  reconnect. Your exams, worked solutions and flashcards still work offline.
                 </span>
               </div>
             )}
@@ -2650,8 +3005,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
 
             {attachmentNotice && (
               <div className="flex items-start gap-1.5 p-1.5 bg-amber-tint border border-amber">
-                <AlertCircle className="w-3 h-3 text-amber shrink-0 mt-0.5" />
-                <span className="text-caption text-ink leading-snug flex-1">
+                <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0 mt-0.5" aria-hidden />
+                <span role="status" className="text-xs text-ink leading-relaxed flex-1">
                   {attachmentNotice}
                 </span>
                 <button
@@ -2674,11 +3029,12 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                       `I am finding this difficult to visualize. Since my favorite hobby is ${currentBank.studentHobby}, can you explain the core intuition using an analogy from ${currentBank.studentHobby}?`
                     )
                   }
-                  className="px-2.5 py-1 bg-magenta-tint border border-magenta hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-press-magenta"
-                  title={`Explain using ${currentBank.studentHobby} analogy`}
+                  className="min-h-6 max-w-full px-2.5 py-1 bg-magenta-tint border border-magenta hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-press-magenta text-left"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-magenta" />
-                  <span>Explain via {currentBank.studentHobby} analogy</span>
+                  <Sparkles className="w-3.5 h-3.5 shrink-0 text-magenta" aria-hidden />
+                  <span {...scriptAttrs(currentBank.studentHobby)} className="min-w-0 break-words">
+                    Explain with a {currentBank.studentHobby} analogy
+                  </span>
                 </button>
               </div>
             )}
@@ -2710,7 +3066,8 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
               title="Enter to send · Shift+Enter for a new line · paste a screenshot or attach a file"
               // 16px below sm: iOS Safari zooms into any field under 16px when it gets focus,
               // which threw the fixed-height chat layout off on every tap into the composer.
-              className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-tack-magenta focus:outline-none text-base sm:text-xs text-ink resize-none transition-shadow"
+              {...scriptAttrs(input)}
+              className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-tack-magenta focus:outline-none text-base sm:text-sm text-ink resize-none transition-shadow"
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Left cluster: attachments only. The model picker and the cost estimate live on the
@@ -2725,7 +3082,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                 />
                 <span
                   title="Estimated cost of the next message"
-                  className="h-7 px-2 border border-ink font-mono-code text-caption font-bold tabular-nums inline-flex items-center gap-1 bg-white text-ink shrink-0"
+                  className="h-7 px-2 border border-ink font-mono-code text-xs font-bold tabular-nums inline-flex items-center gap-1 bg-white text-ink shrink-0"
                 >
                   <Coins className="w-3 h-3 text-magenta shrink-0" aria-hidden />
                   <span>
@@ -2733,19 +3090,18 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                       ? 'Free'
                       : `~$${estimatedNextTurnUsd < 0.001 ? estimatedNextTurnUsd.toFixed(4) : estimatedNextTurnUsd.toFixed(3)} est.`}
                   </span>
+                  <span className="sr-only"> estimated cost of the next message</span>
                 </span>
                 {visionEnabled === false && (
-                  <span
-                    className="font-mono-code text-caption text-muted leading-tight max-w-[120px]"
-                    title="The selected model is text-only. Documents still attach; screenshots need a VISION model."
-                  >
-                    Text only
-                  </span>
+                  <span className="font-mono-code text-xs text-muted">Text only (no images)</span>
                 )}
                 {isPreparing && (
-                  <span className="font-mono-code text-caption text-muted inline-flex items-center gap-1">
+                  <span
+                    role="status"
+                    className="font-mono-code text-xs text-muted inline-flex items-center gap-1"
+                  >
                     <Spinner className="w-3 h-3" />
-                    Reading…
+                    Reading the file…
                   </span>
                 )}
               </div>
@@ -2768,7 +3124,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                   }}
                   panelFooter={
                     <div className="px-2.5 py-1.5 space-y-1">
-                      <div className="flex items-center justify-between gap-2 font-mono-code text-caption font-bold text-ink">
+                      <div className="flex items-center justify-between gap-2 font-mono-code text-xs font-bold text-ink">
                         <span className="inline-flex items-center gap-1">
                           <Coins className="w-3 h-3 text-magenta shrink-0" />
                           Spend cap
@@ -2796,7 +3152,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                                   : `Stop sending once this bank's chat spend reaches $${preset.value.toFixed(2)}`
                               }
                               className={cn(
-                                'h-6 px-2 font-mono-code text-caption font-bold border cursor-pointer transition-colors',
+                                'h-6 px-2 font-mono-code text-xs font-bold border cursor-pointer transition-colors',
                                 active
                                   ? 'bg-magenta text-white border-ink'
                                   : 'bg-white text-ink border-ink hover:bg-magenta-tint'
@@ -2811,12 +3167,13 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                   }
                 />
                 {isStreaming ? (
+                  // Stop takes Send's place, so it gets Send's 44px phone target too.
                   <button
                     type="button"
                     onClick={stopStreaming}
-                    className="h-7 px-3 bg-ink hover:bg-pencil border border-ink shadow-tack-magenta text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                    className="min-h-11 sm:min-h-7 px-3 bg-ink hover:bg-pencil border border-ink shadow-tack-magenta text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                   >
-                    <Square className="w-3 h-3 fill-current" /> Stop
+                    <Square className="w-3 h-3 fill-current" aria-hidden /> Stop
                   </button>
                 ) : (
                   <button
@@ -2824,11 +3181,14 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                     onClick={() => void handleSend()}
                     // A pasted screenshot with no text is a valid question on its own.
                     disabled={
-                      (!input.trim() && attachments.length === 0) || isPreparing || isOverSpendCap
+                      (!input.trim() && attachments.length === 0) ||
+                      isPreparing ||
+                      isOverSpendCap ||
+                      !isOnline
                     }
-                    className="min-h-11 sm:min-h-7 px-3 bg-magenta hover:bg-magenta-deep disabled:opacity-40 disabled:cursor-not-allowed border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0"
+                    className="min-h-11 sm:min-h-7 px-3 bg-magenta hover:bg-magenta-deep disabled:bg-panel disabled:text-muted disabled:border-hairline disabled:shadow-none disabled:cursor-not-allowed border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0"
                   >
-                    <Send className="w-3.5 h-3.5" />
+                    <Send className="w-3.5 h-3.5" aria-hidden />
                     Send
                   </button>
                 )}
@@ -2847,7 +3207,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                 !isStreaming;
               if (!showTeachBack && !showPractise) return null;
               const actionClass =
-                'flex-1 min-w-[150px] px-2 py-1.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-caption font-bold text-ink inline-flex items-center justify-start gap-2 cursor-pointer text-left leading-tight';
+                'flex-1 min-w-[150px] min-h-8 px-2 py-1.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink inline-flex items-center justify-start gap-2 cursor-pointer text-left';
               const badgeClass =
                 'w-5 h-5 bg-magenta text-white border border-ink flex items-center justify-center shrink-0';
               return (
@@ -2877,7 +3237,11 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
                       <span className={badgeClass} aria-hidden="true">
                         <Target className="w-3 h-3" />
                       </span>
-                      <span className="min-w-0 truncate">
+                      {/* Topic names are often Myanmar: wrap them, never cut them. */}
+                      <span
+                        {...scriptAttrs(practiseTopics.length === 1 ? practiseTopics[0] : '')}
+                        className="min-w-0 break-words"
+                      >
                         Practise{' '}
                         {practiseTopics.length === 1
                           ? practiseTopics[0]

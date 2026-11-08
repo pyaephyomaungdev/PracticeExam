@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, MessageCircle, PanelLeft, X } from 'lucide-react';
 import { useDialogFocusTrap } from '../hooks/useUIPrimitives';
+import { useKeyboardSafeShellStyle } from '../hooks/useChatViewport';
 import type { QuestionBankRecord, QuestionRecord } from '../db/database';
 import { db } from '../db/database';
 import { formatMasteryForPrompt, summarizeMastery } from '../lib/mastery';
-import { getDisplayLang } from '../lib/lang';
+import { getDisplayLang, scriptAttrs } from '../lib/lang';
+import { TUTOR_NAME } from '../lib/tutorIdentity';
 import { StudyChatPanel } from './StudyChatPanel';
 import { StudyChatThreadsRail } from './StudyChatThreadsRail';
 
@@ -73,6 +75,9 @@ export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({
   // button that opened it.
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   useDialogFocusTrap(sidebarOpen, mobileSidebarRef, closeSidebar);
+  // With the on-screen keyboard open, pin the shell to the visible area so the Send row and the
+  // latest reply are not hidden under the keyboard.
+  const keyboardSafeStyle = useKeyboardSafeShellStyle();
 
   const rail = (
     <StudyChatThreadsRail
@@ -90,7 +95,7 @@ export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({
   return (
     // h-dvh, not h-screen: 100vh is taller than the visible area while mobile browser
     // toolbars show, which pushed the composer's Send row out of reach (the shell is fixed).
-    <div className="h-dvh flex overflow-hidden bg-sheet">
+    <div className="h-dvh flex overflow-hidden bg-sheet" style={keyboardSafeStyle}>
       {/* Desktop sidebar — persistent, ChatGPT-style. */}
       <aside className="hidden lg:flex lg:flex-col w-80 shrink-0 border-r-2 border-ink bg-white">
         {rail}
@@ -112,45 +117,58 @@ export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({
             aria-label="Conversations"
             className="relative flex flex-col w-[85%] max-w-xs bg-white border-r-2 border-ink"
           >
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(false)}
-              aria-label="Close conversations"
-              className="absolute top-2 right-2 z-10 p-1.5 hover:bg-booklet cursor-pointer"
-            >
-              <X className="w-4 h-4 text-pencil" />
-            </button>
-            {rail}
+            {/* Its own header row: the floating ✕ used to sit on top of the rail's full-width
+                "New conversation" button, so a tap on its right end closed the drawer. */}
+            <div className="shrink-0 h-11 px-3 flex items-center justify-between border-b-2 border-ink bg-ink text-white">
+              <span className="font-mono-code text-xs font-bold">Conversations</span>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                aria-label="Close conversations"
+                className="min-h-8 min-w-8 inline-flex items-center justify-center border border-white/30 hover:bg-pencil cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 flex flex-col">{rail}</div>
           </aside>
         </div>
       )}
 
-      <div className="flex-1 flex flex-col min-w-0">
+      {/* The page's main landmark, with its one h1. */}
+      <main className="flex-1 flex flex-col min-w-0">
         {/* Slim toolbar: sidebar toggle (mobile), identity, back to study. */}
-        <div className="shrink-0 px-3 py-2 bg-ink text-booklet flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="shrink-0 px-3 py-2 bg-ink text-booklet flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open conversations"
               aria-haspopup="dialog"
-              className="lg:hidden p-1 hover:bg-pencil cursor-pointer"
+              className="lg:hidden min-h-8 min-w-8 inline-flex items-center justify-center hover:bg-pencil cursor-pointer shrink-0"
             >
-              <PanelLeft className="w-4 h-4" />
+              <PanelLeft className="w-4 h-4" aria-hidden />
             </button>
             <span
-              className="w-6 h-6 bg-magenta border border-ink text-white flex items-center justify-center shrink-0"
+              className="mt-1 w-6 h-6 bg-magenta border border-ink text-white flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
               <MessageCircle className="w-3.5 h-3.5" />
             </span>
+            {/* Wraps instead of truncating: at 390 px "Tutor Q — {bank}" lost most of the bank
+                name, and Myanmar titles need the taller line box. */}
             <div className="min-w-0">
-              <div className="font-serif-exam text-sm font-bold truncate">
-                Tutor Q — {bank.title}
-              </div>
-              <div className="font-mono-code text-caption text-border truncate">
+              <h1 className="font-serif-exam text-sm font-bold min-w-0 break-words">
+                {TUTOR_NAME} — <span {...scriptAttrs(bank.title)}>{bank.title}</span>
+              </h1>
+              <div className="font-mono-code text-xs text-border min-w-0 break-words">
                 {bank.code}
-                {bank.subject ? ` · ${bank.subject}` : ''}
+                {bank.subject ? (
+                  <>
+                    {' · '}
+                    <span {...scriptAttrs(bank.subject)}>{bank.subject}</span>
+                  </>
+                ) : null}
               </div>
             </div>
           </div>
@@ -189,7 +207,7 @@ export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({
             }}
           />
         </div>
-      </div>
+      </main>
     </div>
   );
 };

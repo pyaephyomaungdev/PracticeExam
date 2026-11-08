@@ -35,8 +35,8 @@ export const Eli5IntuitionCard: React.FC<Eli5IntuitionCardProps> = ({ spec }) =>
             <Lightbulb className="w-4 h-4 text-amber shrink-0" />
             <span className="font-mono-code text-xs font-bold text-amber">{cleanTitle}</span>
           </div>
-          <span className="font-mono-code text-caption px-1.5 py-0.5 bg-sheet border border-amber text-amber font-bold">
-            CONCEPT INTUITION
+          <span className="font-mono-code text-xs px-1.5 py-0.5 bg-sheet border border-amber text-amber font-bold">
+            Concept intuition
           </span>
         </div>
 
@@ -64,8 +64,8 @@ export const Eli5IntuitionCard: React.FC<Eli5IntuitionCardProps> = ({ spec }) =>
             <MathText text={cleanTrap} />
           </p>
         </div>
-        <div className="font-mono-code text-caption text-crimson font-bold pt-1">
-          ✓ DOUBLE-CHECK UNITS & SIGN CONVENTIONS BEFORE SUBMITTING
+        <div className="font-mono-code text-xs text-crimson font-bold pt-1">
+          Check units and signs before you submit.
         </div>
       </div>
     </div>

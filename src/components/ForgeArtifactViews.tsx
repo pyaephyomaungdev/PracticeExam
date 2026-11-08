@@ -12,6 +12,7 @@ import type {
 import { MathText } from './MathText';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { scriptAttrs } from '../lib/lang';
 import type { QuestionRecord } from '../db/database';
 import { recordLessonAnswer } from '../lib/lessonProgress';
 import { parseChatVisuals, splitByVisualMarkers, type ChatVisual } from '../lib/chatVisuals';
@@ -36,9 +37,17 @@ export const SlideDeckView: React.FC<{ artifact: SlideDeckArtifact }> = ({ artif
   <div className="space-y-3">
     {artifact.slides.map((slide, idx) => (
       <div key={idx} className="border-2 border-ink shadow-tack-3 bg-white">
-        <div className="px-3 py-2 bg-panel border-b border-ink flex items-center justify-between gap-2">
-          <span className="font-mono-code text-caption font-bold text-muted">SLIDE {idx + 1}</span>
-          <span className="font-serif-exam text-sm font-bold text-ink truncate">{slide.title}</span>
+        {/* Slide titles are often Myanmar: they wrap instead of being cut off. */}
+        <div className="px-3 py-2 bg-panel border-b border-ink flex items-start justify-between gap-2">
+          <span className="shrink-0 font-mono-code text-xs font-bold text-muted pt-0.5">
+            Slide {idx + 1}
+          </span>
+          <span
+            {...scriptAttrs(slide.title)}
+            className="min-w-0 break-words text-right font-serif-exam text-sm font-bold text-ink"
+          >
+            {slide.title}
+          </span>
         </div>
         <div className="px-3 py-2.5 space-y-1.5">
           <ul className="space-y-1 pl-4 list-disc marker:text-magenta">
@@ -84,7 +93,7 @@ export const MindMapView: React.FC<{ artifact: MindMapArtifact }> = ({ artifact 
 
   return (
     <div className="border-2 border-ink shadow-tack-3 bg-white">
-      <div className="px-3 py-2 border-b border-hairline bg-booklet font-mono-code text-caption text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="px-3 py-2 border-b border-hairline bg-booklet font-mono-code text-xs text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
         <span>{layout.nodes.length} nodes</span>
         <span aria-hidden="true">·</span>
         <span>scroll to explore</span>
@@ -211,11 +220,14 @@ export const FlashcardsView: React.FC<{ artifact: FlashcardArtifact }> = ({ arti
       <div key={i} className="border-2 border-ink shadow-tack-3 bg-white flex flex-col">
         <div className="px-3 py-2 border-b border-hairline bg-booklet space-y-1">
           {card.topic && (
-            <span className="font-mono-code text-caption font-bold text-magenta uppercase">
+            <span
+              {...scriptAttrs(card.topic)}
+              className="block break-words font-mono-code text-xs font-bold text-magenta"
+            >
               {card.topic}
             </span>
           )}
-          <div className="text-xs font-semibold text-ink leading-snug">
+          <div className="text-xs font-semibold text-ink break-words">
             <ChatMarkdown text={card.front} compact />
           </div>
         </div>
@@ -242,14 +254,17 @@ export const InfographicView: React.FC<{ artifact: InfographicArtifact }> = ({ a
             key={i}
             className="border-2 border-magenta shadow-tack-3-magenta bg-magenta-tint p-3 space-y-1"
           >
-            <div className="font-mono-code text-caption font-bold text-magenta-deep uppercase leading-tight">
+            <div
+              {...scriptAttrs(stat.label)}
+              className="font-mono-code text-xs font-bold text-magenta-deep break-words"
+            >
               {stat.label}
             </div>
-            <div className="font-serif-exam text-lg font-bold text-ink leading-tight break-words">
+            <div className="font-serif-exam text-lg font-bold text-ink break-words">
               <MathText text={stat.value} />
             </div>
             {stat.detail && (
-              <div className="text-xs text-muted leading-snug">
+              <div className="text-xs text-muted leading-relaxed break-words">
                 <ChatMarkdown text={stat.detail} compact />
               </div>
             )}
@@ -336,7 +351,8 @@ export const LessonView: React.FC<{
                   .getElementById(`lesson-section-${i}`)
                   ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }
-              className="px-2 py-1 bg-white border border-hairline hover:border-ink font-mono-code text-caption font-bold text-ink cursor-pointer transition-colors"
+              {...scriptAttrs(section.title)}
+              className="min-h-6 max-w-full px-2 py-1 bg-white border border-hairline hover:border-ink font-mono-code text-xs font-bold text-ink cursor-pointer transition-colors text-left break-words"
             >
               {i + 1}. {section.title}
             </button>

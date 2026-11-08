@@ -43,8 +43,8 @@ export const UnitDimensionCard: React.FC<UnitDimensionCardProps> = ({ spec }) =>
             SI Units & Dimensional Analysis
           </span>
         </div>
-        <span className="font-mono-code text-caption px-1.5 py-0.5 bg-sheet border border-emerald text-emerald font-bold">
-          PHYSICS RIGOR
+        <span className="font-mono-code text-xs px-1.5 py-0.5 bg-sheet border border-hairline text-pencil font-bold">
+          Units check
         </span>
       </div>
 
@@ -72,9 +72,7 @@ export const UnitDimensionCard: React.FC<UnitDimensionCardProps> = ({ spec }) =>
       <div className={`p-2.5 border ${style.className} space-y-1`}>
         <div className="flex items-center gap-1.5">
           <VerdictIcon className="w-3.5 h-3.5 shrink-0" />
-          <span className="font-mono-code text-caption font-bold tracking-wider">
-            {style.label}
-          </span>
+          <span className="font-mono-code text-xs font-bold tracking-wider">{style.label}</span>
         </div>
         <p className="text-xs leading-relaxed text-ink">{check.message}</p>
         {check.canonicalUnit && (

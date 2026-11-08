@@ -13,6 +13,7 @@ import { FormulaCheatSheetPanel } from '../tools/formulaCheatSheet';
 import { LessonQuiz } from '../tools/lessonQuiz';
 import { HtmlArtifactCard, EmbedArtifactCard } from '../tools/htmlArtifacts';
 import { recordLessonAnswer } from '../lib/lessonProgress';
+import { scriptAttrs } from '../lib/lang';
 import { ModalDialog } from './ui/ModalDialog';
 
 /**
@@ -66,9 +67,9 @@ export const ArtifactCardWrapper: React.FC<{
         <button
           type="button"
           onClick={() => preview.openArtifact(visual, title)}
-          title="Open in artifact preview"
+          title="Open a larger view"
           aria-label={`Expand ${title || 'this card'}`}
-          className="min-h-6 px-1.5 inline-flex items-center gap-1 bg-sheet border border-ink shadow-tack hover:bg-magenta-tint text-ink font-mono-code text-caption font-bold cursor-pointer transition-colors"
+          className="min-h-6 px-1.5 inline-flex items-center gap-1 bg-sheet border border-ink shadow-tack hover:bg-magenta-tint text-ink font-mono-code text-xs font-bold cursor-pointer transition-colors"
         >
           <Maximize2 className="w-3 h-3 text-magenta" aria-hidden />
           Expand
@@ -152,16 +153,25 @@ export const ArtifactPreviewSplitPane: React.FC<{
   bankQuestions?: QuestionRecord[];
   bankId?: string;
 }> = ({ artifact, onClose, bankQuestions, bankId }) => (
-  <aside className="hidden md:flex md:flex-col w-[44%] min-w-[340px] max-w-[640px] shrink-0 border-l-2 border-ink bg-sheet">
-    <div className="shrink-0 px-3 py-2 bg-ink text-booklet flex items-center justify-between gap-2">
-      <span className="font-mono-code text-xs font-bold truncate">{artifact.title}</span>
+  <aside
+    aria-label={`Preview: ${artifact.title || 'card'}`}
+    className="hidden md:flex md:flex-col w-[44%] min-w-[340px] max-w-[640px] shrink-0 border-l-2 border-ink bg-sheet"
+  >
+    <div className="shrink-0 px-3 py-2 bg-ink text-booklet flex items-start justify-between gap-2">
+      {/* Titles are often Myanmar: wrap instead of truncating. */}
+      <h2
+        {...scriptAttrs(artifact.title)}
+        className="min-w-0 break-words font-mono-code text-xs font-bold pt-1"
+      >
+        {artifact.title}
+      </h2>
       <button
         type="button"
         onClick={onClose}
         aria-label="Close preview"
-        className="p-1 hover:bg-pencil cursor-pointer"
+        className="min-h-6 min-w-6 inline-flex items-center justify-center p-1 hover:bg-pencil cursor-pointer shrink-0"
       >
-        <X className="w-4 h-4" />
+        <X className="w-4 h-4" aria-hidden />
       </button>
     </div>
     <div className="flex-1 min-h-0 overflow-auto p-3">

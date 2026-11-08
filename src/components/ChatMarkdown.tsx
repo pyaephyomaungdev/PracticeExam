@@ -46,7 +46,7 @@ const Inline: React.FC<{ text: string }> = React.memo(({ text }) => {
                 href={span.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-magenta underline underline-offset-2"
+                className="text-magenta underline underline-offset-2 [overflow-wrap:anywhere]"
               >
                 {span.text}
               </a>
@@ -167,7 +167,7 @@ const MarkdownBlocks: React.FC<{
                 className={`pl-5 list-decimal space-y-1 marker:text-magenta marker:font-bold ${entryClass}`}
               >
                 {block.items.map((item, j) => (
-                  <li key={j} className="leading-relaxed">
+                  <li key={j} className="leading-relaxed break-words">
                     <Inline text={item} />
                     {caret && j === block.items.length - 1 ? caret : null}
                   </li>
@@ -176,7 +176,7 @@ const MarkdownBlocks: React.FC<{
             ) : (
               <ul key={i} className={`pl-4 list-disc space-y-1 marker:text-magenta ${entryClass}`}>
                 {block.items.map((item, j) => (
-                  <li key={j} className="leading-relaxed">
+                  <li key={j} className="leading-relaxed break-words">
                     <Inline text={item} />
                     {caret && j === block.items.length - 1 ? caret : null}
                   </li>
@@ -187,13 +187,15 @@ const MarkdownBlocks: React.FC<{
             return (
               <div key={i} className={`border border-ink shadow-tack bg-booklet ${entryClass}`}>
                 <div className="flex items-center justify-between px-2.5 py-1 bg-panel border-b border-ink">
-                  <span className="font-mono-code text-caption font-bold text-ink uppercase">
+                  <span className="font-mono-code text-xs font-bold text-ink uppercase">
                     {block.language || 'code'}
                   </span>
                   <CopyButton text={block.code} label="Copy" title="Copy this code" />
                 </div>
+                {/* The code scrolls inside its own box, so a long line never widens the reply
+                    (or the page) on a 360 px phone. */}
                 <ScrollArea className="w-full">
-                  <pre className="p-2.5 font-mono-code text-caption leading-relaxed">
+                  <pre className="p-2.5 font-mono-code text-xs leading-relaxed">
                     <code>{block.code}</code>
                   </pre>
                 </ScrollArea>
@@ -224,7 +226,7 @@ const MarkdownBlocks: React.FC<{
               // NOT capped — only paragraphs.
               <p
                 key={i}
-                className={`leading-relaxed whitespace-pre-line max-w-[62ch] ${entryClass}`}
+                className={`leading-relaxed whitespace-pre-line break-words max-w-[62ch] ${entryClass}`}
               >
                 <Inline text={block.text} />
                 {caret}

@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { FileText, Image as ImageIcon, Paperclip, X } from 'lucide-react';
 import { ATTACHMENT_LIMITS, formatBytes, type ChatAttachment } from '../lib/chatAttachments';
+import { scriptAttrs } from '../lib/lang';
 
 /**
  * Pending attachments shown above the composer.
@@ -20,7 +21,7 @@ export const AttachmentChips: React.FC<{
       {attachments.map((attachment) => (
         <li
           key={attachment.id}
-          className="group relative flex items-center gap-1.5 pl-1 pr-1.5 py-1 bg-white border border-ink shadow-tack max-w-[220px]"
+          className="group relative flex items-center gap-1.5 pl-1 pr-1 py-1 bg-white border border-ink shadow-tack max-w-full sm:max-w-[260px]"
         >
           {attachment.kind === 'image' && attachment.dataUrl ? (
             <img
@@ -30,17 +31,22 @@ export const AttachmentChips: React.FC<{
             />
           ) : (
             <span className="w-7 h-7 grid place-items-center bg-white border border-hairline shrink-0">
-              <FileText className="w-3.5 h-3.5 text-muted" />
+              <FileText className="w-3.5 h-3.5 text-muted" aria-hidden />
             </span>
           )}
 
+          {/* File names have no spaces to break at: wrap anywhere instead of cutting them off,
+              so the student can check they attached the right file. */}
           <span className="min-w-0">
-            <span className="block font-mono-code text-caption font-bold text-ink truncate">
+            <span
+              {...scriptAttrs(attachment.name)}
+              className="block font-mono-code text-xs font-bold text-ink [overflow-wrap:anywhere]"
+            >
               {attachment.name}
             </span>
-            <span className="block font-mono-code text-caption text-muted">
+            <span className="block font-mono-code text-xs text-muted">
               {formatBytes(attachment.size)}
-              {attachment.truncated ? ' · truncated' : ''}
+              {attachment.truncated ? ' · only the first part is sent' : ''}
             </span>
           </span>
 
@@ -49,9 +55,9 @@ export const AttachmentChips: React.FC<{
             onClick={() => onRemove(attachment.id)}
             aria-label={`Remove ${attachment.name}`}
             title="Remove"
-            className="ml-auto p-0.5 text-muted hover:text-crimson cursor-pointer shrink-0"
+            className="ml-auto min-h-6 min-w-6 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
           >
-            <X className="w-3 h-3" />
+            <X className="w-3.5 h-3.5" aria-hidden />
           </button>
         </li>
       ))}
@@ -107,11 +113,11 @@ export const AttachButton: React.FC<{
         aria-label="Attach files"
         className={
           full
-            ? 'w-full h-7 px-2 bg-white border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] hover:bg-magenta-tint disabled:opacity-40 font-mono-code text-caption font-bold text-ink inline-flex items-center justify-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none'
-            : 'h-7 px-2 bg-white border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] hover:bg-magenta-tint disabled:opacity-40 text-ink inline-flex items-center gap-1 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0'
+            ? 'w-full h-7 px-2 bg-white border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] hover:bg-magenta-tint disabled:opacity-40 disabled:cursor-not-allowed font-mono-code text-xs font-bold text-ink inline-flex items-center justify-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none'
+            : 'h-7 min-w-7 px-2 bg-white border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] hover:bg-magenta-tint disabled:opacity-40 disabled:cursor-not-allowed text-ink inline-flex items-center justify-center gap-1 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0'
         }
       >
-        <Paperclip className="w-3.5 h-3.5" />
+        <Paperclip className="w-3.5 h-3.5" aria-hidden />
         {full ? 'Attach' : null}
       </button>
     </>
@@ -131,7 +137,7 @@ export const DropHint: React.FC<{ active: boolean }> = ({ active }) => {
       <div className="text-center">
         <ImageIcon className="w-5 h-5 text-magenta mx-auto mb-1" />
         <div className="font-mono-code text-xs font-bold text-magenta-deep">Drop to attach</div>
-        <div className="font-mono-code text-caption text-muted">Images, PDF, DOCX or text</div>
+        <div className="font-mono-code text-xs text-muted">Images, PDF, DOCX or text</div>
       </div>
     </div>
   );

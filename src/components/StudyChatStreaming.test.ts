@@ -86,9 +86,36 @@ describe('streaming vs. thread reload', () => {
     // isStreaming can flip during `await listThreads`; a single pre-await check lets a stale
     // snapshot through and clobbers the transcript anyway.
     const reloadStart = panel.indexOf('const reload = async () => {');
-    const reloadEnd = panel.indexOf('const handler = () => void reload();', reloadStart);
+    // The handler now also skips the panel's own dispatches (selfDispatchRef), so it is a block.
+    const reloadEnd = panel.indexOf('const handler = () => {', reloadStart);
+    expect(reloadEnd).toBeGreaterThan(reloadStart);
     const reloadBody = panel.slice(reloadStart, reloadEnd);
     const checks = reloadBody.match(/isStreamingRef\.current/g) ?? [];
     expect(checks.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('a reload shows the open branch, not the whole stored tree', () => {
+    // Stored threads hold every branch. Rendering `messages` as-is put an edited question and
+    // its original next to each other after a reload or a rail rename.
+    const reloadStart = panel.indexOf('const reload = async () => {');
+    const reloadEnd = panel.indexOf('const handler = () => {', reloadStart);
+    const reloadBody = panel.slice(reloadStart, reloadEnd);
+    expect(reloadBody).toContain(
+      'resolveActivePath(stillExists.messages, stillExists.activeLeafId)'
+    );
+    expect(reloadBody).not.toContain('setMessages(stillExists.messages)');
+    expect(panel).toContain('resolveActivePath(chosen.messages, chosen.activeLeafId)');
+  });
+
+  it("the panel's own saves do not trigger a transcript re-read", () => {
+    // persist() dispatches the change event before its write lands; re-reading then showed a
+    // stale or flattened transcript.
+    expect(panel).toContain('if (selfDispatchRef.current) return;');
+    const persistStart = panel.indexOf('const persist = useCallback(');
+    const persistBody = panel.slice(persistStart, persistStart + 5000);
+    expect(persistBody).toContain('announceThreadsChanged()');
+    expect(persistBody).not.toContain(
+      "window.dispatchEvent(new Event('study-chat-threads-changed'))"
+    );
   });
 });

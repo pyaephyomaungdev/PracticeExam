@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Code2, ExternalLink, Play } from 'lucide-react';
+import { scriptAttrs } from '../lib/lang';
 
 /**
  * Renderers for the two "bring your own interface" artifacts:
@@ -53,7 +54,11 @@ export const HtmlArtifactCard: React.FC<{
   return (
     <div className="border-2 border-ink shadow-tack-3 bg-sheet overflow-hidden">
       <div className="px-3 py-2 bg-ink text-booklet flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono-code text-xs font-bold uppercase tracking-wide truncate">
+        {/* Titles are often Myanmar: wrap instead of truncating. */}
+        <span
+          {...scriptAttrs(title)}
+          className="min-w-0 break-words font-mono-code text-xs font-bold tracking-wide"
+        >
           {title}
         </span>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -61,9 +66,13 @@ export const HtmlArtifactCard: React.FC<{
             <button
               type="button"
               onClick={() => setShowCode((v) => !v)}
-              className="px-2 py-0.5 bg-pencil hover:bg-muted font-mono-code text-caption font-bold text-sheet inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className="min-h-6 px-2 py-0.5 bg-pencil hover:bg-muted font-mono-code text-xs font-bold text-sheet inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
-              {showCode ? <Play className="w-3 h-3" /> : <Code2 className="w-3 h-3" />}
+              {showCode ? (
+                <Play className="w-3 h-3" aria-hidden />
+              ) : (
+                <Code2 className="w-3 h-3" aria-hidden />
+              )}
               {showCode ? 'Preview' : 'Code'}
             </button>
           )}
@@ -71,7 +80,7 @@ export const HtmlArtifactCard: React.FC<{
       </div>
 
       {showCode ? (
-        <pre className="p-3 overflow-auto text-caption leading-snug font-mono-code text-pencil bg-booklet max-h-[420px]">
+        <pre className="p-3 overflow-auto text-xs leading-relaxed font-mono-code text-pencil bg-booklet max-h-[420px]">
           {html}
         </pre>
       ) : (
@@ -93,8 +102,11 @@ export const EmbedArtifactCard: React.FC<{
   height?: number;
 }> = ({ title, url, height = 380 }) => (
   <div className="border-2 border-ink shadow-tack-3 bg-sheet overflow-hidden">
-    <div className="px-3 py-2 bg-ink text-booklet flex items-center justify-between gap-2">
-      <span className="font-mono-code text-xs font-bold uppercase tracking-wide truncate">
+    <div className="px-3 py-2 bg-ink text-booklet flex items-start justify-between gap-2">
+      <span
+        {...scriptAttrs(title)}
+        className="min-w-0 break-words font-mono-code text-xs font-bold tracking-wide pt-1"
+      >
         {title}
       </span>
       <a
@@ -102,9 +114,10 @@ export const EmbedArtifactCard: React.FC<{
         target="_blank"
         rel="noreferrer noopener"
         title="Open in a new tab"
-        className="shrink-0 p-1 hover:bg-pencil text-booklet cursor-pointer"
+        aria-label={`Open ${title || 'this page'} in a new tab`}
+        className="shrink-0 min-h-6 min-w-6 inline-flex items-center justify-center p-1 hover:bg-pencil text-booklet cursor-pointer"
       >
-        <ExternalLink className="w-3.5 h-3.5" />
+        <ExternalLink className="w-3.5 h-3.5" aria-hidden />
       </a>
     </div>
     {/*

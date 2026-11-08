@@ -71,7 +71,8 @@ describe('Study rail labels', () => {
   const expectedLabels: Array<[string, string]> = [
     ['Flashcards', 'Flip-card recall, built from your own questions.'],
     ['Make', 'Generate a guide, notes, slides, mind map, report or infographic.'],
-    ['Tutor', 'Ask about this bank in your own words.']
+    // "Tutor Q" on every student screen: the bank page and the full-page chat already used it.
+    ['Tutor Q', 'Ask about this bank in your own words.']
   ];
 
   it.each(expectedLabels)('renders "%s" with its blurb', (label, blurb) => {
@@ -89,5 +90,82 @@ describe('Study rail labels', () => {
     // The old section header is gone; the ink title bar carries the thread title instead.
     expect(source).toContain('headerTitle');
     expect(source).not.toContain('Section header — mirrors');
+  });
+});
+
+describe('flashcard flow: answer first, then grade', () => {
+  const pane = source.slice(
+    source.indexOf('const FlashcardsPane'),
+    source.indexOf('const MAKE_KINDS')
+  );
+
+  it('shows "Show answer" until the card is flipped, and the grades only after', () => {
+    // Reported at 390 px: "I knew this" sat under the card before the answer was visible.
+    expect(pane).toContain('Show answer');
+    expect(pane).toMatch(/\{flipped \? \(\s*<div className="flex items-stretch gap-2\.5">/);
+    const gradeStart = pane.indexOf('{flipped ? (');
+    const gradeBlock = pane.slice(gradeStart, pane.indexOf('Show answer', gradeStart));
+    expect(gradeBlock).toContain('gradeCard(false)');
+    expect(gradeBlock).toContain('gradeCard(true)');
+    expect(gradeBlock).toContain('Not yet');
+    expect(gradeBlock).toContain('I knew this');
+  });
+
+  it('gives touch screens a tap hint and keeps the Space hint for keyboards', () => {
+    expect(pane).toContain('Tap the card to see the answer');
+    expect(pane).toContain('pointer-coarse:hidden');
+    expect(pane).not.toContain('Tap card or press');
+  });
+
+  it('keeps card labels at 12 px or more and in sentence case', () => {
+    expect(pane).not.toContain('text-caption');
+    expect(pane).not.toContain('text-micro');
+    expect(pane).not.toContain('RECALL THE ANSWER');
+    expect(pane).not.toContain('VERIFIED ANSWER');
+  });
+
+  it('does not replace the card text with an aria-label (label-content-name-mismatch)', () => {
+    expect(pane).not.toContain("aria-label={flipped ? 'Show the prompt again'");
+    // Visible "Previous" is part of the "Previous card" name.
+    expect(pane).toContain('<span className="hidden sm:inline">Previous</span>');
+  });
+
+  it('wraps Myanmar topic names instead of truncating them', () => {
+    expect(pane).toContain('{...scriptAttrs(current.topic)}');
+    expect(pane).not.toContain('uppercase truncate max-w-[60%]');
+  });
+});
+
+describe('study page landmarks and saved material', () => {
+  it('gives the page one h1: the header title, which wraps', () => {
+    expect(source).toMatch(/<h1\s+\{\.\.\.scriptAttrs\(headerTitle\)\}/);
+    expect(source).not.toContain('font-serif-exam font-bold text-base text-ink truncate');
+  });
+
+  it('reloads every kind the Make pane offers, interactive lessons included', () => {
+    expect(source).toContain('const kinds: ForgeKind[] = MAKE_KINDS.map((k) => k.kind);');
+  });
+
+  it("the bank page's Study Forge saves and reloads its own artefacts", () => {
+    // Bank-page generations used to live only in component state and vanished on close.
+    const forge = readFileSync(join(process.cwd(), 'src/components/ForgeStudioPanel.tsx'), 'utf8');
+    expect(forge).toContain("import { loadArtifact, saveArtifact } from '../lib/artifactStore';");
+    expect(forge).toContain('await loadArtifact(bankId, id)');
+    expect(forge).toMatch(/saveArtifact\(\{\s*bankId,\s*kind: requestedKind,/);
+    // Props stay backward compatible for BankView's mount.
+    expect(forge).toContain('export const ForgeStudioPanel: React.FC<ForgeStudioPanelProps>');
+  });
+
+  it('the Study Room host sees the memory-storage warning when the server reports it', () => {
+    const room = readFileSync(join(process.cwd(), 'src/components/StudyRoomPanel.tsx'), 'utf8');
+    expect(room).toContain("storage === 'memory'");
+    // Whitespace-tolerant: Prettier rewraps JSX text.
+    expect(room.replace(/\s+/g, ' ')).toContain(
+      'On this server, some classmates may not be able to join. If someone can&apos;t, share the bank as a file instead.'
+    );
+    // Wrong code, password and full room each get a plain next step.
+    expect(room).toContain('No open room has the code');
+    expect(room).toContain('This room is full (');
+    expect(room).toContain('This room needs a password. Ask the host for it');
   });
 });
