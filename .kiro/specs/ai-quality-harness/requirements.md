@@ -228,11 +228,16 @@ don't practise wrong answers.
 1. Live evals SHALL take a budget in USD and stop when it is reached.
 2. THE second opinion and regenerate actions SHALL show their cost before running.
 
-## Open questions for the owner
+## Decisions
 
-1. **Property tests.** May we add `fast-check` as a devDependency? Specs 1 and 2 also use it.
-2. **Live eval budget.** How much may one live eval run cost? A suggested start is $2 per full run.
-3. **Real samples.** Can you provide a few consented real samples (scanned pages, exam headers,
-   Tutor Q chats) to check the synthetic fixtures?
-4. **Judge model.** Which model should be the pinned judge? The `spawn-ori-eval` skill pins
-   `openai/gpt-5.6-terra`. Using the same one keeps results comparable.
+The owner delegated these on 2026-11-08 ("decide as you see fit").
+
+1. **Property tests:** add `fast-check` as a devDependency when the first property task starts.
+   It is dev-only and never ships to students.
+2. **Live eval budget:** $2 per full live run, enforced by the budget guard, and about $10 a month
+   in total. A run that would pass the cap stops and writes a partial scorecard.
+3. **Real samples:** synthetic fixtures first. Consented real samples stay outside the repository
+   (git-ignored `evals/private/`), and suites skip them when that folder is absent.
+4. **Judge model:** pin `openai/gpt-5.6-terra`, the model `spawn-ori-eval` uses, so results stay
+   comparable. Every scorecard records the judge model and rubric version; changing either one
+   starts a new baseline.

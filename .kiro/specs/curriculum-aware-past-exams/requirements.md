@@ -241,17 +241,17 @@ instead of getting international ones dressed up as mine.
 4. THE profile SHALL be stored only in the student's browser and in their exports. The Privacy
    Policy SHALL mention profile classification under AI features.
 
-## Open questions for the owner
+## Decisions
 
-1. **Which systems first?** Assumed: Myanmar basic education Grades 9–12 plus matriculation,
-   Myanmar universities, and international programmes.
-2. **Exams run by authorities other than the Ministry.** Students may sit exams set by other
-   authorities, such as NUG, ethnic education departments or monastic schools. The design records
-   the authority as printed and treats each one as a separate system. Is that the right neutral
-   approach?
-3. **Trusted Myanmar sites.** Do you have a list of sites that publish past papers legitimately? We
-   won't invent one.
-4. **Shared key.** May the shared key pay for the small AI classification (assumed yes, capped),
-   or should it need the student's own key?
-5. **Importing past questions.** Should importing past-paper items into a bank be on by default or
-   opt-in? (Assumed opt-in, because of copyright.)
+The owner delegated these on 2026-11-08 ("decide as you see fit").
+
+1. **Systems first:** Myanmar basic education Grades 9–12 and the matriculation exam, then Myanmar
+   universities, then international programmes through the generic part of the taxonomy.
+2. **Other exam authorities:** recorded as printed and treated as separate systems with neutral
+   labels. The app never ranks or merges authorities, and the student can always correct the
+   profile.
+3. **Trusted sites:** no built-in list. The list starts empty, and a student or the owner can add
+   domains in Settings. Research works without it, through the after-search match check.
+4. **Shared key:** may pay for the classification call, capped at one call per upload, a
+   4,000-character excerpt and a small model, under the shared-key rate limit.
+5. **Importing past questions:** opt-in, with attribution.
