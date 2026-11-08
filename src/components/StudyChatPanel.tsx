@@ -360,23 +360,21 @@ const MessageEntry: React.FC<{
     return (
       <div
         /**
-         * Back-and-forth layout: the student's own words sit right, the tutor answers on
-         * the left, so a long tutoring session reads as a dialogue instead of one wall of
-         * text. Widths differ because tutor replies carry maths, diagrams and cards.
-         * min-w-0 + break-words: a long URL or unbroken token used to push the bubble (and
-         * the whole transcript) sideways at 360 px.
+         * Every message is a full-width box in the transcript column: the label ("YOU" or the
+         * tutor's name) and the tint tell the two apart. They used to be right- and
+         * left-aligned at 85% and 92%, which staggered the edges and left them out of line with
+         * the composer below.
+         * min-w-0 + break-words: a long URL or unbroken token used to push the box (and the
+         * whole transcript) sideways at 360 px.
          */
         className={cn(
-          'p-3 border border-ink shadow-tack min-w-0 break-words',
+          'w-full p-3 border border-ink shadow-tack min-w-0 break-words',
           animateEntry && 'bubble-enter',
           entry.role === 'user'
-            ? 'ml-auto max-w-[85%] bg-magenta-tint border-ink'
-            : cn(
-                'mr-auto max-w-[92%]',
-                entry.error || (!isPending && entry.role === 'assistant' && !entry.content.trim())
-                  ? 'bg-crimson-tint border-crimson'
-                  : 'bg-white border-ink'
-              )
+            ? 'bg-magenta-tint border-ink'
+            : entry.error || (!isPending && entry.role === 'assistant' && !entry.content.trim())
+              ? 'bg-crimson-tint border-crimson'
+              : 'bg-white border-ink'
         )}
       >
         <div className="flex items-start justify-between gap-2 mb-1">
@@ -2824,128 +2822,130 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
            first-run state, instead of a send that errors and a saved error thread. One path:
            a labelled field and one Save button, a short how-to, and a quiet Settings link
            (it used to offer a second, competing Settings button next to Save). */
-          <div className="p-4 border-t border-hairline shrink-0 bg-amber-tint space-y-3 max-h-[60%] overflow-y-auto">
-            <div className="space-y-1">
-              <h2 className="font-mono-code text-xs font-bold text-amber-deep">
-                {keyStatus === 'unreadable'
-                  ? 'Enter your OpenRouter key again'
-                  : `Add your OpenRouter key to use ${TUTOR_NAME}`}
-              </h2>
-              <p className="text-xs text-ink leading-relaxed">
-                {keyStatus === 'unreadable'
-                  ? `Your saved key can't be read on this device. Paste it again to keep using ${TUTOR_NAME}.`
-                  : `${TUTOR_NAME} runs on your own OpenRouter key. Your conversations are saved in this browser; each question is sent to the AI model to get an answer.`}
+          <div className="border-t border-hairline shrink-0 bg-amber-tint max-h-[60%] overflow-y-auto">
+            <div className="mx-auto w-full max-w-[760px] px-4 sm:px-6 py-4 space-y-3">
+              <div className="space-y-1">
+                <h2 className="font-mono-code text-xs font-bold text-amber-deep">
+                  {keyStatus === 'unreadable'
+                    ? 'Enter your OpenRouter key again'
+                    : `Add your OpenRouter key to use ${TUTOR_NAME}`}
+                </h2>
+                <p className="text-xs text-ink leading-relaxed">
+                  {keyStatus === 'unreadable'
+                    ? `Your saved key can't be read on this device. Paste it again to keep using ${TUTOR_NAME}.`
+                    : `${TUTOR_NAME} runs on your own OpenRouter key. Your conversations are saved in this browser; each question is sent to the AI model to get an answer.`}
+                </p>
+              </div>
+              <form
+                className="space-y-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveInlineTutorKey();
+                }}
+              >
+                <label htmlFor={`tutor-key-${bankId}`} className="block text-sm font-bold text-ink">
+                  OpenRouter API key
+                </label>
+                <div className="flex flex-col sm:flex-row gap-1.5">
+                  <input
+                    id={`tutor-key-${bankId}`}
+                    type="password"
+                    value={tutorKeyInput}
+                    onChange={(e) => {
+                      setTutorKeyInput(e.target.value);
+                      setTutorKeyState('idle');
+                      setTutorKeyMessage(null);
+                    }}
+                    placeholder="sk-or-v1-…"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-invalid={tutorKeyState === 'error'}
+                    aria-describedby={tutorKeyMessage ? `tutor-key-error-${bankId}` : undefined}
+                    className="flex-1 min-w-0 min-h-11 sm:min-h-0 px-3 py-2 bg-white border border-ink font-mono-code text-base sm:text-sm text-ink placeholder:text-muted"
+                  />
+                  {/* A normal disabled look until something is typed: the old pale-orange block
+                    with white text read as broken and failed contrast. */}
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    loading={tutorKeyState === 'saving'}
+                    loadingText="Checking…"
+                    disabled={!tutorKeyInput.trim()}
+                    className="min-h-11 sm:min-h-0 shrink-0 disabled:opacity-100 disabled:bg-panel disabled:text-muted disabled:border-hairline disabled:shadow-none"
+                  >
+                    Save key
+                  </Button>
+                </div>
+                {tutorKeyMessage && (
+                  <p
+                    id={`tutor-key-error-${bankId}`}
+                    role="alert"
+                    className="text-xs text-crimson font-semibold"
+                  >
+                    {tutorKeyMessage}
+                  </p>
+                )}
+              </form>
+              <details className="group">
+                <summary className="min-h-6 inline-flex items-center gap-1 cursor-pointer font-mono-code text-xs font-bold text-ink underline underline-offset-2">
+                  How do I get a key?
+                  <ChevronDown
+                    className="w-3.5 h-3.5 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+                    aria-hidden
+                  />
+                </summary>
+                <ol className="mt-2 pl-5 list-decimal space-y-1 text-xs text-ink leading-relaxed">
+                  <li>
+                    Sign in or create an account at{' '}
+                    <a
+                      href="https://openrouter.ai"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-magenta underline underline-offset-2"
+                    >
+                      openrouter.ai
+                    </a>
+                    .
+                  </li>
+                  <li>
+                    Open{' '}
+                    <a
+                      href="https://openrouter.ai/settings/keys"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-magenta underline underline-offset-2"
+                    >
+                      API Keys
+                    </a>
+                    , create a key and copy it. It starts with &quot;sk-or-&quot;.
+                  </li>
+                  <li>
+                    Paste it above and choose Save key. It is checked with OpenRouter, then stored
+                    encrypted in this browser only.
+                  </li>
+                  <li>
+                    No credits? After saving, pick a model marked &quot;Free&quot; in the model menu
+                    next to Send. Free models cost nothing, but OpenRouter limits them to about 50
+                    requests a day on accounts that have never bought credits.
+                  </li>
+                </ol>
+              </details>
+              <p className="text-xs text-pencil">
+                You can also manage your key in{' '}
+                <button
+                  type="button"
+                  onClick={() => navigate('/settings')}
+                  className="min-h-6 font-bold text-ink underline underline-offset-2 cursor-pointer"
+                >
+                  Settings
+                </button>
+                .
               </p>
             </div>
-            <form
-              className="space-y-1.5"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void saveInlineTutorKey();
-              }}
-            >
-              <label htmlFor={`tutor-key-${bankId}`} className="block text-sm font-bold text-ink">
-                OpenRouter API key
-              </label>
-              <div className="flex flex-col sm:flex-row gap-1.5">
-                <input
-                  id={`tutor-key-${bankId}`}
-                  type="password"
-                  value={tutorKeyInput}
-                  onChange={(e) => {
-                    setTutorKeyInput(e.target.value);
-                    setTutorKeyState('idle');
-                    setTutorKeyMessage(null);
-                  }}
-                  placeholder="sk-or-v1-…"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-invalid={tutorKeyState === 'error'}
-                  aria-describedby={tutorKeyMessage ? `tutor-key-error-${bankId}` : undefined}
-                  className="flex-1 min-w-0 min-h-11 sm:min-h-0 px-3 py-2 bg-white border border-ink font-mono-code text-base sm:text-sm text-ink placeholder:text-muted"
-                />
-                {/* A normal disabled look until something is typed: the old pale-orange block
-                    with white text read as broken and failed contrast. */}
-                <Button
-                  type="submit"
-                  variant="primary"
-                  loading={tutorKeyState === 'saving'}
-                  loadingText="Checking…"
-                  disabled={!tutorKeyInput.trim()}
-                  className="min-h-11 sm:min-h-0 shrink-0 disabled:opacity-100 disabled:bg-panel disabled:text-muted disabled:border-hairline disabled:shadow-none"
-                >
-                  Save key
-                </Button>
-              </div>
-              {tutorKeyMessage && (
-                <p
-                  id={`tutor-key-error-${bankId}`}
-                  role="alert"
-                  className="text-xs text-crimson font-semibold"
-                >
-                  {tutorKeyMessage}
-                </p>
-              )}
-            </form>
-            <details className="group">
-              <summary className="min-h-6 inline-flex items-center gap-1 cursor-pointer font-mono-code text-xs font-bold text-ink underline underline-offset-2">
-                How do I get a key?
-                <ChevronDown
-                  className="w-3.5 h-3.5 transition-transform group-open:rotate-180 motion-reduce:transition-none"
-                  aria-hidden
-                />
-              </summary>
-              <ol className="mt-2 pl-5 list-decimal space-y-1 text-xs text-ink leading-relaxed">
-                <li>
-                  Sign in or create an account at{' '}
-                  <a
-                    href="https://openrouter.ai"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-bold text-magenta underline underline-offset-2"
-                  >
-                    openrouter.ai
-                  </a>
-                  .
-                </li>
-                <li>
-                  Open{' '}
-                  <a
-                    href="https://openrouter.ai/settings/keys"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-bold text-magenta underline underline-offset-2"
-                  >
-                    API Keys
-                  </a>
-                  , create a key and copy it. It starts with &quot;sk-or-&quot;.
-                </li>
-                <li>
-                  Paste it above and choose Save key. It is checked with OpenRouter, then stored
-                  encrypted in this browser only.
-                </li>
-                <li>
-                  No credits? After saving, pick a model marked &quot;Free&quot; in the model menu
-                  next to Send. Free models cost nothing, but OpenRouter limits them to about 50
-                  requests a day on accounts that have never bought credits.
-                </li>
-              </ol>
-            </details>
-            <p className="text-xs text-pencil">
-              You can also manage your key in{' '}
-              <button
-                type="button"
-                onClick={() => navigate('/settings')}
-                className="min-h-6 font-bold text-ink underline underline-offset-2 cursor-pointer"
-              >
-                Settings
-              </button>
-              .
-            </p>
           </div>
         ) : (
           <div
-            className="relative p-2.5 border-t border-hairline shrink-0 space-y-1.5"
+            className="group/composer relative border-t border-hairline shrink-0 bg-white"
             /**
              * The whole composer is the drop target, not just the textarea: a file dropped a few pixels
              * above the box should attach, not navigate the browser to the file.
@@ -2969,290 +2969,307 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           >
             <DropHint active={isDraggingFiles} />
 
-            {isOverSpendCap && (
-              <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-crimson-tint border border-crimson text-xs text-crimson-deep">
-                <span className="flex items-start gap-1.5 font-mono-code text-xs font-bold">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden />
-                  This bank&apos;s chat spend (${bankChatSpendUsd.toFixed(3)}) reached your $
-                  {spendCapUsd?.toFixed(2)} cap. Remove the cap to keep chatting.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => updateSpendCap(null)}
-                  className="min-h-6 inline-flex items-center px-2 py-0.5 bg-white border border-ink font-mono-code text-xs font-bold text-ink cursor-pointer"
-                >
-                  Remove cap
-                </button>
-              </div>
-            )}
-
-            {/* Offline: say so plainly instead of letting a send fail with a network error,
-                and remind the student what still works without internet. */}
-            {!isOnline && (
-              <div
-                role="status"
-                className="flex items-start gap-1.5 p-2 bg-amber-tint border border-amber text-xs text-ink leading-relaxed"
-              >
-                <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0 mt-0.5" aria-hidden />
-                <span>
-                  You&apos;re offline. {TUTOR_NAME} needs the internet, so Send waits until you
-                  reconnect. Your exams, worked solutions and flashcards still work offline.
-                </span>
-              </div>
-            )}
-
-            <AttachmentChips attachments={attachments} onRemove={removeAttachment} />
-
-            {attachmentNotice && (
-              <div className="flex items-start gap-1.5 p-1.5 bg-amber-tint border border-amber">
-                <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0 mt-0.5" aria-hidden />
-                <span role="status" className="text-xs text-ink leading-relaxed flex-1">
-                  {attachmentNotice}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setAttachmentNotice(null)}
-                  aria-label="Dismiss attachment notice"
-                  className="min-h-6 min-w-6 inline-flex items-center justify-center text-muted hover:text-ink cursor-pointer shrink-0"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
-            )}
-
-            {currentBank?.studentHobby && messages.length > 0 && !isStreaming && (
-              <div className="flex items-center gap-1.5 pb-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleSend(
-                      `I am finding this difficult to visualize. Since my favorite hobby is ${currentBank.studentHobby}, can you explain the core intuition using an analogy from ${currentBank.studentHobby}?`
-                    )
-                  }
-                  className="min-h-6 max-w-full px-2.5 py-1 bg-magenta-tint border border-magenta hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-press-magenta text-left"
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0 text-magenta" aria-hidden />
-                  <span {...scriptAttrs(currentBank.studentHobby)} className="min-w-0 break-words">
-                    Explain with a {currentBank.studentHobby} analogy
+            {/* The same centred column as the transcript above (the composer used to run the
+                full width of the pane while the messages sat in a 760px column). */}
+            <div className="mx-auto w-full max-w-[760px] px-4 sm:px-6 py-2.5 space-y-1.5">
+              {isOverSpendCap && (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-crimson-tint border border-crimson text-xs text-crimson-deep">
+                  <span className="flex items-start gap-1.5 font-mono-code text-xs font-bold">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden />
+                    This bank&apos;s chat spend (${bankChatSpendUsd.toFixed(3)}) reached your $
+                    {spendCapUsd?.toFixed(2)} cap. Remove the cap to keep chatting.
                   </span>
-                </button>
-              </div>
-            )}
-
-            <textarea
-              ref={inputRef}
-              rows={2}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  if (!isOverSpendCap) void handleSend();
-                }
-              }}
-              /**
-               * Paste is where screenshots actually arrive — students take a snip and hit Ctrl+V far
-               * more often than they save a file and attach it. Text pastes are left alone so prose
-               * still lands in the textarea.
-               */
-              onPaste={(e) => {
-                const pasted = filesFromClipboard(e.nativeEvent);
-                if (pasted.length === 0) return;
-                e.preventDefault();
-                void addFiles(pasted);
-              }}
-              aria-label="Ask about this question, or what to revise next"
-              placeholder="Ask about this question, or what to revise next…"
-              title="Enter to send · Shift+Enter for a new line · paste a screenshot or attach a file"
-              // 16px below sm: iOS Safari zooms into any field under 16px when it gets focus,
-              // which threw the fixed-height chat layout off on every tap into the composer.
-              {...scriptAttrs(input)}
-              className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-tack-magenta focus:outline-none text-base sm:text-sm text-ink resize-none transition-shadow"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              {/* Left cluster: attachments only. The model picker and the cost estimate live on the
-                  right so the primary action (Send) sits with the settings that affect it. */}
-              <div className="min-w-0 flex flex-wrap items-center gap-1.5">
-                <AttachButton
-                  onFiles={(files) => void addFiles(files)}
-                  acceptsImages={visionEnabled !== false}
-                  disabled={
-                    isStreaming || isPreparing || attachments.length >= ATTACHMENT_LIMITS.maxCount
-                  }
-                />
-                <span
-                  title="Estimated cost of the next message"
-                  className="h-7 px-2 border border-ink font-mono-code text-xs font-bold tabular-nums inline-flex items-center gap-1 bg-white text-ink shrink-0"
-                >
-                  <Coins className="w-3 h-3 text-magenta shrink-0" aria-hidden />
-                  <span>
-                    {estimatedNextTurnUsd === 0
-                      ? 'Free'
-                      : `~$${estimatedNextTurnUsd < 0.001 ? estimatedNextTurnUsd.toFixed(4) : estimatedNextTurnUsd.toFixed(3)} est.`}
-                  </span>
-                  <span className="sr-only"> estimated cost of the next message</span>
-                </span>
-                {visionEnabled === false && (
-                  <span className="font-mono-code text-xs text-muted">Text only (no images)</span>
-                )}
-                {isPreparing && (
-                  <span
-                    role="status"
-                    className="font-mono-code text-xs text-muted inline-flex items-center gap-1"
+                  <button
+                    type="button"
+                    onClick={() => updateSpendCap(null)}
+                    className="min-h-6 inline-flex items-center px-2 py-0.5 bg-white border border-ink font-mono-code text-xs font-bold text-ink cursor-pointer"
                   >
-                    <Spinner className="w-3 h-3" />
-                    Reading the file…
-                  </span>
-                )}
-              </div>
+                    Remove cap
+                  </button>
+                </div>
+              )}
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                {/* Task 2: the picker *is* the model settings menu — the list, the recommendation
+              {/* Offline: say so plainly instead of letting a send fail with a network error,
+                and remind the student what still works without internet. */}
+              {!isOnline && (
+                <div
+                  role="status"
+                  className="flex items-start gap-1.5 p-2 bg-amber-tint border border-amber text-xs text-ink leading-relaxed"
+                >
+                  <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0 mt-0.5" aria-hidden />
+                  <span>
+                    You&apos;re offline. {TUTOR_NAME} needs the internet, so Send waits until you
+                    reconnect. Your exams, worked solutions and flashcards still work offline.
+                  </span>
+                </div>
+              )}
+
+              <AttachmentChips attachments={attachments} onRemove={removeAttachment} />
+
+              {attachmentNotice && (
+                <div className="flex items-start gap-1.5 p-1.5 bg-amber-tint border border-amber">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0 mt-0.5" aria-hidden />
+                  <span role="status" className="text-xs text-ink leading-relaxed flex-1">
+                    {attachmentNotice}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAttachmentNotice(null)}
+                    aria-label="Dismiss attachment notice"
+                    className="min-h-6 min-w-6 inline-flex items-center justify-center text-muted hover:text-ink cursor-pointer shrink-0"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+
+              {currentBank?.studentHobby && messages.length > 0 && !isStreaming && (
+                <div className="flex items-center gap-1.5 pb-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleSend(
+                        `I am finding this difficult to visualize. Since my favorite hobby is ${currentBank.studentHobby}, can you explain the core intuition using an analogy from ${currentBank.studentHobby}?`
+                      )
+                    }
+                    className="min-h-6 max-w-full px-2.5 py-1 bg-magenta-tint border border-magenta hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-press-magenta text-left"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0 text-magenta" aria-hidden />
+                    <span
+                      {...scriptAttrs(currentBank.studentHobby)}
+                      className="min-w-0 break-words"
+                    >
+                      Explain with a {currentBank.studentHobby} analogy
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              <textarea
+                ref={inputRef}
+                rows={2}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    if (!isOverSpendCap) void handleSend();
+                  }
+                }}
+                /**
+                 * Paste is where screenshots actually arrive — students take a snip and hit Ctrl+V far
+                 * more often than they save a file and attach it. Text pastes are left alone so prose
+                 * still lands in the textarea.
+                 */
+                onPaste={(e) => {
+                  const pasted = filesFromClipboard(e.nativeEvent);
+                  if (pasted.length === 0) return;
+                  e.preventDefault();
+                  void addFiles(pasted);
+                }}
+                aria-label="Ask about this question, or what to revise next"
+                placeholder="Ask about this question, or what to revise next…"
+                title="Enter to send · Shift+Enter for a new line · paste a screenshot or attach a file"
+                // 16px below sm: iOS Safari zooms into any field under 16px when it gets focus,
+                // which threw the fixed-height chat layout off on every tap into the composer.
+                {...scriptAttrs(input)}
+                className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-tack-magenta focus:outline-none text-base sm:text-sm text-ink resize-none transition-shadow"
+              />
+              <div className="flex items-center gap-1.5 sm:justify-between">
+                {/* One row on a phone (attach, cost, model, Send), where it used to take two. The
+                  model name truncates to make room; the picker's panel shows it in full. */}
+                <div className="shrink-0 flex flex-wrap items-center gap-1.5">
+                  <AttachButton
+                    onFiles={(files) => void addFiles(files)}
+                    acceptsImages={visionEnabled !== false}
+                    disabled={
+                      isStreaming || isPreparing || attachments.length >= ATTACHMENT_LIMITS.maxCount
+                    }
+                  />
+                  <span
+                    title="Estimated cost of the next message"
+                    className="h-7 px-2 border border-ink font-mono-code text-xs font-bold tabular-nums inline-flex items-center gap-1 bg-white text-ink shrink-0"
+                  >
+                    <Coins className="w-3 h-3 text-magenta shrink-0" aria-hidden />
+                    <span>
+                      {estimatedNextTurnUsd === 0 ? (
+                        'Free'
+                      ) : (
+                        <>
+                          ~$
+                          {estimatedNextTurnUsd < 0.001
+                            ? estimatedNextTurnUsd.toFixed(4)
+                            : estimatedNextTurnUsd.toFixed(3)}
+                          <span className="hidden sm:inline"> est.</span>
+                        </>
+                      )}
+                    </span>
+                    <span className="sr-only"> estimated cost of the next message</span>
+                  </span>
+                  {visionEnabled === false && (
+                    <span className="font-mono-code text-xs text-muted">Text only (no images)</span>
+                  )}
+                  {isPreparing && (
+                    <span
+                      role="status"
+                      className="font-mono-code text-xs text-muted inline-flex items-center gap-1"
+                    >
+                      <Spinner className="w-3 h-3" />
+                      Reading the file…
+                    </span>
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1 sm:flex-none flex items-center justify-end gap-1.5">
+                  {/* Task 2: the picker *is* the model settings menu — the list, the recommendation
                     and the spend cap all live inside it. The trigger still names the selected
                     model, so the student can see which model is answering without opening it. */}
-                <ModelPicker
-                  value={model}
-                  onChange={(id) => setModel(id)}
-                  variant="compact"
-                  placement="up"
-                  bordered={true}
-                  recommendation={{
-                    bankTitle,
-                    subjectCode: subject,
-                    sourceText: topics.join(', '),
-                    imageCount: attachments.filter((a) => a.kind === 'image').length
-                  }}
-                  panelFooter={
-                    <div className="px-2.5 py-1.5 space-y-1">
-                      <div className="flex items-center justify-between gap-2 font-mono-code text-xs font-bold text-ink">
-                        <span className="inline-flex items-center gap-1">
-                          <Coins className="w-3 h-3 text-magenta shrink-0" />
-                          Spend cap
-                        </span>
-                        <span className="text-muted tabular-nums">
-                          ${bankChatSpendUsd.toFixed(3)} used
-                        </span>
-                      </div>
-                      <div
-                        className="flex flex-wrap items-center gap-1"
-                        role="group"
-                        aria-label="Chat spend cap"
-                      >
-                        {SPEND_CAP_PRESETS.map((preset) => {
-                          const active = spendCapUsd === preset.value;
-                          return (
-                            <button
-                              key={preset.label}
-                              type="button"
-                              onClick={() => updateSpendCap(preset.value)}
-                              aria-pressed={active}
-                              title={
-                                preset.value === null
-                                  ? 'No spend cap for this bank'
-                                  : `Stop sending once this bank's chat spend reaches $${preset.value.toFixed(2)}`
-                              }
-                              className={cn(
-                                'h-6 px-2 font-mono-code text-xs font-bold border cursor-pointer transition-colors',
-                                active
-                                  ? 'bg-magenta text-white border-ink'
-                                  : 'bg-white text-ink border-ink hover:bg-magenta-tint'
-                              )}
-                            >
-                              {preset.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  }
-                />
-                {isStreaming ? (
-                  // Stop takes Send's place, so it gets Send's 44px phone target too.
-                  <button
-                    type="button"
-                    onClick={stopStreaming}
-                    className="min-h-11 sm:min-h-7 px-3 bg-ink hover:bg-pencil border border-ink shadow-tack-magenta text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-                  >
-                    <Square className="w-3 h-3 fill-current" aria-hidden /> Stop
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handleSend()}
-                    // A pasted screenshot with no text is a valid question on its own.
-                    disabled={
-                      (!input.trim() && attachments.length === 0) ||
-                      isPreparing ||
-                      isOverSpendCap ||
-                      !isOnline
-                    }
-                    className="min-h-11 sm:min-h-7 px-3 bg-magenta hover:bg-magenta-deep disabled:bg-panel disabled:text-muted disabled:border-hairline disabled:shadow-none disabled:cursor-not-allowed border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0"
-                  >
-                    <Send className="w-3.5 h-3.5" aria-hidden />
-                    Send
-                  </button>
-                )}
-              </div>
-            </div>
-            {/* Follow-up actions share one row (wrapping on narrow panels) so they never stack as
-            two full-width bars under the composer. */}
-            {(() => {
-              const showTeachBack =
-                messages.some((m) => m.role === 'assistant' && m.content && !m.error) &&
-                !isStreaming;
-              const showPractise =
-                Boolean(onPractiseTopic) &&
-                practiseTopics.length > 0 &&
-                messages.length > 1 &&
-                !isStreaming;
-              if (!showTeachBack && !showPractise) return null;
-              const actionClass =
-                'flex-1 min-w-[150px] min-h-8 px-2 py-1.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink inline-flex items-center justify-start gap-2 cursor-pointer text-left';
-              const badgeClass =
-                'w-5 h-5 bg-magenta text-white border border-ink flex items-center justify-center shrink-0';
-              return (
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {showTeachBack && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleSend(
-                          'Teach Back check: I will explain what I just learned in my own words next message. Grade my explanation — point out what I got wrong, what I oversimplified, and what I am still missing — before adding anything new.'
-                        )
+                  <div className="min-w-0">
+                    <ModelPicker
+                      value={model}
+                      onChange={(id) => setModel(id)}
+                      variant="compact"
+                      placement="up"
+                      bordered={true}
+                      recommendation={{
+                        bankTitle,
+                        subjectCode: subject,
+                        sourceText: topics.join(', '),
+                        imageCount: attachments.filter((a) => a.kind === 'image').length
+                      }}
+                      panelFooter={
+                        <div className="px-2.5 py-1.5 space-y-1">
+                          <div className="flex items-center justify-between gap-2 font-mono-code text-xs font-bold text-ink">
+                            <span className="inline-flex items-center gap-1">
+                              <Coins className="w-3 h-3 text-magenta shrink-0" />
+                              Spend cap
+                            </span>
+                            <span className="text-muted tabular-nums">
+                              ${bankChatSpendUsd.toFixed(3)} used
+                            </span>
+                          </div>
+                          <div
+                            className="flex flex-wrap items-center gap-1"
+                            role="group"
+                            aria-label="Chat spend cap"
+                          >
+                            {SPEND_CAP_PRESETS.map((preset) => {
+                              const active = spendCapUsd === preset.value;
+                              return (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  onClick={() => updateSpendCap(preset.value)}
+                                  aria-pressed={active}
+                                  title={
+                                    preset.value === null
+                                      ? 'No spend cap for this bank'
+                                      : `Stop sending once this bank's chat spend reaches $${preset.value.toFixed(2)}`
+                                  }
+                                  className={cn(
+                                    'h-6 px-2 font-mono-code text-xs font-bold border cursor-pointer transition-colors',
+                                    active
+                                      ? 'bg-magenta text-white border-ink'
+                                      : 'bg-white text-ink border-ink hover:bg-magenta-tint'
+                                  )}
+                                >
+                                  {preset.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       }
-                      className={actionClass}
-                    >
-                      <span className={badgeClass} aria-hidden="true">
-                        <GraduationCap className="w-3 h-3" />
-                      </span>
-                      <span className="min-w-0">Teach it back (Feynman check)</span>
-                    </button>
-                  )}
-                  {showPractise && onPractiseTopic && (
+                    />
+                  </div>
+                  {isStreaming ? (
+                    // Stop takes Send's place, so it gets Send's 44px phone target too.
                     <button
                       type="button"
-                      onClick={() => onPractiseTopic(practiseTopics)}
-                      className={actionClass}
+                      onClick={stopStreaming}
+                      className="min-h-11 sm:min-h-7 px-3 bg-ink hover:bg-pencil border border-ink shadow-tack-magenta text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                     >
-                      <span className={badgeClass} aria-hidden="true">
-                        <Target className="w-3 h-3" />
-                      </span>
-                      {/* Topic names are often Myanmar: wrap them, never cut them. */}
-                      <span
-                        {...scriptAttrs(practiseTopics.length === 1 ? practiseTopics[0] : '')}
-                        className="min-w-0 break-words"
-                      >
-                        Practise{' '}
-                        {practiseTopics.length === 1
-                          ? practiseTopics[0]
-                          : `${practiseTopics.length} topics`}{' '}
-                        now
-                      </span>
+                      <Square className="w-3 h-3 fill-current" aria-hidden /> Stop
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleSend()}
+                      // A pasted screenshot with no text is a valid question on its own.
+                      disabled={
+                        (!input.trim() && attachments.length === 0) ||
+                        isPreparing ||
+                        isOverSpendCap ||
+                        !isOnline
+                      }
+                      className="min-h-11 sm:min-h-7 px-3 bg-magenta hover:bg-magenta-deep disabled:bg-panel disabled:text-muted disabled:border-hairline disabled:shadow-none disabled:cursor-not-allowed border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0"
+                    >
+                      <Send className="w-3.5 h-3.5" aria-hidden />
+                      Send
                     </button>
                   )}
                 </div>
-              );
-            })()}
+              </div>
+              {/* Follow-up actions share one row (wrapping on narrow panels) so they never stack as
+            two full-width bars under the composer. */}
+              {(() => {
+                const showTeachBack =
+                  messages.some((m) => m.role === 'assistant' && m.content && !m.error) &&
+                  !isStreaming;
+                const showPractise =
+                  Boolean(onPractiseTopic) &&
+                  practiseTopics.length > 0 &&
+                  messages.length > 1 &&
+                  !isStreaming;
+                if (!showTeachBack && !showPractise) return null;
+                const actionClass =
+                  'flex-1 min-w-[150px] min-h-8 px-2 py-1.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink inline-flex items-center justify-start gap-2 cursor-pointer text-left';
+                const badgeClass =
+                  'w-5 h-5 bg-magenta text-white border border-ink flex items-center justify-center shrink-0';
+                return (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5 pointer-coarse:group-has-[textarea:focus]/composer:hidden">
+                    {showTeachBack && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleSend(
+                            'Teach Back check: I will explain what I just learned in my own words next message. Grade my explanation — point out what I got wrong, what I oversimplified, and what I am still missing — before adding anything new.'
+                          )
+                        }
+                        className={actionClass}
+                      >
+                        <span className={badgeClass} aria-hidden="true">
+                          <GraduationCap className="w-3 h-3" />
+                        </span>
+                        <span className="min-w-0">Teach it back (Feynman check)</span>
+                      </button>
+                    )}
+                    {showPractise && onPractiseTopic && (
+                      <button
+                        type="button"
+                        onClick={() => onPractiseTopic(practiseTopics)}
+                        className={actionClass}
+                      >
+                        <span className={badgeClass} aria-hidden="true">
+                          <Target className="w-3 h-3" />
+                        </span>
+                        {/* Topic names are often Myanmar: wrap them, never cut them. */}
+                        <span
+                          {...scriptAttrs(practiseTopics.length === 1 ? practiseTopics[0] : '')}
+                          className="min-w-0 break-words"
+                        >
+                          Practise{' '}
+                          {practiseTopics.length === 1
+                            ? practiseTopics[0]
+                            : `${practiseTopics.length} topics`}{' '}
+                          now
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
           </div>
         )}
       </div>

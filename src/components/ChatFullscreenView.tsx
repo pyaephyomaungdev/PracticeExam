@@ -145,12 +145,12 @@ export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({
               onClick={() => setSidebarOpen(true)}
               aria-label="Open conversations"
               aria-haspopup="dialog"
-              className="lg:hidden min-h-8 min-w-8 inline-flex items-center justify-center hover:bg-pencil cursor-pointer shrink-0"
+              className="lg:hidden min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 -ml-1.5 inline-flex items-center justify-center hover:bg-pencil cursor-pointer shrink-0"
             >
               <PanelLeft className="w-4 h-4" aria-hidden />
             </button>
             <span
-              className="mt-1 w-6 h-6 bg-magenta border border-ink text-white flex items-center justify-center shrink-0"
+              className="mt-2.5 sm:mt-1 w-6 h-6 bg-magenta border border-ink text-white flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
               <MessageCircle className="w-3.5 h-3.5" />
@@ -158,8 +158,14 @@ export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({
             {/* Wraps instead of truncating: at 390 px "Tutor Q — {bank}" lost most of the bank
                 name, and Myanmar titles need the taller line box. */}
             <div className="min-w-0">
+              {/* On a phone the bank's name is left for the code line below: a long title took five
+                  lines of a 640px screen. Screen readers still hear it. */}
               <h1 className="font-serif-exam text-sm font-bold min-w-0 break-words">
-                {TUTOR_NAME} — <span {...scriptAttrs(bank.title)}>{bank.title}</span>
+                {TUTOR_NAME}
+                <span {...scriptAttrs(bank.title)} className="sr-only sm:not-sr-only">
+                  {' — '}
+                  {bank.title}
+                </span>
               </h1>
               <div className="font-mono-code text-xs text-border min-w-0 break-words">
                 {bank.code}
@@ -175,7 +181,7 @@ export const ChatFullscreenView: React.FC<ChatFullscreenViewProps> = ({
           <button
             type="button"
             onClick={backToStudy}
-            className="shrink-0 min-h-9 px-2.5 py-1 bg-white text-ink hover:bg-magenta-tint border border-ink font-mono-code text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1"
+            className="shrink-0 min-h-11 sm:min-h-9 px-2.5 py-1 bg-white text-ink hover:bg-magenta-tint border border-ink font-mono-code text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden />
             Back

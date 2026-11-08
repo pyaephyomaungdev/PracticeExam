@@ -103,7 +103,7 @@ describe('vision gating in the composer', () => {
 describe('composer control layout', () => {
   it('keeps attachments and cost estimate on the left and the model settings next to Send on the right', () => {
     const leftCluster = panel.slice(
-      panel.indexOf('Left cluster: attachments only'),
+      panel.indexOf('One row on a phone (attach, cost, model, Send)'),
       panel.indexOf('<ModelPicker')
     );
     expect(leftCluster).toContain('<AttachButton');
@@ -128,11 +128,22 @@ describe('composer control layout', () => {
     expect(panel).toContain('panelFooter={');
     expect(panel).toContain('Spend cap');
     expect(panel).toContain('aria-label="Chat spend cap"');
-    // The estimate stays on the bar as a readout.
-    expect(panel).toContain('~$${estimatedNextTurnUsd');
-    expect(panel).toContain('est.');
+    // The estimate stays on the bar as a readout; the word "est." drops out on a phone to make
+    // room for the model name (the sr-only text still says "estimated").
+    expect(panel).toContain('estimatedNextTurnUsd.toFixed(3)');
+    expect(panel).toContain('<span className="hidden sm:inline"> est.</span>');
     // The old standalone popup menu is gone.
     expect(panel).not.toContain('showSpendCapMenu');
+  });
+
+  it('fits attach, cost, model and Send on one row on a phone', () => {
+    expect(panel).toContain('flex items-center gap-1.5 sm:justify-between');
+    expect(panel).toContain('min-w-0 flex-1 sm:flex-none flex items-center justify-end gap-1.5');
+  });
+
+  it('hides the follow-up actions while the touch keyboard is up', () => {
+    expect(panel).toContain('pointer-coarse:group-has-[textarea:focus]/composer:hidden');
+    expect(panel).toContain('group/composer');
   });
 
   it('caps the picker panel height and scrolls inside it', () => {
@@ -149,7 +160,11 @@ describe('composer control layout', () => {
 
   it('keeps the trigger at one fixed height so the bar never grows', () => {
     expect(picker).toContain("'h-7 px-2.5 bg-white hover:bg-magenta-tint border shadow-tack");
-    expect(picker).toContain("iconOnly ? 'w-7 justify-center px-0' : 'w-auto max-w-[220px]'");
+    // The width cap never exceeds the row it sits in, so on a phone the name truncates instead
+    // of pushing Send off the edge.
+    expect(picker).toContain(
+      "iconOnly ? 'w-7 justify-center px-0' : 'w-auto max-w-[min(220px,100%)]'"
+    );
   });
 
   it('keeps the panel inside the viewport instead of clipping it off the right edge', () => {

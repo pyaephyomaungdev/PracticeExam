@@ -367,7 +367,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           onClick={() => setOpen((v) => !v)}
           className={cn(
             'h-7 px-2.5 bg-white hover:bg-magenta-tint border shadow-tack press-tack inline-flex items-center gap-1.5 cursor-pointer text-left text-ink',
-            iconOnly ? 'w-7 justify-center px-0' : 'w-auto max-w-[220px]',
+            iconOnly ? 'w-7 justify-center px-0' : 'w-auto max-w-[min(220px,100%)]',
             // Border colour is chosen, not layered: emitting `border-transparent` alongside a
             // real colour loses at CSS order, because Tailwind decides utility order internally.
             bordered ? BORDER_CLASS[borderColor] : 'border-ink',
@@ -377,7 +377,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           {iconOnly ? (
             <Layers className="w-3.5 h-3.5 text-magenta shrink-0" />
           ) : (
-            <span className="font-mono-code text-caption font-bold text-ink truncate">
+            <span className="font-mono-code text-xs font-bold text-ink truncate">
               {selectedModel.name}
             </span>
           )}
