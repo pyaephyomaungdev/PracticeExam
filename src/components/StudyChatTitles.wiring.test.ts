@@ -33,15 +33,18 @@ describe('conversation title wiring', () => {
     expect(rail).toContain("'study-chat-active-thread'");
   });
 
-  it('the header prefers the conversation title only while the tutor is open', () => {
-    expect(workspace).toMatch(
-      /const headerTitle\s*=\s*[\s\S]*?tool === 'tutor'[\s\S]*?activeThreadTitle[\s\S]*?: activeTool\.label/
-    );
+  it('the header always names the tool; the conversation title sits above the transcript', () => {
+    // A header that swapped to the thread title changed height with every Myanmar title and
+    // moved everything under it. The open conversation now has its own bar.
+    expect(workspace).toMatch(/<h1[^>]*>\s*\{activeTool\.label\}\s*<\/h1>/);
+    expect(workspace).not.toContain('headerTitle');
+    expect(workspace).toMatch(/<h2\s+\{\.\.\.scriptAttrs\(conversationTitle\)\}/);
   });
 
   it('never renders the raw placeholder as a heading', () => {
-    // A conversation still waiting for its name must fall back to the tool label.
+    // A conversation still waiting for its name shows muted text, not a heading.
     expect(workspace).toContain("activeThreadTitle !== 'New conversation'");
+    expect(workspace).toMatch(/hasConversationTitle \? \(\s*<h2/);
   });
 });
 
@@ -81,9 +84,15 @@ describe('AI-generated titles', () => {
 });
 
 describe('message alignment', () => {
-  it('student messages sit right and tutor messages sit left', () => {
-    expect(panel).toContain('ml-auto max-w-[85%] bg-magenta-tint');
-    expect(panel).toContain('mr-auto max-w-[92%]');
+  it('every message is a full-width box, so their edges line up with each other and the composer', () => {
+    // They were right- and left-aligned at 85% and 92%, which staggered the transcript.
+    expect(panel).toContain("'w-full p-3 border border-ink shadow-tack min-w-0 break-words'");
+    expect(panel).not.toContain('ml-auto max-w-[85%]');
+    expect(panel).not.toContain('mr-auto max-w-[92%]');
+  });
+
+  it('the transcript, the composer and the key panel share one 760px column', () => {
+    expect(panel.match(/max-w-\[760px\]/g)?.length).toBeGreaterThanOrEqual(3);
   });
 });
 
