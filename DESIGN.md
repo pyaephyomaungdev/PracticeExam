@@ -134,7 +134,11 @@ The palette pairs high-contrast examination inks with archival neutral paper sur
 
 **Character:** Scholarly and authoritative on exam prompts, effortlessly scannable on bilingual English/Myanmar explanations, and mathematically exact on timers and variable pills.
 
-**Myanmar script (first-class):** Every font stack chains `Noto Sans Myanmar` → `Padauk` (`@font-face` in `index.css`) so Myanmar glyphs never clip or fall back to system serif. Exported documents (exam paper PDF, slides) additionally declare `Noto Sans Myanmar` for body script and `Menlo` for serial/code blocks — export-context declarations, not UI fonts.
+**Myanmar script (first-class):** Every font stack chains `Noto Sans Myanmar` → `Padauk` (self-hosted in `public/fonts/fonts.css`, precached by the service worker; Tailwind's `font-sans`/`font-serif`/`font-mono` carry the same chains) so Myanmar glyphs never clip or fall back to system serif. Exported documents (exam paper PDF, slides) additionally declare `Noto Sans Myanmar` for body script and `Menlo` for serial/code blocks — export-context declarations, not UI fonts.
+
+**The Myanmar Line-Box Rule.** Every element that shows student or AI text (bank titles, topics, question stems, options, explanations, chat, flashcards, file and member names) spreads `scriptAttrs(text)` from `src/lib/lang.ts`. Mostly-Myanmar text gets `lang="my"`, mixed text `data-script="my"`, and `index.css` gives both a `1.8` line height (unlayered, so it beats `leading-*`). Such text wraps (`min-w-0 break-words`) and is never `truncate`d, line-clamped to one line, set `leading-none/tight/snug`, or boxed in a fixed height. `MathText` sets the attributes on its root.
+
+**The Readable Floor Rule.** Text a student must read (labels, helper text, status, topics, chips with names) is at least `text-xs` (12px); topics and explanations are `text-sm`. `text-caption` (11px) and `text-micro` (10px) remain for OMR bubble letters, dense compiler telemetry and decorative stamps only.
 
 ### Hierarchy
 - **Display / Exam Prompt** (`600-700`, `1.125rem–1.25rem`, `1.5` line-height): Used for question stems and section titles, capped at `70ch` measure for optimal reading speed during timed exams.
@@ -168,6 +172,10 @@ The palette pairs high-contrast examination inks with archival neutral paper sur
 - Every field label sits `8px` (`mb-2`) above its input, is `text-sm` bold sentence case in Graphite Ink, and is never set in tiny uppercase mono. Helper text sits `8px` below the field.
 - Inputs and textareas use `14px × 10px` minimum padding (`px-3.5 py-2.5`), `16px` for textareas; drop zones use `24px–32px` (`p-6 sm:p-8`) padding.
 - Never stack a label, a control and its neighbour with less than `8px` between them.
+- Inputs and textareas are `16px` on phones (`text-base sm:text-sm`), so iOS never zooms the page on focus.
+- Tap targets: primary actions are at least `44px` tall on phones (`ui/Button size="lg"` or `min-h-11 sm:min-h-0`); every other target is at least `24px`.
+
+**Page states.** Every page has a loading state (a `LogoLoader` under the header, never an endless one), an error state (`ErrorCard`: what happened, "Try again"/"Reload this page", and a way back), an empty state with one next step, and an offline line wherever a control needs the network ("You're offline. … needs a connection."). A new build announces itself in a quiet strip under the header ("A new version is ready." + Reload), never inside an exam.
 
 
 The interface uses a 12-column hairline-ruled split workspace (`max-w-7xl` centered container) that divides primary authoring/answering sheets (7–8 columns) from persistent control/navigation rails (4–5 columns). On mobile viewports (`<1024px`), the two planes stack vertically with full-width hairline dividers.

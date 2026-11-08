@@ -6,8 +6,8 @@ import type { InstantiatedExamItem } from '../db/database';
  * timer (see examPace.test.ts).
  *
  * Register rule (PRODUCT.md "Honest Stakes"): pacing feedback is informational, never
- * alarmist. Verdicts use neutral/emerald/amber only — crimson stays reserved for the
- * final-two-minutes clock pulse.
+ * alarmist. Readouts stay neutral ink: emerald is for verified grading, amber for attention
+ * bands, and crimson stays reserved for the final-two-minutes clock pulse.
  */
 
 /** Verdict of "where should the student be by now" against the wall clock. */
@@ -103,4 +103,43 @@ export function averageDwellSec(dwell: Record<string, number> | undefined): numb
   const values = Object.values(dwell);
   if (values.length === 0) return null;
   return Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
+}
+
+/**
+ * Seconds spent so far on one section's questions, for the in-paper section banner
+ * ("12:40 of 40 min"). Dwell is keyed by questionId, so a question counts once even if a paper
+ * repeats it. Returns 0 without a map or a section.
+ */
+export function sectionDwellSec(
+  dwell: Record<string, number> | undefined,
+  items: Pick<InstantiatedExamItem, 'questionId' | 'sectionId'>[],
+  sectionId: string | undefined
+): number {
+  if (!dwell || !sectionId) return 0;
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (item.sectionId === sectionId) ids.add(item.questionId);
+  }
+  let total = 0;
+  for (const id of ids) total += dwell[id] ?? 0;
+  return total;
+}
+
+/**
+ * The question a resumed paper opens on: the saved index clamped to the paper, or the first
+ * question when nothing usable was saved (legacy rows, fresh papers, a corrupt value).
+ */
+export function resumeItemIndex(saved: number | undefined, totalItems: number): number {
+  if (totalItems <= 0 || typeof saved !== 'number' || !Number.isFinite(saved)) return 0;
+  return Math.min(Math.max(Math.floor(saved), 0), totalItems - 1);
+}
+
+/** A duration in plain words for students: "45 sec", "3 min", "2 min 30 sec". */
+export function formatDurationWords(totalSec: number): string {
+  const sec = Math.max(0, Math.round(totalSec));
+  const minutes = Math.floor(sec / 60);
+  const seconds = sec % 60;
+  if (minutes === 0) return `${seconds} sec`;
+  if (seconds === 0) return `${minutes} min`;
+  return `${minutes} min ${seconds} sec`;
 }

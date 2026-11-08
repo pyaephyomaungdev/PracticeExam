@@ -10,8 +10,8 @@ import {
   type ScorePoint
 } from '../lib/progress';
 import { summarizeMastery } from '../lib/mastery';
-import { dueReviewItems } from '../lib/reviewQueue';
-import { EmptyNote } from './ui';
+import { scriptAttrs } from '../lib/lang';
+import { Button, EmptyNote } from './ui';
 import { LearnerMemoryCard } from './LearnerMemoryCard';
 
 interface BankProgressPanelProps {
@@ -23,13 +23,15 @@ interface BankProgressPanelProps {
   onDrillTopic: (topic: string) => void;
 }
 
+// Ink, not emerald/amber: a trend is information, not a graded answer or a call to action. The
+// word next to the icon carries the meaning.
 const TrendIcon: React.FC<{ dir: 'up' | 'down' | 'flat' }> = ({ dir }) =>
   dir === 'up' ? (
-    <TrendingUp className="w-3.5 h-3.5 text-emerald" aria-label="improving" />
+    <TrendingUp className="w-3.5 h-3.5 text-ink" aria-hidden />
   ) : dir === 'down' ? (
-    <TrendingDown className="w-3.5 h-3.5 text-amber" aria-label="slipping" />
+    <TrendingDown className="w-3.5 h-3.5 text-ink" aria-hidden />
   ) : (
-    <Minus className="w-3.5 h-3.5 text-muted" aria-label="steady" />
+    <Minus className="w-3.5 h-3.5 text-muted" aria-hidden />
   );
 
 /** Inline SVG sparkline of score history — no chart dependency, prints well, dark-mode safe. */
@@ -93,8 +95,19 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
   onDrillTopic
 }) => {
   const [now] = React.useState(() => Date.now());
-  const reviewItems = useLiveQuery(() => db.reviewItems.toArray(), [], []);
-  const dueCount = dueReviewItems(reviewItems, now, bank.id).length;
+  // This bank's entries only (it used to read every bank's review queue to count one bank's).
+  const dueCount = useLiveQuery(
+    () =>
+      db.reviewItems
+        .where('bankId')
+        .equals(bank.id)
+        .filter((r) => r.dueAt <= now)
+        .count()
+        // A failed count hides the review row rather than taking the whole bank page down.
+        .catch(() => 0),
+    [bank.id, now],
+    0
+  );
   const memoryRecord = useLiveQuery(() => db.learnerMemory.get(bank.id), [bank.id]);
 
   const history = useMemo(() => buildScoreHistory(sessions), [sessions]);
@@ -121,9 +134,9 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
       className="bg-white border-2 border-ink shadow-lift"
     >
       <div className="px-5 py-3.5 bg-ink border-b border-ink flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono-code text-xs font-bold text-booklet uppercase tracking-wide">
+        <h2 className="font-serif-exam text-base font-bold text-booklet">
           Progress &amp; readiness
-        </span>
+        </h2>
         {countdown && countdown.state !== 'past' && (
           <span
             className={`font-mono-code text-xs font-bold px-2 py-0.5 inline-flex items-center gap-1 ${
@@ -143,12 +156,12 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
       <div className="p-4 sm:p-5 space-y-5">
         {history.length > 0 ? (
           <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono-code text-xs font-bold text-muted uppercase">
-                {readiness.attempts} attempt{readiness.attempts === 1 ? '' : 's'} · recent avg{' '}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-pencil tabular-nums">
+              <span>
+                {readiness.attempts} attempt{readiness.attempts === 1 ? '' : 's'} · recent average{' '}
                 {Math.round((readiness.recentAvgPct ?? 0) * 100)}%
               </span>
-              <span className="font-mono-code text-xs font-bold text-muted inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1">
                 <TrendIcon dir={readiness.trend} />
                 {readiness.trend === 'up'
                   ? 'Improving'
@@ -166,17 +179,20 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
         )}
 
         {dueCount > 0 && (
-          <div className="p-3 bg-magenta-tint border border-magenta/40 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs font-mono-code font-bold text-magenta">
-              {dueCount} due for review
-            </span>
-            <button
-              type="button"
+          <div className="p-3 bg-booklet border border-hairline flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-sm text-ink">
+              Questions from your past exams come back here when they are due for another try.
+            </p>
+            {/* Secondary: "Take an exam" above is this page's one primary action. */}
+            <Button
+              variant="secondary"
+              size="md"
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
               onClick={onDrillReview}
-              className="min-h-11 sm:min-h-0 px-3 py-1.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="w-full sm:w-auto min-h-11 sm:min-h-0 shrink-0 font-sans text-sm"
             >
-              <RefreshCw className="w-3.5 h-3.5" /> Start drill
-            </button>
+              Review {dueCount} due question{dueCount === 1 ? '' : 's'}
+            </Button>
           </div>
         )}
 
@@ -184,31 +200,40 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
 
         {topTopics.length > 0 && (
           <div className="space-y-2">
-            <span className="font-mono-code text-xs font-bold text-muted uppercase">
-              Topic mastery
-            </span>
-            <div className="space-y-1.5">
+            <h3 className="text-sm font-bold text-ink">Topic mastery</h3>
+            <div className="space-y-2.5 sm:space-y-1.5">
               {topTopics.map((t) => {
                 const pct = t.accuracy === null ? null : Math.round(t.accuracy * 100);
                 return (
-                  <div key={t.topic} className="flex items-center gap-2.5 text-xs">
+                  // The whole topic is visible: on phones the name sits above its bar and
+                  // wraps. A fixed-width truncated label cut Myanmar topics to a few letters
+                  // and hid the rest in a hover-only title.
+                  <div
+                    key={t.topic}
+                    className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2.5"
+                  >
                     <span
-                      className="w-40 sm:w-56 shrink-0 truncate font-semibold text-ink"
-                      title={t.topic}
+                      {...scriptAttrs(t.topic)}
+                      className="min-w-0 flex-1 break-words text-sm font-semibold text-ink"
                     >
                       {t.topic}
                     </span>
-                    <div className="flex-1 h-2.5 bg-booklet border border-hairline relative overflow-hidden">
-                      {pct !== null && (
-                        <div
-                          className={`absolute inset-y-0 left-0 ${pct < 50 ? 'bg-amber' : 'bg-emerald'}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      )}
+                    <div className="flex items-center gap-2.5 sm:w-72 sm:shrink-0">
+                      <div
+                        className="flex-1 h-2.5 bg-booklet border border-hairline relative overflow-hidden"
+                        aria-hidden="true"
+                      >
+                        {pct !== null && (
+                          <div
+                            className={`absolute inset-y-0 left-0 ${pct < 50 ? 'bg-amber' : 'bg-emerald'}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        )}
+                      </div>
+                      <span className="w-28 text-right font-mono-code text-xs text-muted tabular-nums shrink-0 whitespace-nowrap">
+                        {pct === null ? 'Not tried yet' : `${pct}% · ${t.correct}/${t.seen}`}
+                      </span>
                     </div>
-                    <span className="w-20 text-right font-mono-code text-caption text-muted tabular-nums shrink-0">
-                      {pct === null ? 'untried' : `${pct}% · ${t.correct}/${t.seen}`}
-                    </span>
                   </div>
                 );
               })}
@@ -218,19 +243,21 @@ export const BankProgressPanel: React.FC<BankProgressPanelProps> = ({
 
         {drillableTopics.length > 0 && (
           <div className="space-y-2">
-            <span className="font-mono-code text-xs font-bold text-muted uppercase">
-              Weak topics
-            </span>
+            <h3 className="text-sm font-bold text-ink">Weak topics: tap one to practise it</h3>
             <div className="flex flex-wrap gap-2">
               {drillableTopics.map((t) => (
                 <button
                   key={t.topic}
                   type="button"
                   onClick={() => onDrillTopic(t.topic)}
-                  className="px-2.5 py-1 bg-white border border-ink shadow-tack press-tack font-mono-code text-caption font-bold text-ink hover:bg-magenta-tint cursor-pointer inline-flex items-center gap-1.5"
+                  className="min-h-8 max-w-full px-2.5 py-1.5 bg-white border border-ink shadow-tack press-tack text-xs sm:text-sm font-bold text-ink text-left hover:bg-magenta-tint cursor-pointer inline-flex items-center gap-1.5"
                 >
-                  {t.topic}
-                  <span className="text-amber">{Math.round((t.accuracy ?? 0) * 100)}%</span>
+                  <span {...scriptAttrs(t.topic)} className="min-w-0 break-words">
+                    {t.topic}
+                  </span>
+                  <span className="text-amber tabular-nums shrink-0">
+                    {Math.round((t.accuracy ?? 0) * 100)}%
+                  </span>
                 </button>
               ))}
             </div>

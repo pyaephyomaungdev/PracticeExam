@@ -7,6 +7,7 @@ import type {
   QuestionRecord
 } from '../db/database';
 import { sanitizeFormula } from '../lib/mathSanitize';
+import { scriptAttrs } from '../lib/lang';
 import { MathText } from '../components/MathText';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
@@ -244,7 +245,7 @@ export const ExamFormulaReferenceDrawer: React.FC<ExamFormulaReferenceDrawerProp
                 key={idx}
                 className="px-2.5 py-1.5 bg-booklet border border-panel flex items-center justify-between gap-2 text-xs"
               >
-                <span className="text-pencil truncate">
+                <span className="min-w-0 text-pencil break-words">
                   <strong className="text-ink">
                     <MathText text={c.symbol} />
                   </strong>{' '}
@@ -274,18 +275,23 @@ export const ExamFormulaReferenceDrawer: React.FC<ExamFormulaReferenceDrawerProp
                 }`}
               >
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono-code text-xs font-bold text-ink">{f.name}</span>
+                  <div className="flex items-start justify-between gap-2">
+                    <span
+                      {...scriptAttrs(f.name)}
+                      className="min-w-0 break-words font-mono-code text-xs font-bold text-ink"
+                    >
+                      {f.name}
+                    </span>
                     {isRelevant && (
-                      <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-magenta text-sheet">
-                        CURRENT TOPIC
+                      <span className="font-mono-code text-xs font-bold px-1.5 py-0.5 bg-magenta text-sheet">
+                        Current topic
                       </span>
                     )}
                   </div>
                   <ScrollArea className="px-3 py-2 bg-magenta-tint border border-magenta text-sm">
                     <MathText text={`$${sanitizeFormula(f.latex)}$`} />
                   </ScrollArea>
-                  <p className="text-xs text-pencil leading-snug">
+                  <p className="text-xs text-pencil leading-relaxed">
                     <strong className="text-ink">Application:</strong>{' '}
                     <MathText text={f.whenToUse} />
                   </p>

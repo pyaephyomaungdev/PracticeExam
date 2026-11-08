@@ -210,3 +210,53 @@ notice, and faster page changes (a 450 ms loader floor instead of 1.5 s).
 Still open from section 3: resumable compiles and a cross-tab compile lock, cross-outs and
 section timing that survive resume, a pace readout on phones, browser E2E tests, error
 monitoring, operator contact details, and saving Forge artifacts generated from the bank page.
+
+## 5. Round 4 (2026-11-08): owner decisions and a full UI/UX pass
+
+The owner delegated the open decisions ("decide as you see fit") and asked for every UI/UX
+problem to be fixed.
+
+| Open item | Decision |
+|---|---|
+| 15 CSP still Report-Only | Stays Report-Only for now. It now reports to `/api/csp-report`, which logs only the directive, blocked origin and page path (`csp-violation`). Enforce after a clean week or two of reports, once `pe:html` and the JS sandbox stop inheriting the policy (`public/_headers`). |
+| 18 Pages lacks ROOM_DO / RATE_LIMITER | Pages stays the canonical deploy. Bind `ROOM_DO` in the Pages dashboard to the standalone Worker's `RoomStoreDO` (steps in README). `RATE_LIMITER` is not available to Pages Functions, so the memory limiter stays there. Room responses now say `storage: 'memory' \| 'durable'`, and the host is told plainly when classmates may fail to join. |
+| Empty contact email | Set at build time with `VITE_CONTACT_EMAIL`. No address is hard-coded; the contact section stays hidden until it is set. |
+| Spec questions (4 specs) | Recorded under "Decisions" in each spec's `requirements.md`. |
+
+UI/UX method: five code audits (exam flow; home, bank, progress, settings and backup; Generator
+Studio; Tutor Q, flashcards, Forge and rooms; shell, marketing, typography and first load) plus
+axe-core and layout checks in headless Chromium at 390 px and 1280 px. Fixes ran in five tracks
+with separate file ownership. Main results:
+
+- **Myanmar text:** a `scriptAttrs()` helper sets `lang="my"` / `data-script="my"`, and those
+  elements get a 1.8 line height. Truncation and tight leading were removed from titles, topics,
+  questions, options, chat, flashcards and names across the app. The Myanmar font is precached,
+  and Tailwind's font utilities carry the Myanmar chain.
+- **Exam:** cross-outs, the open question, time per question and the clock survive a reload;
+  Back can no longer make a second paper; a compact pace chip on phones; section time; Submit
+  shows progress; plain copy; setup labels follow the design rules; results explain auto-submit;
+  timed papers never call AI.
+- **Studio:** each paid batch is saved as it arrives; cancel and short runs say what was saved,
+  with "Open bank" and "Add the rest"; a compile lock across tabs; offline states; images are
+  downscaled; simpler phone layout with a sticky action bar; the header asks before stopping a
+  compile.
+- **Home, bank, settings:** model and language save on change; a Drive restore path that works
+  after data loss; one primary action per page; consistent names; plain backup copy and local
+  times; an export dialog; questions listed 50 at a time; error cards instead of endless loaders.
+- **Study:** flashcards show the answer before grading; a clear Tutor Q key panel with "How do I
+  get a key?"; the composer stays above the keyboard; Forge saves what the bank page generates;
+  plain room errors.
+- **Shell and first load:** the entry chunk fell from 560 kB to 124 kB (marketing and app pages
+  are lazy chunks; the offline precache still covers them); service-worker updates wait for the
+  student ("A new version is ready" + Reload); route focus and tab titles; the confusing
+  logo double-tap was removed.
+
+Verified in the browser: the phone exam flow (answer, cross out, Next, reload → resumes on the
+same question with the cross-out and answer kept), desktop submit → results, flashcards, the
+Tutor Q key panel, settings, studio and landing. Gates: lint, format, typecheck,
+**1,631 tests**, build, size (124 kB ≤ 142 kB), offline (91 files precached), tokens, wrangler
+dry-run and `npm audit --omit=dev` all pass.
+
+Still open: a bank-level "Translate this bank" action (timed papers now point to practice for
+translation); moving the app-shell route wrappers out of the entry so landing visitors skip
+Dexie (101 kB); a Myanmar UI translation (the UI is English by product decision).

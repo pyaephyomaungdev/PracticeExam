@@ -48,6 +48,32 @@ export function useDisplayLang(): DisplayLang {
 export const MYANMAR_RE = /[\u1000-\u109F\uAA60-\uAA7F]/;
 const MYANMAR = MYANMAR_RE;
 
+const MYANMAR_CHAR_G = /[\u1000-\u109F\uAA60-\uAA7F\uA9E0-\uA9FF]/g;
+const LATIN_LETTER_G = /[A-Za-z\u00C0-\u024F]/g;
+
+export interface ScriptAttrs {
+  lang?: 'my';
+  'data-script'?: 'my';
+}
+
+/**
+ * Attributes for any element that shows student or AI text that may be Myanmar: bank titles,
+ * topics, questions, options, explanations, chat, flashcards, file names.
+ *
+ * Mostly-Myanmar text gets `lang="my"`, so screen readers switch to a Myanmar voice. Text that
+ * only contains some Myanmar (an English stem with a Myanmar gloss) gets `data-script="my"`, so
+ * the English words keep the English voice. Both raise the line height in index.css, which keeps
+ * stacked medials and vowel signs from being clipped. Plain English returns no attributes.
+ *
+ * Usage: `<span {...scriptAttrs(topic)}>{topic}</span>`.
+ */
+export function scriptAttrs(text: unknown): ScriptAttrs {
+  if (typeof text !== 'string' || !MYANMAR_RE.test(text)) return {};
+  const myanmar = text.match(MYANMAR_CHAR_G)?.length ?? 0;
+  const latin = text.match(LATIN_LETTER_G)?.length ?? 0;
+  return myanmar >= latin ? { lang: 'my' } : { 'data-script': 'my' };
+}
+
 /**
  * Legacy banks store bilingual text as one string ("မြန်မာ။ English sentence."). This keeps only
  * the sentences in the chosen language (en | my). Sentences without prose (pure math, numbers,

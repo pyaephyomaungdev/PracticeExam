@@ -1,5 +1,6 @@
 import React from 'react';
 import { countFillBlanks, splitFillBlankPrompt } from '../lib/answerMatching';
+import { scriptAttrs } from '../lib/lang';
 import { MathText } from './MathText';
 
 interface FillBlankPromptProps {
@@ -45,13 +46,17 @@ export const FillBlankPrompt: React.FC<FillBlankPromptProps> = ({
             </span>
           ) : null}
           {i < marked && (
+            // Grows with the answer (the `size` attribute counts characters) instead of a fixed
+            // width that hid the end of longer or Myanmar answers; never wider than the column.
             <input
               type="text"
               value={tokens[i] ?? ''}
               disabled={disabled}
               onChange={(e) => setAt(i, e.target.value)}
               aria-label={`Blank ${i + 1} of ${marked}`}
-              className="inline-block mx-1 min-w-[7rem] w-[8.5rem] sm:w-[11rem] px-2 py-1 bg-white border-b-2 border-ink font-mono-code text-base font-bold text-ink align-baseline"
+              size={Math.max(8, (tokens[i] ?? '').length + 2)}
+              {...scriptAttrs(tokens[i])}
+              className="inline-block mx-1 w-auto min-w-[7rem] max-w-full px-2 py-1 bg-white border-b-2 border-ink font-mono-code text-base font-bold text-ink align-baseline"
             />
           )}
         </React.Fragment>

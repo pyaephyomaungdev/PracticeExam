@@ -3,8 +3,11 @@ import type { InstantiatedExamItem } from '../db/database';
 import {
   averageDwellSec,
   commitDwell,
+  formatDurationWords,
   paceTargetSecPerItem,
   paceVerdict,
+  resumeItemIndex,
+  sectionDwellSec,
   topSlowItems
 } from './examPace';
 
@@ -110,5 +113,49 @@ describe('averageDwellSec', () => {
   it('returns null without data', () => {
     expect(averageDwellSec(undefined)).toBeNull();
     expect(averageDwellSec({})).toBeNull();
+  });
+});
+
+describe('sectionDwellSec', () => {
+  const items = [
+    { questionId: 'a', sectionId: 'A' },
+    { questionId: 'b', sectionId: 'A' },
+    { questionId: 'c', sectionId: 'B' },
+    { questionId: 'a', sectionId: 'A' }
+  ];
+
+  it('sums dwell over the section, counting a repeated question once', () => {
+    expect(sectionDwellSec({ a: 30, b: 45, c: 600 }, items, 'A')).toBe(75);
+    expect(sectionDwellSec({ a: 30, b: 45, c: 600 }, items, 'B')).toBe(600);
+  });
+
+  it('returns 0 without a map, a section, or any time yet', () => {
+    expect(sectionDwellSec(undefined, items, 'A')).toBe(0);
+    expect(sectionDwellSec({ a: 30 }, items, undefined)).toBe(0);
+    expect(sectionDwellSec({}, items, 'B')).toBe(0);
+  });
+});
+
+describe('resumeItemIndex', () => {
+  it('reopens the saved question, clamped to the paper', () => {
+    expect(resumeItemIndex(4, 10)).toBe(4);
+    expect(resumeItemIndex(25, 10)).toBe(9);
+    expect(resumeItemIndex(-3, 10)).toBe(0);
+    expect(resumeItemIndex(2.7, 10)).toBe(2);
+  });
+
+  it('falls back to the first question for legacy rows, bad values and empty papers', () => {
+    expect(resumeItemIndex(undefined, 10)).toBe(0);
+    expect(resumeItemIndex(Number.NaN, 10)).toBe(0);
+    expect(resumeItemIndex(3, 0)).toBe(0);
+  });
+});
+
+describe('formatDurationWords', () => {
+  it('reads like a person would say it', () => {
+    expect(formatDurationWords(180)).toBe('3 min');
+    expect(formatDurationWords(150)).toBe('2 min 30 sec');
+    expect(formatDurationWords(45)).toBe('45 sec');
+    expect(formatDurationWords(0)).toBe('0 sec');
   });
 });

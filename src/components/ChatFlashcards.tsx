@@ -11,7 +11,7 @@ import {
 import type { FlashcardItem } from '../../worker/tools/studyForge';
 import { ChatMarkdown } from './ChatMarkdown';
 import { countFillBlanks, splitFillBlankPrompt } from '../lib/answerMatching';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { scriptAttrs } from '../lib/lang';
 import { downloadTextFile } from '../lib/download';
 import {
   flashcardsToAnkiTsv,
@@ -71,10 +71,10 @@ export const ChatFlashcards: React.FC<{
   return (
     <div className="border-2 border-ink shadow-tack-3 bg-white">
       <div className="px-2.5 py-1.5 bg-panel border-b border-ink flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 font-mono-code text-caption font-bold text-ink">
-          <Layers className="w-3 h-3 text-magenta" /> {title} ({cards.length})
+        <span className="inline-flex items-center gap-1.5 font-mono-code text-xs font-bold text-ink">
+          <Layers className="w-3 h-3 text-magenta" aria-hidden /> {title} ({cards.length})
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {bankId && (
             <button
               type="button"
@@ -85,19 +85,19 @@ export const ChatFlashcards: React.FC<{
                   ? 'Saved to your Study flashcard deck'
                   : 'Save these cards to your Study flashcard deck'
               }
-              className={`h-6 px-2 border border-ink font-mono-code text-caption font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+              className={`min-h-6 px-2 border font-mono-code text-xs font-bold inline-flex items-center gap-1 transition-colors ${
                 savedToDeck
-                  ? 'bg-emerald-tint text-emerald border-emerald cursor-default'
-                  : 'bg-white text-ink hover:bg-magenta-tint'
+                  ? 'bg-booklet text-ink border-hairline cursor-default'
+                  : 'bg-white text-ink border-ink hover:bg-magenta-tint cursor-pointer'
               }`}
             >
               {savedToDeck ? (
                 <>
-                  <Check className="w-3 h-3" /> Saved to deck
+                  <Check className="w-3 h-3" aria-hidden /> Saved to your deck
                 </>
               ) : (
                 <>
-                  <BookmarkPlus className="w-3 h-3 text-magenta" /> Save to deck
+                  <BookmarkPlus className="w-3 h-3 text-magenta" aria-hidden /> Save to deck
                 </>
               )}
             </button>
@@ -106,11 +106,11 @@ export const ChatFlashcards: React.FC<{
             type="button"
             onClick={handleExportAnki}
             title="Export these flashcards as an Anki (.tsv) deck"
-            className="h-6 px-2 bg-white hover:bg-booklet border border-ink font-mono-code text-caption font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
+            className="min-h-6 px-2 bg-white hover:bg-booklet border border-ink font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
           >
-            <Download className="w-3 h-3" /> Anki (.tsv)
+            <Download className="w-3 h-3" aria-hidden /> Anki (.tsv)
           </button>
-          <span className="font-mono-code text-caption text-muted tabular-nums pl-1">
+          <span className="font-mono-code text-xs text-muted tabular-nums pl-1">
             {index + 1} / {cards.length}
           </span>
         </div>
@@ -119,29 +119,36 @@ export const ChatFlashcards: React.FC<{
       <div className="p-2.5">
         <div className="[perspective:1200px]">
           {/* The visible face is the accessible name (the hidden face is aria-hidden); an
-              aria-label here used to replace the card text entirely for screen readers. */}
+              aria-label here used to replace the card text entirely for screen readers.
+              Both faces share one grid cell, so the card is as tall as its longer face — the
+              fixed 180px box made long or Myanmar answers scroll inside a tiny window. */}
           <button
             type="button"
             onClick={() => setFlipped((f) => !f)}
             aria-pressed={flipped}
-            className="relative block w-full h-[180px] cursor-pointer text-left [transform-style:preserve-3d] transition-transform duration-500 ease-out motion-reduce:transition-none"
+            className="relative grid w-full cursor-pointer text-left [transform-style:preserve-3d] transition-transform duration-500 ease-out motion-reduce:transition-none"
             style={{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}
           >
             <span className="sr-only">
-              {flipped ? 'Answer side. Press to show the prompt. ' : 'Prompt side. Press to flip. '}
+              {flipped
+                ? 'Answer side. Press to show the question. '
+                : 'Question side. Press to see the answer. '}
             </span>
             <div
-              className="absolute inset-0 bg-white border border-ink p-3 flex flex-col [backface-visibility:hidden]"
+              className="[grid-area:1/1] min-h-[160px] bg-white border border-ink p-3 flex flex-col [backface-visibility:hidden]"
               aria-hidden={flipped}
             >
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="font-mono-code text-caption font-bold text-muted">
-                  {current.topic ? current.topic.toUpperCase() : 'PROMPT'}
+              <div className="flex items-start justify-between gap-2 mb-1.5">
+                <span
+                  {...scriptAttrs(current.topic)}
+                  className="min-w-0 break-words font-mono-code text-xs font-bold text-muted"
+                >
+                  {current.topic || 'Question'}
                 </span>
-                <Rotate3d className="w-3 h-3 text-magenta" />
+                <Rotate3d className="w-3.5 h-3.5 shrink-0 text-magenta" aria-hidden />
               </div>
-              <ScrollArea className="flex-1 min-h-0 pr-1">
-                <div className="text-xs leading-relaxed text-ink">
+              <div className="flex-1">
+                <div className="text-xs leading-relaxed text-ink break-words">
                   {/* Fill-blank fronts render real gaps (the exam's own splitter) instead of
                   the raw authored [[blank]] markers — the SM-2 review flow got this fix in
                   round 7; this chat-deck renderer had the same defect (mobile sweep find). */}
@@ -149,10 +156,9 @@ export const ChatFlashcards: React.FC<{
                     splitFillBlankPrompt(current.front).map((part, i) => (
                       <React.Fragment key={i}>
                         {i > 0 && (
-                          <span
-                            className="inline-block w-16 border-b-2 border-ink align-baseline mx-0.5"
-                            aria-label="blank"
-                          />
+                          <span className="inline-block w-16 border-b-2 border-ink align-baseline mx-0.5">
+                            <span className="sr-only">blank</span>
+                          </span>
                         )}
                         {part ? <ChatMarkdown text={part} compact /> : null}
                       </React.Fragment>
@@ -161,45 +167,46 @@ export const ChatFlashcards: React.FC<{
                     <ChatMarkdown text={current.front} compact />
                   )}
                 </div>
-              </ScrollArea>
-              <div className="pt-1.5 border-t border-panel font-mono-code text-caption text-muted">
-                Tap to flip
+              </div>
+              <div className="pt-1.5 mt-1.5 border-t border-panel text-xs text-muted">
+                <span className="pointer-coarse:hidden">Click the card to see the answer</span>
+                <span className="hidden pointer-coarse:inline">Tap the card to see the answer</span>
               </div>
             </div>
 
             <div
-              className="absolute inset-0 bg-emerald-tint border border-emerald p-3 flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)]"
+              className="[grid-area:1/1] min-h-[160px] bg-emerald-tint border border-emerald p-3 flex flex-col [backface-visibility:hidden] [transform:rotateY(180deg)]"
               aria-hidden={!flipped}
             >
-              <span className="font-mono-code text-caption font-bold text-emerald mb-1.5">
-                ANSWER
-              </span>
-              <ScrollArea className="flex-1 min-h-0 pr-1">
-                <div className="text-xs leading-relaxed text-ink">
+              <span className="font-mono-code text-xs font-bold text-emerald mb-1.5">Answer</span>
+              <div className="flex-1">
+                <div className="text-xs leading-relaxed text-ink break-words">
                   <ChatMarkdown text={current.back} compact />
                 </div>
-              </ScrollArea>
+              </div>
             </div>
           </button>
         </div>
 
+        {/* Visible text is part of each name ("Previous card" read "Back" on screen, which
+            failed label-in-name). Next is secondary: the reply has its own primary action. */}
         {cards.length > 1 && (
           <div className="mt-2 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => goTo(index - 1)}
               aria-label="Previous card"
-              className="h-8 px-2 bg-white border border-ink shadow-tack hover:bg-booklet font-mono-code text-caption font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className="h-8 px-2 bg-white border border-ink shadow-tack hover:bg-booklet font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
-              <ChevronLeft className="w-3.5 h-3.5" /> Back
+              <ChevronLeft className="w-3.5 h-3.5" aria-hidden /> Previous
             </button>
             <button
               type="button"
               onClick={() => goTo(index + 1)}
               aria-label="Next card"
-              className="h-8 px-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack font-mono-code text-caption font-bold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className="h-8 px-2 bg-white border border-ink shadow-tack hover:bg-magenta-tint font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
-              Next <ChevronRight className="w-3.5 h-3.5" />
+              Next <ChevronRight className="w-3.5 h-3.5" aria-hidden />
             </button>
           </div>
         )}

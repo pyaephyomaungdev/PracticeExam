@@ -69,12 +69,17 @@ export function shouldRestoreArtifact(
   return stored.questionCount === current.questionCount;
 }
 
+/**
+ * Saves (or replaces) the artefact for one bank + kind. Resolves `true` once it is stored and
+ * `false` when storage is unavailable, so the UI only says "saved" when it really is. Never
+ * throws: callers that ignore the result keep working as before.
+ */
 export async function saveArtifact(params: {
   bankId: string;
   kind: string;
   artifact: ForgeArtifact;
   modelUsed?: string;
-}): Promise<void> {
+}): Promise<boolean> {
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -91,10 +96,12 @@ export async function saveArtifact(params: {
       tx.onerror = () => reject(tx.error);
     });
     db.close();
+    return true;
   } catch (err) {
     // Persistence is a convenience: never break generation because storage is unavailable
     // (private mode, quota exceeded). Log loudly so a real failure is not invisible.
     console.warn('[artifactStore] save failed:', err);
+    return false;
   }
 }
 

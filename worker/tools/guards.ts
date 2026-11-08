@@ -679,3 +679,96 @@ export function assertPublicHttpUrl(url: URL): void {
   }
   if (!host.includes('.')) blocked();
 }
+
+/* -------------------------------------------------------------------------- */
+/* Content-Security-Policy reports                                            */
+/* -------------------------------------------------------------------------- */
+
+/** A browser batch of violation reports is small; anything larger is not a real report. */
+export const MAX_CSP_REPORT_BYTES = 16 * 1024;
+const MAX_CSP_REPORTS_PER_REQUEST = 10;
+
+export interface CspViolationSummary {
+  /** The directive that would block, e.g. `script-src-elem`. */
+  directive: string;
+  /** The blocked origin, or a keyword such as `inline`, `eval`, `data` or `blob`. */
+  blocked: string;
+  /** Path of the page that hit it, without query or fragment. */
+  page: string;
+  /** `report` while the policy is Report-Only, `enforce` once it is enforced. */
+  disposition: string;
+}
+
+const CSP_KEYWORDS =
+  /^(inline|eval|wasm-eval|self|data|blob|trusted-types-policy|trusted-types-sink)$/i;
+
+/** The origin or keyword of a blocked resource, never its full URL (paths can hold room codes). */
+function cspBlockedOrigin(value: unknown): string {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return 'unknown';
+  if (CSP_KEYWORDS.test(raw)) return raw.toLowerCase();
+  try {
+    const url = new URL(raw);
+    if (url.origin === 'null') return url.protocol.replace(/:$/, '');
+    return url.origin;
+  } catch {
+    return raw.slice(0, 40).replace(/[^\w:.-]/g, '');
+  }
+}
+
+function cspPagePath(value: unknown): string {
+  try {
+    return new URL(String(value)).pathname.slice(0, 120) || '/';
+  } catch {
+    return 'unknown';
+  }
+}
+
+function cspText(value: unknown, fallback: string, max: number): string {
+  const text = typeof value === 'string' && value.trim() ? value.trim() : fallback;
+  return text.split(/\s+/)[0].slice(0, max);
+}
+
+/**
+ * Reads a CSP violation report body in either format browsers send: the legacy
+ * `application/csp-report` object (`{"csp-report": {...}}`, from `report-uri`) or the Reporting
+ * API's `application/reports+json` array (from `report-to`). Returns at most 10 compact
+ * summaries. The script sample, full URLs and query strings are never kept.
+ */
+export function parseCspReports(raw: string): CspViolationSummary[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  const summaries: CspViolationSummary[] = [];
+  const add = (body: unknown, legacy: boolean) => {
+    if (!body || typeof body !== 'object' || summaries.length >= MAX_CSP_REPORTS_PER_REQUEST) {
+      return;
+    }
+    const b = body as Record<string, unknown>;
+    summaries.push({
+      directive: legacy
+        ? cspText(b['effective-directive'] ?? b['violated-directive'], 'unknown', 40)
+        : cspText(b.effectiveDirective, 'unknown', 40),
+      blocked: cspBlockedOrigin(legacy ? b['blocked-uri'] : b.blockedURL),
+      page: cspPagePath(legacy ? b['document-uri'] : b.documentURL),
+      disposition: cspText(b.disposition, 'report', 12)
+    });
+  };
+  if (Array.isArray(data)) {
+    for (const report of data) {
+      if (
+        report &&
+        typeof report === 'object' &&
+        (report as { type?: unknown }).type === 'csp-violation'
+      ) {
+        add((report as { body?: unknown }).body, false);
+      }
+    }
+  } else if (data && typeof data === 'object' && 'csp-report' in data) {
+    add((data as Record<string, unknown>)['csp-report'], true);
+  }
+  return summaries;
+}

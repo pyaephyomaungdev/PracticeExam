@@ -1,12 +1,18 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { MoreVertical } from 'lucide-react';
-import { useDismissableLayer, type ContextMenuPosition } from '../../hooks/useUIPrimitives';
+import {
+  useDismissableLayer,
+  useListboxKeyboardNav,
+  type ContextMenuPosition
+} from '../../hooks/useUIPrimitives';
 import { Button } from './Button';
 import { DropdownPanel } from './DropdownPanel';
 
 export interface ActionMenuItem {
   id: string;
   label: string;
+  /** One plain line under the label, for items whose name alone does not say what they do. */
+  description?: string;
   icon?: React.ReactNode;
   variant?: 'default' | 'danger';
   onClick: () => void;
@@ -34,6 +40,8 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const triggerId = useId();
 
   const isContextOpen = Boolean(contextPos);
   const isOpen = open || isContextOpen;
@@ -43,12 +51,38 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
     onCloseContext?.();
   }, [onCloseContext]);
 
+  /**
+   * Escape and Tab: focus goes back to the trigger before the items unmount, so it is never
+   * dropped to the top of the page (Tab then moves on from the trigger as usual).
+   */
+  const closeToTrigger = useCallback(() => {
+    triggerRef.current?.focus();
+    closeMenu();
+  }, [closeMenu]);
+
   useDismissableLayer(isOpen, containerRef, closeMenu);
+
+  // Menu button pattern: Arrow keys, Home and End move between the items; Escape closes.
+  const handleMenuKeyDown = useListboxKeyboardNav(
+    items.length,
+    itemRefs,
+    closeToTrigger,
+    triggerRef
+  );
+
+  // Focus moves into the menu when it opens (click, keyboard or right-click), so the arrow
+  // keys work straight away and screen readers announce the first item.
+  useEffect(() => {
+    if (isOpen) itemRefs.current[0]?.focus();
+  }, [isOpen]);
+
+  const hasDescriptions = items.some((item) => item.description);
 
   return (
     <div ref={containerRef} className="relative inline-block">
       <Button
         ref={triggerRef}
+        id={triggerId}
         variant="secondary"
         size="sm"
         aria-haspopup="menu"
@@ -67,6 +101,12 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
             setOpen((v) => !v);
           }
         }}
+        onKeyDown={(e) => {
+          if (!isOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
       >
         {label && <span>{label}</span>}
       </Button>
@@ -74,17 +114,27 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
       <DropdownPanel
         open={isOpen}
         role="menu"
+        aria-labelledby={triggerId}
         align="right"
         contextPos={contextPos}
-        menuWidth={208}
-        menuHeight={Math.max(120, items.length * 42)}
-        className="w-52 divide-y divide-hairline"
+        menuWidth={hasDescriptions ? 272 : 208}
+        menuHeight={Math.max(
+          120,
+          items.reduce((sum, item) => sum + (item.description ? 68 : 44), 0)
+        )}
+        className={`${hasDescriptions ? 'w-68 max-w-[calc(100vw-2rem)]' : 'w-52'} divide-y divide-hairline`}
+        onKeyDown={handleMenuKeyDown}
       >
-        {items.map((item) => (
+        {items.map((item, index) => (
           <button
             key={item.id}
+            ref={(el) => {
+              itemRefs.current[index] = el;
+            }}
             type="button"
             role="menuitem"
+            // Roving focus: the arrow keys move between items, Tab leaves the menu.
+            tabIndex={-1}
             onClick={() => {
               // Park focus on the trigger before the item unmounts, so a dialog the item opens
               // returns focus here on close instead of dropping it to the top of the page.
@@ -92,14 +142,21 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
               closeMenu();
               item.onClick();
             }}
-            className={`w-full text-left px-3.5 py-2.5 text-xs font-bold flex items-start gap-2 cursor-pointer transition-colors ${
+            className={`w-full min-h-11 sm:min-h-0 text-left px-3.5 py-2.5 text-sm font-bold flex items-start gap-2 cursor-pointer transition-colors ${
               item.variant === 'danger'
                 ? 'text-crimson hover:bg-crimson-tint'
                 : 'text-ink hover:bg-magenta-tint'
             }`}
           >
-            <div className="flex shrink-0 items-center gap-2">{item.icon}</div>
-            <span>{item.label}</span>
+            <span className="flex shrink-0 items-center gap-2 pt-0.5">{item.icon}</span>
+            <span className="min-w-0">
+              <span className="block">{item.label}</span>
+              {item.description && (
+                <span className="block mt-0.5 text-xs font-normal text-muted">
+                  {item.description}
+                </span>
+              )}
+            </span>
           </button>
         ))}
       </DropdownPanel>

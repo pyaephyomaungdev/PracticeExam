@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Clock } from 'lucide-react';
 import { formatClock, type ExamClock, type ExamClockMode } from '../lib/examClock';
-import { paceTargetSecPerItem, paceVerdict } from '../lib/examPace';
+import { formatDurationWords, paceTargetSecPerItem, paceVerdict } from '../lib/examPace';
 
 /**
  * Timer display leaves (PERF-04). Each one subscribes to the external exam-clock store via
@@ -59,7 +59,7 @@ export function ExamClockGlyph({
     <Clock
       className={`${className ?? ''} ${
         mode === 'timed' && remaining >= 0 && remaining < 120
-          ? 'text-crimson-bright animate-pulse'
+          ? 'text-crimson-bright motion-safe:animate-pulse'
           : 'text-magenta-bright'
       }`}
     />
@@ -86,23 +86,35 @@ export function ExamClockAnnouncer({ clock, mode }: { clock: ExamClock; mode: Ex
 
 /**
  * Pace leaf (PERF-04 pattern): derives "on pace / ahead / behind" from the external clock
- * each tick without touching the exam tree. Informational only — neutral register, no
- * crimson (that stays reserved for the final-two-minutes pulse) and no per-minute
- * announcements; pacing is a glanceable readout, not an interruption.
+ * each tick without touching the exam tree. Informational only: neutral ink in every state
+ * (emerald is for verified grading, amber for attention bands, crimson for the final-two-minutes
+ * pulse) and no announcements, because pacing is a glanceable readout, not an interruption.
+ *
+ * `full` is the rail strip ("Pace 03:00 per question · Behind 01:20"). `compact` is a small
+ * light chip ("−01:20", "+00:45" or "On pace") that reads on the dark mobile bar and on the
+ * light booklet header alike. Either way the visible text is aria-hidden and screen readers get
+ * the whole sentence in words from sr-only text.
  */
 export function ExamPaceReadout({
   clock,
   mode,
   totalItems,
   position,
-  timeLimitSec
+  timeLimitSec,
+  variant = 'full',
+  className = ''
 }: {
   clock: ExamClock;
   mode: ExamClockMode;
   totalItems: number;
-  /** 1-based index of the item currently open. */
+  /**
+   * 1-based number of the question the student is working towards (answered + 1). The open
+   * item's index made the verdict jump whenever the student browsed ahead or went back.
+   */
   position: number;
   timeLimitSec: number;
+  variant?: 'full' | 'compact';
+  className?: string;
 }) {
   const remaining = useRemainingSec(clock);
   if (mode !== 'timed' || timeLimitSec <= 0 || totalItems <= 0) return null;
@@ -110,23 +122,78 @@ export function ExamPaceReadout({
   const target = paceTargetSecPerItem(timeLimitSec, totalItems);
   if (target === null) return null;
   const verdict = paceVerdict(elapsed, position, totalItems, timeLimitSec);
+  const gapSec = Math.abs(verdict?.deltaSec ?? 0);
+  const state = verdict?.state ?? 'on_track';
+  const sentence = `Pace: about ${formatDurationWords(target)} per question. ${
+    state === 'behind'
+      ? `${formatDurationWords(gapSec)} behind.`
+      : state === 'ahead'
+        ? `${formatDurationWords(gapSec)} ahead.`
+        : 'On pace.'
+  }`;
+
+  if (variant === 'compact') {
+    return (
+      <span className={className}>
+        <span
+          aria-hidden="true"
+          className="inline-flex items-center px-1.5 py-px bg-booklet text-ink border border-hairline font-mono-code text-xs font-bold leading-4 tabular-nums whitespace-nowrap"
+        >
+          {state === 'behind'
+            ? `−${formatClock(gapSec)}`
+            : state === 'ahead'
+              ? `+${formatClock(gapSec)}`
+              : 'On pace'}
+        </span>
+        <span className="sr-only">{sentence}</span>
+      </span>
+    );
+  }
+
   return (
-    <span
-      className="font-mono-code text-caption font-bold tabular-nums inline-flex items-center gap-1.5"
-      aria-label={`Pace target ${formatClock(target)} per item${
-        verdict
-          ? `, ${verdict.state.replace('_', ' ')} by ${formatClock(Math.abs(verdict.deltaSec))}`
-          : ''
-      }`}
-    >
-      <span className="text-muted">PACE {formatClock(target)}/item</span>
-      {verdict?.state === 'behind' && (
-        <span className="text-amber-deep">BEHIND {formatClock(Math.abs(verdict.deltaSec))}</span>
-      )}
-      {verdict?.state === 'on_track' && <span className="text-pencil">ON PACE</span>}
-      {verdict?.state === 'ahead' && (
-        <span className="text-emerald">AHEAD {formatClock(verdict.deltaSec)}</span>
-      )}
+    <span className={`font-mono-code text-xs font-bold tabular-nums ${className}`}>
+      <span aria-hidden="true" className="inline-flex flex-wrap items-center gap-x-1.5">
+        <span className="text-pencil">Pace {formatClock(target)} per question</span>
+        <span className="text-ink">
+          ·{' '}
+          {state === 'behind'
+            ? `Behind ${formatClock(gapSec)}`
+            : state === 'ahead'
+              ? `Ahead ${formatClock(gapSec)}`
+              : 'On pace'}
+        </span>
+      </span>
+      <span className="sr-only">{sentence}</span>
+    </span>
+  );
+}
+
+/**
+ * Section clock leaf for the in-paper section banner ("12:40 of 40 min"). It subscribes to the
+ * exam clock, so only this span re-renders each second; `getSpentSec` reads the parent's dwell
+ * refs (time already committed for the section plus the open question). Never announced: the
+ * visible clock face is aria-hidden and the sr-only text reads in words.
+ */
+export function ExamSectionTime({
+  clock,
+  getSpentSec,
+  limitMin,
+  className
+}: {
+  clock: ExamClock;
+  getSpentSec: () => number;
+  limitMin: number;
+  className?: string;
+}) {
+  const spent = useSyncExternalStore(clock.subscribe, getSpentSec);
+  return (
+    <span className={className}>
+      <span aria-hidden="true" className="tabular-nums">
+        {formatClock(spent)} of {limitMin} min
+      </span>
+      <span className="sr-only">
+        {formatDurationWords(spent)} spent in this section, out of {limitMin} minutes.
+      </span>
     </span>
   );
 }

@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ForgeArtifactView } from './ForgeArtifactViews';
+import { loadKatex } from '../lib/katexLoader';
 import type { ForgeArtifact } from '../../worker/tools/studyForge';
 
 /**
@@ -29,7 +30,13 @@ const studyGuide: ForgeArtifact = {
 };
 
 describe('ForgeArtifactView renders a study guide', () => {
-  const html = renderToStaticMarkup(<ForgeArtifactView artifact={studyGuide} />);
+  // KaTeX loads lazily (MathText no longer starts the import when its module loads), so wait
+  // for it the way the app does before rendering; otherwise the maths shows its <code> fallback.
+  let html = '';
+  beforeAll(async () => {
+    await loadKatex();
+    html = renderToStaticMarkup(<ForgeArtifactView artifact={studyGuide} />);
+  });
 
   it('renders content instead of returning null', () => {
     expect(html.length).toBeGreaterThan(200);
@@ -128,8 +135,23 @@ describe('each artefact renders its own content', () => {
     expect(html).toContain('Faraday Law');
     expect(html).toContain('Flux changes');
     expect(html).toContain('Say this slowly.');
-    expect(html).toContain('SLIDE 1');
-    expect(html).toContain('SLIDE 2');
+    // Sentence case at 12 px (the 11 px all-caps "SLIDE 1" label was below the reading floor).
+    expect(html).toContain('Slide 1');
+    expect(html).toContain('Slide 2');
+  });
+
+  it('wraps Myanmar slide titles and marks their script instead of truncating them', () => {
+    const html = renderToStaticMarkup(
+      <ForgeArtifactView
+        artifact={{
+          kind: 'slide_deck',
+          title: 'Deck',
+          slides: [{ title: 'ပေါင်းစပ်ဖန်ရှင်များ၏ domain နှင့် range', bullets: ['b'] }]
+        }}
+      />
+    );
+    expect(html).toMatch(/<span lang="my" class="[^"]*break-words[^"]*">ပေါင်းစပ်/);
+    expect(html).not.toContain('truncate');
   });
 
   it('mind map draws an SVG with every node label and an edge', () => {

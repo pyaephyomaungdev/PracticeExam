@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Check, X, ArrowRight, RotateCcw, Strikethrough, Undo2 } from 'lucide-react';
 import type { CheckpointQuestion } from '../lib/chatVisuals';
 import { checkpointKey, useCheckpointState } from '../lib/checkpointState';
+import { scriptAttrs } from '../lib/lang';
 import { ChatMarkdown } from './ChatMarkdown';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
@@ -106,15 +107,19 @@ export const ChatCheckpoint: React.FC<{
       {/* Header: title (optional) + answered count. Progress is shown by the dots below. */}
       <div className="px-4 pt-3.5 pb-1 sm:px-5 flex items-center justify-between gap-3">
         {hideTitle ? (
-          <span className="font-mono-code text-caption font-bold tracking-wide text-magenta uppercase">
+          <span className="font-mono-code text-xs font-bold tracking-wide text-magenta uppercase">
             Quick check
           </span>
         ) : (
           <div className="min-w-0">
-            <div className="font-mono-code text-caption font-bold tracking-wide text-magenta uppercase">
+            <div className="font-mono-code text-xs font-bold tracking-wide text-magenta uppercase">
               Quick check
             </div>
-            <div className="font-serif-exam text-sm sm:text-base font-bold text-ink truncate">
+            {/* Titles are often Myanmar: wrap them instead of truncating. */}
+            <div
+              {...scriptAttrs(title)}
+              className="font-serif-exam text-sm sm:text-base font-bold text-ink break-words"
+            >
               {title}
             </div>
           </div>
@@ -136,12 +141,13 @@ export const ChatCheckpoint: React.FC<{
               : `${correctCount} of ${total} correct — worth a second look.`}
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-mono-code font-bold">
+            {/* 24px targets: the bare text links were about 16px tall. */}
             <button
               type="button"
               onClick={reset}
-              className="inline-flex items-center gap-1.5 text-pencil hover:text-magenta cursor-pointer transition-colors"
+              className="min-h-6 inline-flex items-center gap-1.5 text-pencil hover:text-magenta cursor-pointer transition-colors"
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3 h-3" aria-hidden />
               Try again
             </button>
             {onAnswered && correctCount < total && (
@@ -150,9 +156,9 @@ export const ChatCheckpoint: React.FC<{
                 onClick={() =>
                   onAnswered({ correct: correctCount, total, missed: missedPrompts() })
                 }
-                className="inline-flex items-center gap-1.5 text-magenta hover:text-magenta-deep cursor-pointer transition-colors"
+                className="min-h-6 inline-flex items-center gap-1.5 text-magenta hover:text-magenta-deep cursor-pointer transition-colors"
               >
-                Ask about the ones I missed <ArrowRight className="w-3 h-3" />
+                Ask about the ones I missed <ArrowRight className="w-3 h-3" aria-hidden />
               </button>
             )}
           </div>
@@ -209,7 +215,7 @@ export const ChatCheckpoint: React.FC<{
                       {letter}
                     </span>
                     <span
-                      className={`flex-1 min-w-0 text-sm leading-snug ${
+                      className={`flex-1 min-w-0 text-sm leading-normal break-words ${
                         isEliminated && !isRevealed ? 'line-through decoration-2' : ''
                       } ${
                         showCorrect
@@ -225,7 +231,9 @@ export const ChatCheckpoint: React.FC<{
                     {showWrong && <X className="w-4 h-4 text-crimson shrink-0 mt-0.5" />}
                   </button>
 
-                  {/* Cross-out toggle: hidden until hover on desktop, always visible on touch */}
+                  {/* Cross-out toggle: hidden until hover with a mouse, always visible on touch.
+                      Keyed on the pointer (pointer-fine), not the width: a tablet is wider than
+                      md and has no hover, so the toggle used to be invisible there. */}
                   {!isRevealed && (
                     <button
                       type="button"
@@ -235,10 +243,10 @@ export const ChatCheckpoint: React.FC<{
                         isEliminated ? `Restore option ${letter}` : `Cross out option ${letter}`
                       }
                       title={isEliminated ? 'Restore this option' : 'Cross out this option'}
-                      className={`shrink-0 w-9 flex items-center justify-center cursor-pointer transition-opacity ${
+                      className={`shrink-0 w-9 min-h-6 flex items-center justify-center cursor-pointer transition-opacity motion-reduce:transition-none ${
                         isEliminated
                           ? 'text-magenta opacity-100'
-                          : 'text-muted hover:text-magenta opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'
+                          : 'text-muted hover:text-magenta opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100'
                       }`}
                     >
                       {isEliminated ? (
@@ -253,10 +261,11 @@ export const ChatCheckpoint: React.FC<{
             })}
           </div>
 
-          {/* Feedback */}
+          {/* Feedback — announced, since the options it grades are now disabled. */}
           {isRevealed && (
             <div className="space-y-1.5 pt-0.5">
               <div
+                role="status"
                 className={`text-xs font-mono-code font-bold ${
                   isCorrect ? 'text-emerald' : 'text-crimson'
                 }`}
@@ -316,9 +325,9 @@ export const ChatCheckpoint: React.FC<{
               <button
                 type="button"
                 onClick={() => goTo(Math.min(total - 1, safeIndex + 1))}
-                className="inline-flex items-center gap-1 font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep cursor-pointer transition-colors"
+                className="min-h-6 px-1 inline-flex items-center gap-1 font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep cursor-pointer transition-colors"
               >
-                Next <ArrowRight className="w-3 h-3" />
+                Next question <ArrowRight className="w-3 h-3" aria-hidden />
               </button>
             )}
           </div>

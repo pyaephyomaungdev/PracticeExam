@@ -236,7 +236,7 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
             <Sliders className="w-3.5 h-3.5" />
           </span>
           <span className="font-mono-code text-xs font-bold tracking-wider">
-            <MathText text={spec.title || 'INTERACTIVE CONCEPT PLAYGROUND'} />
+            <MathText text={spec.title || 'Interactive playground'} />
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -245,25 +245,27 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
             <button
               type="button"
               onClick={() => setActiveVisualMode('function_curve')}
-              className={`px-2 py-0.5 font-mono-code text-caption font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              aria-pressed={activeVisualMode === 'function_curve'}
+              className={`min-h-6 px-2 py-0.5 font-mono-code text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
                 activeVisualMode === 'function_curve'
                   ? 'bg-magenta text-sheet shadow-press'
                   : 'text-border hover:text-sheet'
               }`}
             >
-              <TrendingUp className="w-3 h-3" />
+              <TrendingUp className="w-3 h-3" aria-hidden />
               <span>Curve</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveVisualMode('bar_comparison')}
-              className={`px-2 py-0.5 font-mono-code text-caption font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              aria-pressed={activeVisualMode === 'bar_comparison'}
+              className={`min-h-6 px-2 py-0.5 font-mono-code text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
                 activeVisualMode === 'bar_comparison'
                   ? 'bg-magenta text-sheet shadow-press'
                   : 'text-border hover:text-sheet'
               }`}
             >
-              <BarChart3 className="w-3 h-3" />
+              <BarChart3 className="w-3 h-3" aria-hidden />
               <span>Bars</span>
             </button>
           </div>
@@ -273,10 +275,10 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
               setValues(buildDefaultMap());
               setHoverX(null);
             }}
-            className="px-2.5 py-1 bg-pencil hover:bg-muted border border-sheet/25 shadow-tack text-sheet font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+            className="min-h-6 px-2.5 py-1 bg-pencil hover:bg-muted border border-sheet/25 shadow-tack text-sheet font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
           >
-            <RotateCcw className="w-3 h-3" />
-            Reset Sliders
+            <RotateCcw className="w-3 h-3" aria-hidden />
+            Reset sliders
           </button>
         </div>
       </div>
@@ -325,9 +327,9 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
                           );
                           setValues((prev) => ({ ...prev, [slider.key]: next }));
                         }}
-                        className="p-1 border border-hairline hover:bg-booklet cursor-pointer text-ink"
+                        className="min-h-7 min-w-7 inline-flex items-center justify-center border border-hairline hover:bg-booklet cursor-pointer text-ink"
                       >
-                        <Minus className="w-3 h-3" />
+                        <Minus className="w-3 h-3" aria-hidden />
                       </button>
 
                       <input
@@ -354,13 +356,13 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
                           );
                           setValues((prev) => ({ ...prev, [slider.key]: next }));
                         }}
-                        className="p-1 border border-hairline hover:bg-booklet cursor-pointer text-ink"
+                        className="min-h-7 min-w-7 inline-flex items-center justify-center border border-hairline hover:bg-booklet cursor-pointer text-ink"
                       >
-                        <Plus className="w-3 h-3" />
+                        <Plus className="w-3 h-3" aria-hidden />
                       </button>
                     </div>
 
-                    <div className="flex justify-between font-mono-code text-caption text-muted tabular-nums">
+                    <div className="flex justify-between font-mono-code text-xs text-muted tabular-nums">
                       <span>min: {slider.min}</span>
                       <span>max: {slider.max}</span>
                     </div>
@@ -378,8 +380,8 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
                 </span>
               </div>
               {computedResult !== null && Number.isFinite(computedResult) && (
-                <div className="font-mono-code text-caption text-muted bg-sheet px-2 py-1 border border-panel flex items-center justify-between">
-                  <span>Critical Value Point</span>
+                <div className="font-mono-code text-xs text-muted bg-sheet px-2 py-1 border border-panel flex items-center justify-between gap-2">
+                  <span>Critical value</span>
                   <span className="font-bold text-amber">x* = {formattedResult}</span>
                 </div>
               )}
@@ -496,16 +498,16 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
                         y1={padT}
                         x2={toSvgX(hoverX)}
                         y2={padT + plotH}
-                        stroke="#0D9488"
+                        className="stroke-pencil"
                         strokeDasharray="2 2"
                         strokeWidth={1}
                       />
+                      {/* Pencil-ink tokens instead of an off-palette teal hex. */}
                       <circle
                         cx={toSvgX(hoverX)}
                         cy={toSvgY(hoverY)}
                         r={4}
-                        fill="#0D9488"
-                        className="stroke-sheet"
+                        className="fill-pencil stroke-sheet"
                         strokeWidth={1.5}
                       />
                     </g>
@@ -555,7 +557,7 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
 
                 {/* Hover Live Coordinates Badge */}
                 {hoverX !== null && hoverY !== null && Number.isFinite(hoverY) && (
-                  <div className="absolute top-2 right-2 bg-ink text-sheet px-2 py-0.5 font-mono-code text-caption font-bold border border-sheet/20 tabular-nums pointer-events-none">
+                  <div className="absolute top-2 right-2 bg-ink text-sheet px-2 py-0.5 font-mono-code text-xs font-bold border border-sheet/20 tabular-nums pointer-events-none">
                     x: {hoverX.toFixed(2)} | y: {hoverY.toFixed(2)}
                   </div>
                 )}
@@ -568,7 +570,7 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
                     <BarChart3 className="w-3.5 h-3.5 text-magenta" />
                     Comparative Parameter Impact
                   </span>
-                  <span className="text-caption text-muted">Values vs Max</span>
+                  <span className="text-xs text-muted">Values vs max</span>
                 </div>
 
                 <div className="space-y-2.5 py-1">
@@ -591,7 +593,7 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
                         </div>
                         <div className="w-full h-3 bg-booklet border border-hairline overflow-hidden">
                           <div
-                            className="h-full bg-[#0D9488] transition-[width] duration-150"
+                            className="h-full bg-pencil transition-[width] duration-150 motion-reduce:transition-none"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -618,7 +620,7 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
                   </div>
                 </div>
 
-                <div className="text-caption font-mono-code text-muted text-right">
+                <div className="text-xs font-mono-code text-muted text-right [overflow-wrap:anywhere]">
                   Formula: {spec.outputFormula}
                 </div>
               </div>
@@ -626,15 +628,25 @@ export const InteractivePlaygroundCanvas: React.FC<InteractivePlaygroundCanvasPr
 
             {/* Bottom Curve Indicator & Tip */}
             <div className="w-full flex flex-wrap items-center justify-between gap-1 font-mono-code text-xs px-1 text-muted">
-              <span className="inline-flex items-center gap-1.5 truncate max-w-[280px]">
-                <span className="w-3 h-0.5 bg-magenta inline-block shrink-0" />
-                <span className="truncate">f(x) = {formatMathForSvg(graphExpr)}</span>
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <span className="w-3 h-0.5 bg-magenta inline-block shrink-0" aria-hidden />
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  f(x) = {formatMathForSvg(graphExpr)}
+                </span>
               </span>
-              <span className="inline-flex items-center gap-1 text-caption text-muted">
-                <Crosshair className="w-3 h-3 text-[#0D9488]" />
-                {hasDirectDragKey
-                  ? 'Hover coordinates • Drag graph to change x'
-                  : 'Hover graph to inspect coordinates'}
+              {/* Touch has no hover: say "tap" there. */}
+              <span className="inline-flex items-center gap-1 text-xs text-muted">
+                <Crosshair className="w-3 h-3 text-pencil" aria-hidden />
+                <span className="pointer-coarse:hidden">
+                  {hasDirectDragKey
+                    ? 'Hover to read values • Drag the graph to change x'
+                    : 'Hover over the graph to read values'}
+                </span>
+                <span className="hidden pointer-coarse:inline">
+                  {hasDirectDragKey
+                    ? 'Tap to read values • Drag the graph to change x'
+                    : 'Tap the graph to read values'}
+                </span>
               </span>
             </div>
           </div>

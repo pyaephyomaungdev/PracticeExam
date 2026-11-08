@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { Globe } from 'lucide-react';
 
+// The two tabs must say the same thing. The Myanmar line is the sample bank's own gloss for this
+// step (seedBanks.ts); the English is a faithful rendering of it, not the longer English
+// explanation the bank also carries.
 const STEP = {
   title: 'Why greedy fails on 0/1 Knapsack',
-  en: 'Greedy and Dynamic Programming both need optimal substructure. Greedy also needs the greedy choice property: a locally best pick must belong to a globally best solution. The 0/1 Knapsack problem has optimal substructure but breaks that second rule, so it needs Dynamic Programming.',
+  en: 'Having optimal substructure does not mean Greedy will find the right answer. For example, the 0/1 Knapsack problem needs Dynamic Programming.',
   my: 'Optimal Substructure ရှိတိုင်း Greedy ဖြင့် အဖြေမှန် မရနိုင်ပါ၊ ဥပမာ 0/1 Knapsack ပုစ္ဆာတွင် Dynamic Programming လိုအပ်ပါသည်။'
 };
 
@@ -12,7 +15,7 @@ const TABS = [
   { code: 'my' as const, label: 'မြန်မာ', lang: 'my' }
 ];
 
-/** Landing-page demo of switching a worked step between English and Myanmar. Text comes from the app's sample bank. */
+/** Landing-page demo of switching a worked step between English and Myanmar (text: see STEP). */
 export function LanguageDemo() {
   const [active, setActive] = useState<'en' | 'my'>('my');
 

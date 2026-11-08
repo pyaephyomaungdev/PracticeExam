@@ -1,20 +1,40 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeft, CalendarClock, RefreshCw } from 'lucide-react';
-import { db } from '../db/database';
-import { buildScoreHistory, computeReadiness, examCountdown } from '../lib/progress';
-import { summarizeMastery } from '../lib/mastery';
-import { dueReviewItems } from '../lib/reviewQueue';
-import { EmptyNote, LogoLoader } from './ui';
+import { ArrowLeft, CalendarClock, FolderOpen, Play, Plus, RefreshCw } from 'lucide-react';
+import { db, type QuestionBankRecord } from '../db/database';
+import {
+  buildScoreHistory,
+  computeReadiness,
+  examCountdown,
+  type ReadinessSummary,
+  type ScorePoint
+} from '../lib/progress';
+import { summarizeMastery, type TopicMastery } from '../lib/mastery';
+import { scriptAttrs } from '../lib/lang';
+import { Button, EmptyNote, LogoLoader } from './ui';
 import { ScoreSparkline } from './BankProgressPanel';
+import { ErrorCard } from './ErrorBoundary';
 
 interface ProgressViewProps {
   onBack: () => void;
   onCreate: () => void;
   onOpenBank: (bankId: string) => void;
+  /** Opens exam setup for a bank (the "no attempts yet" cards). */
+  onTakeExam: (bankId: string) => void;
   onDrillReview: (bankId: string) => void;
   onDrillTopic: (bankId: string, topic: string) => void;
 }
+
+/** One bank's card, computed inside the query so the raw rows are not kept in memory. */
+interface BankProgress {
+  bank: QuestionBankRecord;
+  scoreHistory: ScorePoint[];
+  readiness: ReadinessSummary;
+  topics: TopicMastery[];
+  dueCount: number;
+}
+
+type ProgressData = { banks: BankProgress[] } | { error: string };
 
 /**
  * The all-banks progress view: one readiness card per bank plus the weakest topics across
@@ -24,49 +44,79 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   onBack,
   onCreate,
   onOpenBank,
+  onTakeExam,
   onDrillReview,
   onDrillTopic
 }) => {
   const [now] = React.useState(() => Date.now());
+  /** Bumped by "Try again" so the query runs again after a failed read. */
+  const [attempt, setAttempt] = useState(0);
 
-  const data = useLiveQuery(async () => {
-    const [banks, questions, sessions, reviewItems] = await Promise.all([
-      db.questionBanks.toArray(),
-      db.questions.toArray(),
-      db.examSessions.filter((s) => s.status === 'completed').toArray(),
-      db.reviewItems.toArray()
-    ]);
-    return { banks, questions, sessions, reviewItems };
-  }, []);
+  // Read per bank, and keep only the summaries: this used to load every question, paper and
+  // review entry of every bank into memory and then filter them once per bank.
+  const data = useLiveQuery<ProgressData>(async () => {
+    try {
+      const [banks, dueEntries] = await Promise.all([
+        db.questionBanks.toArray(),
+        db.reviewItems.where('dueAt').belowOrEqual(now).toArray()
+      ]);
+      const dueByBank = new Map<string, number>();
+      for (const entry of dueEntries) {
+        dueByBank.set(entry.bankId, (dueByBank.get(entry.bankId) ?? 0) + 1);
+      }
+      const perBank = await Promise.all(
+        banks.map(async (bank): Promise<BankProgress> => {
+          const [questions, sessions] = await Promise.all([
+            db.questions.where('bankId').equals(bank.id).toArray(),
+            db.examSessions
+              .where('bankId')
+              .equals(bank.id)
+              .filter((s) => s.status === 'completed')
+              .toArray()
+          ]);
+          return {
+            bank,
+            scoreHistory: buildScoreHistory(sessions),
+            readiness: computeReadiness(sessions),
+            topics: summarizeMastery(questions).topics,
+            dueCount: dueByBank.get(bank.id) ?? 0
+          };
+        })
+      );
+      return { banks: perBank };
+    } catch (err) {
+      // A failed read used to leave the loader up forever.
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
+  }, [now, attempt]);
 
-  const perBank = useMemo(() => {
-    if (!data) return [];
-    return data.banks.map((bank) => {
-      const bankQuestions = data.questions.filter((q) => q.bankId === bank.id);
-      const bankSessions = data.sessions.filter((s) => s.bankId === bank.id);
-      return {
-        bank,
-        scoreHistory: buildScoreHistory(bankSessions),
-        readiness: computeReadiness(bankSessions),
-        mastery: summarizeMastery(bankQuestions),
-        dueCount: dueReviewItems(data.reviewItems, now, bank.id).length,
-        countdown: bank.examDate !== undefined ? examCountdown(bank.examDate, now) : null
-      };
-    });
-  }, [data, now]);
+  const perBank = useMemo(() => (data && 'banks' in data ? data.banks : []), [data]);
 
-  const weakestAcrossBanks = useMemo(() => {
-    if (!data) return [];
-    return perBank
-      .flatMap((entry) =>
-        entry.mastery.topics
-          .filter((t) => t.seen > 0 && t.accuracy !== null && t.accuracy < 1)
-          .map((t) => ({ bank: entry.bank, topic: t.topic, accuracy: t.accuracy as number }))
-      )
-      .sort((a, b) => a.accuracy - b.accuracy)
-      .slice(0, 6);
-  }, [data, perBank]);
+  const weakestAcrossBanks = useMemo(
+    () =>
+      perBank
+        .flatMap((entry) =>
+          entry.topics
+            .filter((t) => t.seen > 0 && t.accuracy !== null && t.accuracy < 1)
+            .map((t) => ({ bank: entry.bank, topic: t.topic, accuracy: t.accuracy as number }))
+        )
+        .sort((a, b) => a.accuracy - b.accuracy)
+        .slice(0, 6),
+    [perBank]
+  );
 
+  if (data && 'error' in data) {
+    return (
+      <ErrorCard
+        title="Your progress could not be loaded"
+        description="Nothing has been deleted. Try again, or go back to your banks."
+        detail={data.error}
+        retryLabel="Try again"
+        onRetry={() => setAttempt((n) => n + 1)}
+        onBack={onBack}
+      />
+    );
+  }
   if (!data) return <LogoLoader label="Loading progress" />;
 
   const totalAttempts = perBank.reduce((sum, e) => sum + e.readiness.attempts, 0);
@@ -87,39 +137,48 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       <div>
         <h1 className="font-serif-exam text-xl sm:text-2xl font-bold">Progress &amp; readiness</h1>
         <p className="text-sm text-muted mt-1">
-          {data.banks.length} bank{data.banks.length === 1 ? '' : 's'} · {totalAttempts} completed
-          attempt{totalAttempts === 1 ? '' : 's'}
+          {perBank.length} bank{perBank.length === 1 ? '' : 's'} · {totalAttempts} completed attempt
+          {totalAttempts === 1 ? '' : 's'}
           {totalDue > 0 && ` · ${totalDue} question${totalDue === 1 ? '' : 's'} due for review`}
         </p>
       </div>
 
-      {data.banks.length === 0 ? (
-        <EmptyNote className="bg-sheet border-2 border-ink shadow-lift p-5">
-          No question banks yet.
-          <button
-            type="button"
+      {perBank.length === 0 ? (
+        <div className="bg-sheet border-2 border-ink shadow-lift p-5 space-y-3">
+          <EmptyNote>No question banks yet.</EmptyNote>
+          <Button
+            variant="primary"
+            size="lg"
+            leftIcon={<Plus className="w-4 h-4" />}
             onClick={onCreate}
-            className="mt-3 min-h-11 px-4 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack text-sheet font-mono-code text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+            className="w-full sm:w-auto min-h-11 font-sans"
           >
             Create question bank
-          </button>
-        </EmptyNote>
+          </Button>
+        </div>
       ) : (
         <>
           {weakestAcrossBanks.length > 0 && (
             <section className="space-y-2" aria-label="Weakest topics across all banks">
-              <h2 className="font-bold text-sm">Weakest topics across your banks</h2>
+              <h2 className="font-bold text-sm">Weakest topics: tap one to practise it</h2>
               <div className="flex flex-wrap gap-2">
                 {weakestAcrossBanks.map(({ bank, topic, accuracy }) => (
                   <button
                     key={`${bank.id}:${topic}`}
                     type="button"
                     onClick={() => onDrillTopic(bank.id, topic)}
-                    className="min-h-6 px-2.5 py-1 bg-sheet border border-ink shadow-tack press-tack font-mono-code text-caption font-bold text-ink hover:bg-magenta-tint cursor-pointer inline-flex items-center gap-1.5"
+                    className="min-h-8 max-w-full px-2.5 py-1.5 bg-sheet border border-ink shadow-tack press-tack text-xs sm:text-sm font-bold text-ink text-left hover:bg-magenta-tint cursor-pointer inline-flex items-center gap-1.5"
                   >
-                    <span className="text-muted">[{bank.code}]</span>
-                    {topic}
-                    <span className="text-amber">{Math.round(accuracy * 100)}%</span>
+                    {/* Which bank the topic is from, as plain muted text. */}
+                    <span className="font-mono-code text-xs font-normal text-muted shrink-0">
+                      {bank.code}
+                    </span>
+                    <span {...scriptAttrs(topic)} className="min-w-0 break-words">
+                      {topic}
+                    </span>
+                    <span className="text-amber tabular-nums shrink-0">
+                      {Math.round(accuracy * 100)}%
+                    </span>
                   </button>
                 ))}
               </div>
@@ -127,75 +186,102 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           )}
 
           <ul className="space-y-4">
-            {perBank.map((entry) => (
-              <li key={entry.bank.id}>
-                <div className="bg-sheet border-2 border-ink shadow-lift">
-                  <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-hairline">
-                    <button
-                      type="button"
-                      onClick={() => onOpenBank(entry.bank.id)}
-                      className="min-w-0 min-h-11 sm:min-h-6 text-left cursor-pointer group"
-                    >
-                      <span className="font-mono-code text-xs font-bold text-muted mr-2">
-                        [{entry.bank.code}]
-                      </span>
-                      <span className="font-serif-exam font-bold text-sm sm:text-base group-hover:underline">
-                        {entry.bank.title}
-                      </span>
-                    </button>
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                      {entry.countdown && entry.countdown.state !== 'past' && (
+            {perBank.map((entry) => {
+              const countdown =
+                entry.bank.examDate !== undefined ? examCountdown(entry.bank.examDate, now) : null;
+              return (
+                <li key={entry.bank.id}>
+                  <div className="bg-sheet border-2 border-ink shadow-lift">
+                    <div className="px-4 py-3 flex flex-wrap items-start justify-between gap-2 border-b border-hairline">
+                      <h2 className="min-w-0 flex-1 break-words">
+                        <span className="font-mono-code text-xs font-bold text-muted mr-2">
+                          {entry.bank.code}
+                        </span>
                         <span
-                          className={`font-mono-code text-caption font-bold px-2 py-0.5 inline-flex items-center gap-1 ${
-                            entry.countdown.state === 'today'
+                          {...scriptAttrs(entry.bank.title)}
+                          className="font-serif-exam font-bold text-sm sm:text-base"
+                        >
+                          {entry.bank.title}
+                        </span>
+                      </h2>
+                      {countdown && countdown.state !== 'past' && (
+                        <span
+                          className={`font-mono-code text-xs font-bold px-2 py-0.5 inline-flex items-center gap-1 shrink-0 ${
+                            countdown.state === 'today'
                               ? 'bg-magenta text-sheet'
                               : 'bg-booklet border border-ink text-ink'
                           }`}
                         >
-                          <CalendarClock className="w-3 h-3" />
-                          {entry.countdown.state === 'today'
+                          <CalendarClock className="w-3.5 h-3.5" aria-hidden />
+                          {countdown.state === 'today'
                             ? 'Exam today'
-                            : `${entry.countdown.daysLeft}d`}
+                            : `Exam in ${countdown.daysLeft} day${countdown.daysLeft === 1 ? '' : 's'}`}
                         </span>
                       )}
-                      {entry.dueCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onDrillReview(entry.bank.id)}
-                          title="Start a review drill"
-                          className="min-h-6 font-mono-code text-caption font-bold px-2 py-0.5 bg-magenta-tint border border-magenta text-magenta inline-flex items-center gap-1 cursor-pointer hover:bg-sheet transition-colors"
-                        >
-                          <RefreshCw className="w-3 h-3" /> {entry.dueCount} due
-                        </button>
+                    </div>
+                    <div className="p-4 space-y-3">
+                      {entry.readiness.attempts > 0 ? (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-pencil tabular-nums">
+                            <span>
+                              {entry.readiness.attempts} attempt
+                              {entry.readiness.attempts === 1 ? '' : 's'} · recent average{' '}
+                              {Math.round((entry.readiness.recentAvgPct ?? 0) * 100)}%
+                            </span>
+                            <span>
+                              {entry.readiness.trend === 'up'
+                                ? 'Improving'
+                                : entry.readiness.trend === 'down'
+                                  ? 'Slipping'
+                                  : 'Steady'}
+                            </span>
+                          </div>
+                          <ScoreSparkline points={entry.scoreHistory} />
+                        </>
+                      ) : (
+                        <EmptyNote>No attempts yet.</EmptyNote>
                       )}
+                      {/* Visible actions: on a phone the title's hover underline was the only
+                          sign the card could be opened. All secondary: this page has no single
+                          main action, and a magenta button per bank would compete. */}
+                      <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 pt-1">
+                        {entry.readiness.attempts === 0 && (
+                          <Button
+                            variant="secondary"
+                            size="md"
+                            leftIcon={<Play className="w-3.5 h-3.5" />}
+                            onClick={() => onTakeExam(entry.bank.id)}
+                            className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
+                          >
+                            Take an exam
+                          </Button>
+                        )}
+                        {entry.dueCount > 0 && (
+                          <Button
+                            variant="secondary"
+                            size="md"
+                            leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                            onClick={() => onDrillReview(entry.bank.id)}
+                            className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
+                          >
+                            Review {entry.dueCount} due question{entry.dueCount === 1 ? '' : 's'}
+                          </Button>
+                        )}
+                        <Button
+                          variant="secondary"
+                          size="md"
+                          leftIcon={<FolderOpen className="w-3.5 h-3.5" />}
+                          onClick={() => onOpenBank(entry.bank.id)}
+                          className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
+                        >
+                          Open bank
+                        </Button>
+                      </div>
                     </div>
                   </div>
-                  <div className="p-4 space-y-3">
-                    {entry.readiness.attempts > 0 ? (
-                      <>
-                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono-code text-xs font-bold text-muted">
-                          <span>
-                            {entry.readiness.attempts} attempt
-                            {entry.readiness.attempts === 1 ? '' : 's'} · recent avg{' '}
-                            {Math.round((entry.readiness.recentAvgPct ?? 0) * 100)}%
-                          </span>
-                          <span>
-                            {entry.readiness.trend === 'up'
-                              ? 'Improving'
-                              : entry.readiness.trend === 'down'
-                                ? 'Slipping'
-                                : 'Steady'}
-                          </span>
-                        </div>
-                        <ScoreSparkline points={entry.scoreHistory} />
-                      </>
-                    ) : (
-                      <EmptyNote className="text-xs">No attempts yet.</EmptyNote>
-                    )}
-                  </div>
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         </>
       )}

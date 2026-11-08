@@ -102,7 +102,8 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         })}
         {...rest}
       >
-        {loading ? <Logo size={logoSize} animated /> : leftIcon}
+        {/* Decorative: the button's own text names it ("Saving…"), not "Practice Exam". */}
+        {loading ? <Logo size={logoSize} animated decorative /> : leftIcon}
         {loading && loadingText !== undefined ? loadingText : children}
         {!loading && rightIcon}
       </button>

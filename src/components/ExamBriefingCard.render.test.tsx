@@ -67,6 +67,21 @@ describe('ExamBriefingCard', () => {
     expect(html).toContain('Section A — Short answers');
     expect(html).toContain('target 30 min');
     expect(html).toContain('−0.25/wrong');
+    // Sectioned timed papers still get the overall pace line, in plain words.
+    expect(html).toContain('Steady pace: about 30 min per question.');
+  });
+
+  it('lets a long Myanmar bank title wrap instead of cutting it off', () => {
+    const html = renderToStaticMarkup(
+      <ExamBriefingCard
+        session={makeSession({ bankTitle: 'ရူပဗေဒ အခန်း ၃ လေ့ကျင့်ခန်း' })}
+        onBegin={() => {}}
+      />
+    );
+    expect(html).toContain('lang="my"');
+    expect(html).not.toContain('truncate');
+    expect(html).not.toContain('text-micro');
+    expect(html).not.toContain('text-caption');
   });
 
   it('practice papers read untimed with no countdown warning', () => {

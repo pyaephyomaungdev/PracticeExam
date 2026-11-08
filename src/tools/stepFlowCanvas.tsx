@@ -15,6 +15,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import type { StepDiagramSpec, StepDiagramStep } from '../db/database';
 import { MathText } from '../components/MathText';
+import { scriptAttrs } from '../lib/lang';
 import { computeStepLayout, STEP_NODE_HEIGHT, STEP_NODE_WIDTH } from '../lib/stepLayout';
 import { formatMathForSvg } from './diagramGenerator';
 
@@ -44,17 +45,21 @@ const StepNode: React.FC<NodeProps> = ({ data }) => {
         position={Position.Left}
         className="!bg-magenta !w-1.5 !h-1.5 !border-0"
       />
+      {/* 12px minimum (labels were 10–11px inside the fixed-width node) and the default
+          line height, so Myanmar labels are not clipped; the node grows to fit. */}
       <div className="px-2.5 py-1.5">
-        <div className="text-caption font-semibold text-ink leading-snug">
+        <div className="text-xs font-semibold text-ink break-words">
           <MathText text={d.step.label} />
         </div>
         {d.revealed && d.step.latex && (
-          <div className="text-caption text-magenta leading-snug mt-0.5">
+          <div className="text-xs text-magenta mt-0.5 overflow-x-auto">
             <MathText text={`$${d.step.latex.replace(/^\$+|\$+$/g, '')}$`} />
           </div>
         )}
         {d.revealed && d.step.detail && (
-          <div className="text-micro text-muted leading-snug mt-0.5">{d.step.detail}</div>
+          <div {...scriptAttrs(d.step.detail)} className="text-xs text-muted mt-0.5 break-words">
+            {d.step.detail}
+          </div>
         )}
       </div>
       <Handle
@@ -109,12 +114,13 @@ function buildGraph(
       labelStyle: {
         fill: 'var(--omr-magenta)',
         fontWeight: 700,
-        fontSize: 10,
+        fontSize: 12,
         fontFamily: 'JetBrains Mono, monospace'
       },
       labelBgStyle: { fill: 'var(--surface-sheet)', fillOpacity: 0.9 },
       style: { stroke: 'var(--ink-secondary)', strokeWidth: 1.6 },
-      markerEnd: { type: MarkerType.ArrowClosed, color: '#3F3F46' }
+      // Token, not a raw hex: same pencil ink as the edge stroke.
+      markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--ink-secondary)' }
     };
   });
 

@@ -20,8 +20,12 @@ describe('attachment send wiring', () => {
     // satisfy this check.
     const start = panel.indexOf('const handleSend = useCallback(');
     expect(start).toBeGreaterThan(-1);
-    // 18000: the tool-calling loop lives inside handleSend and pushes the deps array far back.
-    const body = panel.slice(start, start + 18000);
+    // Bounded by the next callback rather than a character count: the tool-calling loop, the
+    // send lock and the key-decrypt guard all live inside handleSend and kept pushing the deps
+    // array past a fixed window.
+    const end = panel.indexOf('const regenerate = useCallback(', start);
+    expect(end).toBeGreaterThan(start);
+    const body = panel.slice(start, end);
     // Indentation-tolerant: Prettier may wrap the deps list one-item-per-line at any indent.
     const depsMatch = /\[\s*input,[\s\S]*?\]\s*\);/.exec(body);
     expect(depsMatch, 'no dependency array found for handleSend').toBeTruthy();

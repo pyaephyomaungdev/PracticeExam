@@ -11,16 +11,20 @@
 #   style-src    'unsafe-inline' for React/Tailwind/KaTeX inline styles and the <style> GIS injects
 # KaTeX and the web fonts are self-hosted (public/katex, public/fonts), so no CDN origins.
 #
+# Reports: report-uri (older browsers) and report-to (Reporting API) both post to
+# /api/csp-report (worker/index.ts), which logs only the directive, the blocked origin and the
+# page path. Read them in the Cloudflare logs for a week or two of real use before enforcing.
+#
 # Before enforcing:
-#   1. Add a report endpoint (Reporting-Endpoints header + report-to directive). Until then
-#      violations only reach each visitor's console.
+#   1. The reports above show no violations from the app's own features.
 #   2. srcdoc frames and blob: workers inherit this policy. pe:html artifacts
 #      (src/tools/htmlArtifacts.tsx) run inline scripts and the jsSandbox worker calls
 #      `new Function`, so script-src 'self' blocks both. Load them from a URL that carries
 #      its own header, or accept 'unsafe-inline' 'unsafe-eval' in script-src.
 # After that, the flip is renaming the header to Content-Security-Policy.
 /*
-  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://openrouter.ai https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/ https://h5p.com https://*.h5p.com https://geogebra.org https://*.geogebra.org https://youtube.com https://*.youtube.com https://youtu.be https://*.youtu.be https://youtube-nocookie.com https://*.youtube-nocookie.com; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://openrouter.ai https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/ https://h5p.com https://*.h5p.com https://geogebra.org https://*.geogebra.org https://youtube.com https://*.youtube.com https://youtu.be https://*.youtu.be https://youtube-nocookie.com https://*.youtube-nocookie.com; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-report; report-to csp-endpoint
+  Reporting-Endpoints: csp-endpoint="/api/csp-report"
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin

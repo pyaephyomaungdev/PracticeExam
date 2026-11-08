@@ -152,10 +152,13 @@ little data and still work when my connection drops.
 4. WHILE the device is offline, Tutor Q SHALL keep a typed message as a draft and SHALL offer
    "Send now" when back online. It SHALL NOT send automatically, because sending costs money.
 
-## Open questions for the owner
+## Decisions
 
-1. **Retiring compile-time aids.** May the per-question compile aids be turned off by default once
-   the harness shows on-demand aids are as good and cheaper?
-2. **Handwriting samples.** Can students provide consented handwriting samples (Myanmar and
-   English, with maths) so the answer check can be measured before it leaves beta?
-3. **Glossary scope.** Should the glossary be per bank (assumed) or shared across all banks?
+The owner delegated these on 2026-11-08 ("decide as you see fit").
+
+1. **Retiring compile-time aids:** yes, once the `study-aids` harness comparison shows on-demand
+   aids are as good and cheaper. Until then the current default stays, and the switches remain
+   under "Customise".
+2. **Handwriting samples:** the owner collects consented samples outside the app. The answer check
+   stays labelled beta until the `answer-check` suite passes on them.
+3. **Glossary scope:** per bank. "Copy to another bank" can come later if students ask for it.

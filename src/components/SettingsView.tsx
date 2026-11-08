@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
@@ -59,64 +59,69 @@ import type {
   StoredGoogleAuth
 } from '../lib/backup/types';
 import { cn } from '../lib/utils';
-import { RestoreModal } from './backup/RestoreModal';
+import { scriptAttrs } from '../lib/lang';
 import {
   Button,
   ConfirmModal,
   CustomSelect,
   LogoLoader,
   MIN_LOGO_LOAD_MS,
+  ModalDialog,
   ModelPicker,
+  NeoSwitch,
   Spinner,
   useMinLoadingDuration
 } from './ui';
+import { ErrorCard } from './ErrorBoundary';
+import { OfflineReadyStatus } from './OfflineReadyStatus';
 
-/**
- * Custom Neo-Brutalist rectangular toggle switch adhering strictly to DESIGN.md:
- * - 0px sharp corners (rounded-none)
- * - 1px solid Graphite Ink border (#18181B)
- * - Scantron Optical Magenta fill when active (#BE185D)
- * - Pure sheet white rectangular thumb with ink border
- */
-export const NeoSwitch: React.FC<{
-  checked: boolean;
-  onChange: (val: boolean) => void;
-  label: string;
-  disabled?: boolean;
-}> = ({ checked, onChange, label, disabled = false }) => (
-  <label
-    className={cn(
-      'flex items-center justify-between gap-3 cursor-pointer py-1 select-none',
-      disabled && 'opacity-60 cursor-not-allowed'
-    )}
-  >
-    <span className="text-xs font-sans text-ink">{label}</span>
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => !disabled && onChange(!checked)}
-      className={cn(
-        'w-10 h-5 border border-ink transition-colors relative shrink-0 p-0.5 focus:outline-none focus:ring-1 focus:ring-magenta cursor-pointer',
-        checked ? 'bg-magenta' : 'bg-panel'
-      )}
-    >
-      <div
-        className={cn(
-          'w-3.5 h-3.5 bg-sheet border border-ink transition-transform duration-150',
-          checked ? 'translate-x-5' : 'translate-x-0'
-        )}
-      />
-    </button>
-  </label>
+// Opened on request only, so its code stays out of the first download (precached for offline).
+const RestoreModal = lazy(() =>
+  import('./backup/RestoreModal').then((m) => ({ default: m.RestoreModal }))
 );
+
+/** Settings status badges: 12 px sentence case (they were 10 px uppercase mono). */
+const badge = 'text-xs px-2 py-0.5 border font-bold shrink-0';
+const neutralBadge = cn(badge, 'border-hairline text-pencil bg-panel');
+const inkBadge = cn(badge, 'border-ink text-ink bg-sheet');
+/** Amber only when the student has something to do. */
+const actionBadge = cn(badge, 'border-amber text-amber-deep bg-amber-tint');
+const errorBadge = cn(badge, 'border-crimson text-crimson bg-crimson-tint');
+
+/** Plain words for the automatic-backup status the coordinator reports. */
+function backupStatusLabel(status: SyncStatusTelemetry['lastExportStatus']): string {
+  switch (status) {
+    case 'success':
+      return 'Backed up';
+    case 'error':
+      return 'Failed';
+    case 'permission_required':
+      return 'Permission needed';
+    case 'syncing':
+      return 'Backing up…';
+    default:
+      return 'Waiting';
+  }
+}
 
 export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [settings, setSettings] = useState<AppSettings | null>(null);
-  const showLoading = useMinLoadingDuration(settings === null, MIN_LOGO_LOAD_MS, 'settings');
+  // A failed settings read used to leave the loader up forever.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const showLoading = useMinLoadingDuration(
+    settings === null && loadError === null,
+    MIN_LOGO_LOAD_MS,
+    'settings'
+  );
   const [newApiKeyInput, setNewApiKeyInput] = useState('');
   const [saved, setSaved] = useState(false);
+  /** Model and language save as soon as they change; this drives their brief "Saved" line. */
+  const [prefStatus, setPrefStatus] = useState<{
+    field: 'model' | 'language';
+    state: 'saved' | 'error';
+  } | null>(null);
+  const prefStatusTimer = useRef<number | undefined>(undefined);
   const [keyStatus, setKeyStatus] = useState<'none' | 'ok' | 'unreadable'>('none');
   const [isPersisted, setIsPersisted] = useState<boolean | null>(null);
   const [isRequestingPersistence, setIsRequestingPersistence] = useState(false);
@@ -172,13 +177,29 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   // status now refreshes explicitly after a save or clear (refreshKeyStatus below).
   useEffect(() => {
     let cancelled = false;
-    getOrCreateSettings().then((loaded) => {
-      if (!cancelled) setSettings(loaded);
-    });
+    getOrCreateSettings()
+      .then((loaded) => {
+        if (cancelled) return;
+        setSettings(loaded);
+        setLoadError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadAttempt]);
 
-    getOpenRouterKeyStatus().then((res) => {
-      if (!cancelled) setKeyStatus(res.status);
-    });
+  useEffect(() => () => window.clearTimeout(prefStatusTimer.current), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getOpenRouterKeyStatus()
+      .then((res) => {
+        if (!cancelled) setKeyStatus(res.status);
+      })
+      .catch(() => {});
 
     if (typeof navigator !== 'undefined' && navigator.storage) {
       if (navigator.storage.persisted) {
@@ -267,7 +288,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
       setPersistenceFeedback({
         type: 'info',
-        text: 'This browser does not support storage persistence. Data is still saved in this browser.'
+        text: "This browser can't promise to keep your data. Your banks are still saved here."
       });
       return;
     }
@@ -280,11 +301,11 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         granted
           ? {
               type: 'success',
-              text: 'Your banks are protected from browser eviction.'
+              text: 'The browser will keep your banks even when the device runs low on space.'
             }
           : {
               type: 'info',
-              text: 'Best-effort storage. Bookmarking this page helps the browser grant full persistence.'
+              text: "The browser didn't agree yet. Bookmarking this page or installing the app helps it say yes."
             }
       );
       if (navigator.storage.estimate) {
@@ -299,7 +320,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     } catch (err: any) {
       setPersistenceFeedback({
         type: 'error',
-        text: err?.message || 'Unable to request storage persistence.'
+        text: err?.message || "The browser couldn't be asked to keep your data."
       });
     } finally {
       setIsRequestingPersistence(false);
@@ -333,7 +354,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       const perm = await requestDirectoryPermission(dirConfig.handle);
       setDirPermission(perm);
       if (perm === 'granted') {
-        setLocalFeedback('Folder write permission successfully re-authorized.');
+        setLocalFeedback('Access allowed. Backing up to the folder now.');
         // Trigger background export now that permission is active
         try {
           await triggerManualBackup();
@@ -342,7 +363,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         }
       }
     } catch (err: any) {
-      setLocalFeedback(`Re-authorization failed: ${err?.message || String(err)}`);
+      setLocalFeedback(`Access wasn't allowed: ${err?.message || String(err)}`);
     }
   };
 
@@ -377,10 +398,10 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       await exportBackupToDirectory(dirConfig.handle, payload);
       const updated = await getSavedDirectoryConfig();
       setDirConfig(updated);
-      setLocalFeedback('Backup successfully written to local folder!');
+      setLocalFeedback('Backed up to the folder.');
       setTimeout(() => setLocalFeedback(null), 3000);
     } catch (err: any) {
-      setLocalFeedback(`Export failed: ${err?.message || String(err)}`);
+      setLocalFeedback(`The backup didn't save: ${err?.message || String(err)}`);
     } finally {
       setIsExportingToFolder(false);
     }
@@ -403,9 +424,9 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           connected: true
         }
       );
-      setDriveFeedback(`Connected to Google Drive as ${res.email}`);
+      setDriveFeedback(`Signed in to Google Drive as ${res.email}.`);
     } catch (err: any) {
-      setDriveSyncError(`Failed to connect Google Drive: ${err?.message || String(err)}`);
+      setDriveSyncError(`Google Drive sign-in didn't finish: ${err?.message || String(err)}`);
     } finally {
       setIsConnectingDrive(false);
     }
@@ -419,17 +440,17 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     setTimeout(() => setDriveFeedback(null), 3000);
   };
 
-  // 1-Click Sync to Google Drive
+  // "Back up now" to Google Drive
   const handleDriveSyncNow = async () => {
     setIsSyncingDrive(true);
     setDriveSyncError(null);
     setDriveFeedback(null);
     try {
-      const result = await triggerOneClickSync({ db });
-      setDriveFeedback(`Cloud snapshot synced successfully (${result.fileId.slice(0, 10)}…)`);
+      await triggerOneClickSync({ db });
+      setDriveFeedback('Backed up to Google Drive.');
       setTimeout(() => setDriveFeedback(null), 4000);
     } catch (err: any) {
-      setDriveSyncError(`Cloud sync error: ${err?.message || String(err)}`);
+      setDriveSyncError(`The backup to Google Drive failed: ${err?.message || String(err)}`);
     } finally {
       setIsSyncingDrive(false);
     }
@@ -455,7 +476,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     } catch (err: any) {
       setArchiveError({
         title: 'Backup download failed',
-        text: `Manual export failed: ${err?.message || String(err)}`
+        text: `The backup file couldn't be created: ${err?.message || String(err)}`
       });
     } finally {
       setIsExporting(false);
@@ -481,16 +502,78 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     }
   };
 
-  if (!settings) return null;
-  const field = 'w-full px-3 py-2.5 bg-sheet border border-ink text-sm';
+  const closeRestoreModal = () => {
+    setRestoreModalOpen(false);
+    setPreloadedPayload(null);
+  };
+
+  if (loadError !== null && !settings) {
+    return (
+      <ErrorCard
+        title="Settings could not be loaded"
+        description="Nothing has been changed or deleted. Try again, or go back to your banks."
+        detail={loadError}
+        retryLabel="Try again"
+        onRetry={() => {
+          setLoadError(null);
+          setLoadAttempt((n) => n + 1);
+        }}
+        backLabel="All banks"
+        onBack={onBack}
+      />
+    );
+  }
+  if (!settings) return <LogoLoader label="Loading settings" />;
+  const field = 'w-full px-3.5 py-2.5 bg-sheet border border-ink text-base sm:text-sm';
+
+  /**
+   * Model and language save the moment they change, like the backup switches. They used to wait
+   * for Save at the bottom, so a student who went back with "All banks" lost them.
+   */
+  const savePreference = async (
+    fieldName: 'model' | 'language',
+    patch: Pick<Partial<AppSettings>, 'preferredModel' | 'defaultOutputLanguage'>
+  ) => {
+    const next: AppSettings = { ...settings, ...patch };
+    setSettings(next);
+    window.clearTimeout(prefStatusTimer.current);
+    try {
+      // A field patch, so it can never undo a key that was saved a moment ago.
+      const updated = await db.settings.update(settings.id, patch);
+      if (updated === 0) await db.settings.put(next);
+      setPrefStatus({ field: fieldName, state: 'saved' });
+      prefStatusTimer.current = window.setTimeout(() => setPrefStatus(null), 2500);
+    } catch {
+      setPrefStatus({ field: fieldName, state: 'error' });
+    }
+  };
+
+  const prefStatusLine = (fieldName: 'model' | 'language') =>
+    prefStatus?.field === fieldName ? (
+      <span
+        role="status"
+        className={cn(
+          'inline-flex items-center gap-1 text-xs font-bold',
+          prefStatus.state === 'saved' ? 'text-ink' : 'text-crimson'
+        )}
+      >
+        {prefStatus.state === 'saved' ? (
+          <>
+            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden /> Saved
+          </>
+        ) : (
+          <>
+            <AlertCircle className="w-3.5 h-3.5" aria-hidden /> Not saved. Try again.
+          </>
+        )}
+      </span>
+    ) : null;
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const typedKey = newApiKeyInput.trim();
-    if (!typedKey) {
-      await persistSettings(settings.encryptedOpenRouterKey);
-      return;
-    }
+    // Model and language already saved themselves; Save is only for a typed key.
+    if (!typedKey) return;
 
     setIsCheckingKey(true);
     setKeyCheck(null);
@@ -518,7 +601,11 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       ...settings,
       encryptedOpenRouterKey: nextEncryptedKey
     };
-    await db.settings.put(updated);
+    // Patch the key only, so it never writes back an older model or language choice.
+    const patched = await db.settings.update(settings.id, {
+      encryptedOpenRouterKey: nextEncryptedKey
+    });
+    if (patched === 0) await db.settings.put(updated);
     setSettings(updated);
     refreshKeyStatus();
     setNewApiKeyInput('');
@@ -557,18 +644,20 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   return (
     <form onSubmit={save} className="max-w-2xl mx-auto space-y-5">
+      {/* Same name as the header's back link: "All banks". */}
       <Button
         variant="secondary"
         size="sm"
         leftIcon={<ArrowLeft className="w-3.5 h-3.5" />}
         onClick={onBack}
+        className="min-h-11 sm:min-h-0 font-sans text-sm"
       >
         All banks
       </Button>
 
       <div className="bg-sheet border-2 border-ink shadow-lift">
         {/* Main Header Bar */}
-        <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 bg-ink text-booklet flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span
               className="w-6 h-6 bg-magenta text-sheet flex items-center justify-center shrink-0"
@@ -576,19 +665,17 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             >
               <Lock className="w-3.5 h-3.5" />
             </span>
-            <h1 className="font-serif-exam text-base sm:text-lg font-bold">
-              Settings & Data Management
-            </h1>
+            <h1 className="font-serif-exam text-base sm:text-lg font-bold">Settings</h1>
           </div>
           <div>
             {pendingWarningsCount > 0 && !dismissedWarnings ? (
-              <span className="font-mono-code text-micro sm:text-xs px-2 py-0.5 border border-amber text-amber-deep bg-amber-tint font-bold">
-                {pendingWarningsCount} WARNING{pendingWarningsCount > 1 ? 'S' : ''} PENDING
+              <span className={actionBadge}>
+                {pendingWarningsCount === 1
+                  ? '1 backup problem to fix'
+                  : `${pendingWarningsCount} backup problems to fix`}
               </span>
             ) : isPersisted ? (
-              <span className="font-mono-code text-micro sm:text-xs px-2 py-0.5 border border-emerald text-emerald bg-emerald-tint font-bold">
-                SYSTEM PERSISTENT
-              </span>
+              <span className={cn(badge, 'border-booklet text-booklet')}>Storage protected</span>
             ) : null}
           </div>
         </div>
@@ -596,8 +683,8 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         <div className="p-5 space-y-6">
           {/* Section: AI & Exam Settings */}
           <div className="space-y-4">
-            <h2 className="text-sm font-bold text-ink uppercase tracking-wider font-sans border-b border-hairline pb-1">
-              AI & Examination Engine
+            <h2 className="text-base font-bold text-ink border-b border-hairline pb-1">
+              AI and questions
             </h2>
 
             <div className="space-y-3">
@@ -609,27 +696,25 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <>
                   <div className="p-3.5 bg-sheet border border-ink flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <ShieldCheck className="w-4 h-4 text-emerald shrink-0" />
+                      <ShieldCheck className="w-4 h-4 text-ink shrink-0" aria-hidden />
                       <div className="min-w-0">
-                        <div className="font-mono-code text-xs font-bold text-ink truncate">
-                          Stored Key: {settings.encryptedOpenRouterKey.maskedPreview}
+                        <div className="font-mono-code text-xs font-bold text-ink break-all">
+                          Saved key: {settings.encryptedOpenRouterKey.maskedPreview}
                         </div>
-                        <div className="font-mono-code text-caption text-muted">
-                          Encrypted in IndexedDB
-                        </div>
+                        <div className="text-xs text-muted">Encrypted and kept in this browser</div>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setClearKeyOpen(true)}
-                      className="px-2.5 py-1 bg-crimson-tint border border-crimson shadow-tack press-tack text-crimson font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      className="min-h-11 sm:min-h-0 px-2.5 py-1 bg-crimson-tint border border-crimson shadow-tack press-tack text-crimson text-sm font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       Remove
                     </button>
                   </div>
                   {keyStatus === 'unreadable' && (
-                    <div className="p-3 bg-amber-tint border border-amber text-amber-deep text-xs font-bold leading-relaxed flex items-start gap-1.5">
+                    <div className="p-3 bg-amber-tint border border-amber text-amber-deep text-sm font-bold leading-relaxed flex items-start gap-1.5">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber" />
                       <span>
                         This saved key could not be decrypted on this device — re-enter it below to
@@ -651,33 +736,66 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 }}
                 placeholder={
                   settings.encryptedOpenRouterKey
-                    ? 'Enter a new key to replace the stored encrypted key...'
+                    ? 'Paste a new key to replace the saved one'
                     : 'sk-or-v1-...'
                 }
                 className={field}
                 aria-invalid={keyCheck?.tone === 'error'}
-                aria-describedby={keyCheck ? 'key-check' : undefined}
+                aria-describedby={keyCheck ? 'key-check key-help' : 'key-help'}
               />
-              <p className="text-xs text-muted leading-relaxed flex items-start gap-1">
-                <Lock className="w-3 h-3 shrink-0 my-1" />
+              <p
+                id="key-help"
+                className="text-sm text-muted leading-relaxed flex items-start gap-1"
+              >
+                <Lock className="w-3.5 h-3.5 shrink-0 mt-1" aria-hidden />
                 Optional — leave empty to use the shared proxy. The key is checked against
                 OpenRouter before it is saved, then encrypted in this browser.
               </p>
 
+              {/* Save is only for the key now (model and language save on their own), and it
+                  only shows once there is something typed to save. */}
+              {newApiKeyInput.trim() && (
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="lg"
+                    loading={isCheckingKey}
+                    loadingText="Checking key…"
+                    className="w-full sm:w-auto min-h-11 font-sans"
+                  >
+                    Save key
+                  </Button>
+                  {!isCheckingKey && (
+                    <span className="text-sm font-bold text-amber-deep">Not saved yet</span>
+                  )}
+                </div>
+              )}
+              {saved && !newApiKeyInput.trim() && (
+                <p
+                  role="status"
+                  className="text-sm font-bold text-ink inline-flex items-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-4 h-4" aria-hidden />
+                  Key saved
+                </p>
+              )}
+
               {isCheckingKey && (
-                <p className="text-xs text-pencil flex items-center gap-1.5" role="status">
-                  <Spinner className="w-3 h-3" />
+                <p className="text-sm text-pencil flex items-center gap-1.5" role="status">
+                  <Spinner className="w-3.5 h-3.5" />
                   Checking this key with OpenRouter…
                 </p>
               )}
 
               {keyCheck && !isCheckingKey && (
+                // Neutral ink for a working key: emerald is reserved for graded answers.
                 <div
                   id="key-check"
                   role={keyCheck.tone === 'error' ? 'alert' : 'status'}
-                  className={`p-3 border text-xs font-bold leading-relaxed flex items-start gap-1.5 ${
+                  className={`p-3 border text-sm font-bold leading-relaxed flex items-start gap-1.5 ${
                     keyCheck.tone === 'success'
-                      ? 'bg-emerald-tint border-emerald text-emerald'
+                      ? 'bg-sheet border-ink text-ink'
                       : keyCheck.tone === 'warning'
                         ? 'bg-amber-tint border-amber text-amber-deep'
                         : 'bg-crimson-tint border-crimson text-crimson-deep'
@@ -694,45 +812,50 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             </div>
 
             <div>
-              <label className="block text-sm font-bold mb-2">AI model</label>
+              <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-sm font-bold">AI model</span>
+                {prefStatusLine('model')}
+              </div>
               <ModelPicker
                 value={settings.preferredModel}
-                onChange={(val) => setSettings({ ...settings, preferredModel: val })}
+                onChange={(val) => void savePreference('model', { preferredModel: val })}
               />
             </div>
 
             <div>
-              <label htmlFor="lang" className="block text-sm font-bold mb-2">
-                Question language
-              </label>
+              <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <label htmlFor="lang" className="text-sm font-bold">
+                  Question language
+                </label>
+                {prefStatusLine('language')}
+              </div>
+              {/* wrapLabels: the long bilingual label (and the Myanmar one) wrap instead of
+                  being cut off; the badge that repeated the label is gone. */}
               <CustomSelect
                 id="lang"
+                wrapLabels
                 value={settings.defaultOutputLanguage}
                 onChange={(val) =>
-                  setSettings({
-                    ...settings,
+                  void savePreference('language', {
                     defaultOutputLanguage: val as OutputLanguage
                   })
                 }
                 options={[
-                  {
-                    value: 'bilingual',
-                    label: 'English questions, Myanmar explanations',
-                    badge: 'BILINGUAL'
-                  },
+                  { value: 'bilingual', label: 'English questions, Myanmar explanations' },
                   { value: 'en', label: 'English' },
                   { value: 'my', label: 'Myanmar (မြန်မာဘာသာ)' }
                 ]}
               />
+              <p className="mt-2 text-sm text-muted">
+                Used for new banks. Model and language save as soon as you change them.
+              </p>
             </div>
           </div>
 
           {/* Section: Backup & Synchronization Hub */}
           <div className="pt-4 border-t-2 border-ink space-y-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-ink uppercase tracking-wider font-sans">
-                Automatic Backup & Disaster Recovery Hub
-              </h2>
+              <h2 className="text-base font-bold text-ink">Backups</h2>
             </div>
 
             {/* Recommended first step — one clear answer to "how do I protect my data?",
@@ -746,13 +869,15 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   <ShieldCheck className="w-3.5 h-3.5" />
                 </span>
                 <div className="min-w-0">
-                  <span className="font-mono-code text-micro font-bold text-magenta block">
-                    RECOMMENDED FIRST STEP
+                  <span className="text-xs font-bold text-magenta block">
+                    {hasAnyBackupConfigured ? 'Backup is set up' : 'Recommended first step'}
                   </span>
-                  <p className="text-xs text-ink leading-relaxed">
+                  <p className="text-sm text-ink leading-relaxed">
                     {hasAnyBackupConfigured
-                      ? 'A backup destination is configured — everything below is your recovery toolkit.'
-                      : 'One action protects your banks: pick a backup folder. Everything else on this page is optional.'}
+                      ? 'Your banks are being backed up. You can change where, or restore from a backup, below.'
+                      : fsaSupported
+                        ? 'One action protects your banks: pick a backup folder. Everything else on this page is optional.'
+                        : 'One action protects your banks: connect Google Drive. Everything else on this page is optional.'}
                   </p>
                 </div>
               </div>
@@ -760,20 +885,22 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 (fsaSupported ? (
                   <Button
                     variant="primary"
-                    size="sm"
+                    size="lg"
                     onClick={handleSelectFolder}
                     loading={isSelectingFolder}
-                    className="shrink-0"
+                    leftIcon={<Folder className="w-4 h-4" />}
+                    className="w-full sm:w-auto min-h-11 shrink-0 font-sans"
                   >
-                    Pick a Backup Folder
+                    Pick a backup folder
                   </Button>
                 ) : (
                   <Button
                     variant="primary"
-                    size="sm"
+                    size="lg"
                     onClick={handleConnectDrive}
                     loading={isConnectingDrive}
-                    className="shrink-0"
+                    leftIcon={<Cloud className="w-4 h-4" />}
+                    className="w-full sm:w-auto min-h-11 shrink-0 font-sans"
                   >
                     Connect Google Drive
                   </Button>
@@ -784,83 +911,88 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             <div className="px-3 py-2.5 bg-booklet border border-hairline flex flex-wrap items-center justify-between gap-2">
               {telemetry && telemetry.exportCount > 0 ? (
                 <>
-                  <div className="flex items-center gap-2 min-w-0">
-                    <RefreshCw className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
-                    <span className="font-mono-code text-caption text-muted truncate">
-                      Auto-backup engine:{' '}
+                  <div className="flex items-start gap-2 min-w-0">
+                    <RefreshCw
+                      className="w-3.5 h-3.5 text-muted shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="text-sm text-pencil min-w-0">
                       {telemetry.lastExportTimestamp
-                        ? `last export ${new Date(telemetry.lastExportTimestamp).toLocaleString()}`
-                        : 'no export yet'}
-                      {telemetry.exportCount > 0 ? ` • ${telemetry.exportCount} total` : ''}
-                      {telemetry.isDirty ? ' • changes pending' : ''}
+                        ? `Last automatic backup: ${new Date(telemetry.lastExportTimestamp).toLocaleString()}`
+                        : 'No automatic backup yet'}
+                      {telemetry.exportCount > 0 ? ` · ${telemetry.exportCount} so far` : ''}
+                      {telemetry.isDirty ? ' · new changes waiting' : ''}
                     </span>
                   </div>
+                  {/* Ink for success: emerald is reserved for graded answers. */}
                   <span
-                    className={cn(
-                      'font-mono-code text-micro px-2 py-0.5 border font-bold shrink-0',
+                    className={
                       telemetry.lastExportStatus === 'success'
-                        ? 'border-emerald text-emerald bg-emerald-tint'
+                        ? inkBadge
                         : telemetry.lastExportStatus === 'error'
-                          ? 'border-crimson text-crimson bg-crimson-tint'
+                          ? errorBadge
                           : telemetry.lastExportStatus === 'permission_required'
-                            ? 'border-amber text-amber-deep bg-amber-tint'
-                            : 'border-hairline text-muted bg-panel'
-                    )}
+                            ? actionBadge
+                            : neutralBadge
+                    }
                   >
-                    {telemetry.lastExportStatus === 'permission_required'
-                      ? 'PERMISSION REQUIRED'
-                      : telemetry.lastExportStatus.toUpperCase()}
+                    {backupStatusLabel(telemetry.lastExportStatus)}
                   </span>
                 </>
               ) : (
                 <>
                   {/* Explicit empty state: the strip previously rendered nothing before the
                       first export, so a new user never saw it reassure them. */}
-                  <div className="flex items-center gap-2 min-w-0">
-                    <RefreshCw className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
-                    <span className="font-mono-code text-caption text-muted truncate">
-                      No backups yet — configure a destination above to arm the auto-backup engine.
+                  <div className="flex items-start gap-2 min-w-0">
+                    <RefreshCw
+                      className="w-3.5 h-3.5 text-muted shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="text-sm text-pencil min-w-0">
+                      No automatic backups yet. Pick a backup folder or connect Google Drive to
+                      start them.
                     </span>
                   </div>
-                  <span className="font-mono-code text-micro px-2 py-0.5 border border-hairline text-muted bg-panel font-bold shrink-0">
-                    STANDBY
-                  </span>
+                  <span className={neutralBadge}>Not set up</span>
                 </>
               )}
             </div>
             {telemetry?.lastExportStatus === 'error' && telemetry.lastError && (
-              <p className="font-mono-code text-caption text-crimson px-1">
+              <p className="text-sm text-crimson px-1 break-words">
                 Last error: {telemetry.lastError}
               </p>
             )}
 
-            {/* Amber Attention Band (Cache Loss Prevention) */}
-            <div className="p-3.5 bg-amber-tint border border-amber text-amber-deep flex items-start gap-2.5 text-xs">
-              <AlertTriangle className="w-4 h-4 text-amber shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <span className="font-bold font-sans block">Browser Storage Warning</span>
-                <p className="leading-relaxed">
-                  PracticeExam stores question banks and exam sessions inside browser IndexedDB.
-                  Clearing browser cookies or cache will erase all study data. Configure automated
-                  local folder exports or Google Drive sync below to ensure zero data loss.
-                </p>
+            {/* Amber attention band: only while there is something to do (no backup set up).
+                It used to stay after a backup was configured, which made amber mean nothing. */}
+            {!hasAnyBackupConfigured && (
+              <div className="p-3.5 bg-amber-tint border border-amber text-amber-deep flex items-start gap-2.5 text-sm">
+                <AlertTriangle className="w-4 h-4 text-amber shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <span className="font-bold block">Your banks are only in this browser</span>
+                  <p className="leading-relaxed">
+                    Practice Exam keeps your banks and past papers in this browser. Clearing the
+                    browser&apos;s data or cache erases them. Set up a backup folder or Google Drive
+                    below so you can get them back.
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Error / Warning Notice Banners (Screen 2 Parity) */}
             {!dismissedWarnings && (
               <>
                 {isFolderPermissionNeeded && (
-                  <div className="p-3.5 bg-amber-tint border border-amber text-amber-deep flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+                  <div className="p-3.5 bg-amber-tint border border-amber text-amber-deep flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-sm">
                     <div className="flex items-start gap-2">
                       <AlertTriangle className="w-4 h-4 text-amber shrink-0 mt-0.5" />
                       <div>
-                        <span className="font-bold block">Folder Permission Required</span>
+                        <span className="font-bold block">Allow the backup folder again</span>
                         <span>
-                          The browser session was reopened. Operating system security requires user
-                          gesture re-authorization to write backups to{' '}
-                          <code className="font-mono-code font-bold">
-                            {dirConfig?.folderName || 'configured folder'}
+                          Your browser asks again after it restarts. Tap Allow access so backups can
+                          keep saving to{' '}
+                          <code className="font-mono-code font-bold break-all">
+                            {dirConfig?.folderName || 'your backup folder'}
                           </code>
                           .
                         </span>
@@ -868,56 +1000,53 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     </div>
                     <Button
                       variant="warning"
-                      size="xs"
+                      size="sm"
                       onClick={handleReauthorizeFolder}
-                      className="shrink-0"
+                      className="w-full sm:w-auto min-h-11 sm:min-h-0 shrink-0 font-sans text-sm"
                     >
-                      Re-authorize Folder Access
+                      Allow access
                     </Button>
                   </div>
                 )}
 
                 {isDriveSessionExpired && (
-                  <div className="p-3.5 bg-amber-tint border border-amber text-amber-deep flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+                  <div className="p-3.5 bg-amber-tint border border-amber text-amber-deep flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-sm">
                     <div className="flex items-start gap-2">
                       <AlertTriangle className="w-4 h-4 text-amber shrink-0 mt-0.5" />
                       <div>
-                        <span className="font-bold block">Google Drive Session Expired</span>
-                        <span>
-                          The OAuth access token has expired and refresh failed. Please reconnect
-                          your Google Drive account to re-enable cloud backup.
-                        </span>
+                        <span className="font-bold block">Google Drive sign-in expired</span>
+                        <span>Sign in again so backups keep saving to your Google Drive.</span>
                       </div>
                     </div>
                     <Button
                       variant="warning"
-                      size="xs"
+                      size="sm"
                       onClick={handleConnectDrive}
                       loading={isConnectingDrive}
-                      className="shrink-0"
+                      className="w-full sm:w-auto min-h-11 sm:min-h-0 shrink-0 font-sans text-sm"
                     >
-                      Reconnect Google Drive
+                      Connect Google Drive
                     </Button>
                   </div>
                 )}
 
                 {isOfflineError && (
-                  <div className="p-3.5 bg-crimson-tint border border-crimson text-crimson-deep flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-                    <div className="flex items-start gap-2">
+                  <div className="p-3.5 bg-crimson-tint border border-crimson text-crimson-deep flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-sm">
+                    <div className="flex items-start gap-2 min-w-0">
                       <WifiOff className="w-4 h-4 text-crimson shrink-0 mt-0.5" />
-                      <div>
-                        <span className="font-bold block">Network Sync Error</span>
-                        <span>{driveSyncError}</span>
+                      <div className="min-w-0">
+                        <span className="font-bold block">Couldn&apos;t reach Google Drive</span>
+                        <span className="break-words">{driveSyncError}</span>
                       </div>
                     </div>
                     <Button
                       variant="danger"
-                      size="xs"
+                      size="sm"
                       onClick={handleDriveSyncNow}
                       loading={isSyncingDrive}
-                      className="shrink-0"
+                      className="w-full sm:w-auto min-h-11 sm:min-h-0 shrink-0 font-sans text-sm"
                     >
-                      Retry Connection
+                      Try again
                     </Button>
                   </div>
                 )}
@@ -930,7 +1059,7 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <button
                   type="button"
                   onClick={() => setDismissedWarnings(true)}
-                  className="font-mono-code text-caption text-muted underline underline-offset-2 hover:text-ink cursor-pointer"
+                  className="min-h-11 sm:min-h-6 px-1 text-sm text-pencil underline underline-offset-2 hover:text-ink cursor-pointer"
                 >
                   Dismiss{' '}
                   {pendingWarningsCount > 1 ? `${pendingWarningsCount} warnings` : 'warning'}
@@ -943,69 +1072,67 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Folder className="w-4 h-4 text-ink" />
-                  <h3 className="font-serif-exam text-sm font-bold text-ink">
-                    Local Folder Auto-Export
-                  </h3>
+                  <h3 className="font-serif-exam text-sm font-bold text-ink">Backup folder</h3>
                 </div>
                 <div>
                   {!fsaSupported ? (
-                    <span className="font-mono-code text-micro px-2 py-0.5 border border-hairline text-muted bg-panel font-bold">
-                      UNSUPPORTED
-                    </span>
+                    <span className={neutralBadge}>Not available in this browser</span>
                   ) : !dirConfig ? (
-                    <span className="font-mono-code text-micro px-2 py-0.5 border border-hairline text-muted bg-panel font-bold">
-                      NOT CONFIGURED
-                    </span>
+                    <span className={neutralBadge}>Not set up</span>
                   ) : dirPermission === 'granted' ? (
-                    <span className="font-mono-code text-micro px-2 py-0.5 border border-emerald text-emerald bg-emerald-tint font-bold">
-                      ✓ ACTIVE
-                    </span>
+                    <span className={inkBadge}>On</span>
                   ) : (
-                    <span className="font-mono-code text-micro px-2 py-0.5 border border-amber text-amber-deep bg-amber-tint font-bold">
-                      PERMISSION REQUIRED
-                    </span>
+                    <span className={actionBadge}>Permission needed</span>
                   )}
                 </div>
               </div>
 
-              <p className="text-xs text-muted leading-relaxed">
-                Automatically saves atomic timestamped JSON backups directly to your operating
-                system via File System Access API.
+              <p className="text-sm text-muted leading-relaxed">
+                Saves a backup file into a folder you choose, after every change.
               </p>
 
               {/* Directory Path Box */}
               {fsaSupported ? (
-                <div className="p-2.5 bg-booklet border border-hairline flex flex-wrap items-center justify-between gap-3 text-xs font-mono-code">
+                <div className="p-2.5 bg-booklet border border-hairline flex flex-wrap items-center justify-between gap-3 text-sm">
                   <div className="flex items-center gap-2 min-w-0">
                     <Folder className="w-3.5 h-3.5 text-muted shrink-0" />
-                    <span className="truncate text-ink font-bold">
-                      {dirConfig ? dirConfig.folderName : 'No folder selected'}
+                    <span
+                      {...scriptAttrs(dirConfig?.folderName)}
+                      className="min-w-0 break-words text-ink font-bold"
+                    >
+                      {dirConfig ? dirConfig.folderName : 'No folder chosen yet'}
                     </span>
                   </div>
                   <Button
                     variant="secondary"
-                    size="xs"
+                    size="sm"
                     onClick={handleSelectFolder}
                     loading={isSelectingFolder}
+                    className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
                   >
-                    {dirConfig ? 'Change Folder' : 'Select Backup Folder'}
+                    {dirConfig ? 'Change folder' : 'Pick a backup folder'}
                   </Button>
                 </div>
               ) : (
-                <div className="p-2.5 bg-panel border border-hairline text-xs font-mono-code text-muted">
-                  The File System Access API requires Chromium (Chrome, Edge, Brave). Use Google
-                  Drive Cloud Sync or manual archives below.
+                <div className="p-2.5 bg-panel border border-hairline text-sm text-pencil">
+                  This browser can&apos;t save to a folder (Chrome and Edge on a computer can). Use
+                  Google Drive or a backup file below instead.
                 </div>
               )}
 
               {/* Permission re-authorization prompt inside card */}
               {dirConfig && dirPermission === 'prompt' && (
-                <div className="p-2.5 bg-amber-tint border border-amber flex items-center justify-between gap-2 text-xs">
+                <div className="p-2.5 bg-amber-tint border border-amber flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
                   <span className="text-amber-deep">
-                    Write permission paused: click to re-authorize for this session.
+                    Saving to this folder is paused until you allow access again.
                   </span>
-                  <Button variant="warning" size="xs" onClick={handleReauthorizeFolder}>
-                    Re-authorize
+                  <Button
+                    variant="warning"
+                    size="sm"
+                    onClick={handleReauthorizeFolder}
+                    className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
+                  >
+                    Allow access
                   </Button>
                 </div>
               )}
@@ -1028,32 +1155,31 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
               {/* Telemetry line & manual export */}
               <div className="pt-2 border-t border-hairline flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono-code text-caption text-muted">
+                <span className="text-sm text-pencil">
                   {dirConfig?.lastExportTimestamp
-                    ? `Last exported: ${new Date(dirConfig.lastExportTimestamp).toLocaleTimeString(
-                        [],
-                        {
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        }
-                      )} • practice-exam-backup-latest.json`
-                    : 'Last exported: Never'}
+                    ? `Last saved to the folder: ${new Date(
+                        dirConfig.lastExportTimestamp
+                      ).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+                    : 'Not saved to the folder yet'}
                 </span>
                 {dirConfig && (
                   <Button
-                    variant="dark"
-                    size="xs"
+                    variant="secondary"
+                    size="sm"
                     onClick={handleManualLocalExport}
                     loading={isExportingToFolder}
-                    leftIcon={<Download className="w-3 h-3" />}
+                    leftIcon={<Download className="w-3.5 h-3.5" />}
+                    className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
                   >
-                    Export to Folder Now
+                    Back up now
                   </Button>
                 )}
               </div>
 
               {localFeedback && (
-                <p className="text-xs font-mono-code text-emerald">{localFeedback}</p>
+                <p role="status" className="text-sm text-ink break-words">
+                  {localFeedback}
+                </p>
               )}
             </div>
 
@@ -1062,64 +1188,59 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Cloud className="w-4 h-4 text-ink" />
-                  <h3 className="font-serif-exam text-sm font-bold text-ink">
-                    Google Drive 1-Click Cloud Backup
-                  </h3>
+                  <h3 className="font-serif-exam text-sm font-bold text-ink">Google Drive</h3>
                 </div>
                 <div>
                   {!driveAuth?.connected ? (
-                    <span className="font-mono-code text-micro px-2 py-0.5 border border-hairline text-muted bg-panel font-bold">
-                      DISCONNECTED
-                    </span>
+                    <span className={neutralBadge}>Not connected</span>
                   ) : isDriveSessionExpired ? (
-                    <span className="font-mono-code text-micro px-2 py-0.5 border border-amber text-amber-deep bg-amber-tint font-bold">
-                      SESSION EXPIRED
-                    </span>
+                    <span className={actionBadge}>Sign-in expired</span>
                   ) : driveSyncError ? (
-                    <span className="font-mono-code text-micro px-2 py-0.5 border border-crimson text-crimson bg-crimson-tint font-bold">
-                      SYNC ERROR / OFFLINE
-                    </span>
+                    <span className={errorBadge}>Sync problem</span>
                   ) : (
-                    <span className="font-mono-code text-micro px-2 py-0.5 border border-emerald text-emerald bg-emerald-tint font-bold">
-                      ✓ CONNECTED
-                    </span>
+                    <span className={inkBadge}>Connected</span>
                   )}
                 </div>
               </div>
 
-              <p className="text-xs text-muted leading-relaxed">
-                Saves JSON backups to a private app folder in your own Google Drive, straight from
-                this browser. The file is not encrypted by the app.
+              <p className="text-sm text-muted leading-relaxed">
+                Saves a backup to a private folder in your own Google Drive that only Practice Exam
+                can see. The file is not encrypted.
               </p>
 
               {/* Account Connection Box */}
               {driveAuth?.connected ? (
-                <div className="p-2.5 bg-booklet border border-hairline flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="p-2.5 bg-booklet border border-hairline flex flex-wrap items-center justify-between gap-3 text-sm">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-6 h-6 border border-ink bg-white flex items-center justify-center font-bold text-xs font-mono-code shrink-0">
                       G
                     </div>
-                    <div className="min-w-0">
-                      <span className="font-bold text-ink block truncate">
-                        {driveAuth.userEmail || 'Connected Google Account'}
-                      </span>
-                      <span className="font-mono-code text-caption text-muted">
-                        Scope: Google Drive AppData (Private)
-                      </span>
-                    </div>
+                    <span className="min-w-0 text-ink break-all">
+                      Signed in as{' '}
+                      <strong className="font-bold">
+                        {driveAuth.userEmail || 'your Google account'}
+                      </strong>
+                    </span>
                   </div>
-                  <Button variant="secondary" size="xs" onClick={handleDisconnectDrive}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleDisconnectDrive}
+                    className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
+                  >
                     Disconnect
                   </Button>
                 </div>
               ) : (
+                // Secondary: the recommended step above holds this page's one magenta action.
                 <div className="flex justify-start">
                   <Button
-                    variant="primary"
+                    variant="secondary"
                     size="sm"
                     onClick={handleConnectDrive}
                     loading={isConnectingDrive}
                     leftIcon={<Cloud className="w-3.5 h-3.5" />}
+                    className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
                   >
                     Connect Google Drive
                   </Button>
@@ -1129,15 +1250,16 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               {/* Action Buttons & Cloud Auto-Sync Toggle */}
               {driveAuth?.connected && (
                 <>
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 pt-1">
                     <Button
-                      variant="primary"
+                      variant="secondary"
                       size="sm"
                       onClick={handleDriveSyncNow}
                       loading={isSyncingDrive}
                       leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                      className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
                     >
-                      1-Click Sync Now
+                      Back up now
                     </Button>
                     <Button
                       variant="secondary"
@@ -1148,8 +1270,9 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                         setRestoreModalOpen(true);
                       }}
                       leftIcon={<Download className="w-3.5 h-3.5" />}
+                      className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
                     >
-                      Restore from Drive
+                      Restore from Google Drive
                     </Button>
                   </div>
 
@@ -1157,25 +1280,27 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     <NeoSwitch
                       checked={cloudAutoSync}
                       onChange={handleToggleCloudAutoSync}
-                      label="Sync to Google Drive automatically after changes"
+                      label="Back up to Google Drive automatically after changes"
                     />
-                    <p className="mt-1 text-caption text-muted leading-snug">
-                      Runs while your Google sign-in is fresh (about an hour after you connect or
-                      press Sync now), at most every 10 minutes. After that, press Sync now once.
+                    <p className="mt-2 text-sm text-muted leading-relaxed">
+                      Works while your Google sign-in is fresh (about an hour after you connect or
+                      press Back up now), at most every 10 minutes. After that, press Back up now
+                      once.
                     </p>
                   </div>
                 </>
               )}
 
-              {/* Telemetry line */}
-              <div className="pt-2 border-t border-hairline font-mono-code text-caption text-muted">
-                {driveAuth?.connected
-                  ? 'Cloud snapshots stored securely in private appDataFolder.'
-                  : 'Connect Google Drive to enable automated cloud disaster recovery.'}
-              </div>
+              {!driveAuth?.connected && (
+                <p className="pt-2 border-t border-hairline text-sm text-muted">
+                  Connect Google Drive to back up there automatically.
+                </p>
+              )}
 
               {driveFeedback && (
-                <p className="text-xs font-mono-code text-emerald">{driveFeedback}</p>
+                <p role="status" className="text-sm text-ink break-words">
+                  {driveFeedback}
+                </p>
               )}
             </div>
 
@@ -1185,52 +1310,54 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <div className="flex items-center gap-2">
                   <HardDrive className="w-4 h-4 text-ink" />
                   <h3 className="font-serif-exam text-sm font-bold text-ink">
-                    IndexedDB Storage & Manual Archive
+                    Storage on this device
                   </h3>
                 </div>
                 <div>
+                  {/* Neutral either way: "not protected" is the normal state in many browsers,
+                      not an alarm (amber is for things to do). */}
                   {isPersisted ? (
-                    <span className="font-mono-code text-micro px-2 py-0.5 border border-emerald text-emerald bg-emerald-tint font-bold">
-                      PERSISTED
-                    </span>
+                    <span className={inkBadge}>Protected</span>
                   ) : (
-                    <span className="font-mono-code text-micro px-2 py-0.5 border border-amber text-amber-deep bg-amber-tint font-bold">
-                      BEST EFFORT
-                    </span>
+                    <span className={neutralBadge}>Not protected</span>
                   )}
                 </div>
               </div>
 
+              <OfflineReadyStatus />
+
               {storageEstimate && (
-                <div className="text-xs font-mono-code text-muted">
-                  Current browser storage estimate: <strong>{storageEstimate.usageMb} MB</strong>{' '}
-                  used of ~{storageEstimate.quotaGb} GB available quota.
-                </div>
+                <p className="text-sm text-pencil">
+                  Using <strong>{storageEstimate.usageMb} MB</strong> of about{' '}
+                  {storageEstimate.quotaGb} GB available in this browser.
+                </p>
               )}
 
               {!isPersisted && (
                 <Button
                   variant="secondary"
-                  size="xs"
+                  size="sm"
                   onClick={handleRequestPersistence}
                   loading={isRequestingPersistence}
+                  className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
                 >
-                  Protect Storage from Eviction
+                  Ask the browser to keep my data
                 </Button>
               )}
 
               {persistenceFeedback && (
                 <div
-                  className={`p-2.5 border text-xs flex items-start gap-2 ${
+                  role="status"
+                  className={`p-2.5 border text-sm flex items-start gap-2 ${
                     persistenceFeedback.type === 'success'
-                      ? 'bg-emerald-tint border-emerald text-emerald'
+                      ? 'bg-sheet border-ink text-ink'
                       : persistenceFeedback.type === 'error'
                         ? 'bg-crimson-tint border-crimson text-crimson-deep'
                         : 'bg-booklet border-muted text-ink-raised'
                   }`}
                 >
                   {persistenceFeedback.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald" />
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-ink" />
                   ) : persistenceFeedback.type === 'error' ? (
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-crimson" />
                   ) : (
@@ -1241,26 +1368,31 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               )}
 
               {/* Manual JSON Export and File Restore */}
-              <div className="pt-2 border-t border-hairline flex flex-wrap items-center justify-between gap-2.5">
-                <span className="font-mono-code text-xs text-muted">Manual Archive</span>
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="pt-3 border-t border-hairline space-y-2.5">
+                <h4 className="text-sm font-bold text-ink">Backup file</h4>
+                <p className="text-sm text-muted">
+                  Save everything as one file you can keep, or bring a saved file back.
+                </p>
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
                   <Button
-                    variant="dark"
+                    variant="secondary"
                     size="sm"
                     loading={isExporting}
-                    loadingText="Exporting..."
+                    loadingText="Preparing the file…"
                     leftIcon={<Download className="w-3.5 h-3.5" />}
                     onClick={handleBackupAllBanks}
+                    className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
                   >
-                    Download Manual JSON Backup File
+                    Download a backup file
                   </Button>
                   <Button
                     variant="secondary"
                     size="sm"
                     leftIcon={<Upload className="w-3.5 h-3.5" />}
                     onClick={() => fileInputRef.current?.click()}
+                    className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
                   >
-                    Restore from Backup File
+                    Restore from a backup file
                   </Button>
                 </div>
               </div>
@@ -1277,33 +1409,13 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
         </div>
 
-        {/* Settings Footer Strip */}
-        <div className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-wrap items-center justify-between gap-3">
-          {/* Honest save semantics: the backup switches apply on tap, but the key, model and
-              language only persist on Save ("Auto-save active" suggested otherwise). */}
-          <div className="font-mono-code text-caption text-muted">
-            Key, model and language changes apply when you press Save.
-          </div>
-          <div className="flex items-center gap-2.5 ml-auto">
-            {saved && (
-              <span className="font-mono-code text-xs text-emerald font-bold inline-flex items-center gap-1.5 mr-2">
-                <CheckCircle2 className="w-4 h-4" />
-                Saved
-              </span>
-            )}
-            <Button variant="secondary" onClick={onBack} className="hover:bg-booklet">
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              className="px-5"
-              loading={isCheckingKey}
-              loadingText="Checking key…"
-            >
-              Save Settings
-            </Button>
-          </div>
+        {/* Settings Footer Strip — honest save semantics: everything on this page saves when it
+            changes; only a typed API key waits for its own "Save key" button above. The old
+            footer Save (and Cancel) made model and language look saved when they were not. */}
+        <div className="px-5 py-3.5 bg-panel border-t border-hairline">
+          <p className="text-sm text-pencil">
+            Changes on this page save as you make them. A new API key saves when you press Save key.
+          </p>
         </div>
       </div>
 
@@ -1351,20 +1463,37 @@ export const SettingsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         onCancel={() => setClearKeyOpen(false)}
       />
 
-      {/* Restore Modal Dialog */}
-      <RestoreModal
-        open={restoreModalOpen}
-        onClose={() => {
-          setRestoreModalOpen(false);
-          setPreloadedPayload(null);
-        }}
-        source={restoreSource}
-        preloadedPayload={preloadedPayload}
-        onSuccess={() => {
-          // Re-load settings and storage estimates
-          getOrCreateSettings().then(setSettings);
-        }}
-      />
+      {/* Restore Modal Dialog — mounted only while open, so its code loads on first use. */}
+      {restoreModalOpen && (
+        <Suspense
+          fallback={
+            <ModalDialog
+              open
+              onClose={closeRestoreModal}
+              title="Restore a backup"
+              bodyClassName="p-0"
+            >
+              <p role="status" className="p-5 flex items-center gap-2 text-sm text-pencil">
+                <Spinner className="w-4 h-4 text-magenta" />
+                Loading…
+              </p>
+            </ModalDialog>
+          }
+        >
+          <RestoreModal
+            open={restoreModalOpen}
+            onClose={closeRestoreModal}
+            source={restoreSource}
+            preloadedPayload={preloadedPayload}
+            onSuccess={() => {
+              // Re-load settings and storage estimates
+              getOrCreateSettings()
+                .then(setSettings)
+                .catch(() => {});
+            }}
+          />
+        </Suspense>
+      )}
     </form>
   );
 };

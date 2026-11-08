@@ -21,6 +21,8 @@ import {
   singleCorrectAnswer
 } from '../lib/questionEditorDraft';
 import { enumLabel } from '../lib/labels';
+import { scriptAttrs } from '../lib/lang';
+import { cn } from '../lib/utils';
 
 interface QuestionEditorModalProps {
   open: boolean;
@@ -404,8 +406,23 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
     }
   };
 
-  const field = 'w-full px-3 py-2 bg-white border border-ink text-sm text-ink';
-  const fieldLabel = 'block font-mono-code text-xs font-bold text-ink mb-1';
+  // The same label and field styles as the bank's edit form: sentence-case labels 8 px above
+  // the field (never tiny uppercase mono), and 16 px text on phones so iOS does not zoom in.
+  const fieldLabel = 'block mb-2 text-sm font-bold text-ink';
+  const field = 'w-full px-3.5 py-2.5 bg-white border border-ink text-base sm:text-sm text-ink';
+  /** Textareas get 16 px padding (DESIGN.md). */
+  const textArea = cn(field, 'px-4 py-3 resize-y');
+  /** A label that shares its row with an "Add …" button; the row's spacing replaces mb-2. */
+  const rowLabel = cn(fieldLabel, 'mb-0');
+  /** Inputs inside a row (options, pairs, rubric, steps): same type size, less padding. */
+  const rowField =
+    'min-w-0 px-2.5 py-2 bg-white border border-hairline text-base sm:text-sm text-ink';
+  /** "Add option" style text buttons: a 44 px target on phones. */
+  const addButton =
+    'min-h-11 sm:min-h-6 text-sm font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer';
+  /** Icon-only remove buttons. */
+  const removeButton =
+    'min-h-11 min-w-11 sm:min-h-6 sm:min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0';
 
   return (
     <>
@@ -439,7 +456,10 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
         }
       >
         {(formError || issues.length > 0) && (
-          <div className="p-2.5 bg-crimson-tint border border-crimson text-xs font-semibold text-crimson space-y-1">
+          <div
+            role="alert"
+            className="p-2.5 bg-crimson-tint border border-crimson text-sm font-semibold text-crimson space-y-1"
+          >
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{formError}</span>
@@ -456,16 +476,17 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
 
         {isParametric ? (
           <div className="space-y-3">
-            <div className="p-3 bg-amber-tint border border-amber text-xs text-ink leading-relaxed">
-              <strong>Parametric templates are compiler-managed.</strong> Their numbers are
-              regenerated from the variable ranges and the answer formula is executed by the math
-              engine, so hand-editing them silently breaks grading. To change the mathematics,
-              recompile the bank or edit the template through the compiler.
+            {/* Neutral, not amber: this is information, there is nothing to do here. */}
+            <div className="p-3 bg-booklet border border-hairline text-sm text-ink leading-relaxed">
+              <strong>Parametric templates are managed by the compiler.</strong> Their numbers are
+              regenerated from the variable ranges and the answer is worked out from the formula, so
+              editing them by hand would quietly break grading. To change the mathematics, recompile
+              the bank or edit the template through the compiler.
             </div>
             <div className="p-3 bg-booklet border border-hairline space-y-2">
               <MathText text={question?.questionText ?? ''} />
               {question?.parametricSpec && (
-                <dl className="font-mono-code text-caption text-muted space-y-1">
+                <dl className="font-mono-code text-xs text-muted space-y-1">
                   {Object.entries(question.parametricSpec.variables).map(([name, range]) => (
                     <div key={name}>
                       <dt className="inline font-bold text-ink">{name}</dt>
@@ -498,7 +519,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                           setType(t.value);
                           setFormError(null);
                         }}
-                        className={`min-h-6 inline-flex items-center justify-center px-2 py-1.5 font-mono-code text-caption border transition-colors cursor-pointer ${
+                        aria-pressed={type === t.value}
+                        className={`min-h-11 sm:min-h-8 inline-flex items-center justify-center px-2 py-1.5 text-xs border transition-colors cursor-pointer ${
                           type === t.value
                             ? 'bg-ink text-white border-ink font-bold'
                             : 'bg-white text-ink border-hairline hover:border-ink'
@@ -509,9 +531,11 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                     ))}
                   </div>
                 ) : (
-                  <p className="px-3 py-2 bg-booklet border border-hairline font-mono-code text-xs font-bold text-muted">
+                  <p className="px-3 py-2 bg-booklet border border-hairline text-sm font-bold text-pencil">
                     {EDITABLE_TYPES.find((t) => t.value === type)?.label ?? enumLabel(type)}
-                    <span className="block font-normal mt-0.5">Type is fixed while editing.</span>
+                    <span className="block font-normal text-muted mt-0.5">
+                      Type is fixed while editing.
+                    </span>
                   </p>
                 )}
               </div>
@@ -526,6 +550,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                   onChange={(e) => setTopic(e.target.value)}
                   aria-label="Topic"
                   placeholder="e.g. Kinematics — Graphs"
+                  {...scriptAttrs(topic)}
                   className={field}
                 />
               </div>
@@ -559,7 +584,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                     ? 'e.g. The SI unit of force is [[blank]].'
                     : 'e.g. A car accelerates from rest at $2\\,m/s^2$ for $5\\,s$. What distance does it cover?'
                 }
-                className={`${field} resize-y`}
+                {...scriptAttrs(questionText)}
+                className={textArea}
               />
               {questionText.trim() && (
                 <div className="mt-2 p-2.5 bg-booklet border border-hairline text-sm">
@@ -570,8 +596,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
 
             {(type === 'mcq_single' || type === 'mcq_multi') && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className={fieldLabel}>
+                <div className="flex flex-wrap items-center justify-between gap-x-3">
+                  <span className={rowLabel}>
                     Options{' '}
                     <span className="font-normal text-muted">
                       (tick the correct {type === 'mcq_single' ? 'one' : 'one or more'})
@@ -580,7 +606,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setOptions((prev) => [...prev, ''])}
-                    className="text-xs font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    className={addButton}
                   >
                     <PlusCircle className="w-3.5 h-3.5" /> Add option
                   </button>
@@ -589,21 +615,24 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                   const checked =
                     type === 'mcq_single' ? correctSingle === i : correctMulti.includes(i);
                   return (
-                    <div key={i} className="flex items-center gap-2">
-                      <input
-                        type={type === 'mcq_single' ? 'radio' : 'checkbox'}
-                        name="q-editor-correct"
-                        checked={checked}
-                        onChange={() => {
-                          if (type === 'mcq_single') setCorrectSingle(i);
-                          else
-                            setCorrectMulti((prev) =>
-                              prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]
-                            );
-                        }}
-                        aria-label={`Option ${String.fromCharCode(65 + i)} is correct`}
-                        className="w-4 h-4 accent-magenta cursor-pointer shrink-0"
-                      />
+                    <div key={i} className="flex items-center gap-1.5 sm:gap-2">
+                      {/* The 16 px box sits in a 44 px target on phones (24 px on desktop). */}
+                      <label className="min-h-11 min-w-11 sm:min-h-6 sm:min-w-6 inline-flex items-center justify-center cursor-pointer shrink-0">
+                        <input
+                          type={type === 'mcq_single' ? 'radio' : 'checkbox'}
+                          name="q-editor-correct"
+                          checked={checked}
+                          onChange={() => {
+                            if (type === 'mcq_single') setCorrectSingle(i);
+                            else
+                              setCorrectMulti((prev) =>
+                                prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]
+                              );
+                          }}
+                          aria-label={`Option ${String.fromCharCode(65 + i)} is correct`}
+                          className="w-4 h-4 accent-magenta cursor-pointer"
+                        />
+                      </label>
                       <span className="w-5 font-mono-code text-xs font-bold text-muted text-right shrink-0">
                         {String.fromCharCode(65 + i)}.
                       </span>
@@ -615,7 +644,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                           setOptions((prev) => prev.map((o, idx) => (idx === i ? val : o)));
                         }}
                         aria-label={`Option ${String.fromCharCode(65 + i)} text`}
-                        className="flex-1 px-3 py-1.5 bg-white border border-hairline text-xs text-ink"
+                        {...scriptAttrs(opt)}
+                        className={cn(rowField, 'flex-1')}
                       />
                       {options.length > 2 && (
                         <button
@@ -629,7 +659,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                               );
                           }}
                           aria-label={`Remove option ${String.fromCharCode(65 + i)}`}
-                          className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
+                          className={removeButton}
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -649,7 +679,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                       key={v}
                       type="button"
                       onClick={() => setCorrectTrueFalse(v)}
-                      className={`px-3 py-2 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${
+                      aria-pressed={correctTrueFalse === v}
+                      className={`min-h-11 sm:min-h-0 px-3 py-2 border text-sm font-bold cursor-pointer transition-colors ${
                         correctTrueFalse === v
                           ? 'bg-ink text-white border-ink'
                           : 'bg-white text-ink border-hairline hover:border-ink'
@@ -676,21 +707,22 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                   value={fillAnswers}
                   onChange={(e) => setFillAnswers(e.target.value)}
                   placeholder={'newton\nN'}
-                  className={`${field} font-mono-code resize-y`}
+                  {...scriptAttrs(fillAnswers)}
+                  className={cn(textArea, 'font-mono-code')}
                 />
               </div>
             )}
 
             {type === 'matching' && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className={fieldLabel}>
+                <div className="flex flex-wrap items-center justify-between gap-x-3">
+                  <span className={rowLabel}>
                     Pairs <span className="text-crimson">*</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setPairs((prev) => [...prev, { left: '', right: '' }])}
-                    className="text-xs font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    className={addButton}
                   >
                     <PlusCircle className="w-3.5 h-3.5" /> Add pair
                   </button>
@@ -707,7 +739,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                       }
                       aria-label={`Pair ${i + 1} left`}
                       placeholder="Left"
-                      className="flex-1 px-3 py-1.5 bg-white border border-hairline text-xs text-ink"
+                      {...scriptAttrs(pair.left)}
+                      className={cn(rowField, 'flex-1')}
                     />
                     <span className="font-mono-code text-xs text-muted">→</span>
                     <input
@@ -720,14 +753,15 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                       }
                       aria-label={`Pair ${i + 1} right`}
                       placeholder="Right"
-                      className="flex-1 px-3 py-1.5 bg-white border border-hairline text-xs text-ink"
+                      {...scriptAttrs(pair.right)}
+                      className={cn(rowField, 'flex-1')}
                     />
                     {pairs.length > 2 && (
                       <button
                         type="button"
                         onClick={() => setPairs((prev) => prev.filter((_, idx) => idx !== i))}
                         aria-label={`Remove pair ${i + 1}`}
-                        className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
+                        className={removeButton}
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -748,7 +782,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                     rows={2}
                     value={modelAnswer}
                     onChange={(e) => setModelAnswer(e.target.value)}
-                    className={`${field} resize-y`}
+                    {...scriptAttrs(modelAnswer)}
+                    className={textArea}
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -780,8 +815,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className={fieldLabel}>
+                  <div className="flex flex-wrap items-center justify-between gap-x-3">
+                    <span className={rowLabel}>
                       Rubric keywords <span className="text-crimson">*</span>
                     </span>
                     <button
@@ -789,7 +824,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                       onClick={() =>
                         setRubric((prev) => [...prev, { keyword: '', synonyms: [], weight: 1 }])
                       }
-                      className="text-xs font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      className={addButton}
                     >
                       <PlusCircle className="w-3.5 h-3.5" /> Add keyword
                     </button>
@@ -808,7 +843,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                         }
                         aria-label={`Keyword ${i + 1}`}
                         placeholder="Keyword"
-                        className="col-span-2 px-2 py-1.5 bg-white border border-hairline text-xs text-ink"
+                        {...scriptAttrs(row.keyword)}
+                        className={cn(rowField, 'col-span-2 px-2')}
                       />
                       <input
                         type="text"
@@ -830,7 +866,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                         }
                         aria-label={`Synonyms for keyword ${i + 1}`}
                         placeholder="Synonyms"
-                        className="col-span-3 px-2 py-1.5 bg-white border border-hairline text-xs text-ink"
+                        {...scriptAttrs((row.synonyms ?? []).join(' '))}
+                        className={cn(rowField, 'col-span-3 px-2')}
                       />
                       <input
                         type="number"
@@ -844,7 +881,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                           )
                         }
                         aria-label={`Weight for keyword ${i + 1}`}
-                        className="col-span-1 px-2 py-1.5 bg-white border border-hairline font-mono-code text-xs text-ink"
+                        className={cn(rowField, 'col-span-1 px-2 font-mono-code')}
                       />
                     </div>
                   ))}
@@ -914,8 +951,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
             )}
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className={fieldLabel}>
+              <div className="flex flex-wrap items-center justify-between gap-x-3">
+                <span className={rowLabel}>
                   Worked solution <span className="text-crimson">*</span>{' '}
                   <span className="font-normal text-muted">
                     (every question must show the work)
@@ -924,17 +961,15 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setSteps((prev) => [...prev, emptyStep()])}
-                  className="text-xs font-bold text-magenta hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className={addButton}
                 >
                   <PlusCircle className="w-3.5 h-3.5" /> Add step
                 </button>
               </div>
               {steps.map((step, i) => (
-                <div key={i} className="p-2.5 bg-booklet border border-hairline space-y-1.5">
+                <div key={i} className="p-2.5 bg-booklet border border-hairline space-y-2">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono-code text-caption font-bold text-muted shrink-0">
-                      STEP {i + 1}
-                    </span>
+                    <span className="text-xs font-bold text-pencil shrink-0">Step {i + 1}</span>
                     <input
                       type="text"
                       value={step.title}
@@ -945,14 +980,15 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                       }
                       aria-label={`Step ${i + 1} title`}
                       placeholder="Step title (e.g. Apply the kinematic equation)"
-                      className="flex-1 px-2 py-1 bg-white border border-hairline text-xs font-semibold text-ink"
+                      {...scriptAttrs(step.title)}
+                      className={cn(rowField, 'flex-1 font-semibold')}
                     />
                     {steps.length > 1 && (
                       <button
                         type="button"
                         onClick={() => setSteps((prev) => prev.filter((_, idx) => idx !== i))}
                         aria-label={`Remove step ${i + 1}`}
-                        className="min-h-6 min-w-6 p-1 inline-flex items-center justify-center text-muted hover:text-crimson cursor-pointer shrink-0"
+                        className={removeButton}
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -968,7 +1004,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                     }
                     aria-label={`Step ${i + 1} formula`}
                     placeholder="Formula (LaTeX, optional) — e.g. v = u + at"
-                    className="w-full px-2 py-1 bg-white border border-hairline font-mono-code text-xs text-ink"
+                    className={cn(rowField, 'w-full font-mono-code')}
                   />
                   <textarea
                     rows={2}
@@ -982,14 +1018,17 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                     }
                     aria-label={`Step ${i + 1} explanation`}
                     placeholder="Explain this step in words…"
-                    className="w-full px-2 py-1 bg-white border border-hairline text-xs text-ink resize-y"
+                    {...scriptAttrs(step.explanation)}
+                    className={cn(rowField, 'w-full px-3 py-2.5 resize-y')}
                   />
                 </div>
               ))}
             </div>
 
-            <p className="font-mono-code text-caption text-muted">
-              Serial {serialPreview} · saved into [{bank.code}] {bank.title}
+            <p className="text-xs text-muted break-words">
+              Serial <span className="font-mono-code">{serialPreview}</span> · saved into{' '}
+              <span className="font-mono-code">{bank.code}</span>{' '}
+              <span {...scriptAttrs(bank.title)}>{bank.title}</span>
             </p>
           </div>
         )}

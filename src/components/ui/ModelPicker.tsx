@@ -1,4 +1,12 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
 import {
   AlertCircle,
   Check,
@@ -14,6 +22,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useDismissableLayer } from '../../hooks/useUIPrimitives';
 import { cn } from '../../lib/utils';
+import { Button } from './Button';
 import { DropdownPanel } from './DropdownPanel';
 import {
   MODEL_CATALOG,
@@ -196,6 +205,10 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
   panelFooter
 }) => {
   const compact = variant === 'compact';
+  const idBase = useId();
+  const panelId = `${idBase}-panel`;
+  const freeNoticeId = `${idBase}-free-notice`;
+  const customIdInputId = `${idBase}-custom-id`;
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
   const [search, setSearch] = useState('');
@@ -229,15 +242,49 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
     [recommendationResult]
   );
 
+  // Callers pass inline callbacks, so `onChange` is new on every parent render. It used to sit in
+  // this effect's dependencies, which started another catalog download on each keystroke in
+  // the studio. The catalog now loads once per mount (and the request itself is shared).
+  const onChangeRef = useRef(onChange);
   useEffect(() => {
+    onChangeRef.current = onChange;
+  });
+
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
     fetchOpenRouterModelCatalog().then((models) => {
+      if (cancelled) return;
       setCatalog(models);
-      const normalized = normalizeOpenRouterModelId(value);
-      if (normalized !== value) {
-        onChange(normalized, models);
-      }
+      setCatalogLoaded(true);
     });
-  }, [value, onChange]);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Still on the bundled list (offline, or the download failed): try again when the list is
+  // opened. A failure within the last minute is answered from memory, without a request.
+  useEffect(() => {
+    if (!open || catalog !== MODEL_CATALOG) return;
+    let cancelled = false;
+    fetchOpenRouterModelCatalog().then((models) => {
+      if (!cancelled && models !== MODEL_CATALOG) setCatalog(models);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, catalog]);
+
+  // Legacy ids ("gpt-4o", "google/gemini-2.0-flash") are rewritten to their live slug, handing
+  // the parent the loaded catalog (never the bundled fallback over a live one it already has).
+  useEffect(() => {
+    if (!catalogLoaded) return;
+    const normalized = normalizeOpenRouterModelId(value);
+    if (normalized !== value) {
+      onChangeRef.current(normalized, catalog);
+    }
+  }, [value, catalog, catalogLoaded]);
 
   useEffect(() => {
     const normalized = normalizeOpenRouterModelId(value);
@@ -313,8 +360,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
       {compact ? (
         <button
           type="button"
-          aria-haspopup="listbox"
           aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
           aria-label={`Model settings: ${selectedModel.name}. Change model.`}
           title={`Model settings — ${selectedModel.name}`}
           onClick={() => setOpen((v) => !v)}
@@ -343,8 +390,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
       ) : (
         <button
           type="button"
-          aria-haspopup="listbox"
           aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
           onClick={() => setOpen((v) => !v)}
           className={cn(
             'w-full px-3.5 py-2.5 bg-white border shadow-tack hover:bg-magenta-tint text-left flex items-center justify-between gap-2 cursor-pointer transition-colors text-ink',
@@ -362,6 +409,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
       )}
 
       <DropdownPanel
+        id={panelId}
         open={open}
         /**
          * Anchored left, but nudged by a measured offset: the compact trigger lives in a wrapping
@@ -393,17 +441,26 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
             </span>
           </div>
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search
+              className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2"
+              aria-hidden
+            />
+            {/* 16px on phones: iOS zooms the page into any smaller input. */}
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={`Search real-time OpenRouter catalog (${catalog.length} live models)...`}
-              className="w-full pl-8 pr-3 py-1.5 bg-white border border-ink text-xs text-ink"
+              aria-label="Search models"
+              className="w-full pl-8 pr-3 py-1.5 bg-white border border-ink text-base sm:text-xs text-ink"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 font-mono-code text-xs">
+          <div
+            role="group"
+            aria-label="Filter models"
+            className="flex flex-wrap items-center gap-1.5 font-mono-code text-xs"
+          >
             {(
               [
                 { id: 'recommended', label: recommendation ? 'Recommended' : 'Popular' },
@@ -420,12 +477,13 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
               <button
                 key={t.id}
                 type="button"
+                aria-pressed={tab === t.id && !search}
                 onClick={() => {
                   setTab(t.id);
                   setSearch('');
                   setFreeNoticeOpen(false);
                 }}
-                className={`px-2 py-0.5 border font-bold cursor-pointer text-xs ${
+                className={`min-h-11 sm:min-h-6 px-2 py-0.5 border font-bold cursor-pointer text-xs ${
                   tab === t.id && !search
                     ? 'bg-ink border-ink text-white'
                     : 'bg-white border-hairline text-pencil hover:border-ink'
@@ -437,14 +495,13 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           </div>
 
           {tab === 'free' && !search && (
-            <div
-              className="relative p-1.5 px-2 bg-panel border border-hairline text-xs text-pencil flex items-center justify-between gap-1.5 select-none"
-              onMouseEnter={() => setFreeNoticeOpen(true)}
-              onMouseLeave={() => setFreeNoticeOpen(false)}
-            >
+            // Opened by tapping the info button only. It also opened on mouseenter, so on a
+            // phone a tap fired mouseenter (open) and then click (toggle closed): the details
+            // could not be read there.
+            <div className="relative p-1.5 px-2 bg-panel border border-hairline text-xs text-pencil flex items-center justify-between gap-1.5 select-none">
               <div className="flex items-center gap-1.5 min-w-0">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0 text-magenta" />
-                <span className="truncate font-sans text-xs">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 text-magenta" aria-hidden />
+                <span className="min-w-0 break-words font-sans text-xs">
                   <strong className="text-ink">Free Tier:</strong> 20 req/min · 50 req/day limit
                 </span>
               </div>
@@ -454,21 +511,23 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                   e.stopPropagation();
                   setFreeNoticeOpen((v) => !v);
                 }}
-                className="p-0.5 text-muted hover:text-magenta focus:text-magenta focus:outline-none cursor-pointer shrink-0"
-                aria-label="View Free Tier details"
+                className="inline-flex items-center justify-center min-h-6 min-w-6 text-muted hover:text-magenta focus:text-magenta cursor-pointer shrink-0"
+                aria-label="Free Tier details"
+                aria-expanded={freeNoticeOpen}
+                aria-controls={freeNoticeId}
                 title="View rate limit details"
               >
-                <Info className="w-3.5 h-3.5" />
+                <Info className="w-3.5 h-3.5" aria-hidden />
               </button>
 
               {freeNoticeOpen && (
                 <div
-                  role="tooltip"
+                  id={freeNoticeId}
                   className="absolute left-0 right-0 top-full mt-1 z-40 bg-white border-2 border-ink shadow-lift p-3 space-y-2 text-xs text-ink pointer-events-auto"
                 >
-                  <div className="flex items-center justify-between pb-1 border-b border-hairline font-bold font-mono-code text-[11px] text-ink uppercase tracking-wider">
+                  <div className="flex items-center justify-between pb-1 border-b border-hairline font-bold font-mono-code text-caption text-ink uppercase tracking-wider">
                     <span className="inline-flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 text-magenta" />
+                      <AlertCircle className="w-3 h-3 text-magenta" aria-hidden />
                       Free Tier Policy & Limits
                     </span>
                     <button
@@ -485,16 +544,16 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                       <X className="w-3.5 h-3.5" aria-hidden />
                     </button>
                   </div>
-                  <p className="leading-relaxed text-pencil text-[11.5px]">
+                  <p className="leading-relaxed text-pencil text-xs">
                     OpenRouter allows <strong>20 requests/minute</strong> and{' '}
                     <strong>50 requests/day</strong> (1,000/day after $10 lifetime credits); failed
                     requests count too.
                   </p>
-                  <p className="leading-relaxed text-pencil text-[11.5px]">
+                  <p className="leading-relaxed text-pencil text-xs">
                     Upstream providers may also return temporary 429s, and a free model can be
                     withdrawn without notice.
                   </p>
-                  <div className="pt-1.5 border-t border-hairline text-[11px] text-muted">
+                  <div className="pt-1.5 border-t border-hairline text-xs text-muted">
                     💡 <em>Tip:</em> For guaranteed 100-question compilation without rate limits, a
                     paid model such as <strong className="text-ink">DeepSeek V4.1 Flash</strong>{' '}
                     costs a few cents.
@@ -508,19 +567,32 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
         {tab === 'custom' && !search ? (
           <ScrollArea className="flex-1 min-h-0">
             <div className="p-4 space-y-3 bg-white">
-              <label className="block text-xs font-bold text-ink">
+              <label htmlFor={customIdInputId} className="block text-sm font-bold text-ink mb-2">
                 Enter any OpenRouter Model ID (`provider/model-name`)
               </label>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
+                  id={customIdInputId}
                   type="text"
                   value={customId}
                   onChange={(e) => setCustomId(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && customId.trim()) {
+                      e.preventDefault();
+                      onChange(normalizeOpenRouterModelId(customId.trim()), catalog);
+                      setOpen(false);
+                    }
+                  }}
                   placeholder="e.g. google/gemini-2.5-flash or anthropic/claude-3.7-sonnet"
-                  className="flex-1 px-3 py-2 bg-white border border-ink font-mono-code text-xs font-bold text-ink"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="flex-1 min-w-0 px-3 py-2 bg-white border border-ink font-mono-code text-base sm:text-xs font-bold text-ink [overflow-wrap:anywhere]"
                 />
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="md"
+                  disabled={!customId.trim()}
                   onClick={() => {
                     const trimmed = customId.trim();
                     if (trimmed) {
@@ -529,10 +601,10 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                       setOpen(false);
                     }
                   }}
-                  className="px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold cursor-pointer"
+                  className="min-h-11 sm:min-h-0"
                 >
                   Use
-                </button>
+                </Button>
               </div>
               <p className="text-xs text-muted">
                 Supports any live model slug from{' '}
@@ -573,13 +645,16 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                   OTHER POPULAR MODELS
                 </div>
               )}
-            <ul role="listbox" className="divide-y divide-hairline">
+            {/* A plain list of buttons: a role="listbox" whose options hold buttons is invalid
+                ARIA, and the list never had listbox arrow-key handling. */}
+            <ul aria-label="Models" className="divide-y divide-hairline">
               {filteredModels.map((opt) => {
                 const isSelected = opt.id === value;
                 return (
-                  <li key={opt.id} role="option" aria-selected={isSelected}>
+                  <li key={opt.id}>
                     <button
                       type="button"
+                      aria-current={isSelected ? 'true' : undefined}
                       onClick={() => {
                         onChange(opt.id, catalog);
                         setOpen(false);

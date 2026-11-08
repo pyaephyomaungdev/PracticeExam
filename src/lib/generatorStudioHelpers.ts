@@ -301,3 +301,125 @@ export function clearStudioDraft(storage: DraftStorage | null = defaultDraftStor
     // Storage blocked: nothing to clear.
   }
 }
+
+// ---------------------------------------------------------------------------
+// Files, transcripts and webpage text are never written to storage. This tab-scoped mark only
+// remembers that some were added on a studio route, so a reload on step 2 can say they are
+// gone instead of compiling from the notes alone without a word.
+// ---------------------------------------------------------------------------
+
+export const STUDIO_SOURCES_MARK_KEY = 'practiceexam:studio-unsaved-sources-v1';
+
+export function markStudioSources(
+  route: string,
+  hasSources: boolean,
+  storage: DraftStorage | null = defaultDraftStorage()
+): void {
+  if (!storage) return;
+  try {
+    if (hasSources) storage.setItem(STUDIO_SOURCES_MARK_KEY, route);
+    else if (storage.getItem(STUDIO_SOURCES_MARK_KEY) === route) {
+      storage.removeItem(STUDIO_SOURCES_MARK_KEY);
+    }
+  } catch {
+    // Storage blocked: the notice after a reload is simply not shown.
+  }
+}
+
+/** True when files or links had been added on `route` earlier in this tab. */
+export function hadStudioSources(
+  route: string,
+  storage: DraftStorage | null = defaultDraftStorage()
+): boolean {
+  try {
+    return storage?.getItem(STUDIO_SOURCES_MARK_KEY) === route;
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// "Compile running" marker (sessionStorage). Written when a compile starts and cleared when it
+// ends, so a page that was closed or reloaded mid-compile can say what happened on return.
+// ---------------------------------------------------------------------------
+
+export const COMPILE_MARKER_KEY = 'practiceexam:compile-running-v1';
+
+export interface CompileMarker {
+  /** The studio route that started the compile (`/create` or `/banks/:id/expand`). */
+  route: string;
+  /** The bank the batches are saved into; set once the first batch is saved. */
+  bankId?: string;
+  title: string;
+  targetCount: number;
+  startedAt: number;
+}
+
+export function writeCompileMarker(
+  marker: CompileMarker,
+  storage: DraftStorage | null = defaultDraftStorage()
+): void {
+  try {
+    storage?.setItem(COMPILE_MARKER_KEY, JSON.stringify(marker));
+  } catch {
+    // Storage blocked or full: nothing to recover from later.
+  }
+}
+
+export function readCompileMarker(
+  storage: DraftStorage | null = defaultDraftStorage()
+): CompileMarker | null {
+  try {
+    const raw = storage?.getItem(COMPILE_MARKER_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<CompileMarker> | null;
+    if (!value || typeof value.route !== 'string' || typeof value.title !== 'string') return null;
+    return {
+      route: value.route,
+      bankId: typeof value.bankId === 'string' && value.bankId ? value.bankId : undefined,
+      title: value.title,
+      targetCount:
+        typeof value.targetCount === 'number' && Number.isFinite(value.targetCount)
+          ? value.targetCount
+          : 0,
+      startedAt: typeof value.startedAt === 'number' ? value.startedAt : 0
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearCompileMarker(storage: DraftStorage | null = defaultDraftStorage()): void {
+  try {
+    storage?.removeItem(COMPILE_MARKER_KEY);
+  } catch {
+    // Storage blocked: nothing to clear.
+  }
+}
+
+/**
+ * Browsers report a request that never reached the server as "Failed to fetch" (Chrome),
+ * "NetworkError when attempting to fetch resource." (Firefox) or "Load failed" (Safari).
+ * Those mean nothing to a student, so they are replaced with what to do.
+ */
+export const NETWORK_ERROR_MESSAGE =
+  "Couldn't reach the server. Check your internet connection and try again.";
+
+export function plainNetworkError(message: string | null | undefined): string {
+  const text = (message || '').trim();
+  if (
+    /failed to fetch|networkerror|network request failed|load failed|network connection was lost|err_internet_disconnected/i.test(
+      text
+    )
+  ) {
+    return NETWORK_ERROR_MESSAGE;
+  }
+  return text;
+}
+
+/** Upload sizes as students read them: "850 KB", "1.2 MB". */
+export function formatUploadSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1_000_000) return `${Math.max(1, Math.round(bytes / 1000))} KB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}

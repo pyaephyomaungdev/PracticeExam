@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import * as clientRoomCode from '../lib/roomCode';
+import * as workerStudyRoom from '../../worker/tools/studyRoom';
 
 /**
  * Structural guards for the four study-loop features (progress dashboard, review drill,
@@ -33,12 +35,122 @@ describe('BankView wiring', () => {
   it('hosts the full question editor with an add-new entry point', () => {
     expect(source).toContain('<QuestionEditorModal');
     expect(source).toContain("setEditorTarget('new')");
-    expect(source).toContain('> Add question');
+    // A ui/Button now, so the label follows the click handler instead of an inline icon.
+    expect(source).toMatch(/onClick=\{\(\) => setEditorTarget\('new'\)\}[\s\S]{0,200}Add question/);
   });
 
   it('edits the exam date in the bank details modal', () => {
     expect(source).toContain('id="bank-exam-date"');
     expect(source).toContain('examDate: editExamDate');
+  });
+
+  it('asks before Escape, ✕ or a backdrop tap throws away typed bank details', () => {
+    expect(source).toContain('onClose={requestCloseEdit}');
+    expect(source).toContain('title="Discard your changes?"');
+  });
+
+  it('loads the exporters, the editor, Study Forge and the study room only when used', () => {
+    for (const mod of [
+      'ankiExporter',
+      'qtiExporter',
+      'giftExporter',
+      'paperExport',
+      'formulaCheatSheet',
+      'QuestionEditorModal',
+      'ForgeStudioPanel',
+      'StudyRoomPanel',
+      'chatStore',
+      'artifactStore'
+    ]) {
+      expect(source, mod).not.toMatch(new RegExp(`^import [^;]*/${mod}';`, 'm'));
+      expect(source, mod).toMatch(new RegExp(`import\\('[./]+(tools/|lib/)?${mod}'\\)`));
+    }
+  });
+
+  it('groups every export format behind one "Export…" menu item', () => {
+    expect(source).toContain("label: 'Export…'");
+    for (const id of ['json', 'anki', 'qti', 'gift', 'print']) {
+      expect(source).toContain(`id: '${id}'`);
+    }
+  });
+
+  it('lists questions 50 at a time instead of rendering the whole bank', () => {
+    expect(source).toContain('QUESTION_PAGE_SIZE = 50');
+    expect(source).toContain('questions.slice(0, visibleQuestionCount)');
+  });
+
+  it('never flashes "0 questions" or "No attempts yet" before the first read', () => {
+    expect(source).toContain('questionsLoaded ? questions.length : currentBank.questionCount');
+    expect(source).toContain('useState<ExamSessionRecord[] | undefined>(undefined)');
+  });
+});
+
+describe('home page wiring', () => {
+  const home = read('src/components/HomeView.tsx');
+
+  it('reads invite room codes with the client copy, not worker code', () => {
+    expect(home).not.toContain('worker/tools/studyRoom');
+    expect(home).toContain("from '../lib/roomCode'");
+  });
+
+  it('writes an import once on a double tap, and Escape on "Replace?" just closes', () => {
+    expect(home).toContain('if (committing) return;');
+    expect(home.match(/loading=\{committing\}/g)?.length).toBe(2);
+    expect(home).toMatch(/onDismiss=\{\(\) => \{\s*if \(!committing\) setPendingImport\(null\);/);
+  });
+
+  it('loads the restore dialog, the study room and the chat clean-up on demand', () => {
+    expect(home).not.toMatch(/^import [^;]*\/RestoreModal';/m);
+    expect(home).not.toMatch(/^import [^;]*\/StudyRoomPanel';/m);
+    expect(home).toContain("import('../lib/chatStore')");
+    expect(home).toContain("import('../lib/artifactStore')");
+  });
+
+  it('keeps one magenta action: "Create question bank" is secondary once banks exist', () => {
+    const listView = home.slice(home.indexOf('Your question banks'));
+    expect(listView.slice(0, 600)).toContain('variant="secondary"');
+    expect(listView.slice(0, 900)).toContain('Create question bank');
+  });
+});
+
+describe('room code helpers', () => {
+  it('the client copy follows the worker rules exactly', () => {
+    expect(clientRoomCode.ROOM_CODE_ALPHABET).toBe(workerStudyRoom.ROOM_CODE_ALPHABET);
+    expect(clientRoomCode.ROOM_CODE_LENGTH).toBe(workerStudyRoom.ROOM_CODE_LENGTH);
+    for (const input of ['abc-234', ' ab c2 34 ', 'ABC23O', 'hjk789', '2345678', '', 'h7k9-mp']) {
+      const normalized = workerStudyRoom.normalizeRoomCode(input);
+      expect(clientRoomCode.normalizeRoomCode(input)).toBe(normalized);
+      expect(clientRoomCode.isValidRoomCode(normalized)).toBe(
+        workerStudyRoom.isValidRoomCode(normalized)
+      );
+    }
+  });
+});
+
+describe('progress reads stay per bank', () => {
+  it('never loads every question or review entry of every bank', () => {
+    for (const file of [
+      'src/components/TodaySuggestionCard.tsx',
+      'src/components/ProgressView.tsx',
+      'src/components/BankProgressPanel.tsx'
+    ]) {
+      const src = read(file);
+      expect(src, file).not.toContain('db.questions.toArray()');
+      expect(src, file).not.toContain('db.reviewItems.toArray()');
+    }
+  });
+
+  it('uses the same name for the review drill everywhere', () => {
+    for (const file of [
+      'src/components/TodaySuggestionCard.tsx',
+      'src/components/ProgressView.tsx',
+      'src/components/BankProgressPanel.tsx'
+    ]) {
+      const src = read(file);
+      expect(src, file).toMatch(/Review \S*dueCount\} due question/);
+      expect(src, file).not.toContain('Start drill');
+      expect(src, file).not.toContain('ready for retry');
+    }
   });
 });
 
@@ -56,10 +168,27 @@ describe('review drill wiring', () => {
     expect(source).toContain('buildDrillItems(questions, reviewItems, now, count)');
   });
 
+  it('an empty drill queue offers Take an exam, wired to exam setup', () => {
+    const source = read('src/components/ReviewDrillLauncher.tsx');
+    expect(source).toContain('due.length === 0 && onTakeExam');
+    const app = read('src/App.tsx');
+    expect(app).toMatch(
+      /<ReviewDrillLauncher[\s\S]{0,600}?onTakeExam=\{\(\) => navigate\(`\/banks\/\$\{bank\.id\}\/setup`\)\}/
+    );
+  });
+
   it('registers both new routes', () => {
     const app = read('src/App.tsx');
     expect(app).toContain('path="/banks/:bankId/review"');
     expect(app).toContain('path="/progress"');
+  });
+
+  it('loads the example bank on demand and ends failed route loads on an error card', () => {
+    const app = read('src/App.tsx');
+    expect(app).not.toContain("import { loadExampleBank } from './lib/seedBanks';");
+    expect(app).toContain("await import('./lib/seedBanks')");
+    expect(app).toMatch(/function HomeRoute\(\)[\s\S]*?<ErrorCard/);
+    expect(app).toMatch(/function BankDetailRoute\(\)[\s\S]*?<ErrorCard/);
   });
 });
 

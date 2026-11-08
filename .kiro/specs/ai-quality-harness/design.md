@@ -227,7 +227,8 @@ counted within saved.
 
 - **Unit tests** for each gate module, with hand-written good and bad questions. Include Myanmar
   duplicates that differ only by zero-width characters or Zawgyi.
-- **Property tests** for Properties 1, 2, 6 and 7. They need `fast-check`, an open question.
+- **Property tests** for Properties 1, 2, 6 and 7. They use `fast-check` (approved as a
+  devDependency; see Decisions in requirements.md).
 - **Snapshot test** for the prompt registry (Property 5).
 - **Replay eval suites in CI** (`npm run eval`), after the unit tests.
 - **Live runs** by the developer before any default model or prompt change. The scorecard is

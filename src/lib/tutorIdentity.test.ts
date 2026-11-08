@@ -185,7 +185,10 @@ describe('tutor identity', () => {
 
   it('the rail entry names the tutor', () => {
     const workspace = read('src/components/StudyWorkspaceView.tsx');
-    // Renamed from "Ask Tutor Q" — the "Q" was unexplained jargon to a first-timer.
-    expect(workspace).toContain("label: 'Tutor'");
+    // "Tutor Q" on every student screen: the bank page ("Ask Tutor Q about this bank"), the
+    // full-page chat and the reply labels use the full name, so the rail does too (it was the
+    // one place that said just "Tutor"). The "Ask" verb stays out of the label.
+    expect(workspace).toContain("label: 'Tutor Q'");
+    expect(workspace).not.toContain("label: 'Ask Tutor Q'");
   });
 });

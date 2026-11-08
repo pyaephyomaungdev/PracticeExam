@@ -172,3 +172,54 @@ describe('added capabilities', () => {
     expect(panel).toContain('The tutor returned an empty reply.');
   });
 });
+
+describe('Tutor Q round 4 fixes', () => {
+  it('the no-key panel is one labelled path, with a how-to and a quiet Settings link', () => {
+    const gate = panel.slice(
+      panel.indexOf('{hasKey === false ? ('),
+      panel.indexOf('onDragOver={(e) => {')
+    );
+    expect(gate).toContain('htmlFor={`tutor-key-${bankId}`}');
+    expect(gate).toContain('How do I get a key?');
+    expect(gate).toContain('https://openrouter.ai/settings/keys');
+    // One Save button: the second, competing "Add a key in Settings" button is gone.
+    expect(gate).not.toContain('Add a key in Settings');
+    // The pale-orange disabled block with white text read as broken.
+    expect(gate).not.toContain('bg-amber hover:bg-amber-deep disabled:opacity-50');
+    // The key is checked before it is saved, as in Settings.
+    expect(panel).toContain('await verifyOpenRouterKey(trimmed)');
+  });
+
+  it('calls the tutor Tutor Q, never "Study Chat"', () => {
+    expect(panel).not.toContain('Study Chat runs');
+    expect(panel).not.toContain('Close study chat');
+  });
+
+  it('transcript rows get stable callbacks, so a streamed token re-renders one row', () => {
+    expect(panel).toContain('onAsk={askFromRow}');
+    expect(panel).toContain('onRegenerate={regenerateFromRow}');
+    expect(panel).toContain('onCommitEdit={commitEditFromRow}');
+    expect(panel).not.toContain('onAsk={handleSend}');
+  });
+
+  it('a double tap on Send cannot post the same question twice', () => {
+    const start = panel.indexOf('const handleSend = useCallback(');
+    const body = panel.slice(start, panel.indexOf('const regenerate = useCallback(', start));
+    const lock = body.indexOf('sendLockRef.current = true');
+    const firstAwait = body.indexOf('await getDecryptedOpenRouterApiKey()');
+    expect(lock).toBeGreaterThan(-1);
+    expect(lock).toBeLessThan(firstAwait);
+    expect(body).toContain('sendLockRef.current = false');
+  });
+
+  it('a new conversation starts with an empty branch tree', () => {
+    // persist() merges into treeRef; a stale tree copied the previous conversation in.
+    const start = panel.indexOf('const startNewThread = () => {');
+    expect(panel.slice(start, start + 600)).toContain('treeRef.current = [];');
+  });
+
+  it('conversation titles in the panel list wrap instead of truncating', () => {
+    expect(panel).not.toContain("'block text-xs truncate'");
+    expect(panel).toContain('{...scriptAttrs(t.title)}');
+  });
+});

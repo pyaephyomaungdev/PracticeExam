@@ -39,6 +39,7 @@ import {
   getDecryptedOpenRouterApiKey,
   getOrCreateSettings,
   type DifficultyLevel,
+  type FormulaSheetItem,
   type OutputLanguage,
   type QuestionBankRecord,
   type QuestionType,
@@ -73,43 +74,161 @@ import {
 } from '../lib/aiPricing';
 import { CustomSelect } from './ui/CustomSelect';
 import { ModelPicker } from './ui/ModelPicker';
-import { Spinner } from './ui';
+import { Button, ConfirmModal, Spinner } from './ui';
 import { safeFetchJson } from '../lib/utils';
+import { scriptAttrs } from '../lib/lang';
 import {
   OCR_PAGES_PER_REQUEST,
   QUESTION_TYPE_OPTIONS,
   STUDIO_DRAFT_MAX_NOTES_CHARS,
   SUB_AGENT_TEXT_MODELS,
   SUB_AGENT_VISION_MODELS,
+  clearCompileMarker,
   clearStudioDraft,
+  formatUploadSize,
+  hadStudioSources,
+  markStudioSources,
   ocrPageChunks,
   offsetOcrPageLabels,
+  plainNetworkError,
+  readCompileMarker,
   readStudioDraft,
   subAgentOptions,
   subAgentShortName,
   renderCliProgressBar,
+  writeCompileMarker,
   writeStudioDraft,
+  type CompileMarker,
   type StudioDraft
 } from '../lib/generatorStudioHelpers';
 import { ConfigSection, FieldLabel, PageNumberInput } from './GeneratorStudioAtoms';
 import {
   appendSerialOffset,
+  buildBatchSavePatch,
   buildExpandBankPatch,
   claimCompileRun,
+  COMPILE_RUNNING_ELSEWHERE_MESSAGE,
   CompileRateLimitError,
   deriveCompileLabels,
+  describeCompileShortfall,
+  imagesForBatch,
   INITIAL_COMPILE_PROGRESS,
-  releaseCompileRun,
+  isCompileRunActive,
+  mergeFormulaSheets,
   runCompile,
   translationTargets,
+  type BatchOutcome,
+  type CompileLease,
   type CompileProgressState
 } from '../lib/compileRunner';
-import { useYouTubeTranscripts } from '../hooks/useYouTubeTranscripts';
+import { useYouTubeTranscripts, type YouTubeTranscript } from '../hooks/useYouTubeTranscripts';
+import { setLeaveGuard } from '../lib/leaveGuard';
 
 interface GeneratorStudioViewProps {
   onBankCreated: (bankId: string) => void;
   onCancel: () => void;
   appendToBank?: QuestionBankRecord;
+}
+
+/**
+ * The studio's inputs, kept in memory for this page session only (never written to storage).
+ * They survive a remount of the studio (a trip to Settings and back, or a parent that remounts
+ * the route on each step) and carry the materials into "Add the rest". Files and transcripts are
+ * too big for sessionStorage, so a reload still loses them, and the studio says so.
+ */
+interface StudioCarry {
+  route: string;
+  /** A short or cancelled compile's result: kept so a remount cannot offer Create again. */
+  outcome?: CompileOutcome | null;
+  /** The "files aren't kept after a reload" notice is still showing. */
+  lostSourcesOnReload?: boolean;
+  bankTitle: string;
+  subjectCode: string;
+  pastedText: string;
+  parsedFiles: ParsedSourceMaterial[];
+  youtubeTranscripts: YouTubeTranscript[];
+  selectedTypes: QuestionType[];
+  targetQuestionCount: number;
+  difficulty: DifficultyLevel | 'mixed';
+  outputLanguage: OutputLanguage;
+  selectedLanguages: string[];
+  selectedModel: string;
+  agentRoutingMode: 'multi_agent' | 'single_model';
+  translationModel: string;
+  researchModel: string;
+  visionModel: string;
+  enableWebSearch: boolean;
+  pastExamBlendRatio: number;
+  discoveredWebSources: WebSearchSourceItem[];
+  cachedPastExamDigest: string;
+  toolOrchestrationMode: 'auto' | 'manual';
+  enabledTools: ToolId[];
+  studentFamiliarity?: StudentFamiliarity;
+  studentHobby: string;
+}
+
+/** One studio session at a time: the most recent studio route. */
+let studioCarry: StudioCarry | null = null;
+
+/** What a finished-short, cancelled or interrupted compile left in the bank. */
+interface CompileOutcome {
+  bankId: string;
+  title: string;
+  saved: number;
+  target: number;
+  /** Why the run stopped short, in plain words. */
+  detail: string;
+  /** The page closed mid-compile: shown as an attention band. */
+  interrupted?: boolean;
+}
+
+const OFFLINE_COMPILE_MESSAGE = "You're offline. Compiling needs a connection.";
+const OFFLINE_LINKS_MESSAGE = "You're offline. Reading links needs a connection.";
+const COMPILE_GUARD_STATE_KEY = 'peCompileGuard';
+
+/** navigator.onLine plus its events. Students on patchy mobile data lose the connection often. */
+function useOnlineStatus(): boolean {
+  const [online, setOnline] = useState(() =>
+    typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean'
+      ? true
+      : navigator.onLine
+  );
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine !== false);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+  return online;
+}
+
+/** Scrolls the page and every ScrollArea viewport back to the top. */
+function scrollStudioToTop() {
+  if (typeof window !== 'undefined') {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }
+  const viewports = document.querySelectorAll<HTMLElement>(
+    '[data-slot="scroll-area-viewport"], [data-radix-scroll-area-viewport]'
+  );
+  viewports.forEach((el) => {
+    el.scrollTop = 0;
+    el.scrollLeft = 0;
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  });
+}
+
+/** Moves an alert or result panel into view and gives it focus, so it is seen and read out. */
+function revealAndFocus(el: HTMLElement | null) {
+  if (!el) return;
+  el.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  el.focus({ preventScroll: true });
 }
 
 /** What a Vision OCR run on a scanned PDF will send, shown before it is paid for. */
@@ -136,45 +255,71 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     navigate(nextStep === 2 ? `${baseRoute}/configure` : baseRoute);
   };
   const minAllowedQuestions = appendToBank ? 1 : 5;
+  // The studio's own inputs from earlier in this page session (a remount, a trip to Settings,
+  // or "Add the rest"). Read once, before the state below is initialised.
+  const [carried] = useState<StudioCarry | null>(() =>
+    studioCarry && studioCarry.route === baseRoute ? studioCarry : null
+  );
   // A refresh of /create used to lose everything typed. New banks restore the light inputs
   // saved in this tab's sessionStorage (read once, before the state below is initialised).
-  const [restoredDraft] = useState(() => (appendToBank ? null : readStudioDraft()));
-  const initialQuestionCount = restoredDraft?.targetQuestionCount
-    ? Math.max(minAllowedQuestions, Math.min(1000, restoredDraft.targetQuestionCount))
-    : appendToBank
-      ? 50
-      : 100;
-  const [bankTitle, setBankTitle] = useState(appendToBank?.title || restoredDraft?.bankTitle || '');
+  const [restoredDraft] = useState(() => (appendToBank || carried ? null : readStudioDraft()));
+  const initialQuestionCount = carried
+    ? Math.max(minAllowedQuestions, Math.min(1000, carried.targetQuestionCount))
+    : restoredDraft?.targetQuestionCount
+      ? Math.max(minAllowedQuestions, Math.min(1000, restoredDraft.targetQuestionCount))
+      : appendToBank
+        ? 50
+        : 100;
+  const [bankTitle, setBankTitle] = useState(
+    appendToBank?.title || carried?.bankTitle || restoredDraft?.bankTitle || ''
+  );
   const [subjectCode, setSubjectCode] = useState(
-    appendToBank?.code || restoredDraft?.subjectCode || ''
+    appendToBank?.code || carried?.subjectCode || restoredDraft?.subjectCode || ''
   );
   const [step1Validated, setStep1Validated] = useState(false);
-  const [pastedText, setPastedText] = useState(restoredDraft?.pastedText ?? '');
-  const [parsedFiles, setParsedFiles] = useState<ParsedSourceMaterial[]>([]);
+  const [pastedText, setPastedText] = useState(
+    carried?.pastedText ?? restoredDraft?.pastedText ?? ''
+  );
+  const [parsedFiles, setParsedFiles] = useState<ParsedSourceMaterial[]>(
+    () => carried?.parsedFiles ?? []
+  );
   const [selectedTypes, setSelectedTypes] = useState<QuestionType[]>(
-    restoredDraft?.selectedTypes ?? ['parametric', 'mcq_single', 'numerical']
+    carried?.selectedTypes ??
+      restoredDraft?.selectedTypes ?? ['parametric', 'mcq_single', 'numerical']
   );
   const [targetQuestionCount, setTargetQuestionCount] = useState<number>(initialQuestionCount);
-  const [customCountInput, setCustomCountInput] = useState<string>(String(initialQuestionCount));
   const [difficulty, setDifficulty] = useState<DifficultyLevel | 'mixed'>(
-    restoredDraft?.difficulty ?? 'mixed'
+    carried?.difficulty ?? restoredDraft?.difficulty ?? 'mixed'
   );
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>(
-    appendToBank?.outputLanguage || restoredDraft?.outputLanguage || 'bilingual'
+    carried?.outputLanguage ||
+      appendToBank?.outputLanguage ||
+      restoredDraft?.outputLanguage ||
+      'bilingual'
   );
   const [selectedLanguages, setSelectedLanguages] = useState<string[]>(
-    appendToBank?.languages && appendToBank.languages.length > 0
-      ? appendToBank.languages
-      : (restoredDraft?.selectedLanguages ?? ['my'])
+    carried?.selectedLanguages && carried.selectedLanguages.length > 0
+      ? carried.selectedLanguages
+      : appendToBank?.languages && appendToBank.languages.length > 0
+        ? appendToBank.languages
+        : (restoredDraft?.selectedLanguages ?? ['my'])
   );
-  const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_ID);
+  const [selectedModel, setSelectedModel] = useState<string>(
+    carried?.selectedModel ?? DEFAULT_MODEL_ID
+  );
   const [agentRoutingMode, setAgentRoutingMode] = useState<'multi_agent' | 'single_model'>(
-    'multi_agent'
+    carried?.agentRoutingMode ?? 'multi_agent'
   );
   // Per-task sub-agent models (user-selectable). All sub-agents use the user's own OpenRouter key.
-  const [translationModel, setTranslationModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
-  const [researchModel, setResearchModel] = useState<string>(DEFAULT_SUB_AGENT_MODEL_ID);
-  const [visionModel, setVisionModel] = useState<string>(DEFAULT_VISION_SUB_AGENT_MODEL_ID);
+  const [translationModel, setTranslationModel] = useState<string>(
+    carried?.translationModel ?? DEFAULT_SUB_AGENT_MODEL_ID
+  );
+  const [researchModel, setResearchModel] = useState<string>(
+    carried?.researchModel ?? DEFAULT_SUB_AGENT_MODEL_ID
+  );
+  const [visionModel, setVisionModel] = useState<string>(
+    carried?.visionModel ?? DEFAULT_VISION_SUB_AGENT_MODEL_ID
+  );
   const [modelCatalog, setModelCatalog] = useState<ModelPricingInfo[]>(MODEL_CATALOG);
   const subAgentTextOptions = useMemo(
     () => subAgentOptions(SUB_AGENT_TEXT_MODELS, modelCatalog),
@@ -189,13 +334,22 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   // Defaults OFF for new banks: a first compile should never silently take the most expensive
   // path — turning it on is one click, with the pitch line below selling what it adds.
   const [enableWebSearch, setEnableWebSearch] = useState<boolean>(
-    appendToBank ? Boolean(appendToBank.webSearchEnabled) : false
+    carried
+      ? carried.enableWebSearch
+      : appendToBank
+        ? Boolean(appendToBank.webSearchEnabled)
+        : false
   );
-  const [pastExamBlendRatio, setPastExamBlendRatio] = useState<number>(50);
+  const [pastExamBlendRatio, setPastExamBlendRatio] = useState<number>(
+    carried?.pastExamBlendRatio ?? 50
+  );
   const [discoveredWebSources, setDiscoveredWebSources] = useState<WebSearchSourceItem[]>(
-    appendToBank?.webSources || []
+    carried?.discoveredWebSources ?? appendToBank?.webSources ?? []
   );
-  const [cachedPastExamDigest, setCachedPastExamDigest] = useState<string>('');
+  // A carried digest was paid for by the earlier run: reusing it avoids a second research bill.
+  const [cachedPastExamDigest, setCachedPastExamDigest] = useState<string>(
+    carried?.cachedPastExamDigest ?? ''
+  );
   const [hasUserKey, setHasUserKey] = useState<boolean>(true);
 
   // Inline OpenRouter key entry — lets the student fix the missing sub-agent key without
@@ -204,19 +358,27 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   const [inlineKeyState, setInlineKeyState] = useState<'idle' | 'saving' | 'saved' | 'error'>(
     'idle'
   );
+  // OpenRouter answered 401 to a Vision OCR run: offer the inline key field to replace the key.
+  const [ocrKeyRejected, setOcrKeyRejected] = useState(false);
 
   // Modular AI Toolbelt Orchestration state (src/tools/registry.ts)
-  const [toolOrchestrationMode, setToolOrchestrationMode] = useState<'auto' | 'manual'>('auto');
+  const [toolOrchestrationMode, setToolOrchestrationMode] = useState<'auto' | 'manual'>(
+    carried?.toolOrchestrationMode ?? 'auto'
+  );
   const [enabledTools, setEnabledTools] = useState<ToolId[]>(
-    appendToBank?.enabledTools || ALL_TOOL_IDS
+    carried?.enabledTools ?? appendToBank?.enabledTools ?? ALL_TOOL_IDS
   );
 
   // Optional Learner Persona & Tutor Q Personalization
   const [studentFamiliarity, setStudentFamiliarity] = useState<StudentFamiliarity | undefined>(
-    appendToBank ? appendToBank.studentFamiliarity : restoredDraft?.studentFamiliarity
+    carried
+      ? carried.studentFamiliarity
+      : appendToBank
+        ? appendToBank.studentFamiliarity
+        : restoredDraft?.studentFamiliarity
   );
   const [studentHobby, setStudentHobby] = useState<string>(
-    appendToBank?.studentHobby || restoredDraft?.studentHobby || ''
+    carried?.studentHobby ?? (appendToBank?.studentHobby || restoredDraft?.studentHobby || '')
   );
 
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -239,13 +401,69 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   } | null>(null);
   const [isCompiling, setIsCompiling] = useState(false);
   const [compileLogs, setCompileLogs] = useState<string[]>([]);
+  // Step 2 / compile errors. Each step-1 area has its own message, shown next to the control it
+  // is about: one shared notice under the drop zone sat ~700 px above Next on a phone.
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  /** Upload and OCR results under the drop zone. `info` is neutral (crimson is for errors). */
+  const [fileNotice, setFileNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(
+    null
+  );
+  /** YouTube and webpage errors, inside the link section. */
+  const [linkError, setLinkError] = useState<string | null>(null);
+  /** Next-button validation, beside the button. */
+  const [step1Error, setStep1Error] = useState<string | null>(null);
   // Set from a CompileRateLimitError together with its message: the switch button offers the
   // model that message names, and only while that message is the one on screen.
   const [rateLimitRecovery, setRateLimitRecovery] = useState<{
     message: string;
     modelId: string;
   } | null>(null);
+  /** The research pass failed: this run (or the last one) compiled from the notes only. */
+  const [researchSkippedReason, setResearchSkippedReason] = useState<string | null>(null);
+  /** A short, cancelled or interrupted compile: what was saved and where to go next. */
+  const [compileOutcome, setCompileOutcome] = useState<CompileOutcome | null>(
+    () => carried?.outcome ?? null
+  );
+  const [confirmDialog, setConfirmDialog] = useState<
+    null | 'stop-compile' | 'leave-compile' | 'leave-studio' | 'clear-files'
+  >(null);
+  /** The last file removed, for a few seconds of Undo. */
+  const [removedFile, setRemovedFile] = useState<{
+    file: ParsedSourceMaterial;
+    index: number;
+  } | null>(null);
+  /** "Keep at least one …" after a tap on the last selected type or language. */
+  const [keepOneHint, setKeepOneHint] = useState<null | 'type' | 'language'>(null);
+  const isOnline = useOnlineStatus();
+  // Touch screens get "Upload files" as the main upload button: folder pickers mostly do not
+  // exist on phones, and there is nothing to drag a file from.
+  const [isCoarsePointer] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches
+  );
+  const [folderUploadSupported] = useState(() => {
+    if (typeof document === 'undefined') return false;
+    const supported = 'webkitdirectory' in document.createElement('input');
+    // Android and iPhone browsers expose the property but open a plain file picker.
+    const mobileBrowser =
+      typeof navigator !== 'undefined' && /Android|iPhone|iPod|Mobile/i.test(navigator.userAgent);
+    return supported && !mobileBrowser;
+  });
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const errorAlertRef = useRef<HTMLDivElement>(null);
+  const step1ErrorRef = useRef<HTMLParagraphElement>(null);
+  const outcomeRef = useRef<HTMLElement>(null);
+  const researchBandRef = useRef<HTMLDivElement>(null);
+  const pendingErrorFocusRef = useRef(false);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   // Per-run AbortController (plan-006 cancel semantics carried over plan-014's runner seam):
   // the Cancel control and unmount abort the current run's controller, and the compile runner
   // checks `signal.aborted` at the exact plan-006 check points.
@@ -289,7 +507,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     pastedText,
     setParsedFiles,
     setBankTitle,
-    setErrorMsg
+    setErrorMsg: setLinkError,
+    initialTranscripts: carried?.youtubeTranscripts
   });
 
   const [compileProgress, setCompileProgress] =
@@ -311,6 +530,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       const settings = await getOrCreateSettings();
       await db.settings.put({ ...settings, encryptedOpenRouterKey: encrypted });
       setHasUserKey(true);
+      setOcrKeyRejected(false);
       setInlineKeyInput('');
       setInlineKeyState('saved');
       setTimeout(() => setInlineKeyState('idle'), 2500);
@@ -325,32 +545,43 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     }
   }, [compileLogs, showCliLogs]);
 
-  // Scroll to top whenever wizard step changes (e.g. Next / Back) or compilation starts
+  // Back to the top, and focus on the step title, when the step changes (Next / Back). The
+  // focused button sat in the step that just became hidden, so focus fell to <body>.
+  const stepFocusReadyRef = useRef(false);
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-      document.documentElement.scrollTop = 0;
-      document.body.scrollTop = 0;
+    scrollStudioToTop();
+    if (!stepFocusReadyRef.current) {
+      stepFocusReadyRef.current = true;
+      return;
     }
-    const viewports = document.querySelectorAll<HTMLElement>(
-      '[data-slot="scroll-area-viewport"], [data-radix-scroll-area-viewport]'
-    );
-    viewports.forEach((el) => {
-      el.scrollTop = 0;
-      el.scrollLeft = 0;
-      if (typeof el.scrollTo === 'function') {
-        el.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-      }
-    });
-  }, [step, isCompiling]);
+    stepHeadingRef.current?.focus({ preventScroll: true });
+  }, [step]);
+
+  // Back to the top when a compile starts. Only then: this used to also fire when a compile
+  // failed or was cancelled, so a phone showed the top of a long form and never the error.
+  useEffect(() => {
+    if (isCompiling) scrollStudioToTop();
+  }, [isCompiling]);
+
+  // A failed compile: bring its error into view and focus it once the form is back.
+  useEffect(() => {
+    if (isCompiling || !errorMsg || !pendingErrorFocusRef.current) return;
+    pendingErrorFocusRef.current = false;
+    revealAndFocus(errorAlertRef.current);
+  }, [isCompiling, errorMsg]);
+
+  // A short, cancelled or interrupted compile: show what was saved.
+  useEffect(() => {
+    if (compileOutcome && !isCompiling) revealAndFocus(outcomeRef.current);
+  }, [compileOutcome, isCompiling]);
 
   useEffect(() => {
     getOrCreateSettings().then((s) => {
-      // A restored draft keeps the language the student had picked.
-      if (!appendToBank && !restoredDraft?.outputLanguage) {
+      // A restored draft (or this session's own choice) keeps the language the student picked.
+      if (!appendToBank && !carried && !restoredDraft?.outputLanguage) {
         setOutputLanguage(s.defaultOutputLanguage);
       }
-      if (s.preferredModel) {
+      if (s.preferredModel && !carried) {
         setSelectedModel(s.preferredModel);
       }
     });
@@ -358,13 +589,70 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only settings/catalog hydration; re-running on appendToBank would re-fetch the catalog and clobber a language the user already picked
   }, []);
 
+  // A reload on step 2 keeps the notes (draft) but not the files, transcripts, webpage or OCR
+  // text, and step 2 then compiled from the notes alone without a word. A step-2 mount that did
+  // not come from this page session goes back to step 1, and says what was lost.
+  const [lostSourcesOnReload, setLostSourcesOnReload] = useState(() =>
+    carried
+      ? Boolean(carried.lostSourcesOnReload)
+      : !isCompileRunActive() && hadStudioSources(baseRoute)
+  );
+  const [mountedOnStep2WithoutSources] = useState(() => step === 2 && !carried);
+  useEffect(() => {
+    if (mountedOnStep2WithoutSources) navigate(baseRoute, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only redirect
+  }, []);
+
+  // The page was closed or reloaded mid-compile last time. Batches are saved as they finish,
+  // so say how far it got and offer the way on.
+  const [interruptedMarker] = useState<CompileMarker | null>(() =>
+    isCompileRunActive() ? null : readCompileMarker()
+  );
+  useEffect(() => {
+    if (!interruptedMarker) return;
+    let cancelled = false;
+    const marker = interruptedMarker;
+    const load = async () => {
+      const bank = marker.bankId ? await db.questionBanks.get(marker.bankId) : undefined;
+      const saved = bank
+        ? await db.questions
+            .where('bankId')
+            .equals(bank.id)
+            .filter((q) => (q.createdAt || 0) >= marker.startedAt)
+            .count()
+        : 0;
+      // Cleared only once shown: a studio that unmounts first (a redirect that remounts it)
+      // leaves the marker for the next one.
+      if (cancelled) return;
+      clearCompileMarker();
+      setCompileOutcome({
+        bankId: bank?.id ?? '',
+        title: bank?.title ?? marker.title,
+        saved,
+        target: marker.targetCount,
+        interrupted: true,
+        detail:
+          saved > 0
+            ? 'Your last compile stopped when the page closed. The batches that finished are saved.'
+            : 'Your last compile stopped when the page closed, before any questions were saved.'
+      });
+    };
+    load().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only recovery notice
+  }, []);
+
   // New-bank draft: saved 400 ms after the last change, flushed on pagehide so a reload right
   // after typing keeps it. Stopped (and cleared) by Cancel or a successful compile.
   const draftRef = useRef<StudioDraft | null>(null);
-  const draftStoppedRef = useRef(false);
+  // Already stopped when this session saved a bank (a carried result): a draft written now
+  // would bring that bank's title back after a reload, ready to be created a second time.
+  const draftStoppedRef = useRef(Boolean(carried?.outcome && !appendToBank));
   // The language is saved only once the student picks one: a draft written right after mount
   // would otherwise pin today's Settings default over a later change there.
-  const outputLanguageChosenRef = useRef(Boolean(restoredDraft?.outputLanguage));
+  const outputLanguageChosenRef = useRef(Boolean(restoredDraft?.outputLanguage || carried));
   useEffect(() => {
     if (appendToBank || draftStoppedRef.current) return;
     const draft: StudioDraft = {
@@ -405,7 +693,27 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     window.addEventListener('pagehide', flush);
     return () => window.removeEventListener('pagehide', flush);
   }, [appendToBank]);
+
+  // This page session's in-memory copy of every input (see StudioCarry). Written after each
+  // render, so it is current before any navigation can remount the studio.
+  const carryStoppedRef = useRef(false);
+  useEffect(() => {
+    if (carryStoppedRef.current) return;
+    studioCarry = buildCarrySnapshot(baseRoute);
+  });
+
+  const hasUnsavedSources = parsedFiles.length > 0 || youtubeTranscripts.length > 0;
+  useEffect(() => {
+    if (carryStoppedRef.current) return;
+    markStudioSources(baseRoute, hasUnsavedSources);
+    if (hasUnsavedSources) setLostSourcesOnReload(false);
+  }, [baseRoute, hasUnsavedSources]);
+
+  /** Ends this studio session: the draft, the in-memory copy and the reload mark. */
   const stopDraft = () => {
+    carryStoppedRef.current = true;
+    if (studioCarry?.route === baseRoute) studioCarry = null;
+    markStudioSources(baseRoute, false);
     if (appendToBank) return;
     draftStoppedRef.current = true;
     clearStudioDraft();
@@ -420,6 +728,21 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     [deferredPastedText]
   );
   const pastedChars = deferredPastedText.trim().length;
+
+  // The link section starts folded; anything in it (a transcript, links found in the notes, a
+  // typed URL, a running request or an error) opens it, so nothing it holds is hidden.
+  const linksHaveContent =
+    youtubeTranscripts.length > 0 ||
+    pastedYouTubeIds.length > 0 ||
+    Boolean(youtubeUrlInput.trim()) ||
+    Boolean(webpageUrlInput.trim()) ||
+    Boolean(linkError) ||
+    isTranscribingYt ||
+    isReadingWebpage;
+  const [linksOpen, setLinksOpen] = useState(linksHaveContent);
+  useEffect(() => {
+    if (linksHaveContent) setLinksOpen(true);
+  }, [linksHaveContent]);
 
   const totalSourceChars =
     pastedChars +
@@ -438,7 +761,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     parsedFilesCount: parsedFiles.length,
     youtubeTranscriptsCount: youtubeTranscripts.length,
     hasPastedText: pastedChars > 0,
-    discoveredWebSourcesCount: discoveredWebSources.length
+    discoveredWebSourcesCount: discoveredWebSources.length,
+    researchSkipped: enableWebSearch && Boolean(researchSkippedReason)
   });
   const {
     step1Status,
@@ -473,11 +797,16 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     const apiKey = await getDecryptedOpenRouterApiKey();
     if (!apiKey) {
       ocrInFlightRef.current.delete(fileId);
-      setErrorMsg('Vision OCR requires your OpenRouter API key. Add it in Settings.');
+      // The key field sits under the OCR button: going to Settings used to drop every file.
+      setHasUserKey(false);
+      setFileNotice({
+        tone: 'error',
+        text: 'Vision OCR runs on your own OpenRouter key. Paste it in the field under the OCR button.'
+      });
       return;
     }
     setRunningOcrIds((prev) => new Set(prev).add(fileId));
-    setErrorMsg(null);
+    setFileNotice(null);
 
     let spentUsd = 0;
     let range = '';
@@ -524,9 +853,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       if (!fullText) {
         // Keep the scanned state (and its page images) so the student can try again.
         recordOcrResult();
-        setErrorMsg(
-          `Vision OCR found no text on the ${pages.length} page${pages.length === 1 ? '' : 's'} of ${material.fileName}. Try again, or pick another Vision / OCR model in step 2.`
-        );
+        setFileNotice({
+          tone: 'error',
+          text: `Vision OCR found no text on the ${pages.length} page${pages.length === 1 ? '' : 's'} of ${material.fileName}. Try again, or pick another Vision / OCR model in step 2.`
+        });
         return;
       }
       recordOcrResult({
@@ -541,14 +871,19 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       });
     } catch (ocrErr) {
       recordOcrResult();
-      const detail = ocrErr instanceof Error && ocrErr.message ? ocrErr.message : 'Unknown error';
+      const detail = plainNetworkError(
+        ocrErr instanceof Error && ocrErr.message ? ocrErr.message : 'Unknown error'
+      );
       // Only a 401 is about the key; naming the key for every failure sent students to the
       // wrong fix.
-      setErrorMsg(
-        failedStatus === 401
-          ? `Vision OCR failed: ${detail}. Check your OpenRouter key in Settings.`
-          : `Vision OCR stopped at ${range} of ${pages.length} in ${material.fileName}: ${detail}. Try again, or pick another Vision / OCR model in step 2.`
-      );
+      if (failedStatus === 401) setOcrKeyRejected(true);
+      setFileNotice({
+        tone: 'error',
+        text:
+          failedStatus === 401
+            ? `Vision OCR failed: ${detail}. OpenRouter did not accept your key: paste a new one in the field under the OCR button.`
+            : `Vision OCR stopped at ${range} of ${pages.length} in ${material.fileName}: ${detail}. Try again, or pick another Vision / OCR model in step 2.`
+      });
     } finally {
       ocrInFlightRef.current.delete(fileId);
       setRunningOcrIds((prev) => {
@@ -666,6 +1001,18 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
   );
   const costEstimate = useMemo(() => estimateBankCompilationCost(estimateInput), [estimateInput]);
   const imageUsage = compileImageUsage(totalImages, costEstimate.batchCount);
+  // What the images cost in mobile data: each batch uploads its own copies (imagesForBatch).
+  const imageUpload = useMemo(() => {
+    const sizes = parsedFiles
+      .filter((f) => f.fileType === 'image' && f.imageDataUrl)
+      .map((f) => f.imageDataUrl!.length);
+    const storedBytes = sizes.reduce((sum, n) => sum + n, 0);
+    let uploadBytes = 0;
+    for (let k = 0; k < costEstimate.batchCount; k++) {
+      for (const n of imagesForBatch(sizes, k, costEstimate.batchCount)) uploadBytes += n;
+    }
+    return { storedBytes, uploadBytes };
+  }, [parsedFiles, costEstimate.batchCount]);
 
   // Live estimate for the model the rate-limit notice suggests (no fixed price in the copy).
   const rateLimitSwitchCostUsd = useMemo(() => {
@@ -686,7 +1033,19 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     [subjectCode, bankTitle, deferredPastedText, totalImages, totalSourceChars]
   );
 
+  // Stable, so the ModelPicker's effects do not re-run on every studio render.
+  const handleMainModelChange = useCallback((id: string, cat: ModelPricingInfo[]) => {
+    setSelectedModel(id);
+    setModelCatalog(cat);
+  }, []);
+
   const toggleQuestionType = (t: QuestionType) => {
+    // The last selected type stays on; the tap used to do nothing without a word.
+    if (selectedTypes.length === 1 && selectedTypes[0] === t) {
+      setKeepOneHint('type');
+      return;
+    }
+    setKeepOneHint(null);
     setSelectedTypes((prev) => {
       if (prev.includes(t)) {
         return prev.length > 1 ? prev.filter((item) => item !== t) : prev;
@@ -694,6 +1053,45 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       return [...prev, t];
     });
   };
+
+  const toggleTranslationLanguage = (code: string) => {
+    if (selectedLanguages.length === 1 && selectedLanguages[0] === code) {
+      setKeepOneHint('language');
+      return;
+    }
+    setKeepOneHint(null);
+    setSelectedLanguages((prev) =>
+      prev.includes(code)
+        ? prev.length > 1
+          ? prev.filter((c) => c !== code)
+          : prev
+        : [...prev, code]
+    );
+  };
+
+  /** Removes one file and offers Undo for a few seconds (OCR text may have been paid for). */
+  const removeParsedFile = (fileId: string) => {
+    const index = parsedFiles.findIndex((item) => item.id === fileId);
+    if (index < 0) return;
+    const file = parsedFiles[index];
+    setParsedFiles((prev) => prev.filter((item) => item.id !== fileId));
+    setRemovedFile({ file, index });
+  };
+  const undoRemoveFile = () => {
+    if (!removedFile) return;
+    const { file, index } = removedFile;
+    setParsedFiles((prev) =>
+      prev.some((p) => p.id === file.id)
+        ? prev
+        : [...prev.slice(0, index), file, ...prev.slice(index)]
+    );
+    setRemovedFile(null);
+  };
+  useEffect(() => {
+    if (!removedFile) return;
+    const timer = window.setTimeout(() => setRemovedFile(null), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [removedFile]);
 
   const processSelectedFiles = async (rawFiles: File[] | FileList, sourceFolderName?: string) => {
     const allFiles = Array.from(rawFiles);
@@ -709,11 +1107,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       // A drop sets the busy flag before calling in; clear it here or the "Reading files…"
       // indicator spun forever after dropping only unsupported items.
       setIsParsing(false);
-      setErrorMsg(
-        `No supported study files (.pdf, .docx, .html, .md, .txt, .tex, images) found in the selected folder/files.${
+      setFileNotice({
+        tone: 'error',
+        text: `No supported study files (.pdf, .docx, .html, .md, .txt, .tex, images) found in the selected folder/files.${
           skipped.length > 0 ? ` Skipped: ${describeSkipped()}.` : ''
         }`
-      );
+      });
       return;
     }
     setIsParsing(true);
@@ -722,7 +1121,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       total: supportedFiles.length,
       currentFileName: ''
     });
-    setErrorMsg(null);
+    setFileNotice(null);
+    setStep1Error(null);
     try {
       const detectedYtMap: Array<{ ids: string[]; fileName: string }> = [];
       let successCount = 0;
@@ -770,15 +1170,18 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       }
 
       if (successCount === 0) {
-        setErrorMsg(
-          `Could not extract readable text or content from the selected files.${
+        setFileNotice({
+          tone: 'error',
+          text: `Could not extract readable text or content from the selected files.${
             skipped.length > 0 ? ` Skipped: ${describeSkipped()}.` : ''
           }`
-        );
+        });
       } else if (skipped.length > 0) {
-        setErrorMsg(
-          `Added ${successCount} file${successCount === 1 ? '' : 's'}. Skipped ${skipped.length}: ${describeSkipped()}.`
-        );
+        // A partial result is information, not an error: the added files are fine.
+        setFileNotice({
+          tone: 'info',
+          text: `Added ${successCount} file${successCount === 1 ? '' : 's'}. Skipped ${skipped.length}: ${describeSkipped()}.`
+        });
       }
 
       // Fill the course code and title only while they are still empty — read the latest
@@ -821,9 +1224,10 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         }
       }
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to parse one or more uploaded files.'
-      );
+      setFileNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Failed to parse one or more uploaded files.'
+      });
     } finally {
       setIsParsing(false);
       setParsingProgress(null);
@@ -875,7 +1279,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         const folderName = firstRel.includes('/') ? firstRel.split('/')[0] : '';
         await processSelectedFiles(extractedFiles, folderName);
       } catch {
-        setErrorMsg('Failed to read dropped folder or files.');
+        setFileNotice({ tone: 'error', text: 'Failed to read dropped folder or files.' });
       } finally {
         setIsParsing(false);
       }
@@ -896,9 +1300,75 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     );
   };
 
+  // Web research runs on the student's own key in Multi-Agent mode (the worker answers 403
+  // without one). It used to fail silently mid-compile and the run went on as if it had worked.
+  const researchNeedsKey =
+    enableWebSearch &&
+    agentRoutingMode === 'multi_agent' &&
+    !hasUserKey &&
+    !(cachedPastExamDigest && discoveredWebSources.length > 0);
+
+  // Back gesture during a compile. BrowserRouter has no navigation blocker, so a compile pushes
+  // a duplicate history entry for this page: Back pops it (the URL does not change, the studio
+  // stays) and the studio asks before stopping. Without it, Back hid the progress, and a second
+  // Back unmounted the studio and aborted the compile.
+  const locationRef = useRef(location);
+  useEffect(() => {
+    locationRef.current = location;
+  });
+  const isCompilingRef = useRef(false);
+  useEffect(() => {
+    isCompilingRef.current = isCompiling;
+    // The compile ended while its stop dialog was open: nothing left to stop.
+    if (!isCompiling) {
+      setConfirmDialog((open) =>
+        open === 'stop-compile' || open === 'leave-compile' ? null : open
+      );
+    }
+  }, [isCompiling]);
+  // The app header's back button, logo and Settings link would unmount the studio and stop the
+  // compile without asking. While compiling, they open the same stop dialog and only navigate
+  // once the student confirms (src/lib/leaveGuard.ts).
+  const pendingHeaderLeaveRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    setLeaveGuard((proceed) => {
+      if (!isCompilingRef.current) return false;
+      pendingHeaderLeaveRef.current = proceed;
+      setConfirmDialog('stop-compile');
+      return true;
+    });
+    return () => setLeaveGuard(null);
+  }, []);
+  const compileGuardRef = useRef(false);
+  const pushCompileGuard = () => {
+    navigate(locationRef.current.pathname, { state: { [COMPILE_GUARD_STATE_KEY]: true } });
+    compileGuardRef.current = true;
+  };
+  const popCompileGuard = () => {
+    if (!compileGuardRef.current) return;
+    compileGuardRef.current = false;
+    const state = locationRef.current.state as Record<string, unknown> | null;
+    if (mountedRef.current && state?.[COMPILE_GUARD_STATE_KEY]) navigate(-1);
+  };
+  useEffect(() => {
+    const state = location.state as Record<string, unknown> | null;
+    if (!compileGuardRef.current || state?.[COMPILE_GUARD_STATE_KEY]) return;
+    compileGuardRef.current = false;
+    if (isCompilingRef.current) setConfirmDialog('leave-compile');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per history entry
+  }, [location.key]);
+
+  // Synchronous guard: two taps before the next render both passed the checks below.
+  const compileStartingRef = useRef(false);
   const handleCompileBank = async () => {
+    if (compileStartingRef.current || isCompiling) return;
     setErrorMsg(null);
     setRateLimitRecovery(null);
+    setCompileOutcome(null);
+    if (!isOnline) {
+      setErrorMsg(OFFLINE_COMPILE_MESSAGE);
+      return;
+    }
     const combinedText = [
       pastedText.trim(),
       ...parsedFiles.filter((f) => f.fileType !== 'image').map((f) => f.extractedText),
@@ -912,34 +1382,56 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
       .map((f) => ({ name: f.fileName, dataUrl: f.imageDataUrl! }));
 
     if (!combinedText && imageAttachments.length === 0 && !enableWebSearch && !appendToBank) {
+      pendingErrorFocusRef.current = true;
       setErrorMsg(
-        'Please upload at least one study document (PDF, DOCX, MD, TXT, Image), paste notes, or enable Online Past Exam Web Search.'
+        'Please upload at least one study document (PDF, DOCX, MD, TXT, Image), paste notes, or turn on Online past-exam web search.'
       );
       return;
     }
 
     if (!appendToBank) {
       if (!subjectCode.trim()) {
-        setErrorMsg('Please enter a Course code (e.g. CS-301, MATH-201, BIO-101).');
-        setStep(1);
         setStep1Validated(true);
+        setStep(1);
+        showStep1Error('Enter a Course code (e.g. CS-301, MATH-201, BIO-101).');
         return;
       }
       if (!bankTitle.trim()) {
-        setErrorMsg('Please enter a Title for this question bank.');
-        setStep(1);
         setStep1Validated(true);
+        setStep(1);
+        showStep1Error('Enter a Title for this question bank.');
         return;
       }
     }
 
+    if (researchNeedsKey) {
+      // The key may have been added in Settings since this page loaded.
+      const storedKey = await getDecryptedOpenRouterApiKey();
+      if (!storedKey?.trim()) {
+        revealAndFocus(researchBandRef.current);
+        return;
+      }
+      setHasUserKey(true);
+    }
+
     const finalTitle = appendToBank ? appendToBank.title : bankTitle.trim();
     const finalSubjectCode = appendToBank ? appendToBank.code : subjectCode.trim().toUpperCase();
-    if (!claimCompileRun()) {
-      setErrorMsg(
-        'A compilation is already running in another tab or view — reload that page to stop it first.'
-      );
-      return;
+    compileStartingRef.current = true;
+    let lease: CompileLease;
+    try {
+      const claim = await claimCompileRun();
+      if (!claim.ok) {
+        setErrorMsg(
+          claim.reason === 'other-tab'
+            ? COMPILE_RUNNING_ELSEWHERE_MESSAGE
+            : 'A compile is still running on this page. Wait for it to finish, then try again.'
+        );
+        pendingErrorFocusRef.current = true;
+        return;
+      }
+      lease = claim.lease;
+    } finally {
+      compileStartingRef.current = false;
     }
     // Fresh controller per run: an earlier cancelled run cannot leak into this one, and
     // navigation is skipped on cancel so the user can legitimately start a fresh compile.
@@ -947,7 +1439,18 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     compileAbortRef.current = abortController;
     const compileStartedAt = Date.now();
     setCancelRequested(false);
+    setResearchSkippedReason(null);
     setIsCompiling(true);
+    pushCompileGuard();
+    // Read back on the next visit if this page is closed mid-compile (see interruptedMarker).
+    const marker: CompileMarker = {
+      route: baseRoute,
+      bankId: appendToBank?.id,
+      title: finalTitle,
+      targetCount: safeQuestionCount,
+      startedAt: compileStartedAt
+    };
+    writeCompileMarker(marker);
     setCompileLogs(['Initializing Question Bank Compiler Script...']);
     const batchSize = 10;
     const plannedBatches = Math.max(1, Math.ceil(safeQuestionCount / batchSize));
@@ -965,6 +1468,32 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         : 'Balancing course syllabus and notes across compilation batches...'
     });
 
+    // Scanned-PDF OCR was paid for on step 1 and is recorded with this bank's first saved batch.
+    // Remember what was counted, so a second compile from this page cannot count it again.
+    const ocrCostByFile = new Map(
+      parsedFiles.flatMap((f) =>
+        f.ocrCostUsd && f.ocrCostUsd > 0 ? [[f.id, f.ocrCostUsd] as const] : []
+      )
+    );
+    // Each accepted batch is written to the bank as it arrives (persistBatch below), so a
+    // reload or a closed tab keeps every batch already paid for. They used to wait in memory
+    // for one write at the very end.
+    const bankId = appendToBank ? appendToBank.id : `bank-${Date.now()}`;
+    let bankRecordSaved = Boolean(appendToBank);
+    let unsavedCostUsd = 0;
+    let recordedCostUsd = 0;
+    let savedQuestionCount = 0;
+    let ocrCostRecorded = false;
+    let finishedNormally = false;
+    let runResearchSkipped: string | null = null;
+    let finalizeBank:
+      | ((run: {
+          formulaSheet: FormulaSheetItem[];
+          usedSourceLabel?: string;
+          totalCostUsd: number;
+        }) => Promise<void>)
+      | null = null;
+
     try {
       const decryptedApiKey = await getDecryptedOpenRouterApiKey();
       const headers: Record<string, string> = {
@@ -974,13 +1503,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         headers['X-OpenRouter-Key'] = decryptedApiKey;
       }
 
-      // Scanned-PDF OCR was paid for on step 1 and joins this bank's single cost write.
-      // Remember what was counted, so a second compile from this page cannot count it again.
-      const ocrCostByFile = new Map(
-        parsedFiles.flatMap((f) =>
-          f.ocrCostUsd && f.ocrCostUsd > 0 ? [[f.id, f.ocrCostUsd] as const] : []
-        )
-      );
       let totalCostUsd = Array.from(ocrCostByFile.values()).reduce((sum, c) => sum + c, 0);
       if (totalCostUsd > 0) {
         setCompileLogs((prev) => [
@@ -1009,22 +1531,25 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             ...prev,
             `[Web Search Pass] Searching online past exam papers & problem banks for "${finalTitle}"...`
           ]);
+          let skippedReason: string | null = null;
           try {
-            const { ok, data: researchData } = await safeFetchJson<any>(
-              '/api/research-past-exams',
-              {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({
-                  subjectCode: finalSubjectCode,
-                  subjectTitle: finalTitle,
-                  sampleText: combinedText.slice(0, 2500),
-                  customSearchQuery: '',
-                  agentRoutingMode,
-                  model: agentRoutingMode === 'multi_agent' ? researchModel : selectedModel
-                })
-              }
-            );
+            const {
+              ok,
+              status,
+              data: researchData,
+              error
+            } = await safeFetchJson<any>('/api/research-past-exams', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                subjectCode: finalSubjectCode,
+                subjectTitle: finalTitle,
+                sampleText: combinedText.slice(0, 2500),
+                customSearchQuery: '',
+                agentRoutingMode,
+                model: agentRoutingMode === 'multi_agent' ? researchModel : selectedModel
+              })
+            });
             if (ok && researchData) {
               totalCostUsd += Number(researchData.costUsd) || 0;
               activePastExamDigest = researchData.digest || '';
@@ -1040,16 +1565,40 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 discoveredWebSourcesCount: activeWebSources.length,
                 statusMessage: `Discovered ${activeWebSources.length} past exam reference(s). Balancing curriculum materials...`
               }));
+              if (!activePastExamDigest.trim()) {
+                skippedReason = 'the search found no past papers for this course';
+              }
+            } else {
+              // A 403 (Multi-Agent without a key), a rate limit or an outage used to be
+              // dropped without a word, and the questions were still labelled as past-paper.
+              if (status === 403 && /own OpenRouter API key/i.test(error || '')) {
+                setHasUserKey(false);
+              }
+              skippedReason = plainNetworkError(error) || `HTTP ${status}`;
             }
-          } catch {
+          } catch (researchErr) {
+            skippedReason = plainNetworkError(
+              researchErr instanceof Error ? researchErr.message : 'the search timed out'
+            );
+          }
+          if (skippedReason) {
+            skippedReason = skippedReason.replace(/[.\s]+$/, '');
+            runResearchSkipped = skippedReason;
+            setResearchSkippedReason(skippedReason);
             setCompileLogs((prev) => [
               ...prev,
-              `! Online search timed out; continuing compilation with syllabus material.`
+              `! Web research skipped: ${skippedReason}. Compiling from your notes only.`
             ]);
             setCompileProgress((prev) => ({
               ...prev,
-              statusMessage: 'Online past exam search skipped; proceeding with course notes...'
+              statusMessage: 'Web research skipped. Compiling from your notes only...'
             }));
+            // Research was the only source: there is nothing left to compile from.
+            if (!combinedText && imageAttachments.length === 0 && !appendToBank) {
+              throw new Error(
+                `Web research was skipped (${skippedReason}), and there are no notes or files to compile from. Add study materials in step 1, or try again later.`
+              );
+            }
           }
         }
       }
@@ -1111,7 +1660,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         statusMessage: `Balanced ${stratified.coveredSourcesCount} source(s) into ${totalBatches} batch(es). Starting question synthesis...`
       }));
 
-      const bankId = appendToBank ? appendToBank.id : `bank-${Date.now()}`;
       const existingBankQuestions = appendToBank
         ? await db.questions.where('bankId').equals(appendToBank.id).toArray()
         : [];
@@ -1160,6 +1708,154 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         `[Tool Orchestrator] Active Tools (${activeToolsForRun.length}): ${activeToolsForRun.join(', ')}`
       ]);
 
+      // Past papers count as a source only when the research pass really ran.
+      const usedWebResearch = enableWebSearch && !runResearchSkipped && activeWebSources.length > 0;
+      const sourceLabelForRun =
+        [
+          parsedFiles.map((f) => f.relativePath || f.fileName).join(', '),
+          youtubeTranscripts.length > 0 ? `${youtubeTranscripts.length} YouTube Lectures` : '',
+          usedWebResearch ? `Online Past Papers (${activeWebSources.length} refs)` : ''
+        ]
+          .filter(Boolean)
+          .join(' + ') || 'Direct Lecture & Quiz Paste';
+      const describeBank = (via?: string) =>
+        `Compiled from ${parsedFiles.length} file(s), ${youtubeTranscripts.length} YouTube lecture(s), ${combinedText.length.toLocaleString()} chars${
+          usedWebResearch ? `, and ${activeWebSources.length} online past-exam source(s)` : ''
+        }${via ? ` via ${via}` : ''}.`;
+      const countInBank = async () => {
+        const inBank = () => db.questions.where('bankId').equals(bankId);
+        return {
+          questionCount: await inBank().count(),
+          parametricCount: await inBank()
+            .filter((q) => q.type === 'parametric')
+            .count()
+        };
+      };
+      const bankDeletedMessage = appendToBank
+        ? 'This bank was deleted in another tab while new questions were being compiled, so the compile stopped.'
+        : 'This bank was deleted in another tab while it was being compiled, so the compile stopped.';
+
+      // One accepted batch: written before the next paid request starts (the runner awaits it).
+      // A fresh bank's record is created with its first accepted batch; the spend of earlier
+      // empty batches, scanned-PDF OCR and the research pass is recorded with it.
+      const persistBatch = async (outcome: BatchOutcome) => {
+        unsavedCostUsd += outcome.costUsd;
+        if (!bankRecordSaved && outcome.questions.length === 0) return;
+        const firstSave = !bankRecordSaved;
+        await db.transaction('rw', db.questionBanks, db.questions, async () => {
+          // Re-read inside the transaction: spend recorded meanwhile (translations, tutor,
+          // Forge) and edits made in another tab must survive.
+          let fresh = await db.questionBanks.get(bankId);
+          if (!fresh) {
+            if (bankRecordSaved) throw new Error(bankDeletedMessage);
+            const now = Date.now();
+            fresh = {
+              id: bankId,
+              code: finalSubjectCode,
+              title: finalTitle,
+              subject: finalSubjectCode,
+              description: describeBank(),
+              outputLanguage,
+              languages: outputLanguage === 'en' ? [] : selectedLanguages,
+              sourceSummary: sourceLabelForRun,
+              questionCount: 0,
+              parametricCount: 0,
+              webSearchEnabled: enableWebSearch,
+              webSources: activeWebSources,
+              enabledTools: activeToolsForRun,
+              formulaSheet: [],
+              estimatedCostUsd: costEstimate.totalCostUsd,
+              actualCostUsd: 0,
+              studentFamiliarity,
+              studentHobby: studentHobby.trim() || undefined,
+              createdAt: now,
+              updatedAt: now
+            };
+            await db.questionBanks.put(fresh);
+          }
+          if (outcome.questions.length > 0) await db.questions.bulkPut(outcome.questions);
+          await db.questionBanks.update(
+            bankId,
+            buildBatchSavePatch({
+              fresh,
+              ...(await countInBank()),
+              addCostUsd: unsavedCostUsd,
+              formulaSheet: outcome.formulaSheet,
+              now: Date.now()
+            })
+          );
+        });
+        bankRecordSaved = true;
+        recordedCostUsd += unsavedCostUsd;
+        unsavedCostUsd = 0;
+        ocrCostRecorded = true;
+        savedQuestionCount += outcome.questions.length;
+        if (firstSave && !appendToBank) {
+          // The bank exists now: a reload must not bring this wizard back to build a second
+          // bank with the same title. The marker lets a reload say where the batches went.
+          draftStoppedRef.current = true;
+          clearStudioDraft();
+          writeCompileMarker({ ...marker, bankId });
+        }
+      };
+
+      // The rest of the bank record, once the batches are in: source summary, languages,
+      // estimate and anything spent that is not on the record yet (normally nothing).
+      finalizeBank = async (run) => {
+        if (!bankRecordSaved) return;
+        const remainder = run.totalCostUsd - recordedCostUsd;
+        const extraCostUsd = remainder > 1e-9 ? remainder : 0;
+        await db.transaction('rw', db.questionBanks, db.questions, async () => {
+          const fresh = await db.questionBanks.get(bankId);
+          if (!fresh) throw new Error(bankDeletedMessage);
+          const counts = await countInBank();
+          if (appendToBank) {
+            // Only the tutor-profile fields changed in this wizard are written, so an edit made
+            // in another tab is not reverted to the values loaded with the page.
+            const hobby = studentHobby.trim() || undefined;
+            const profile: Partial<QuestionBankRecord> = {};
+            if (studentFamiliarity !== appendToBank.studentFamiliarity) {
+              profile.studentFamiliarity = studentFamiliarity;
+            }
+            if (hobby !== (appendToBank.studentHobby?.trim() || undefined)) {
+              profile.studentHobby = hobby;
+            }
+            await db.questionBanks.update(
+              bankId,
+              buildExpandBankPatch({
+                fresh,
+                ...counts,
+                runCostUsd: extraCostUsd,
+                runEstimatedCostUsd: costEstimate.totalCostUsd,
+                outputLanguage,
+                selectedLanguages,
+                sourceLabel: sourceLabelForRun,
+                enableWebSearch,
+                webSources: activeWebSources,
+                enabledTools: activeToolsForRun,
+                formulaSheet: run.formulaSheet,
+                profile,
+                now: Date.now()
+              })
+            );
+          } else {
+            await db.questionBanks.update(bankId, {
+              ...counts,
+              description: describeBank(run.usedSourceLabel),
+              sourceSummary: sourceLabelForRun,
+              webSources: activeWebSources,
+              formulaSheet: mergeFormulaSheets(fresh.formulaSheet, run.formulaSheet),
+              actualCostUsd: (fresh.actualCostUsd || 0) + extraCostUsd,
+              updatedAt: Date.now()
+            });
+          }
+        });
+        recordedCostUsd += extraCostUsd;
+      };
+
+      // Pre-loop spend (OCR, research) is recorded with the first saved batch.
+      unsavedCostUsd = totalCostUsd;
+
       // Paid batch loop moved verbatim into src/lib/compileRunner.ts (plan-014): the adapter
       // wires its callbacks to the same setters in the same order, so log/progress interleaving
       // and plan-006 cancel semantics are unchanged.
@@ -1199,18 +1895,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           signal: abortController.signal,
           onLog: (line) => setCompileLogs((prev) => [...prev, line]),
           onProgress: (patch) => setCompileProgress((prev) => ({ ...prev, ...patch })),
-          onBatchResult: () => {
-            // Cost persistence deliberately stays in the single final db.transaction below:
-            // the new record (or the expand patch) carries the runner's total, so a per-batch
-            // addBankCost here would double-count once the bank record lands (plans D3).
-          }
+          onBatchResult: persistBatch
         }
       );
 
       const compiledQuestions = result.questions;
-      const compiledFormulaSheet = result.formulaSheet;
-      totalCostUsd = result.totalCostUsd;
-      const usedSourceLabel = result.usedSourceLabel;
 
       if (result.cancelled && compiledQuestions.length === 0) {
         // The runner already logged the cancel and reset the progress state for this path.
@@ -1222,100 +1911,116 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         (q) => q.sourceType === 'past_exam_web' || q.sourceType === 'hybrid'
       ).length;
 
-      const newSourceLabel =
-        [
-          parsedFiles.map((f) => f.relativePath || f.fileName).join(', '),
-          youtubeTranscripts.length > 0 ? `${youtubeTranscripts.length} YouTube Lectures` : '',
-          enableWebSearch ? `Online Past Papers (${activeWebSources.length} refs)` : ''
-        ]
-          .filter(Boolean)
-          .join(' + ') || 'Direct Lecture & Quiz Paste';
-
       setCompileProgress((prev) => ({
         ...prev,
         stage: 'saving',
         statusMessage: `Saving ${compiledQuestions.length} questions, formulas & offline assets to local database...`
       }));
 
-      if (appendToBank) {
-        // Only the tutor-profile fields changed in this wizard are written, so an edit made
-        // in another tab is not reverted to the values loaded with the page.
-        const hobby = studentHobby.trim() || undefined;
-        const profile: Partial<QuestionBankRecord> = {};
-        if (studentFamiliarity !== appendToBank.studentFamiliarity) {
-          profile.studentFamiliarity = studentFamiliarity;
-        }
-        if (hobby !== (appendToBank.studentHobby?.trim() || undefined)) {
-          profile.studentHobby = hobby;
-        }
-        await db.transaction('rw', db.questionBanks, db.questions, async () => {
-          // `appendToBank` was read when the page loaded. Writing it back would undo spend
-          // recorded meanwhile (addBankCost from translations, tutor, Forge), revert edits made
-          // in another tab, or recreate a bank deleted there — so re-read and patch fields.
-          const fresh = await db.questionBanks.get(bankId);
-          if (!fresh) {
-            throw new Error(
-              `This bank was deleted while the new questions were being compiled, so the ${compiledQuestions.length} new questions were not saved.`
-            );
-          }
-          await db.questions.bulkPut(compiledQuestions);
-          const inBank = () => db.questions.where('bankId').equals(bankId);
-          await db.questionBanks.update(
-            bankId,
-            buildExpandBankPatch({
-              fresh,
-              questionCount: await inBank().count(),
-              parametricCount: await inBank()
-                .filter((q) => q.type === 'parametric')
-                .count(),
-              runCostUsd: totalCostUsd,
-              runEstimatedCostUsd: costEstimate.totalCostUsd,
-              outputLanguage,
-              selectedLanguages,
-              sourceLabel: newSourceLabel,
-              enableWebSearch,
-              webSources: activeWebSources,
-              enabledTools: activeToolsForRun,
-              formulaSheet: compiledFormulaSheet,
-              profile,
-              now: Date.now()
-            })
-          );
-        });
-      } else {
-        const newBank: QuestionBankRecord = {
-          id: bankId,
-          code: finalSubjectCode,
+      await finalizeBank({
+        formulaSheet: result.formulaSheet,
+        usedSourceLabel: result.usedSourceLabel,
+        totalCostUsd: result.totalCostUsd
+      });
+
+      await waitMinLoadingDuration(compileStartedAt);
+
+      const cliPrefix = renderCliProgressBar(savedQuestionCount, safeQuestionCount, 14);
+      const shortfall = describeCompileShortfall({
+        savedCount: savedQuestionCount,
+        targetCount: safeQuestionCount,
+        cancelled: result.cancelled,
+        failedBatches: result.failedBatches
+      });
+      const researchNote = runResearchSkipped
+        ? `Web research was skipped (${runResearchSkipped}), so these questions come from your notes only.`
+        : '';
+
+      if (shortfall || researchNote) {
+        // A short or cancelled run is not "Complete!": say what was saved, and wait for the
+        // student to choose instead of jumping to the bank after 700 ms.
+        setCompileLogs((prev) => [
+          ...prev,
+          `${cliPrefix} • ${result.cancelled ? 'CANCELLED' : shortfall ? 'PARTIAL' : 'SAVED'}: Saved ${savedQuestionCount} of ${safeQuestionCount} questions to local IndexedDB.${shortfall ? ` ${shortfall}` : ''}`
+        ]);
+        setCompileProgress((prev) => ({
+          ...prev,
+          stage: shortfall ? 'idle' : 'done',
+          statusMessage: `Saved ${savedQuestionCount} of ${safeQuestionCount} questions.`
+        }));
+        setCompileOutcome({
+          bankId,
           title: finalTitle,
-          subject: finalSubjectCode,
-          description: `Compiled from ${parsedFiles.length} file(s), ${youtubeTranscripts.length} YouTube lecture(s), ${combinedText.length.toLocaleString()} chars${
-            enableWebSearch ? `, and ${activeWebSources.length} online past-exam source(s)` : ''
-          } via ${usedSourceLabel}.`,
-          outputLanguage,
-          languages: outputLanguage === 'en' ? [] : selectedLanguages,
-          sourceSummary: newSourceLabel,
-          questionCount: compiledQuestions.length,
-          parametricCount: parametricTotal,
-          webSearchEnabled: enableWebSearch,
-          webSources: activeWebSources,
-          enabledTools: activeToolsForRun,
-          formulaSheet: compiledFormulaSheet,
-          estimatedCostUsd: costEstimate.totalCostUsd,
-          actualCostUsd: totalCostUsd,
-          studentFamiliarity,
-          studentHobby: studentHobby.trim() || undefined,
-          createdAt: Date.now(),
-          updatedAt: Date.now()
-        };
-        await db.transaction('rw', db.questionBanks, db.questions, async () => {
-          await db.questionBanks.put(newBank);
-          await db.questions.bulkPut(compiledQuestions);
+          saved: savedQuestionCount,
+          target: safeQuestionCount,
+          detail: [shortfall, researchNote].filter(Boolean).join(' ')
         });
+        return;
       }
 
-      // The OCR spend is now on a bank record; a second compile from this page (after a
-      // cancel) must not record it again. OCR that finished during the compile is kept.
-      if (ocrCostByFile.size > 0) {
+      setCompileLogs((prev) => [
+        ...prev,
+        `${cliPrefix} • COMPLETE: Saved ${savedQuestionCount} questions (${parametricTotal} parametric, ${pastExamTotal} past-paper grounded) to local IndexedDB.`
+      ]);
+
+      setCompileProgress((prev) => ({
+        ...prev,
+        stage: 'done',
+        statusMessage: `Complete! All ${savedQuestionCount} questions ready for offline practice.`
+      }));
+
+      // The bank exists now; a reload must not bring the finished wizard back.
+      finishedNormally = true;
+      stopDraft();
+      // The bank page replaces the guard entry (and this step): Back no longer opens an empty
+      // step 2.
+      compileGuardRef.current = false;
+      setTimeout(() => {
+        onBankCreated(bankId);
+      }, 700);
+    } catch (err) {
+      await waitMinLoadingDuration(compileStartedAt);
+      const message =
+        plainNetworkError(err instanceof Error ? err.message : '') || 'Batch generation failed.';
+      // Batches before the failure are already in the bank: finish its record and say so.
+      let keptQuestions = false;
+      if (savedQuestionCount > 0 && finalizeBank) {
+        try {
+          await finalizeBank({
+            formulaSheet: [],
+            totalCostUsd: recordedCostUsd + unsavedCostUsd
+          });
+          keptQuestions = true;
+        } catch {
+          keptQuestions = false;
+        }
+      }
+      if (keptQuestions) {
+        setCompileLogs((prev) => [
+          ...prev,
+          `! The compile stopped: ${message} Kept the ${savedQuestionCount} question(s) saved before it.`
+        ]);
+        setCompileOutcome({
+          bankId,
+          title: appendToBank ? appendToBank.title : bankTitle.trim(),
+          saved: savedQuestionCount,
+          target: safeQuestionCount,
+          detail: `The compile stopped: ${message.replace(/[.\s]+$/, '')}.`
+        });
+      } else {
+        setErrorMsg(message);
+        pendingErrorFocusRef.current = true;
+        setRateLimitRecovery(
+          err instanceof CompileRateLimitError ? { message, modelId: err.fallbackModelId } : null
+        );
+      }
+      setCompileProgress((prev) => ({ ...prev, stage: 'idle' }));
+    } finally {
+      lease.release();
+      clearCompileMarker();
+      // The OCR spend is now on a bank record; a second compile from this page must not record
+      // it again. OCR that finished during the compile is kept.
+      if (ocrCostRecorded && ocrCostByFile.size > 0) {
         setParsedFiles((prev) =>
           prev.map((f) =>
             ocrCostByFile.has(f.id)
@@ -1327,64 +2032,27 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
           )
         );
       }
-
-      await waitMinLoadingDuration(compileStartedAt);
-
-      // Cancelled mid-loop: the questions already paid for were persisted by the single
-      // atomic write above, but we skip the bank-creation navigation side effect.
-      if (compileAbortRef.current?.signal.aborted) {
-        const cancelledCliPrefix = renderCliProgressBar(
-          compiledQuestions.length,
-          safeQuestionCount,
-          14
-        );
-        setCompileLogs((prev) => [
-          ...prev,
-          `${cancelledCliPrefix} • CANCELLED: Kept the ${compiledQuestions.length} question(s) already compiled in this run (saved to local IndexedDB). Navigation skipped.`
-        ]);
-        setCompileProgress((prev) => ({
-          ...prev,
-          stage: 'idle',
-          statusMessage: `Compile cancelled — kept the ${compiledQuestions.length} of ${safeQuestionCount} question(s) already compiled.`
-        }));
-        return;
-      }
-
-      const finalCliPrefix = renderCliProgressBar(compiledQuestions.length, safeQuestionCount, 14);
-      setCompileLogs((prev) => [
-        ...prev,
-        `${finalCliPrefix} • COMPLETE: Saved ${compiledQuestions.length} questions (${parametricTotal} parametric, ${pastExamTotal} past-paper grounded) to local IndexedDB.`
-      ]);
-
-      setCompileProgress((prev) => ({
-        ...prev,
-        stage: 'done',
-        statusMessage: `Complete! All ${compiledQuestions.length} questions ready for offline practice.`
-      }));
-
-      // The bank exists now; a reload must not bring the finished wizard back.
-      stopDraft();
-      setTimeout(() => {
-        onBankCreated(bankId);
-      }, 700);
-    } catch (err) {
-      await waitMinLoadingDuration(compileStartedAt);
-      const message = err instanceof Error ? err.message : 'Batch generation failed.';
-      setErrorMsg(message);
-      setRateLimitRecovery(
-        err instanceof CompileRateLimitError ? { message, modelId: err.fallbackModelId } : null
-      );
-      setCompileProgress((prev) => ({ ...prev, stage: 'idle' }));
-    } finally {
-      releaseCompileRun();
+      if (!finishedNormally) popCompileGuard();
       setIsCompiling(false);
       setCancelRequested(false);
     }
   };
 
-  // A reload, tab close or back-swipe mid-compile loses every paid batch (results are only
-  // written at the end), so ask first. In-app navigation is already handled by the unmount
-  // abort, which keeps what was compiled.
+  // "Switch to <model> and retry": the retry starts after the re-render, so it reads the new
+  // model (a direct call would still see the old one in this render's closure).
+  const [retryAfterSwitch, setRetryAfterSwitch] = useState(false);
+  const handleCompileRef = useRef(handleCompileBank);
+  useEffect(() => {
+    handleCompileRef.current = handleCompileBank;
+  });
+  useEffect(() => {
+    if (!retryAfterSwitch) return;
+    setRetryAfterSwitch(false);
+    void handleCompileRef.current();
+  }, [retryAfterSwitch]);
+
+  // A reload or tab close mid-compile stops it (batches already finished are saved), so ask
+  // first. The back gesture is handled by the history guard above.
   useEffect(() => {
     if (!isCompiling) return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -1395,15 +2063,53 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isCompiling]);
 
+  // Keep the screen on while compiling: a phone that locks mid-compile can freeze or drop the
+  // tab. Browsers release the lock when the page is hidden, so it is taken again on return.
+  useEffect(() => {
+    if (!isCompiling || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    let sentinel: WakeLockSentinel | null = null;
+    let stopped = false;
+    const acquire = async () => {
+      if (stopped || document.visibilityState !== 'visible') return;
+      if (sentinel && !sentinel.released) return;
+      try {
+        const next = await navigator.wakeLock.request('screen');
+        if (stopped) {
+          void next.release().catch(() => {});
+          return;
+        }
+        sentinel = next;
+      } catch {
+        // Denied (battery saver, no user gesture): the compile runs without it.
+      }
+    };
+    const onVisibilityChange = () => {
+      void acquire();
+    };
+    void acquire();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      stopped = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (sentinel && !sentinel.released) void sentinel.release().catch(() => {});
+    };
+  }, [isCompiling]);
+
+  // A step-1 problem is shown beside Next, then brought into view and focused.
+  const showStep1Error = (message: string) => {
+    setStep1Error(message);
+    window.requestAnimationFrame(() => revealAndFocus(step1ErrorRef.current));
+  };
+
   const handleProceedToStep2 = () => {
     setStep1Validated(true);
     if (!appendToBank) {
       if (!subjectCode.trim()) {
-        setErrorMsg('Course code is required (e.g. CS-301, MATH-201, BIO-101).');
+        showStep1Error('Course code is required (e.g. CS-301, MATH-201, BIO-101).');
         return;
       }
       if (!bankTitle.trim()) {
-        setErrorMsg('Bank title is required (e.g. Organic Chemistry Final Exam Bank).');
+        showStep1Error('Title is required (e.g. Organic Chemistry Final Exam Bank).');
         return;
       }
     }
@@ -1418,55 +2124,323 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     if (!hasMaterials) {
       // The online-search switch lives on step 2, which needs materials first — so the old
       // advice ("or enable online search") pointed at a control the student could not reach.
-      setErrorMsg(
+      showStep1Error(
         'Add at least one source: upload files or a folder, paste notes, or add a YouTube or webpage link.'
       );
       return;
     }
 
+    setStep1Error(null);
     setErrorMsg(null);
     setStep(2);
   };
 
+  // The in-memory copy for "Add the rest": the same snapshot the carry effect writes.
+  function buildCarrySnapshot(route: string): StudioCarry {
+    return {
+      route,
+      outcome: compileOutcome,
+      lostSourcesOnReload,
+      bankTitle,
+      subjectCode,
+      pastedText,
+      parsedFiles,
+      youtubeTranscripts,
+      selectedTypes,
+      targetQuestionCount,
+      difficulty,
+      outputLanguage,
+      selectedLanguages,
+      selectedModel,
+      agentRoutingMode,
+      translationModel,
+      researchModel,
+      visionModel,
+      enableWebSearch,
+      pastExamBlendRatio,
+      discoveredWebSources,
+      cachedPastExamDigest,
+      toolOrchestrationMode,
+      enabledTools,
+      studentFamiliarity,
+      studentHobby
+    };
+  }
+
+  /** "Open bank" after a short, cancelled or interrupted compile. */
+  const openOutcomeBank = () => {
+    if (!compileOutcome?.bankId) return;
+    const id = compileOutcome.bankId;
+    stopDraft();
+    onBankCreated(id);
+  };
+
+  /** "Add the rest": the expand studio for that bank, with these materials and the rest to do. */
+  const addTheRest = () => {
+    const outcome = compileOutcome;
+    if (!outcome?.bankId) return;
+    const remaining = Math.max(1, Math.min(1000, outcome.target - outcome.saved));
+    if (appendToBank && appendToBank.id === outcome.bankId) {
+      // Already in this bank's expand studio: keep the materials and ask for the rest. After a
+      // reload the files are gone, so that case stays on step 1 to add them again.
+      setCompileOutcome(null);
+      setTargetQuestionCount(remaining);
+      if (!outcome.interrupted && step !== 2) setStep(2);
+      return;
+    }
+    const expandRoute = `/banks/${outcome.bankId}/expand`;
+    // After a reload the materials are gone, so only a run from this page carries them.
+    const carry = outcome.interrupted
+      ? null
+      : {
+          ...buildCarrySnapshot(expandRoute),
+          outcome: null,
+          lostSourcesOnReload: false,
+          targetQuestionCount: remaining
+        };
+    stopDraft();
+    if (carry) studioCarry = carry;
+    navigate(carry ? `${expandRoute}/configure` : expandRoute, { replace: true });
+  };
+
+  /** Clears this new-bank session so a different bank can be started from scratch. */
+  const startOver = () => {
+    setCompileOutcome(null);
+    setBankTitle('');
+    setSubjectCode('');
+    setPastedText('');
+    setParsedFiles([]);
+    setYoutubeTranscripts([]);
+    setCompileLogs([]);
+    setErrorMsg(null);
+    setRateLimitRecovery(null);
+    setResearchSkippedReason(null);
+    setDiscoveredWebSources([]);
+    setCachedPastExamDigest('');
+    setFileNotice(null);
+    setLinkError(null);
+    setStep1Error(null);
+    setStep1Validated(false);
+    setRemovedFile(null);
+    clearStudioDraft();
+    draftStoppedRef.current = false;
+    carryStoppedRef.current = false;
+    if (step !== 1) setStep(1);
+  };
+
+  /** Step-1 "Cancel": confirm first when there is work to lose (files, links, paid OCR text). */
+  const requestLeaveStudio = () => {
+    if (hasUnsavedSources || pastedText.trim()) {
+      setConfirmDialog('leave-studio');
+      return;
+    }
+    stopDraft();
+    onCancel();
+  };
+
+  const savedSoFarLabel =
+    compileProgress.generatedCount > 0 ? `${compileProgress.generatedCount} so far` : '';
+  const confirmDialogConfig = (() => {
+    switch (confirmDialog) {
+      case 'stop-compile':
+      case 'leave-compile':
+        return {
+          title: 'Stop compiling?',
+          description: `Questions from finished batches are already saved${
+            savedSoFarLabel ? ` (${savedSoFarLabel})` : ''
+          }. The batch that is running now is not kept.`,
+          confirmLabel: 'Stop compile',
+          cancelLabel: 'Keep compiling',
+          variant: 'danger' as const,
+          onConfirm: () => {
+            setConfirmDialog(null);
+            cancelCompile();
+            // Asked from the app header (back button, logo, Settings): go where it pointed.
+            const leave = pendingHeaderLeaveRef.current;
+            pendingHeaderLeaveRef.current = null;
+            leave?.();
+          },
+          onCancel: () => {
+            pendingHeaderLeaveRef.current = null;
+            if (confirmDialog === 'leave-compile' && isCompilingRef.current) pushCompileGuard();
+            setConfirmDialog(null);
+          }
+        };
+      case 'leave-studio':
+        return {
+          title: 'Discard your study materials?',
+          description: `The files, links and notes you added here will be removed${
+            parsedFiles.some((f) => (f.ocrCostUsd || 0) > 0) ? ', including paid OCR text' : ''
+          }.`,
+          confirmLabel: 'Discard',
+          cancelLabel: 'Keep editing',
+          variant: 'danger' as const,
+          onConfirm: () => {
+            setConfirmDialog(null);
+            stopDraft();
+            onCancel();
+          },
+          onCancel: () => setConfirmDialog(null)
+        };
+      case 'clear-files':
+        return {
+          title: `Remove all ${parsedFiles.length} file${parsedFiles.length === 1 ? '' : 's'}?`,
+          description: parsedFiles.some((f) => (f.ocrCostUsd || 0) > 0)
+            ? 'This also removes the OCR text you paid for. You would need to run OCR again.'
+            : 'You can add them again from your device.',
+          confirmLabel: 'Remove all',
+          cancelLabel: 'Keep files',
+          variant: 'danger' as const,
+          onConfirm: () => {
+            setConfirmDialog(null);
+            setParsedFiles([]);
+            setRemovedFile(null);
+            setFileNotice(null);
+          },
+          onCancel: () => setConfirmDialog(null)
+        };
+      default:
+        return null;
+    }
+  })();
+
+  // One magenta action on step 1: the lead upload button until there is something to compile
+  // from, then Next.
+  const step1HasSource = hasUnsavedSources || Boolean(pastedText.trim());
+  const nextIsPrimary = step1HasSource && !(compileOutcome && compileOutcome.saved > 0);
+  // The drop zone's lead button: "Upload files" on touch screens (or where no folder picker
+  // exists), "Upload folder" with a mouse.
+  const filesLead = isCoarsePointer || !folderUploadSupported;
+  const uploadFilesButton = (
+    <Button
+      variant={filesLead && !step1HasSource ? 'primary' : 'secondary'}
+      size="lg"
+      onClick={() => fileUploadInputRef.current?.click()}
+      disabled={isParsing}
+      leftIcon={<FileUp className="w-4 h-4 shrink-0" aria-hidden />}
+      className="min-h-11 select-none"
+    >
+      Upload files
+    </Button>
+  );
+  const uploadFolderButton = folderUploadSupported ? (
+    <Button
+      variant={!filesLead && !step1HasSource ? 'primary' : 'secondary'}
+      size="lg"
+      onClick={() => folderInputRef.current?.click()}
+      disabled={isParsing}
+      leftIcon={<FolderUp className="w-4 h-4 shrink-0" aria-hidden />}
+      className="min-h-11 select-none"
+    >
+      <span>
+        Upload folder<span className="hidden sm:inline"> (with subfolders)</span>
+      </span>
+    </Button>
+  ) : null;
+
+  /** The inline OpenRouter key form, used wherever a step needs the key (no trip to Settings). */
+  const renderInlineKeyForm = (idSuffix: string) => (
+    <div>
+      <label
+        htmlFor={`inline-openrouter-key-${idSuffix}`}
+        className="block mb-2 text-sm font-bold text-ink"
+      >
+        Your OpenRouter API key
+      </label>
+      <div className="flex flex-col sm:flex-row gap-1.5">
+        <input
+          id={`inline-openrouter-key-${idSuffix}`}
+          type="password"
+          value={inlineKeyInput}
+          onChange={(e) => {
+            setInlineKeyInput(e.target.value);
+            setInlineKeyState('idle');
+          }}
+          placeholder="sk-or-v1-…"
+          autoComplete="off"
+          className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-amber font-mono-code text-base sm:text-xs text-ink placeholder:text-muted"
+        />
+        <Button
+          variant="warning"
+          size="sm"
+          onClick={handleSaveInlineKey}
+          disabled={!inlineKeyInput.trim()}
+          loading={inlineKeyState === 'saving'}
+          loadingText="Saving…"
+          className="min-h-11 sm:min-h-0 shrink-0"
+        >
+          {inlineKeyState === 'saved' ? 'Saved ✓' : 'Save key'}
+        </Button>
+      </div>
+      {inlineKeyState === 'error' && (
+        <p role="alert" className="mt-1.5 text-xs text-crimson font-semibold">
+          Could not encrypt and store the key — try again, or add it in Settings.
+        </p>
+      )}
+    </div>
+  );
+
+  const selectedLanguageSummary =
+    selectedLanguages
+      .map((code) => {
+        const info = SUPPORTED_LANGUAGES.find((l) => l.code === code);
+        return info ? `${info.native} (${info.name})` : code;
+      })
+      .join(', ') || 'None';
+  const tutorProfileSummary =
+    [
+      studentFamiliarity
+        ? studentFamiliarity.charAt(0).toUpperCase() + studentFamiliarity.slice(1)
+        : '',
+      studentHobby.trim()
+    ]
+      .filter(Boolean)
+      .join(' · ') || 'Default tutor';
+
+  const stepTitle = isCompiling
+    ? 'Compiling your question bank'
+    : step === 1
+      ? appendToBank
+        ? `Expand bank — ${appendToBank.title}`
+        : 'Add your study materials'
+      : 'Choose question types & compile';
+
   return (
     <div className="max-w-2xl mx-auto space-y-4">
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        size="sm"
         onClick={
           isCompiling
-            ? cancelCompile
+            ? () => setConfirmDialog('stop-compile')
             : step === 1
-              ? () => {
-                  // Leaving the wizard on purpose discards the saved draft.
-                  stopDraft();
-                  onCancel();
-                }
+              ? requestLeaveStudio
               : () => {
-                  // A stale compile error would otherwise reappear under the drop zone.
+                  // A stale compile error would otherwise reappear on step 1.
                   setErrorMsg(null);
                   setStep(1);
                 }
         }
         disabled={isCompiling && cancelRequested}
-        className={`min-h-11 sm:min-h-0 inline-flex items-center px-3 py-1.5 bg-white border shadow-tack press-tack font-mono-code text-xs font-bold cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
-          isCompiling
-            ? 'border-magenta text-magenta hover:bg-magenta-tint'
-            : 'border-ink text-ink hover:bg-magenta-tint'
-        }`}
-      >
-        {isCompiling ? (
-          <span className="inline-flex items-center gap-1.5">
-            {cancelRequested ? (
+        leftIcon={
+          isCompiling ? (
+            cancelRequested ? (
               <Spinner className="w-3.5 h-3.5" />
             ) : (
               <X className="w-3.5 h-3.5" aria-hidden="true" />
-            )}
-            {cancelRequested ? 'Cancelling after this batch…' : 'Cancel compile'}
-          </span>
-        ) : (
-          <span>← {step === 1 ? 'Cancel' : 'Back to materials'}</span>
-        )}
-      </button>
+            )
+          ) : undefined
+        }
+        className={`min-h-11 sm:min-h-0 disabled:cursor-wait ${
+          isCompiling ? 'border-magenta text-magenta' : ''
+        }`}
+      >
+        {isCompiling
+          ? cancelRequested
+            ? 'Cancelling after this batch…'
+            : 'Cancel compile'
+          : `← ${step === 1 ? 'Cancel' : 'Back to materials'}`}
+      </Button>
       <div className="border-2 border-ink shadow-lift bg-white">
         <div className="px-5 py-3.5 bg-ink text-booklet flex items-start sm:items-center justify-between gap-3">
           <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
@@ -1476,52 +2450,155 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             >
               <Sparkles className="w-3.5 h-3.5" />
             </span>
-            {/* Wraps instead of truncating: a cut-off step title ("Choose question type…") reads as broken. */}
-            <span className="font-serif-exam text-base sm:text-lg font-bold leading-snug text-pretty min-w-0">
-              {step === 1
-                ? appendToBank
-                  ? `Expand bank — ${appendToBank.title}`
-                  : 'Add your study materials'
-                : 'Choose question types & compile'}
-            </span>
+            {/* The page heading, focused on each step change. Wraps instead of truncating: a
+                cut-off step title ("Choose question type…") reads as broken. */}
+            <h1
+              ref={stepHeadingRef}
+              tabIndex={-1}
+              {...scriptAttrs(stepTitle)}
+              className="font-serif-exam text-base sm:text-lg font-bold text-pretty min-w-0 break-words focus:outline-none"
+            >
+              {stepTitle}
+            </h1>
           </div>
           <span className="font-mono-code text-xs font-bold px-2 py-0.5 bg-magenta text-white shrink-0 mt-0.5 sm:mt-0">
-            STEP {step} OF 2
+            STEP {isCompiling ? 2 : step} OF 2
           </span>
         </div>
+
+        {/* What a short, cancelled or interrupted compile saved, and where to go next. Above
+            both steps, so it is seen whichever step the student is on. */}
+        {compileOutcome && !isCompiling && (
+          <section
+            ref={outcomeRef}
+            tabIndex={-1}
+            aria-labelledby="compile-outcome-title"
+            className={`m-4 sm:m-8 mb-0 sm:mb-0 p-4 border space-y-3 focus:outline-none ${
+              compileOutcome.interrupted ? 'bg-amber-tint border-amber' : 'bg-panel border-ink'
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              {compileOutcome.interrupted && (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-1 text-amber" aria-hidden />
+              )}
+              <div className="min-w-0 space-y-1">
+                <h2
+                  id="compile-outcome-title"
+                  className="font-bold text-sm sm:text-base text-ink break-words"
+                >
+                  {compileOutcome.saved > 0 && compileOutcome.bankId ? (
+                    <>
+                      Saved {compileOutcome.saved} of {compileOutcome.target} questions to «
+                      <span {...scriptAttrs(compileOutcome.title)}>{compileOutcome.title}</span>».
+                    </>
+                  ) : (
+                    'No questions were saved.'
+                  )}
+                </h2>
+                <p className="text-sm text-pencil leading-relaxed break-words">
+                  {compileOutcome.detail}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+              {compileOutcome.saved > 0 && compileOutcome.bankId ? (
+                <>
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    onClick={openOutcomeBank}
+                    className="w-full sm:w-auto min-h-11"
+                  >
+                    Open bank
+                  </Button>
+                  {compileOutcome.saved < compileOutcome.target && (
+                    <Button
+                      variant="secondary"
+                      size="lg"
+                      onClick={addTheRest}
+                      className="w-full sm:w-auto min-h-11"
+                    >
+                      Add the rest
+                    </Button>
+                  )}
+                  {!appendToBank && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={startOver}
+                      className="w-full sm:w-auto min-h-11 sm:min-h-0"
+                    >
+                      Start a new bank
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  onClick={() => setCompileOutcome(null)}
+                  className="w-full sm:w-auto min-h-11 sm:min-h-0"
+                >
+                  OK
+                </Button>
+              )}
+            </div>
+          </section>
+        )}
+
         {/* Left Column: Source Material Ingestion (7 cols) */}
-        <div className={`${step === 1 ? 'flex' : 'hidden'} flex-col justify-between`}>
+        <div
+          className={`${step === 1 && !isCompiling ? 'flex' : 'hidden'} flex-col justify-between`}
+        >
           <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-5 sm:pb-6 border-b border-hairline">
               <div>
                 <p className="text-sm text-pencil">
                   {appendToBank
-                    ? `Step 1 of 2. Upload additional unit files, textbook chapters, or YouTube playlists to append to your existing ${appendToBank.questionCount} questions.`
-                    : 'Step 1 of 2. Upload multiple textbooks, unit docs, HTML pages, or YouTube playlists.'}
+                    ? `Upload more unit files, textbook chapters, or YouTube playlists to add to your existing ${appendToBank.questionCount} questions.`
+                    : 'Upload textbooks, unit docs, HTML pages, or YouTube playlists.'}
                 </p>
                 <p className="text-xs text-muted mt-1">
                   Every source below is optional — use any one of them, or several together.
                 </p>
               </div>
-              {!appendToBank && (
+              {/* Only on an empty form: one tap used to overwrite the title, code and notes. */}
+              {!appendToBank && !bankTitle.trim() && !subjectCode.trim() && !pastedText.trim() && (
                 <button
                   type="button"
                   onClick={loadSampleMaterial}
-                  className="py-0.5 text-sm text-magenta underline underline-offset-2 cursor-pointer"
+                  className="min-h-6 py-0.5 text-sm text-magenta underline underline-offset-2 cursor-pointer"
                 >
                   Use sample notes
                 </button>
               )}
             </div>
 
+            {lostSourcesOnReload && (
+              <div
+                role="status"
+                className="p-3.5 bg-amber-tint border border-amber text-sm text-amber-deep flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber" aria-hidden />
+                <p className="min-w-0 flex-1">
+                  Files aren&apos;t kept after a reload. Add them again.
+                  {pastedText.trim() ? ' Your notes and settings are still here.' : ''}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setLostSourcesOnReload(false)}
+                  aria-label="Dismiss"
+                  className="inline-flex items-center justify-center min-h-6 min-w-6 shrink-0 text-amber-deep hover:text-ink cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden />
+                </button>
+              </div>
+            )}
+
             {appendToBank && (
-              <div className="p-3.5 bg-amber-tint border border-amber flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div>
-                  <span className="text-ink">
-                    Adding to <strong>{appendToBank.code}</strong> ({appendToBank.questionCount}{' '}
-                    questions).
-                  </span>
-                </div>
+              <div className="p-3.5 bg-panel border border-hairline text-xs text-ink">
+                Adding to <strong {...scriptAttrs(appendToBank.code)}>{appendToBank.code}</strong> (
+                {appendToBank.questionCount} questions).
               </div>
             )}
 
@@ -1535,6 +2612,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   >
                     Course code <span className="text-crimson">*</span>
                   </label>
+                  {/* text-base on phones: iOS zooms the page into any input under 16px. */}
                   <input
                     id="course-code-input"
                     type="text"
@@ -1543,18 +2621,23 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     onChange={(e) => {
                       setSubjectCode(e.target.value);
                       if (step1Validated && e.target.value.trim()) {
-                        setErrorMsg(null);
+                        setStep1Error(null);
                       }
                     }}
                     placeholder="e.g. CS-301"
-                    className={`w-full px-3.5 py-2.5 bg-white border font-mono-code text-sm font-bold text-ink transition-colors ${
+                    aria-invalid={step1Validated && !subjectCode.trim() ? true : undefined}
+                    aria-describedby={
+                      step1Validated && !subjectCode.trim() ? 'course-code-error' : undefined
+                    }
+                    {...scriptAttrs(subjectCode)}
+                    className={`w-full px-3.5 py-2.5 bg-white border font-mono-code text-base sm:text-sm font-bold text-ink transition-colors ${
                       step1Validated && !subjectCode.trim()
                         ? 'border-crimson bg-crimson-tint'
                         : 'border-ink'
                     }`}
                   />
                   {step1Validated && !subjectCode.trim() && (
-                    <p className="text-xs font-semibold text-crimson mt-1">
+                    <p id="course-code-error" className="text-xs font-semibold text-crimson mt-1">
                       Course code is required
                     </p>
                   )}
@@ -1574,19 +2657,24 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     onChange={(e) => {
                       setBankTitle(e.target.value);
                       if (step1Validated && e.target.value.trim()) {
-                        setErrorMsg(null);
+                        setStep1Error(null);
                       }
                     }}
                     placeholder="e.g. Organic Chemistry & Reaction Kinetics Final Exam Bank"
-                    className={`w-full px-3.5 py-2.5 bg-white border text-sm font-semibold text-ink transition-colors ${
+                    aria-invalid={step1Validated && !bankTitle.trim() ? true : undefined}
+                    aria-describedby={
+                      step1Validated && !bankTitle.trim() ? 'bank-title-error' : undefined
+                    }
+                    {...scriptAttrs(bankTitle)}
+                    className={`w-full px-3.5 py-2.5 bg-white border text-base sm:text-sm font-semibold text-ink transition-colors ${
                       step1Validated && !bankTitle.trim()
                         ? 'border-crimson bg-crimson-tint'
                         : 'border-ink'
                     }`}
                   />
                   {step1Validated && !bankTitle.trim() && (
-                    <p className="text-xs font-semibold text-crimson mt-1">
-                      Bank title is required
+                    <p id="bank-title-error" className="text-xs font-semibold text-crimson mt-1">
+                      Title is required
                     </p>
                   )}
                 </div>
@@ -1612,18 +2700,28 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 <span className="font-bold text-sm sm:text-base text-ink block">
                   {isDragging
                     ? 'Drop folder or files here to upload'
-                    : 'Drag & drop study folder or files here'}
+                    : isCoarsePointer
+                      ? 'Add study files'
+                      : 'Drag & drop study folder or files here'}
                 </span>
                 <p className="text-sm text-muted leading-relaxed mt-1.5 max-w-md mx-auto">
-                  Add a whole course folder, or single files. PDF, Word, HTML, Markdown, text and
-                  images are read automatically.
+                  {folderUploadSupported
+                    ? 'Add a whole course folder, or single files. '
+                    : 'Pick one or more files. '}
+                  PDF, Word, HTML, Markdown, text and images are read automatically.
                 </p>
 
-                {/* Parsing status banner */}
+                {/* Parsing status: information, so neutral ink (amber is for action needed). */}
                 {isParsing && (
-                  <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 bg-amber-tint border border-amber text-xs font-mono-code text-amber">
-                    <Spinner className="w-3.5 h-3.5 shrink-0" />
-                    <span>
+                  <div
+                    role="status"
+                    className="mt-3 inline-flex items-start gap-2 px-3 py-1.5 bg-white border border-hairline text-xs font-mono-code text-ink text-left max-w-full"
+                  >
+                    <Spinner className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span
+                      className="min-w-0 [overflow-wrap:anywhere]"
+                      {...scriptAttrs(parsingProgress?.currentFileName)}
+                    >
                       {parsingProgress
                         ? `Scanning (${parsingProgress.current}/${parsingProgress.total}): ${parsingProgress.currentFileName}`
                         : 'Reading files…'}
@@ -1632,29 +2730,21 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 )}
 
                 {/* Real buttons: the old <label>s pointed at display:none inputs, which left the
-                    main way to add materials unreachable by keyboard (WCAG 2.1.1). */}
+                    main way to add materials unreachable by keyboard (WCAG 2.1.1). On touch
+                    screens "Upload files" leads, and "Upload folder" only appears where the
+                    browser can open a folder picker. */}
                 <div className="mt-4 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => folderInputRef.current?.click()}
-                    disabled={isParsing}
-                    className="min-h-11 px-4 py-2.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack text-white font-mono-code text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors select-none disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <FolderUp className="w-4 h-4 shrink-0" aria-hidden />
-                    <span>
-                      Upload folder<span className="hidden sm:inline"> (with subfolders)</span>
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => fileUploadInputRef.current?.click()}
-                    disabled={isParsing}
-                    className="min-h-11 px-4 py-2.5 bg-white hover:bg-booklet border border-ink shadow-tack text-ink font-mono-code text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors select-none disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <FileUp className="w-4 h-4 shrink-0" aria-hidden />
-                    <span>Upload files</span>
-                  </button>
+                  {isCoarsePointer || !folderUploadSupported ? (
+                    <>
+                      {uploadFilesButton}
+                      {uploadFolderButton}
+                    </>
+                  ) : (
+                    <>
+                      {uploadFolderButton}
+                      {uploadFilesButton}
+                    </>
+                  )}
                 </div>
 
                 <input
@@ -1681,34 +2771,60 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 />
               </div>
 
-              {errorMsg && (
-                <div
-                  role="alert"
-                  className="mt-4 p-3 bg-crimson-tint border border-crimson text-xs text-crimson flex items-start gap-2"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div className="space-y-0.5">
-                    <div className="font-bold">Notice:</div>
-                    <div>{errorMsg}</div>
+              {/* Upload and OCR results, right under the drop zone they are about. Crimson only
+                  for a real error; "Added 3 files, skipped 1" is information. */}
+              {fileNotice &&
+                (fileNotice.tone === 'error' ? (
+                  <div
+                    role="alert"
+                    className="mt-4 p-3 bg-crimson-tint border border-crimson text-xs text-crimson flex items-start gap-2"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden />
+                    <p className="min-w-0 [overflow-wrap:anywhere]">{fileNotice.text}</p>
                   </div>
-                </div>
-              )}
+                ) : (
+                  <div
+                    role="status"
+                    className="mt-4 p-3 bg-panel border border-hairline text-xs text-ink flex items-start gap-2"
+                  >
+                    <FileText className="w-4 h-4 shrink-0 mt-0.5 text-pencil" aria-hidden />
+                    <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">{fileNotice.text}</p>
+                    <button
+                      type="button"
+                      onClick={() => setFileNotice(null)}
+                      aria-label="Dismiss"
+                      className="inline-flex items-center justify-center min-h-6 min-w-6 shrink-0 text-pencil hover:text-ink cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden />
+                    </button>
+                  </div>
+                ))}
 
-              {/* The worker reads at most 3 images per batch request, and the compiler spreads
-                  the images across batches in upload order. Shown only when some of them
-                  cannot fit at the current question count. */}
-              {imageUsage.usedImages < totalImages && (
-                <div className="mt-4 p-3 bg-amber-tint border border-amber text-xs text-amber-deep flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber" aria-hidden />
-                  <span>
-                    Up to {IMAGES_PER_COMPILE_BATCH} images go with each batch, so{' '}
-                    {imageUsage.usedImages} of your {totalImages} images will be used (
-                    {costEstimate.batchCount} batch{costEstimate.batchCount === 1 ? '' : 'es'} for{' '}
-                    {safeQuestionCount} questions). Put the most important screenshots first, ask
-                    for more questions, or paste their text into the notes box.
-                  </span>
-                </div>
-              )}
+              {/* Images go with the batches: up to 3 per request, spread across batches in
+                  upload order. Shown with the upload size, which students pay for on mobile
+                  data; amber only when some images cannot fit at this question count. */}
+              {totalImages > 0 &&
+                (imageUsage.usedImages < totalImages ? (
+                  <div className="mt-4 p-3 bg-amber-tint border border-amber text-xs text-amber-deep flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber" aria-hidden />
+                    <span>
+                      Up to {IMAGES_PER_COMPILE_BATCH} images go with each batch, so{' '}
+                      {imageUsage.usedImages} of your {totalImages} images will be used (
+                      {costEstimate.batchCount} batch{costEstimate.batchCount === 1 ? '' : 'es'} for{' '}
+                      {safeQuestionCount} questions), about{' '}
+                      {formatUploadSize(imageUpload.uploadBytes)} of upload. Put the most important
+                      screenshots first, ask for more questions, or paste their text into the notes
+                      box.
+                    </span>
+                  </div>
+                ) : (
+                  <p className="mt-4 p-3 bg-panel border border-hairline text-xs text-ink">
+                    {totalImages} image{totalImages === 1 ? '' : 's'} (
+                    {formatUploadSize(imageUpload.storedBytes)}). Up to {IMAGES_PER_COMPILE_BATCH}{' '}
+                    go with each batch, so this compile uploads about{' '}
+                    {formatUploadSize(imageUpload.uploadBytes)} of images.
+                  </p>
+                ))}
 
               {parsedFiles.length > 0 && (
                 <div className="mt-4 space-y-2">
@@ -1738,10 +2854,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       </span>
                     </div>
 
+                    {/* Confirmed: one tap used to discard every file, including paid OCR text. */}
                     <button
                       type="button"
-                      onClick={() => setParsedFiles([])}
-                      className="py-1 text-crimson-bright hover:text-white underline underline-offset-2 cursor-pointer font-bold"
+                      onClick={() => setConfirmDialog('clear-files')}
+                      className="min-h-6 py-1 text-crimson-bright hover:text-white underline underline-offset-2 cursor-pointer font-bold"
                     >
                       Clear all files
                     </button>
@@ -1753,9 +2870,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         {parsedFiles.map((f) => (
                           <div key={f.id} className="px-3.5 py-2.5 space-y-2 text-xs">
                             {f.folderPath && (
-                              <div className="flex items-center gap-1.5 font-mono-code text-xs text-muted">
-                                <Folder className="w-3.5 h-3.5 text-amber shrink-0" />
-                                <span className="truncate">{f.folderPath}/</span>
+                              <div className="flex items-start gap-1.5 font-mono-code text-xs text-muted">
+                                <Folder className="w-3.5 h-3.5 text-pencil shrink-0 mt-0.5" />
+                                <span
+                                  className="min-w-0 [overflow-wrap:anywhere]"
+                                  {...scriptAttrs(f.folderPath)}
+                                >
+                                  {f.folderPath}/
+                                </span>
                               </div>
                             )}
 
@@ -1766,7 +2888,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 ) : (
                                   <FileText className="w-4 h-4 text-ink shrink-0" />
                                 )}
-                                <span className="font-semibold text-ink truncate max-w-[200px] sm:max-w-xs">
+                                {/* Wraps: Myanmar and long file names were cut at 200 px. */}
+                                <span
+                                  className="font-semibold text-ink min-w-0 [overflow-wrap:anywhere]"
+                                  {...scriptAttrs(f.fileName)}
+                                >
                                   {f.fileName}
                                 </span>
                                 <span className="font-mono-code text-muted uppercase">
@@ -1774,7 +2900,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                   {f.pageCount ? ` • ${f.pageCount} pp` : ''}]
                                 </span>
                                 {f.charCount > 0 && (
-                                  <span className="font-mono-code text-emerald">
+                                  <span className="font-mono-code text-pencil">
                                     {f.charCount.toLocaleString()} chars
                                   </span>
                                 )}
@@ -1791,14 +2917,14 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                   </span>
                                 )}
                               </div>
+                              {/* Undo is offered below the list for a few seconds. */}
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setParsedFiles((prev) => prev.filter((item) => item.id !== f.id))
-                                }
-                                className="py-1 text-crimson hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                                onClick={() => removeParsedFile(f.id)}
+                                aria-label={`Remove ${f.fileName}`}
+                                className="min-h-6 py-1 text-crimson hover:underline flex items-center gap-1 cursor-pointer shrink-0"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden />
                                 Remove
                               </button>
                             </div>
@@ -1859,35 +2985,48 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 <p className="font-mono-code text-xs text-pencil leading-relaxed">
                                   {describeOcrRequest(f, subAgentShortName(visionModel))}
                                 </p>
-                                <button
-                                  type="button"
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
                                   disabled={
                                     !hasUserKey ||
+                                    !isOnline ||
                                     runningOcrIds.has(f.id) ||
                                     !f.pageImageDataUrls?.length
                                   }
-                                  title={
-                                    !hasUserKey
-                                      ? 'Add your OpenRouter API key in Settings to enable Vision OCR'
-                                      : undefined
-                                  }
                                   onClick={() => void handleRunOcrOnScannedPdf(f.id)}
-                                  className="min-h-11 sm:min-h-8 py-1 px-2 text-xs font-mono-code font-bold border border-amber text-amber-deep bg-sheet hover:bg-amber-tint disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  {runningOcrIds.has(f.id) ? (
-                                    <>
+                                  leftIcon={
+                                    runningOcrIds.has(f.id) ? (
                                       <Spinner className="w-3.5 h-3.5" />
-                                      {ocrProgress[f.id] ?? 'Starting OCR…'}
-                                    </>
-                                  ) : (
-                                    <>
+                                    ) : (
                                       <ScanText className="w-3.5 h-3.5" aria-hidden />
-                                      Run Vision OCR on {f.pageImageDataUrls?.length ?? 0} page
-                                      {f.pageImageDataUrls?.length === 1 ? '' : 's'}
-                                      {!hasUserKey && ' (OpenRouter key required)'}
-                                    </>
-                                  )}
-                                </button>
+                                    )
+                                  }
+                                  className="min-h-11 sm:min-h-8 text-left"
+                                >
+                                  {runningOcrIds.has(f.id)
+                                    ? (ocrProgress[f.id] ?? 'Starting OCR…')
+                                    : `Run Vision OCR on ${f.pageImageDataUrls?.length ?? 0} page${
+                                        f.pageImageDataUrls?.length === 1 ? '' : 's'
+                                      }${!hasUserKey ? ' (OpenRouter key required)' : ''}`}
+                                </Button>
+                                {!isOnline && (
+                                  <p className="text-xs text-pencil">
+                                    You&apos;re offline. OCR needs a connection.
+                                  </p>
+                                )}
+                                {/* The key field is right here: going to Settings for it used
+                                    to drop every uploaded file. */}
+                                {(!hasUserKey || ocrKeyRejected) && (
+                                  <div className="p-2.5 bg-amber-tint border border-amber space-y-1.5">
+                                    <p className="text-xs text-amber-deep leading-relaxed">
+                                      {ocrKeyRejected && hasUserKey
+                                        ? 'OpenRouter did not accept your key. Paste a new one to run OCR.'
+                                        : 'Vision OCR runs on your own OpenRouter key. Paste it here to run OCR; your files stay on this page.'}
+                                    </p>
+                                    {renderInlineKeyForm(`ocr-${f.id}`)}
+                                  </div>
+                                )}
                                 {/* Present before the run starts, so each progress step is read out. */}
                                 <span className="sr-only" role="status" aria-live="polite">
                                   {runningOcrIds.has(f.id) ? (ocrProgress[f.id] ?? '') : ''}
@@ -1902,228 +3041,326 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   </div>
                 </div>
               )}
-            </div>
 
-            {/* YouTube Lecture Auto-Transcriber & Transcript Viewer */}
-            <div className="border-2 border-ink shadow-tack-3 bg-booklet p-4 sm:p-5 space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Video className="w-4 h-4 text-magenta" />
-                  <span className="font-bold text-sm text-ink">YouTube Lecture Transcriber</span>
-                </div>
-                {pastedYouTubeIds.length > 0 && (
+              {removedFile && (
+                <div
+                  role="status"
+                  className="mt-2 px-3 py-2 bg-panel border border-hairline text-xs text-ink flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    Removed{' '}
+                    <span {...scriptAttrs(removedFile.file.fileName)}>
+                      {removedFile.file.fileName}
+                    </span>
+                    .
+                  </span>
                   <button
                     type="button"
-                    disabled={isTranscribingYt}
-                    onClick={handleScanPastedForYouTube}
-                    className="py-1 font-mono-code text-xs text-magenta underline underline-offset-2 cursor-pointer"
+                    onClick={undoRemoveFile}
+                    className="min-h-6 font-bold text-magenta underline underline-offset-2 cursor-pointer"
                   >
-                    Transcribe {pastedYouTubeIds.length} link(s) from notes
+                    Undo
                   </button>
-                )}
-              </div>
+                </div>
+              )}
+            </div>
 
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={youtubeUrlInput}
-                  onChange={(e) => setYoutubeUrlInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && youtubeUrlInput.trim() && !isTranscribingYt) {
-                      e.preventDefault();
-                      void handleAddYouTubeUrl();
-                    }
-                  }}
-                  placeholder="Paste 1 or more YouTube URLs or a Playlist link (?list=PL...)"
-                  aria-label="YouTube video or playlist URLs"
-                  className="flex-1 px-3 py-2 bg-white border border-ink text-base sm:text-xs font-semibold text-ink"
-                />
-                <button
-                  type="button"
-                  disabled={isTranscribingYt || !youtubeUrlInput.trim()}
-                  onClick={handleAddYouTubeUrl}
-                  className="px-3.5 py-2 bg-ink hover:bg-pencil disabled:opacity-40 border border-ink shadow-tack disabled:shadow-none text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-                >
-                  <Video className="w-3.5 h-3.5 text-magenta" />
-                  {isTranscribingYt ? 'Transcribing Batch…' : 'Transcribe Lecture'}
-                </button>
-              </div>
-
-              {isTranscribingYt && (
-                <div className="px-3 py-2 bg-white border border-hairline font-mono-code text-xs text-magenta flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Spinner className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {ytProgress
-                        ? `Parallel Batch Transcriber: ${ytProgress.done} / ${ytProgress.total} lecture video(s) completed…`
-                        : 'Resolving YouTube playlist & timed lecture captions…'}
-                    </span>
+            {/* YouTube + webpage links, folded away on phones until wanted (opened by itself
+                when it holds anything). */}
+            <details
+              open={linksOpen}
+              onToggle={(e) => setLinksOpen(e.currentTarget.open)}
+              className="border-2 border-ink shadow-tack-3 bg-booklet group"
+            >
+              <summary className="min-h-11 px-4 sm:px-5 py-3 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-2 font-bold text-sm text-ink">
+                  <Link2 className="w-4 h-4 text-magenta" aria-hidden />
+                  Add a YouTube or web link
+                </span>
+                <span className="flex items-center gap-2 font-mono-code text-caption text-pencil">
+                  {youtubeTranscripts.length > 0
+                    ? `${youtubeTranscripts.length} video${youtubeTranscripts.length === 1 ? '' : 's'} added`
+                    : 'Optional'}
+                  <ChevronDown
+                    className="w-4 h-4 text-ink transition-transform group-open:rotate-180 motion-reduce:transition-none"
+                    aria-hidden
+                  />
+                </span>
+              </summary>
+              <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-1 space-y-5 border-t border-hairline">
+                {linkError && (
+                  <div
+                    role="alert"
+                    className="mt-3 p-3 bg-crimson-tint border border-crimson text-xs text-crimson flex items-start gap-2"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden />
+                    <p className="min-w-0 [overflow-wrap:anywhere]">{linkError}</p>
                   </div>
-                  {ytProgress && (
-                    <span className="font-bold">
-                      {Math.round((ytProgress.done / Math.max(ytProgress.total, 1)) * 100)}%
-                    </span>
+                )}
+                {!isOnline && <p className="mt-3 text-xs text-pencil">{OFFLINE_LINKS_MESSAGE}</p>}
+                {/* YouTube Lecture Auto-Transcriber & Transcript Viewer */}
+                <div className="pt-3 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Video className="w-4 h-4 text-magenta" aria-hidden />
+                      <span className="font-bold text-sm text-ink">
+                        YouTube Lecture Transcriber
+                      </span>
+                    </div>
+                    {pastedYouTubeIds.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={isTranscribingYt || !isOnline}
+                        onClick={handleScanPastedForYouTube}
+                        className="min-h-6 py-1 font-mono-code text-xs text-magenta underline underline-offset-2 cursor-pointer disabled:text-muted disabled:no-underline disabled:cursor-not-allowed"
+                      >
+                        {isTranscribingYt
+                          ? 'Transcribing…'
+                          : `Transcribe ${pastedYouTubeIds.length} link(s) from notes`}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={youtubeUrlInput}
+                      onChange={(e) => setYoutubeUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === 'Enter' &&
+                          youtubeUrlInput.trim() &&
+                          !isTranscribingYt &&
+                          isOnline
+                        ) {
+                          e.preventDefault();
+                          void handleAddYouTubeUrl();
+                        }
+                      }}
+                      placeholder="Paste 1 or more YouTube URLs or a Playlist link (?list=PL...)"
+                      aria-label="YouTube video or playlist URLs"
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      className="flex-1 min-w-0 px-3 py-2 bg-white border border-ink text-base sm:text-xs font-semibold text-ink"
+                    />
+                    <Button
+                      variant="dark"
+                      size="md"
+                      disabled={isTranscribingYt || !youtubeUrlInput.trim() || !isOnline}
+                      onClick={handleAddYouTubeUrl}
+                      leftIcon={<Video className="w-3.5 h-3.5 text-magenta-bright" aria-hidden />}
+                      className="min-h-11 sm:min-h-0 shrink-0"
+                    >
+                      {isTranscribingYt ? 'Transcribing Batch…' : 'Transcribe Lecture'}
+                    </Button>
+                  </div>
+
+                  {isTranscribingYt && (
+                    <div className="px-3 py-2 bg-white border border-hairline font-mono-code text-xs text-magenta flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Spinner className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {ytProgress
+                            ? `Parallel Batch Transcriber: ${ytProgress.done} / ${ytProgress.total} lecture video(s) completed…`
+                            : 'Resolving YouTube playlist & timed lecture captions…'}
+                        </span>
+                      </div>
+                      {ytProgress && (
+                        <span className="font-bold">
+                          {Math.round((ytProgress.done / Math.max(ytProgress.total, 1)) * 100)}%
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {youtubeTranscripts.length > 0 && (
+                    <div className="bg-white border border-ink divide-y divide-hairline">
+                      <div className="px-3 py-1.5 bg-panel flex items-center justify-between">
+                        <span className="font-mono-code text-caption font-bold text-ink">
+                          TRANSCRIBED YOUTUBE LECTURES ({youtubeTranscripts.length})
+                        </span>
+                        <span className="font-mono-code text-caption text-pencil font-bold">
+                          {youtubeTranscripts.reduce((a, b) => a + b.charCount, 0).toLocaleString()}{' '}
+                          CHARS ADDED
+                        </span>
+                      </div>
+
+                      {youtubeTranscripts.map((yt) => {
+                        const isOpen = Boolean(expandedYtIds[yt.videoId]);
+                        return (
+                          <div key={yt.videoId} className="p-3 space-y-2 text-xs">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  className="font-bold text-ink break-words"
+                                  {...scriptAttrs(yt.title)}
+                                >
+                                  {yt.title}
+                                </div>
+                                <div className="font-mono-code text-xs text-muted flex flex-wrap items-center gap-2 mt-0.5">
+                                  <span className="min-w-0 break-words" {...scriptAttrs(yt.author)}>
+                                    {yt.author}
+                                  </span>
+                                  <span aria-hidden>•</span>
+                                  <span>{yt.language}</span>
+                                  <span aria-hidden>•</span>
+                                  <span className="text-pencil font-bold">
+                                    {yt.charCount.toLocaleString()} chars
+                                  </span>
+                                  {yt.detectedFrom && (
+                                    <span
+                                      className="px-1.5 py-0.5 bg-booklet border border-hairline text-caption min-w-0 [overflow-wrap:anywhere]"
+                                      {...scriptAttrs(yt.detectedFrom)}
+                                    >
+                                      via {yt.detectedFrom}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <Button
+                                  variant="secondary"
+                                  size="xs"
+                                  aria-expanded={isOpen}
+                                  onClick={() =>
+                                    setExpandedYtIds((prev) => ({
+                                      ...prev,
+                                      [yt.videoId]: !prev[yt.videoId]
+                                    }))
+                                  }
+                                  leftIcon={
+                                    isOpen ? (
+                                      <EyeOff className="w-3 h-3" aria-hidden />
+                                    ) : (
+                                      <Eye className="w-3 h-3" aria-hidden />
+                                    )
+                                  }
+                                  className="min-h-6"
+                                >
+                                  {isOpen ? 'Hide Transcript' : 'View Transcript'}
+                                </Button>
+                                <a
+                                  href={yt.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-6 px-2 py-1 bg-booklet border border-hairline text-ink font-mono-code text-xs inline-flex items-center gap-1"
+                                  title="Open video on YouTube"
+                                >
+                                  YT <ExternalLink className="w-2.5 h-2.5" aria-hidden />
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setYoutubeTranscripts((prev) =>
+                                      prev.filter((item) => item.videoId !== yt.videoId)
+                                    )
+                                  }
+                                  className="inline-flex items-center justify-center min-h-6 min-w-6 text-crimson hover:underline font-mono-code text-xs cursor-pointer"
+                                  aria-label={`Remove transcript: ${yt.title}`}
+                                  title="Remove transcript"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden />
+                                </button>
+                              </div>
+                            </div>
+
+                            {isOpen && (
+                              <ScrollArea className="mt-2 bg-booklet border border-hairline max-h-60">
+                                <div className="p-3 space-y-2">
+                                  {yt.segments.length > 0 ? (
+                                    yt.segments.map((seg, sIdx) => (
+                                      <div
+                                        key={sIdx}
+                                        className="flex items-start gap-2.5 text-xs leading-relaxed"
+                                      >
+                                        <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-white border border-hairline text-magenta shrink-0 mt-0.5 tabular-nums">
+                                          {seg.timestamp}
+                                        </span>
+                                        <span
+                                          className="text-ink min-w-0 break-words"
+                                          {...scriptAttrs(seg.text)}
+                                        >
+                                          {seg.text}
+                                        </span>
+                                      </div>
+                                    ))
+                                  ) : (
+                                    <pre
+                                      className="whitespace-pre-wrap break-words font-sans text-xs text-ink"
+                                      {...scriptAttrs(yt.fullTranscript.slice(0, 400))}
+                                    >
+                                      {yt.fullTranscript}
+                                    </pre>
+                                  )}
+                                </div>
+                              </ScrollArea>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
-              )}
 
-              {youtubeTranscripts.length > 0 && (
-                <div className="bg-white border border-ink divide-y divide-hairline">
-                  <div className="px-3 py-1.5 bg-panel flex items-center justify-between">
-                    <span className="font-mono-code text-caption font-bold text-ink">
-                      TRANSCRIBED YOUTUBE LECTURES ({youtubeTranscripts.length})
-                    </span>
-                    <span className="font-mono-code text-caption text-emerald font-bold">
-                      {youtubeTranscripts.reduce((a, b) => a + b.charCount, 0).toLocaleString()}{' '}
-                      CHARS ADDED
-                    </span>
+                {/* Direct Webpage & Online Syllabus Reader Tool */}
+                <div className="pt-4 border-t border-hairline space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Link2 className="w-4 h-4 text-magenta" aria-hidden />
+                      <span className="font-bold text-sm text-ink">
+                        Direct Webpage & Syllabus URL Reader
+                      </span>
+                    </div>
                   </div>
-
-                  {youtubeTranscripts.map((yt) => {
-                    const isOpen = Boolean(expandedYtIds[yt.videoId]);
-                    return (
-                      <div key={yt.videoId} className="p-3 space-y-2 text-xs">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <div className="font-bold text-ink break-words">{yt.title}</div>
-                            <div className="font-mono-code text-xs text-muted flex flex-wrap items-center gap-2 mt-0.5">
-                              <span>{yt.author}</span>
-                              <span>•</span>
-                              <span>{yt.language}</span>
-                              <span>•</span>
-                              <span className="text-emerald font-bold">
-                                {yt.charCount.toLocaleString()} chars
-                              </span>
-                              {yt.detectedFrom && (
-                                <span className="px-1.5 py-0.5 bg-booklet border border-hairline text-caption">
-                                  via {yt.detectedFrom}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedYtIds((prev) => ({
-                                  ...prev,
-                                  [yt.videoId]: !prev[yt.videoId]
-                                }))
-                              }
-                              className="px-2.5 py-1 bg-magenta-tint border border-magenta text-magenta font-mono-code text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              {isOpen ? (
-                                <>
-                                  <EyeOff className="w-3 h-3" /> Hide Transcript
-                                </>
-                              ) : (
-                                <>
-                                  <Eye className="w-3 h-3" /> View Transcript
-                                </>
-                              )}
-                            </button>
-                            <a
-                              href={yt.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-2 py-1 bg-booklet border border-hairline text-ink font-mono-code text-xs inline-flex items-center gap-1"
-                              title="Open video on YouTube"
-                            >
-                              YT <ExternalLink className="w-2.5 h-2.5" />
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setYoutubeTranscripts((prev) =>
-                                  prev.filter((item) => item.videoId !== yt.videoId)
-                                )
-                              }
-                              className="p-1.5 -m-1.5 text-crimson hover:underline font-mono-code text-xs cursor-pointer"
-                              aria-label="Remove transcript"
-                              title="Remove transcript"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {isOpen && (
-                          <ScrollArea className="mt-2 bg-booklet border border-hairline max-h-60">
-                            <div className="p-3 space-y-2">
-                              {yt.segments.length > 0 ? (
-                                yt.segments.map((seg, sIdx) => (
-                                  <div
-                                    key={sIdx}
-                                    className="flex items-start gap-2.5 text-xs leading-relaxed"
-                                  >
-                                    <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-white border border-hairline text-magenta shrink-0 mt-0.5 tabular-nums">
-                                      {seg.timestamp}
-                                    </span>
-                                    <span className="text-ink">{seg.text}</span>
-                                  </div>
-                                ))
-                              ) : (
-                                <pre className="whitespace-pre-wrap font-sans text-xs text-ink">
-                                  {yt.fullTranscript}
-                                </pre>
-                              )}
-                            </div>
-                          </ScrollArea>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Direct Webpage & Online Syllabus Reader Tool */}
-            <div className="border-2 border-ink shadow-tack-3 bg-booklet p-4 sm:p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Link2 className="w-4 h-4 text-magenta" />
-                  <span className="font-bold text-sm text-ink">
-                    Direct Webpage & Syllabus URL Reader
-                  </span>
+                  <p className="text-xs text-pencil leading-relaxed">
+                    Have an online syllabus page, OpenStax chapter, or university lecture article?
+                    Paste the webpage URL below to extract its clean text and any embedded YouTube
+                    lectures automatically.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="url"
+                      value={webpageUrlInput}
+                      onChange={(e) => setWebpageUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === 'Enter' &&
+                          webpageUrlInput.trim() &&
+                          !isReadingWebpage &&
+                          isOnline
+                        ) {
+                          e.preventDefault();
+                          void handleReadWebpageUrl();
+                        }
+                      }}
+                      placeholder="https://en.wikipedia.org/wiki/Quadratic_function or course syllabus URL..."
+                      aria-label="Webpage or syllabus URL"
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      className="flex-1 min-w-0 px-3 py-2 bg-white border border-ink text-base sm:text-xs font-semibold text-ink"
+                    />
+                    <Button
+                      variant="dark"
+                      size="md"
+                      disabled={isReadingWebpage || !webpageUrlInput.trim() || !isOnline}
+                      onClick={handleReadWebpageUrl}
+                      leftIcon={<Link2 className="w-3.5 h-3.5 text-magenta-bright" aria-hidden />}
+                      className="min-h-11 sm:min-h-0 shrink-0"
+                    >
+                      {isReadingWebpage ? 'Reading URL…' : 'Extract Webpage'}
+                    </Button>
+                  </div>
                 </div>
               </div>
-              <p className="text-xs text-pencil leading-relaxed">
-                Have an online syllabus page, OpenStax chapter, or university lecture article? Paste
-                the webpage URL below to extract its clean text and any embedded YouTube lectures
-                automatically.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="url"
-                  value={webpageUrlInput}
-                  onChange={(e) => setWebpageUrlInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && webpageUrlInput.trim() && !isReadingWebpage) {
-                      e.preventDefault();
-                      void handleReadWebpageUrl();
-                    }
-                  }}
-                  placeholder="https://en.wikipedia.org/wiki/Quadratic_function or course syllabus URL..."
-                  aria-label="Webpage or syllabus URL"
-                  className="flex-1 px-3 py-2 bg-white border border-ink text-base sm:text-xs font-semibold text-ink"
-                />
-                <button
-                  type="button"
-                  disabled={isReadingWebpage || !webpageUrlInput.trim()}
-                  onClick={handleReadWebpageUrl}
-                  className="px-3.5 py-2 bg-ink hover:bg-pencil disabled:opacity-40 border border-ink shadow-tack disabled:shadow-none text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-                >
-                  <Link2 className="w-3.5 h-3.5 text-magenta" />
-                  {isReadingWebpage ? 'Reading URL…' : 'Extract Webpage'}
-                </button>
-              </div>
-            </div>
+            </details>
 
             {/* Direct Paste Discussion / Quiz Text */}
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <label htmlFor="raw-notes-textarea" className="text-sm font-bold text-ink">
+                <label htmlFor="raw-notes-textarea" className="block text-sm font-bold text-ink">
                   Or paste notes, quizzes or discussions
                 </label>
                 <span className="font-mono-code text-xs text-muted">
@@ -2139,32 +3376,54 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 value={pastedText}
                 onChange={(e) => setPastedText(e.target.value)}
                 placeholder="Paste raw quiz questions, professor forum discussions, formulas, or syllabus study guides here..."
-                className="w-full p-3.5 sm:p-4 bg-white border border-ink text-sm leading-relaxed text-ink"
+                {...scriptAttrs(deferredPastedText.slice(0, 2000))}
+                className="w-full p-3.5 sm:p-4 bg-white border border-ink text-base sm:text-sm leading-relaxed text-ink"
               />
             </div>
           </div>
 
-          <div className="px-4 sm:px-6 py-4 bg-panel border-t border-hairline flex flex-col sm:flex-row items-center justify-between gap-3">
-            {step1Validated && !appendToBank && (!subjectCode.trim() || !bankTitle.trim()) && (
-              <p className="text-xs font-semibold text-crimson flex items-center gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                Please fill in the required Course Code and Title above.
-              </p>
-            )}
-            <div className="w-full sm:w-auto sm:ml-auto">
-              <button
-                type="button"
-                onClick={handleProceedToStep2}
-                className="w-full sm:w-auto px-6 py-2.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold text-sm cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+          {/* The step's main button. Sticky on phones, so moving on needs no long scroll; it
+              sits in the flow, so it never covers the last field, and clears the home bar. */}
+          <div className="sticky bottom-0 z-20 sm:static px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-4 bg-panel border-t border-hairline flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-3">
+            {step1Error ? (
+              <p
+                ref={step1ErrorRef}
+                tabIndex={-1}
+                role="alert"
+                className="text-xs font-semibold text-crimson flex items-start gap-1.5 focus:outline-none"
               >
-                Next &rarr;
-              </button>
-            </div>
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden />
+                <span className="min-w-0">{step1Error}</span>
+              </p>
+            ) : (
+              step1Validated &&
+              !appendToBank &&
+              (!subjectCode.trim() || !bankTitle.trim()) && (
+                <p className="text-xs font-semibold text-crimson flex items-start gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden />
+                  Fill in the Course code and Title above.
+                </p>
+              )
+            )}
+            {/* Primary once there is a source (the upload button leads before that), and
+                secondary while a saved result above offers "Open bank": one primary per step. */}
+            <Button
+              variant={nextIsPrimary ? 'primary' : 'secondary'}
+              size="lg"
+              onClick={handleProceedToStep2}
+              className="w-full sm:w-auto sm:ml-auto min-h-11 px-6"
+            >
+              Next &rarr;
+            </Button>
           </div>
         </div>
 
-        {/* Right Column: Script Configuration & Question Type Selection (5 cols) */}
-        <div className={`${step === 2 ? 'flex' : 'hidden'} flex-col justify-between bg-booklet`}>
+        {/* Right Column: Script Configuration & Question Type Selection (5 cols). The compile
+            view lives here and shows whatever the step: the back gesture used to switch to
+            step 1 mid-compile and hide the progress. */}
+        <div
+          className={`${step === 2 || isCompiling ? 'flex' : 'hidden'} flex-col justify-between bg-booklet`}
+        >
           {isCompiling ? (
             <div className="p-4 sm:p-8 space-y-6">
               {/* Header */}
@@ -2180,22 +3439,27 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       : `BATCH ${Math.max(1, compileProgress.currentBatch)} OF ${compileProgress.totalBatches}`}
                   </span>
                 </div>
-                <h2 className="font-serif-exam text-xl sm:text-2xl font-bold text-ink">
-                  {finalTitle}
+                <h2
+                  className="font-serif-exam text-xl sm:text-2xl font-bold text-ink break-words"
+                  {...scriptAttrs(appendToBank ? appendToBank.title : finalTitle)}
+                >
+                  {appendToBank ? appendToBank.title : finalTitle}
                 </h2>
                 <p className="text-sm text-pencil mt-1 leading-relaxed">
                   AI is generating exam-level questions with step-by-step verified solutions,
-                  formula cheat sheets, and diagrams based on your uploaded materials.
+                  formula cheat sheets, and diagrams based on your uploaded materials. Each batch is
+                  saved as soon as it is ready.
                 </p>
               </div>
 
               {/* Primary Overall Progress Bar Card */}
               <div className="p-4 bg-white border border-ink space-y-3">
-                <div className="flex items-center justify-between font-mono-code text-xs">
-                  <span className="font-bold text-ink flex items-center gap-2 min-w-0">
-                    <Spinner className="w-3.5 h-3.5 text-magenta shrink-0" />
-                    {/* Polite live region: batch-level status reaches screen readers. */}
-                    <span className="truncate" aria-live="polite">
+                <div className="flex items-start justify-between font-mono-code text-xs">
+                  <span className="font-bold text-ink flex items-start gap-2 min-w-0">
+                    <Spinner className="w-3.5 h-3.5 text-magenta shrink-0 mt-0.5" />
+                    {/* Wraps instead of truncating. Not a live region itself: it also carries
+                        per-second countdowns, which a screen reader would read every second. */}
+                    <span className="min-w-0 break-words">
                       {compileProgress.statusMessage || 'Preparing compilation script...'}
                     </span>
                   </span>
@@ -2203,6 +3467,16 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     {progressPercent}%
                   </span>
                 </div>
+                {/* Batch-level announcements only. */}
+                <span className="sr-only" role="status" aria-live="polite">
+                  {compileProgress.stage === 'generating'
+                    ? `Batch ${Math.max(1, compileProgress.currentBatch)} of ${compileProgress.totalBatches}. ${compileProgress.generatedCount} of ${safeQuestionCount} questions ready.`
+                    : compileProgress.stage === 'saving'
+                      ? 'Saving the questions.'
+                      : compileProgress.stage === 'done'
+                        ? 'Compile complete.'
+                        : 'Preparing the compile.'}
+                </span>
 
                 {/* Progress track & bar */}
                 <div
@@ -2225,7 +3499,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     <strong className="text-ink">{compileProgress.generatedCount}</strong> /{' '}
                     {safeQuestionCount} Questions Ready
                   </span>
-                  <span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
                     Active Model:{' '}
                     <strong className="text-ink">
                       {normalizeOpenRouterModelId(selectedModel)}
@@ -2302,7 +3576,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 >
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5 shrink-0">
-                      {step2Status === 'done' ? (
+                      {step2Status === 'done' && researchSkippedReason && enableWebSearch ? (
+                        <div className="w-5 h-5 border border-border bg-white text-muted text-caption font-bold flex items-center justify-center font-mono-code">
+                          2
+                        </div>
+                      ) : step2Status === 'done' ? (
                         <CheckCircle2 className="w-5 h-5 text-emerald" />
                       ) : step2Status === 'active' ? (
                         <Spinner className="w-5 h-5 text-magenta" />
@@ -2319,7 +3597,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         </h3>
                         <span
                           className={`shrink-0 whitespace-nowrap font-mono-code text-xs font-bold px-2.5 py-0.5 border ${
-                            !enableWebSearch
+                            !enableWebSearch || researchSkippedReason
                               ? 'bg-booklet border-hairline text-muted'
                               : step2Status === 'done'
                                 ? 'bg-emerald-tint border-emerald/40 text-emerald'
@@ -2330,11 +3608,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         >
                           {!enableWebSearch
                             ? 'Direct Notes'
-                            : step2Status === 'done'
-                              ? '✓ Grounded'
-                              : step2Status === 'active'
-                                ? 'Searching...'
-                                : 'Pending'}
+                            : researchSkippedReason
+                              ? 'Skipped'
+                              : step2Status === 'done'
+                                ? '✓ Grounded'
+                                : step2Status === 'active'
+                                  ? 'Searching...'
+                                  : 'Pending'}
                         </span>
                       </div>
                       <p className="text-xs text-pencil mt-1.5 leading-relaxed">
@@ -2481,8 +3761,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </span>
                     <button
                       type="button"
+                      aria-expanded={showCliLogs}
                       onClick={() => setShowCliLogs(!showCliLogs)}
-                      className="py-1 text-xs text-panel hover:text-white underline cursor-pointer flex items-center gap-1"
+                      className="min-h-6 py-1 text-xs text-panel hover:text-white underline cursor-pointer flex items-center gap-1"
                     >
                       <span>{showCliLogs ? 'Collapse' : 'Expand CLI'}</span>
                       {showCliLogs ? (
@@ -2541,8 +3822,8 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
               <div className="pb-5 sm:pb-6 border-b border-hairline">
                 <p className="text-sm text-pencil">
-                  Step 2 of 2. Decide what to generate, how it is explained, and who it is tuned for
-                  — then compile.
+                  Decide what to generate, how it is explained, and who it is tuned for — then
+                  compile.
                 </p>
                 <p className="text-xs text-muted mt-1">
                   Defaults are tuned for a full final-exam bank; every setting below is adjustable.
@@ -2558,20 +3839,32 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
               />
               {/* Explicit Question Type Checkboxes */}
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-ink">
+                <div className="flex items-center justify-between gap-2">
+                  <FieldLabel id="question-types-label">
                     Question types ({selectedTypes.length} selected)
-                  </span>
+                  </FieldLabel>
                   <button
                     type="button"
-                    onClick={() => setSelectedTypes(QUESTION_TYPE_OPTIONS.map((o) => o.id))}
+                    onClick={() => {
+                      setKeepOneHint(null);
+                      setSelectedTypes(QUESTION_TYPE_OPTIONS.map((o) => o.id));
+                    }}
                     className="min-h-11 px-2 -mr-2 inline-flex items-center font-mono-code text-xs text-magenta hover:underline cursor-pointer"
                   >
                     Select all
                   </button>
                 </div>
+                {keepOneHint === 'type' && (
+                  <p role="status" className="text-xs text-pencil">
+                    Keep at least one type.
+                  </p>
+                )}
 
-                <div className="divide-y divide-hairline border border-ink bg-white">
+                <div
+                  role="group"
+                  aria-labelledby="question-types-label"
+                  className="divide-y divide-hairline border border-ink bg-white"
+                >
                   {QUESTION_TYPE_OPTIONS.map((opt) => {
                     const active = selectedTypes.includes(opt.id);
                     return (
@@ -2603,22 +3896,23 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
               {/* Question Bank Size (Default 100, supports 20, 30, 50, etc.) */}
               <div className="space-y-3">
-                <FieldLabel htmlFor="custom-question-count-input">
+                <FieldLabel id="question-count-label">
                   {appendToBank
                     ? `Additional questions to append (min ${minAllowedQuestions})`
                     : `Total questions to generate (default 100, min ${minAllowedQuestions})`}
                 </FieldLabel>
 
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                <div
+                  role="group"
+                  aria-labelledby="question-count-label"
+                  className="grid grid-cols-3 sm:grid-cols-5 gap-2"
+                >
                   {(appendToBank ? [10, 20, 30, 50, 100] : [20, 30, 50, 100, 200]).map((preset) => (
                     <button
                       key={preset}
                       type="button"
                       aria-pressed={safeQuestionCount === preset}
-                      onClick={() => {
-                        setTargetQuestionCount(preset);
-                        setCustomCountInput(String(preset));
-                      }}
+                      onClick={() => setTargetQuestionCount(preset)}
                       className={`min-h-11 sm:min-h-0 py-2 px-3 border font-mono-code text-xs font-bold cursor-pointer transition-colors ${
                         safeQuestionCount === preset
                           ? 'bg-ink border-ink text-white'
@@ -2628,37 +3922,23 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                       {appendToBank ? `+${preset} Qs` : `${preset} Qs`}
                     </button>
                   ))}
-                  <div className="col-span-3 sm:col-span-1">
-                    <input
-                      id="custom-question-count-input"
-                      type="number"
-                      min={minAllowedQuestions}
-                      max={1000}
-                      step={1}
-                      value={customCountInput}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        setCustomCountInput(raw);
-                        const parsed = parseInt(raw, 10);
-                        if (!Number.isNaN(parsed)) {
-                          setTargetQuestionCount(
-                            Math.max(minAllowedQuestions, Math.min(1000, parsed))
-                          );
-                        }
-                      }}
-                      onBlur={() => {
-                        const clamped = Math.max(
-                          minAllowedQuestions,
-                          Math.min(1000, parseInt(customCountInput, 10) || 100)
-                        );
-                        setTargetQuestionCount(clamped);
-                        setCustomCountInput(String(clamped));
-                      }}
-                      placeholder={`Custom (${minAllowedQuestions}+)`}
-                      className="w-full h-full min-h-[34px] px-3 py-2 bg-white border border-ink font-mono-code text-xs font-bold text-ink text-center"
-                      title={`Enter custom question count (minimum ${minAllowedQuestions})`}
-                    />
-                  </div>
+                </div>
+                {/* Commits on blur or Enter, like the page-range fields: clamping each
+                    keystroke turned "150" into 5 → 15 → 150, and an emptied field jumped to 100.
+                    An empty or invalid entry goes back to the current count. */}
+                <div>
+                  <FieldLabel htmlFor="custom-question-count-input">
+                    Custom count ({minAllowedQuestions}–1000)
+                  </FieldLabel>
+                  <PageNumberInput
+                    id="custom-question-count-input"
+                    min={minAllowedQuestions}
+                    max={1000}
+                    value={safeQuestionCount}
+                    onCommit={(next) => setTargetQuestionCount(next)}
+                    placeholder={`${minAllowedQuestions}–1000`}
+                    className="w-32 min-h-11 sm:min-h-9 px-3 py-2 bg-white border border-ink font-mono-code text-base sm:text-xs font-bold text-ink tabular-nums"
+                  />
                 </div>
                 <p className="text-xs text-muted">
                   Uses <strong>Stratified Full-Syllabus Sampling</strong> so every uploaded textbook
@@ -2686,10 +3966,12 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
                 <div className="px-3.5 pb-3.5 pt-3 space-y-3 border-t border-hairline">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono-code text-xs font-bold text-muted">
-                      ORCHESTRATION MODE
-                    </span>
-                    <div className="flex items-center gap-2 font-mono-code text-xs">
+                    <FieldLabel id="orchestration-mode-label">Orchestration mode</FieldLabel>
+                    <div
+                      role="group"
+                      aria-labelledby="orchestration-mode-label"
+                      className="flex items-center gap-2 font-mono-code text-xs"
+                    >
                       <button
                         type="button"
                         aria-pressed={toolOrchestrationMode === 'auto'}
@@ -2810,26 +4092,73 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <Square className="w-4 h-4 text-muted" />
                       )}
                     </div>
-                    <span className="font-mono-code text-xs font-bold text-ink">
-                      Online past-exam web search
-                    </span>
+                    <span className="text-sm font-bold text-ink">Online past-exam web search</span>
                   </button>
+                  {/* A setting, not a verified result: neutral ink, not the emerald stamp. */}
                   <span
                     className={`font-mono-code text-caption font-bold px-2 py-0.5 border ${
                       enableWebSearch
-                        ? 'bg-emerald-tint border-emerald text-emerald'
+                        ? 'bg-panel border-ink text-ink'
                         : 'bg-booklet border-hairline text-muted'
                     }`}
                   >
                     {enableWebSearch
-                      ? `ACTIVE (${pastExamBlendRatio}% PAST PAPER BLEND)`
+                      ? `ON (${pastExamBlendRatio}% PAST PAPER BLEND)`
                       : 'OFF (SYLLABUS NOTES ONLY)'}
                   </span>
                 </div>
 
+                {/* Asked before anything is spent: in Multi-Agent mode the research sub-agent
+                    runs on the student's key, and the worker refuses without one. */}
+                {researchNeedsKey && (
+                  <div
+                    ref={researchBandRef}
+                    tabIndex={-1}
+                    role="region"
+                    aria-labelledby="research-key-band-title"
+                    className="p-3 bg-amber-tint border border-amber text-amber-deep space-y-2.5 focus:outline-none"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber" aria-hidden />
+                      <div className="space-y-1 min-w-0">
+                        <p id="research-key-band-title" className="text-sm font-bold">
+                          Web research needs your own OpenRouter key
+                        </p>
+                        <p className="text-xs leading-relaxed">
+                          In Multi-Agent mode the research sub-agent runs on your key. Add it here,
+                          or switch to Single Model to use the shared key.
+                        </p>
+                      </div>
+                    </div>
+                    {renderInlineKeyForm('research')}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setAgentRoutingMode('single_model')}
+                      className="w-full sm:w-auto min-h-11 sm:min-h-0"
+                    >
+                      Switch to Single Model
+                    </Button>
+                  </div>
+                )}
+
+                {researchSkippedReason && enableWebSearch && !isCompiling && (
+                  <p
+                    role="status"
+                    className="p-2.5 bg-panel border border-hairline text-xs text-ink"
+                  >
+                    Web research was skipped in the last compile ({researchSkippedReason}). Those
+                    questions came from your notes only.
+                  </p>
+                )}
+
                 {enableWebSearch && (
                   <div className="pt-2 border-t border-hairline space-y-2.5">
-                    <div className="grid grid-cols-3 gap-2">
+                    <div
+                      role="group"
+                      aria-label="Past-paper blend"
+                      className="grid grid-cols-3 gap-2"
+                    >
                       {[
                         { ratio: 30, label: '30% Past Papers', sub: '70% Your Notes' },
                         { ratio: 50, label: '50% Hybrid Mix', sub: 'Balanced Exam' },
@@ -2874,13 +4203,13 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   <FieldLabel
                     htmlFor="compiler-lang-select"
                     icon={<Globe className="w-3.5 h-3.5 text-magenta" />}
-                    className="mb-2"
                   >
                     Explanation language
                   </FieldLabel>
                   <CustomSelect
                     id="compiler-lang-select"
                     value={outputLanguage}
+                    wrapLabels
                     onChange={(val) => {
                       outputLanguageChosenRef.current = true;
                       setOutputLanguage(val as OutputLanguage);
@@ -2888,7 +4217,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     options={[
                       {
                         value: 'bilingual',
-                        label: 'Multilingual (structured)'
+                        label: 'English + translations (Myanmar by default)'
                       },
                       {
                         value: 'en',
@@ -2906,7 +4235,6 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                   <FieldLabel
                     htmlFor="compiler-difficulty-select"
                     icon={<Layers className="w-3.5 h-3.5 text-magenta" />}
-                    className="mb-2"
                   >
                     Difficulty
                   </FieldLabel>
@@ -2936,47 +4264,64 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 </div>
               </div>
 
-              {/* Translation Languages Selection for Multilingual Mode */}
+              {/* Translation languages: Myanmar is preselected, so the chips sit behind
+                  "Change languages" and the summary says what is on. */}
               {outputLanguage === 'bilingual' && (
-                <div className="p-4 bg-white border border-ink space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono-code text-xs font-bold text-ink flex items-center gap-1.5">
-                      <Languages className="w-3.5 h-3.5 text-magenta" />
-                      Translation languages
+                <details className="border border-ink bg-white">
+                  <summary className="min-h-11 px-4 py-2.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <span className="flex items-start gap-1.5 text-sm text-ink min-w-0">
+                      <Languages className="w-3.5 h-3.5 text-magenta shrink-0 mt-1" aria-hidden />
+                      <span className="min-w-0 break-words">
+                        <span className="font-bold">Translations: </span>
+                        <span {...scriptAttrs(selectedLanguageSummary)}>
+                          {selectedLanguageSummary}
+                        </span>
+                      </span>
                     </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {SUPPORTED_LANGUAGES.map((lang) => {
-                      const isSelected = selectedLanguages.includes(lang.code);
-                      return (
-                        <button
-                          key={lang.code}
-                          type="button"
-                          aria-pressed={isSelected}
-                          onClick={() => {
-                            setSelectedLanguages((prev) =>
+                    <span className="font-mono-code text-xs text-magenta underline underline-offset-2">
+                      Change languages
+                    </span>
+                  </summary>
+                  <div className="px-4 pb-4 pt-3 border-t border-hairline space-y-2.5">
+                    <FieldLabel id="translation-languages-label">Translation languages</FieldLabel>
+                    {keepOneHint === 'language' && (
+                      <p role="status" className="text-xs text-pencil">
+                        Keep at least one language.
+                      </p>
+                    )}
+                    <div
+                      role="group"
+                      aria-labelledby="translation-languages-label"
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      {SUPPORTED_LANGUAGES.map((lang) => {
+                        const isSelected = selectedLanguages.includes(lang.code);
+                        return (
+                          <button
+                            key={lang.code}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => toggleTranslationLanguage(lang.code)}
+                            className={`min-h-11 sm:min-h-0 px-2.5 py-1 text-xs font-mono-code flex items-center gap-1.5 border transition-colors cursor-pointer ${
                               isSelected
-                                ? prev.length > 1
-                                  ? prev.filter((c) => c !== lang.code)
-                                  : prev
-                                : [...prev, lang.code]
-                            );
-                          }}
-                          className={`min-h-11 sm:min-h-0 px-2.5 py-1 text-xs font-mono-code flex items-center gap-1.5 border transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'bg-ink text-white border-ink font-bold'
-                              : 'bg-white text-ink border-hairline hover:border-ink'
-                          }`}
-                        >
-                          <span>{lang.flag}</span>
-                          <span>{lang.native}</span>
-                          <span className="text-caption opacity-75">({lang.name})</span>
-                          {isSelected && <span className="text-magenta-tint font-bold">✓</span>}
-                        </button>
-                      );
-                    })}
+                                ? 'bg-ink text-white border-ink font-bold'
+                                : 'bg-white text-ink border-hairline hover:border-ink'
+                            }`}
+                          >
+                            <span aria-hidden>{lang.flag}</span>
+                            <span {...scriptAttrs(lang.native)}>{lang.native}</span>
+                            <span className="text-caption opacity-75">({lang.name})</span>
+                            {isSelected && (
+                              <span className="text-magenta-tint font-bold" aria-hidden>
+                                ✓
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                </details>
               )}
 
               {/* ── Optional: Learner Profile & Tutor Q Personalization ── */}
@@ -2985,96 +4330,112 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                 title="Tutor profile (optional)"
                 hint="Tell Tutor Q your level and a hobby so explanations fit you. Skip it for the default tutor."
               />
-              <div className="space-y-5">
-                {/* Starting Familiarity Selection */}
-                <div className="space-y-2">
-                  <FieldLabel>Starting familiarity</FieldLabel>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {[
-                      {
-                        id: 'beginner',
-                        title: 'Beginner',
-                        sub: 'Builds from the basics with intuitive, step-by-step guidance.'
-                      },
-                      {
-                        id: 'intermediate',
-                        title: 'Intermediate',
-                        sub: 'Focuses on typical final-exam problem types and derivation steps.'
-                      },
-                      {
-                        id: 'advanced',
-                        title: 'Advanced',
-                        sub: 'Emphasizes rigorous proofs, speed shortcuts, and edge cases.'
-                      }
-                    ].map((lvl) => {
-                      const isSelected = studentFamiliarity === lvl.id;
-                      return (
-                        <button
-                          key={lvl.id}
-                          type="button"
-                          aria-pressed={isSelected}
-                          onClick={() =>
-                            setStudentFamiliarity(
-                              isSelected ? undefined : (lvl.id as StudentFamiliarity)
-                            )
-                          }
-                          className={`p-3 text-left border transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'bg-magenta-tint border-magenta shadow-tack-magenta'
-                              : 'bg-white border-hairline hover:border-ink'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono-code text-xs font-bold text-ink">
-                              {lvl.title}
-                            </span>
-                            {isSelected && (
-                              <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-magenta text-white border border-magenta">
-                                SELECTED ✓
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs mt-1.5 leading-snug text-pencil">{lvl.sub}</p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Favorite Hobby Input */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <FieldLabel
-                      htmlFor="tutor-hobby-input"
-                      icon={<Heart className="w-3.5 h-3.5 text-magenta" />}
+              <details className="border border-ink bg-white">
+                <summary className="min-h-11 px-4 py-2.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className="text-sm text-ink min-w-0 break-words">
+                    <span className="font-bold">Tutor profile: </span>
+                    <span {...scriptAttrs(studentHobby)}>{tutorProfileSummary}</span>
+                  </span>
+                  <span className="font-mono-code text-xs text-magenta underline underline-offset-2">
+                    Change tutor profile
+                  </span>
+                </summary>
+                <div className="px-4 pb-4 pt-3 border-t border-hairline space-y-5">
+                  {/* Starting Familiarity Selection */}
+                  <div className="space-y-2">
+                    <FieldLabel id="starting-familiarity-label">Starting familiarity</FieldLabel>
+                    <div
+                      role="group"
+                      aria-labelledby="starting-familiarity-label"
+                      className="grid grid-cols-1 sm:grid-cols-3 gap-2"
                     >
-                      Favorite hobby or passion
-                    </FieldLabel>
-                    {studentHobby && (
-                      <button
-                        type="button"
-                        onClick={() => setStudentHobby('')}
-                        className="py-1 font-mono-code text-xs text-magenta hover:underline cursor-pointer"
-                      >
-                        Clear
-                      </button>
-                    )}
+                      {[
+                        {
+                          id: 'beginner',
+                          title: 'Beginner',
+                          sub: 'Builds from the basics with intuitive, step-by-step guidance.'
+                        },
+                        {
+                          id: 'intermediate',
+                          title: 'Intermediate',
+                          sub: 'Focuses on typical final-exam problem types and derivation steps.'
+                        },
+                        {
+                          id: 'advanced',
+                          title: 'Advanced',
+                          sub: 'Emphasizes rigorous proofs, speed shortcuts, and edge cases.'
+                        }
+                      ].map((lvl) => {
+                        const isSelected = studentFamiliarity === lvl.id;
+                        return (
+                          <button
+                            key={lvl.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() =>
+                              setStudentFamiliarity(
+                                isSelected ? undefined : (lvl.id as StudentFamiliarity)
+                              )
+                            }
+                            className={`p-3 text-left border transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-magenta-tint border-magenta shadow-tack-magenta'
+                                : 'bg-white border-hairline hover:border-ink'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono-code text-xs font-bold text-ink">
+                                {lvl.title}
+                              </span>
+                              {isSelected && (
+                                <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-magenta text-white border border-magenta">
+                                  SELECTED ✓
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs mt-1.5 leading-snug text-pencil">{lvl.sub}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <input
-                    id="tutor-hobby-input"
-                    type="text"
-                    maxLength={60}
-                    value={studentHobby}
-                    onChange={(e) => setStudentHobby(e.target.value)}
-                    placeholder="e.g. Football, Gaming, Photography, Chess"
-                    className="w-full px-3.5 py-2.5 bg-white border border-ink text-sm text-ink font-mono-code placeholder:font-normal transition-colors focus:border-magenta focus:outline-none"
-                  />
-                  <p className="text-xs text-muted">
-                    When you are stuck, Tutor Q re-explains the idea with an analogy from this
-                    hobby.
-                  </p>
+
+                  {/* Favorite Hobby Input */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <FieldLabel
+                        htmlFor="tutor-hobby-input"
+                        icon={<Heart className="w-3.5 h-3.5 text-magenta" />}
+                      >
+                        Favorite hobby or passion
+                      </FieldLabel>
+                      {studentHobby && (
+                        <button
+                          type="button"
+                          onClick={() => setStudentHobby('')}
+                          className="min-h-6 py-1 font-mono-code text-xs text-magenta hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="tutor-hobby-input"
+                      type="text"
+                      maxLength={60}
+                      value={studentHobby}
+                      onChange={(e) => setStudentHobby(e.target.value)}
+                      placeholder="e.g. Football, Gaming, Photography, Chess"
+                      {...scriptAttrs(studentHobby)}
+                      className="w-full px-3.5 py-2.5 bg-white border border-ink text-base sm:text-sm text-ink font-mono-code placeholder:font-normal transition-colors focus:border-magenta"
+                    />
+                    <p className="text-xs text-muted">
+                      When you are stuck, Tutor Q re-explains the idea with an analogy from this
+                      hobby.
+                    </p>
+                  </div>
                 </div>
-              </div>
+              </details>
 
               {/* ── Group: COST & START ── */}
               <ConfigSection
@@ -3126,10 +4487,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           bank does not end up on a tiny fast model that invents wrong answers. */}
                       <ModelPicker
                         value={selectedModel}
-                        onChange={(id, cat) => {
-                          setSelectedModel(id);
-                          setModelCatalog(cat);
-                        }}
+                        onChange={handleMainModelChange}
                         recommendation={modelRecommendation}
                       />
                     </div>
@@ -3138,12 +4496,19 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     <div className="p-4 bg-white border border-ink space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-magenta" />
-                          <span className="font-mono-code text-xs font-bold text-ink">
+                          <Sparkles className="w-3.5 h-3.5 text-magenta" aria-hidden />
+                          <span
+                            id="agent-routing-label"
+                            className="font-mono-code text-xs font-bold text-ink"
+                          >
                             AGENTIC SUB-MODEL ROUTING
                           </span>
                         </div>
-                        <div className="flex items-center gap-1.5 font-mono-code text-xs">
+                        <div
+                          role="group"
+                          aria-labelledby="agent-routing-label"
+                          className="flex flex-wrap items-center gap-1.5 font-mono-code text-xs"
+                        >
                           <button
                             type="button"
                             aria-pressed={agentRoutingMode === 'multi_agent'}
@@ -3175,48 +4540,20 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                         <div className="space-y-3 text-xs text-pencil">
                           {!hasUserKey && (
                             <div className="p-2.5 bg-amber-tint border border-amber text-amber-deep text-xs flex items-start gap-2">
-                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber" />
+                              <AlertCircle
+                                className="w-4 h-4 shrink-0 mt-0.5 text-amber"
+                                aria-hidden
+                              />
                               <div className="space-y-1.5 min-w-0 flex-1">
                                 <span className="font-bold">
                                   Sub-agents need your own OpenRouter key
                                 </span>
-                                <p className="text-xs text-amber leading-relaxed">
+                                <p className="text-xs text-amber-deep leading-relaxed">
                                   Sub-agents (Research, Vision, Translation) run on your own
                                   OpenRouter API key. Paste it here to stay in Multi-Agent mode, or
                                   switch to <strong>Single Model</strong> to use the shared proxy.
                                 </p>
-                                <div className="flex flex-col sm:flex-row gap-1.5">
-                                  <input
-                                    type="password"
-                                    value={inlineKeyInput}
-                                    onChange={(e) => {
-                                      setInlineKeyInput(e.target.value);
-                                      setInlineKeyState('idle');
-                                    }}
-                                    placeholder="sk-or-v1-…"
-                                    aria-label="OpenRouter API key"
-                                    autoComplete="off"
-                                    className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-amber font-mono-code text-xs text-ink placeholder:text-muted"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={handleSaveInlineKey}
-                                    disabled={!inlineKeyInput.trim() || inlineKeyState === 'saving'}
-                                    className="px-2.5 py-1.5 bg-amber hover:bg-amber-deep disabled:opacity-50 disabled:cursor-not-allowed text-white font-mono-code text-xs font-bold cursor-pointer shrink-0"
-                                  >
-                                    {inlineKeyState === 'saving'
-                                      ? 'Saving…'
-                                      : inlineKeyState === 'saved'
-                                        ? 'Saved ✓'
-                                        : 'Save key'}
-                                  </button>
-                                </div>
-                                {inlineKeyState === 'error' && (
-                                  <p className="text-xs text-crimson font-semibold">
-                                    Could not encrypt and store the key — try again, or add it in
-                                    Settings.
-                                  </p>
-                                )}
+                                {renderInlineKeyForm('routing')}
                               </div>
                             </div>
                           )}
@@ -3229,10 +4566,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div className="min-w-0">
-                              <FieldLabel
-                                htmlFor="translation-model-select"
-                                className="!text-xs !mb-1.5"
-                              >
+                              <FieldLabel htmlFor="translation-model-select">
                                 Translation model
                               </FieldLabel>
                               <CustomSelect
@@ -3243,10 +4577,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               />
                             </div>
                             <div className="min-w-0">
-                              <FieldLabel
-                                htmlFor="research-model-select"
-                                className="!text-xs !mb-1.5"
-                              >
+                              <FieldLabel htmlFor="research-model-select">
                                 Research model
                               </FieldLabel>
                               <CustomSelect
@@ -3257,10 +4588,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               />
                             </div>
                             <div className="min-w-0">
-                              <FieldLabel
-                                htmlFor="vision-model-select"
-                                className="!text-xs !mb-1.5"
-                              >
+                              <FieldLabel htmlFor="vision-model-select">
                                 Vision / OCR model
                               </FieldLabel>
                               <CustomSelect
@@ -3284,7 +4612,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               </span>
                             </div>
                             <div className="p-2.5 bg-white border border-hairline min-w-0">
-                              <span className="text-caption text-emerald font-bold block">
+                              <span className="text-caption text-pencil font-bold block">
                                 2. Translation sub-agent
                               </span>
                               <span className="font-bold text-ink break-words block">
@@ -3295,7 +4623,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                               </span>
                             </div>
                             <div className="p-2.5 bg-white border border-hairline min-w-0">
-                              <span className="text-caption text-amber font-bold block">
+                              <span className="text-caption text-pencil font-bold block">
                                 3. Research &amp; OCR agent
                               </span>
                               <span className="font-bold text-ink break-words block">
@@ -3343,15 +4671,17 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                     </span>
                   </div>
 
+                  {/* The price is the figure students decide on, so it leads at reading size;
+                      the token count is the caption. */}
                   <div className="p-2.5 bg-magenta-tint border border-magenta">
                     <span className="text-caption text-magenta font-bold block">
-                      TOTAL TOKENS & COST
+                      TOTAL COST (ESTIMATE)
                     </span>
-                    <span className="font-bold text-ink tabular-nums">
-                      ~{costEstimate.totalTokens.toLocaleString()} tok
+                    <span className="block text-base font-bold text-ink tabular-nums">
+                      ${costEstimate.totalCostUsd.toFixed(4)} USD
                     </span>
-                    <span className="text-caption text-magenta font-bold block mt-0.5">
-                      ${costEstimate.totalCostUsd.toFixed(4)} USD one-time
+                    <span className="text-caption text-pencil block mt-0.5 tabular-nums">
+                      One-time · ~{costEstimate.totalTokens.toLocaleString()} tokens
                     </span>
                   </div>
                 </div>
@@ -3365,58 +4695,70 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
 
               {errorMsg && (
                 <div
+                  ref={errorAlertRef}
+                  tabIndex={-1}
                   role="alert"
-                  className="p-4 bg-crimson-tint border border-crimson text-xs text-crimson space-y-2.5"
+                  className="p-4 bg-crimson-tint border border-crimson text-xs text-crimson space-y-2.5 focus:outline-none"
                 >
                   <div className="flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden />
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0">
                       <span className="font-bold block">Compilation Notice:</span>
-                      <p className="whitespace-pre-line leading-relaxed text-ink">{errorMsg}</p>
+                      <p className="whitespace-pre-line leading-relaxed text-ink [overflow-wrap:anywhere]">
+                        {errorMsg}
+                      </p>
                     </div>
                   </div>
                   {/* Only for the runner's rate-limit error: the button offers the model its
                       message names, priced with the live estimate (no fixed figure to go stale). */}
                   {rateLimitRecovery && rateLimitRecovery.message === errorMsg && (
-                    <div className="pt-2 border-t border-hairline flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
+                    <div className="pt-2 border-t border-hairline flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+                      <Button
+                        variant="primary"
+                        size="lg"
                         onClick={() => {
                           setSelectedModel(rateLimitRecovery.modelId);
                           setErrorMsg(null);
                           setRateLimitRecovery(null);
+                          // Started after the re-render, so the run uses the new model.
+                          setRetryAfterSwitch(true);
                         }}
-                        className="px-3 py-1.5 bg-magenta hover:bg-magenta-deep text-white font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                        leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden />}
+                        className="w-full sm:w-auto min-h-11 text-left"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        Switch to {rateLimitRecovery.modelId}
+                        Switch to {resolveModelInfo(rateLimitRecovery.modelId, modelCatalog).name}{' '}
+                        and retry
                         {rateLimitSwitchCostUsd !== null &&
-                          ` (est. $${rateLimitSwitchCostUsd.toFixed(4)})`}{' '}
-                        & Clear Error
-                      </button>
-                      <button
-                        type="button"
+                          ` (est. $${rateLimitSwitchCostUsd.toFixed(4)})`}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="lg"
                         onClick={() => {
                           setErrorMsg(null);
-                          handleCompileBank();
+                          void handleCompileBank();
                         }}
-                        className="px-3 py-1.5 bg-white border border-crimson text-crimson hover:bg-crimson-tint font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                        leftIcon={<Play className="w-3.5 h-3.5" aria-hidden />}
+                        className="w-full sm:w-auto min-h-11"
                       >
-                        <Play className="w-3.5 h-3.5" />
-                        Retry Compilation
-                      </button>
+                        Retry
+                      </Button>
                     </div>
                   )}
                 </div>
               )}
 
+              {/* The last run's log. Plain markers: a green check on every line, warnings and
+                  cancels included, read as if everything had worked. */}
               {compileLogs.length > 0 && (
                 <ScrollArea className="bg-ink text-booklet font-mono-code text-xs max-h-40">
                   <div className="p-3 space-y-1">
                     {compileLogs.map((log, i) => (
                       <div key={i} className="flex items-start gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-bright shrink-0 mt-0.5" />
-                        <span>{log}</span>
+                        <span className="text-muted font-bold shrink-0 font-mono" aria-hidden>
+                          &gt;
+                        </span>
+                        <span className="min-w-0 break-words">{log}</span>
                       </div>
                     ))}
                   </div>
@@ -3425,35 +4767,94 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
             </div>
           )}
 
-          <div className="p-4 sm:p-8 border-t border-hairline bg-panel">
-            <button
-              type="button"
-              disabled={isCompiling}
-              onClick={handleCompileBank}
-              className="w-full py-3 px-5 bg-magenta hover:bg-magenta-deep disabled:opacity-85 disabled:cursor-not-allowed border border-ink shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold text-sm flex items-center justify-center gap-2.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
-            >
-              {isCompiling ? (
-                <>
-                  <Logo size={20} animated className="border border-white/40" />
-                  <span>Compiling Question Bank ({progressPercent}%)… Please wait</span>
-                </>
-              ) : (
-                <>
-                  <Play className="w-4 h-4" />
-                  {appendToBank
-                    ? `Append +${safeQuestionCount} questions to ${appendToBank.code}`
-                    : 'Create question bank'}
-                </>
-              )}
-            </button>
-            {isCompiling && (
-              <p className="text-xs text-center text-muted mt-2 font-mono-code">
-                Please do not close or navigate away from this tab while AI compiles your questions.
+          {/* The step's main button, with the price beside it. Sticky on phones, so accepting the
+              defaults needs no long scroll; it sits in the flow, so it never covers the last
+              field, and clears the home bar (safe-area inset). */}
+          <div className="sticky bottom-0 z-20 sm:static px-4 sm:px-8 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-8 border-t border-hairline bg-panel">
+            {compileOutcome && compileOutcome.saved > 0 && !isCompiling ? (
+              // Create stays hidden while the saved result is shown: tapping it again used to
+              // build a second bank with the same title.
+              <p className="text-xs text-pencil">
+                Your questions are saved. Choose <strong>Open bank</strong>
+                {compileOutcome.saved < compileOutcome.target ? (
+                  <>
+                    {' '}
+                    or <strong>Add the rest</strong>
+                  </>
+                ) : null}{' '}
+                above.
               </p>
+            ) : (
+              <>
+                {!isCompiling && (
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 sm:hidden">
+                    <span className="text-xs text-pencil">Estimated cost</span>
+                    <span className="text-base font-bold text-ink tabular-nums">
+                      ${costEstimate.totalCostUsd.toFixed(4)} USD
+                    </span>
+                  </div>
+                )}
+                <Button
+                  // Secondary while the rate-limit block offers "Switch … and retry": one
+                  // primary per step.
+                  variant={
+                    rateLimitRecovery && rateLimitRecovery.message === errorMsg && !isCompiling
+                      ? 'secondary'
+                      : 'primary'
+                  }
+                  size="lg"
+                  fullWidth
+                  disabled={isCompiling || !isOnline}
+                  onClick={() => void handleCompileBank()}
+                  leftIcon={
+                    isCompiling ? (
+                      <Logo size={20} animated className="border border-white/40" />
+                    ) : (
+                      <Play className="w-4 h-4" aria-hidden />
+                    )
+                  }
+                  className="min-h-11 py-3 disabled:opacity-85"
+                >
+                  {isCompiling ? (
+                    <span>Compiling Question Bank ({progressPercent}%)… Please wait</span>
+                  ) : appendToBank ? (
+                    <span className="min-w-0 break-words">
+                      Append +{safeQuestionCount} questions to{' '}
+                      <span {...scriptAttrs(appendToBank.code)}>{appendToBank.code}</span>
+                    </span>
+                  ) : (
+                    'Create question bank'
+                  )}
+                </Button>
+                {!isOnline && !isCompiling && (
+                  <p role="status" className="mt-2 text-xs text-center text-pencil">
+                    {OFFLINE_COMPILE_MESSAGE}
+                  </p>
+                )}
+                {isCompiling && (
+                  <p className="text-xs text-center text-muted mt-2 font-mono-code">
+                    Keep this tab open while AI compiles your questions. Each finished batch is
+                    saved.
+                  </p>
+                )}
+              </>
             )}
           </div>
         </div>
       </div>
+
+      {confirmDialogConfig && (
+        <ConfirmModal
+          open
+          title={confirmDialogConfig.title}
+          description={confirmDialogConfig.description}
+          confirmLabel={confirmDialogConfig.confirmLabel}
+          cancelLabel={confirmDialogConfig.cancelLabel}
+          variant={confirmDialogConfig.variant}
+          onConfirm={confirmDialogConfig.onConfirm}
+          onCancel={confirmDialogConfig.onCancel}
+        />
+      )}
     </div>
   );
 };

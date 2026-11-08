@@ -2,6 +2,7 @@ import React, { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useDialogFocusTrap } from '../../hooks/useUIPrimitives';
+import { scriptAttrs } from '../../lib/lang';
 import { cn } from '../../lib/utils';
 import { ScrollArea } from './scroll-area';
 
@@ -96,10 +97,13 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
                   </span>
                 )}
                 {/* Wraps instead of truncating: dialog titles are often whole questions
-                    ("This backup file cannot be restored") and were cut off on phones. */}
+                    ("This backup file cannot be restored") and were cut off on phones.
+                    Titles can hold a Myanmar bank name: scriptAttrs gives those the taller
+                    Myanmar line box (index.css), so no fixed leading here. */}
                 <h2
                   id={resolvedTitleId}
-                  className="min-w-0 font-serif-exam text-base sm:text-lg font-bold leading-snug break-words"
+                  {...scriptAttrs(title)}
+                  className="min-w-0 font-serif-exam text-base sm:text-lg font-bold break-words"
                 >
                   {title}
                 </h2>

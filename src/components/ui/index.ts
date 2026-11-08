@@ -19,6 +19,8 @@ export { CustomSelect, type CustomSelectProps, type SelectOption } from './Custo
 
 export { ModelPicker } from './ModelPicker';
 
+export { NeoSwitch } from './NeoSwitch';
+
 export { EmptyNote, type EmptyNoteProps } from './EmptyNote';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 

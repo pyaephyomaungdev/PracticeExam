@@ -4,13 +4,20 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Clock, Play, Trash2 } from 'lucide-react';
 import { db, type ExamSessionRecord } from '../db/database';
 import { ConfirmModal } from './ui/ConfirmModal';
+import { Button } from './ui/Button';
 import { isExamItemAnswered } from '../lib/examScoring';
+import { scriptAttrs } from '../lib/lang';
 
 interface ResumeExamCardProps {
   /** When set, only sessions started from this bank are offered (bank detail page). */
   bankId?: string;
   /** Called after a discard so parents can reload their own queries. */
   onRefresh?: () => void;
+  /**
+   * Style of the Resume button. `secondary` on pages whose own primary action is something
+   * else (exam setup's Start exam), so the screen keeps one magenta button.
+   */
+  actionVariant?: 'primary' | 'secondary';
 }
 
 const isItemAnswered = isExamItemAnswered;
@@ -20,7 +27,11 @@ const isItemAnswered = isExamItemAnswered;
  * unreachable the moment the student left the exam screen. Renders nothing when there is
  * nothing to resume, so it can sit at the top of any page without layout cost.
  */
-export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefresh }) => {
+export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({
+  bankId,
+  onRefresh,
+  actionVariant = 'primary'
+}) => {
   const navigate = useNavigate();
   const [discardTarget, setDiscardTarget] = useState<ExamSessionRecord | null>(null);
 
@@ -89,7 +100,10 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
               </div>
               <div className="px-4 py-3.5 space-y-3">
                 <div className="min-w-0">
-                  <div className="font-serif-exam font-bold text-sm sm:text-base text-ink truncate">
+                  <div
+                    {...scriptAttrs(session.bankTitle)}
+                    className="min-w-0 break-words font-serif-exam font-bold text-sm sm:text-base text-ink"
+                  >
                     {session.bankTitle}
                   </div>
                   <div className="font-mono-code text-xs text-muted mt-0.5 tabular-nums">
@@ -124,14 +138,25 @@ export const ResumeExamCard: React.FC<ResumeExamCardProps> = ({ bankId, onRefres
                   />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/exams/${session.id}`)}
-                    className="px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer w-full sm:w-auto justify-center"
+                  {/* The bank id rides along in navigation state, so a paper that turns out to
+                      be gone (discarded in another tab) can still send the student to its bank. */}
+                  <Button
+                    variant={actionVariant}
+                    size="lg"
+                    onClick={() =>
+                      navigate(`/exams/${session.id}`, { state: { bankId: session.bankId } })
+                    }
+                    leftIcon={
+                      expired ? (
+                        <Clock className="w-4 h-4" aria-hidden />
+                      ) : (
+                        <Play className="w-4 h-4" aria-hidden />
+                      )
+                    }
+                    className="w-full sm:w-auto min-h-11 sm:min-h-0"
                   >
-                    {expired ? <Clock className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                     {expired ? 'Grade & review paper' : notStarted ? 'Open paper' : 'Resume exam'}
-                  </button>
+                  </Button>
                   <button
                     type="button"
                     onClick={() => setDiscardTarget(session)}

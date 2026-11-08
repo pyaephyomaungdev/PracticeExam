@@ -19,7 +19,15 @@
  *  - navigations  → network-first, falling back to the cached shell so a reload works offline.
  *  - `/api/*`     → never cached. AI responses are not reproducible and must not be replayed.
  *
+ * Updates: only the very first install takes over at once (so the app works offline from that
+ * visit on). A later build installs and then waits: activating mid-session would prune the open
+ * page's unloaded lazy chunks, and offline that strands the student. The app shows "A new
+ * version is ready" and its Reload button posts {type: 'SKIP_WAITING'} (applyUpdate in
+ * src/lib/serviceWorker.ts); otherwise the new build starts once every tab of the old one closes.
+ *
  * Bump CACHE_VERSION whenever cached entries become invalid; old caches are dropped on activate.
+ * A bump makes every returning student download the whole precache again, so only bump when a
+ * cached entry is really wrong (shell URLs are revalidated on every install anyway).
  */
 
 const CACHE_VERSION = 'practiceexam-v3';
@@ -37,6 +45,11 @@ const SHELL_URLS = [
   '/logo.svg',
   '/manifest.webmanifest',
   '/fonts/fonts.css',
+  // Noto Sans Myanmar, Myanmar subset (every weight in fonts.css uses this one file). Without it
+  // a Myanmar bank first opened offline fell back to a system font, or to boxes on phones that
+  // have none. Padauk is not precached: its faces cover the same characters and sit after Noto
+  // in every font stack, so they never render while Noto is available (cached on use instead).
+  '/fonts/AlZZ_y1ZtY3ymOryg38hOCSdOnFq0FP9_gnYM_ME0QeqLzzW6GJXTxJ5K2vF.woff2',
   '/katex/katex.min.css',
   '/icons/icon-192.png'
 ];
@@ -56,6 +69,9 @@ function precache(cache, url, init) {
 }
 
 self.addEventListener('install', (event) => {
+  // No active worker means this is the first install: take over straight away. An update
+  // waits for SKIP_WAITING (see the header comment).
+  const firstInstall = !self.registration.active;
   // allSettled per URL: one missing file must not fail the whole install.
   event.waitUntil(
     Promise.all([
@@ -73,8 +89,13 @@ self.addEventListener('install', (event) => {
             PRECACHE_URLS.map((url) => cache.match(url).then((hit) => hit || precache(cache, url)))
           )
         )
-    ]).then(() => self.skipWaiting())
+    ]).then(() => (firstInstall ? self.skipWaiting() : undefined))
   );
+});
+
+// The page's "Reload" for a waiting update (applyUpdate in src/lib/serviceWorker.ts).
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 // Drops /assets/ entries the current build does not list. A tab still running the previous
@@ -174,10 +195,13 @@ self.addEventListener('fetch', (event) => {
               (cached) =>
                 cached ||
                 new Response(
-                  '<!doctype html><meta charset="utf-8"><title>Offline</title>' +
-                    '<body style="font-family:system-ui;padding:2rem">' +
+                  '<!doctype html><html lang="en"><meta charset="utf-8">' +
+                    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+                    '<title>Practice Exam is offline</title>' +
+                    '<body style="font-family:system-ui;padding:2rem;line-height:1.5">' +
                     '<h1>Practice Exam is offline</h1>' +
-                    '<p>Open this page once while online so it can be cached.</p>',
+                    '<p>Connect to the internet and reload. The app has to open once online ' +
+                    'before it works offline.</p>',
                   { headers: { 'Content-Type': 'text/html; charset=utf-8' }, status: 503 }
                 )
             )

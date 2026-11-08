@@ -44,12 +44,14 @@ const RecommendationRow: React.FC<{
         {/* Name row owns the full width; "Use" rides at its right edge. Previously the button sat
             outside this column, so a long model name squeezed it and the label clipped. */}
         <div className="flex items-start gap-1.5">
+          {/* A 44 px target on phones (24 px on desktop); the negative margin keeps the row
+              as compact as before. */}
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
             aria-label={`Why ${model.name}?`}
-            className="mt-0.5 text-muted hover:text-ink cursor-pointer shrink-0"
+            className="min-w-11 min-h-11 -m-2.5 sm:m-0 sm:min-w-6 sm:min-h-6 sm:-mt-0.5 inline-flex items-center justify-center text-muted hover:text-ink cursor-pointer shrink-0"
           >
             <ChevronDown
               className={cn('w-3.5 h-3.5 transition-transform', expanded && 'rotate-180')}
@@ -89,9 +91,8 @@ const RecommendationRow: React.FC<{
           <span
             className={cn(
               'inline-flex h-[18px] items-center gap-1 px-1.5 font-mono-code text-caption font-bold leading-none border shrink-0',
-              isFree
-                ? 'border-emerald/40 bg-emerald-tint text-emerald'
-                : 'border-hairline bg-booklet text-pencil'
+              // Ink, not emerald: emerald is reserved for graded answers.
+              isFree ? 'border-ink bg-booklet text-ink' : 'border-hairline bg-booklet text-pencil'
             )}
             title={
               isFree
@@ -127,7 +128,8 @@ const RecommendationRow: React.FC<{
           ) : null}
           {model.supportsVision && (
             <span
-              className="inline-flex h-[18px] items-center gap-1 px-1.5 font-mono-code text-caption font-bold leading-none border border-amber/40 bg-amber-tint text-amber shrink-0"
+              // Neutral: a capability is not an attention state, so it is not amber.
+              className="inline-flex h-[18px] items-center gap-1 px-1.5 font-mono-code text-caption font-bold leading-none border border-hairline bg-white text-pencil shrink-0"
               title="Can read images you paste or attach"
             >
               <Eye className="w-3 h-3 shrink-0" aria-hidden />
@@ -144,7 +146,7 @@ const RecommendationRow: React.FC<{
             <ul className="space-y-0.5">
               {reasons.map((reason) => (
                 <li key={reason} className="flex items-start gap-1.5 text-xs text-pencil">
-                  <Check className="w-3 h-3 text-emerald shrink-0 mt-0.5" aria-hidden />
+                  <Check className="w-3 h-3 text-ink shrink-0 mt-0.5" aria-hidden />
                   <span className="leading-snug">{reason}</span>
                 </li>
               ))}
@@ -154,7 +156,7 @@ const RecommendationRow: React.FC<{
             {caveats.length > 0 && (
               <ul className="space-y-0.5">
                 {caveats.map((caveat) => (
-                  <li key={caveat} className="flex items-start gap-1.5 text-xs text-amber">
+                  <li key={caveat} className="flex items-start gap-1.5 text-xs text-pencil">
                     <TriangleAlert className="w-3 h-3 shrink-0 mt-0.5" aria-hidden />
                     <span className="leading-snug">{caveat}</span>
                   </li>

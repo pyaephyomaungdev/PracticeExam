@@ -142,7 +142,7 @@ export function SampleSheet() {
             >
               <FileText className="w-3.5 h-3.5" />
             </span>
-            <span className="h-5 inline-flex items-center px-2 bg-magenta text-white font-mono-code text-caption font-bold">
+            <span className="h-5 inline-flex items-center px-2 bg-magenta text-white font-mono-code text-xs font-bold">
               SAMPLE
             </span>
             <span className="font-serif-exam font-bold truncate">Series circuits</span>

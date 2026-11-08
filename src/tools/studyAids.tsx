@@ -65,8 +65,8 @@ export const ExamStrategyCard: React.FC<{ spec: ExamStrategySpec }> = ({ spec })
           </span>
         </span>
         {clean.targetSeconds > 0 && (
-          <span className="font-mono-code text-caption px-1.5 py-0.5 bg-sheet border border-amber font-bold">
-            TARGET {time}
+          <span className="font-mono-code text-xs px-1.5 py-0.5 bg-sheet border border-amber font-bold">
+            Target {time}
           </span>
         )}
       </div>

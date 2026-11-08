@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, ChevronRight, RotateCcw, X } from 'lucide-react';
 import type { LessonQuizQuestion } from '../lib/chatVisuals';
+import { scriptAttrs } from '../lib/lang';
 import { MathText } from '../components/MathText';
 
 /**
@@ -69,8 +70,13 @@ export const LessonQuiz: React.FC<LessonQuizProps> = ({
   return (
     <div className="border-2 border-ink shadow-tack-3 bg-sheet">
       <div className="px-3 py-2 bg-ink text-booklet flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono-code text-xs font-bold uppercase tracking-wide">{title}</span>
-        <span className="font-mono-code text-caption font-bold px-1.5 py-0.5 bg-magenta text-sheet">
+        <span
+          {...scriptAttrs(title)}
+          className="min-w-0 break-words font-mono-code text-xs font-bold tracking-wide"
+        >
+          {title}
+        </span>
+        <span className="font-mono-code text-xs font-bold px-1.5 py-0.5 bg-magenta text-sheet tabular-nums">
           {finished ? `${correctCount}/${questions.length}` : `${index + 1} / ${questions.length}`}
         </span>
       </div>
@@ -85,14 +91,14 @@ export const LessonQuiz: React.FC<LessonQuizProps> = ({
           <button
             type="button"
             onClick={restart}
-            className="px-3 py-1.5 bg-sheet border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-ink hover:bg-magenta-tint inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-8 px-3 py-1.5 bg-sheet border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-ink hover:bg-magenta-tint inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" /> Try again
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden /> Try again
           </button>
         </div>
       ) : (
         <div className="p-4 space-y-3">
-          <div className="text-sm font-bold text-ink leading-snug">
+          <div className="text-sm font-bold text-ink break-words">
             <MathText text={question.prompt} />
           </div>
           <div className="space-y-1.5">
@@ -106,7 +112,8 @@ export const LessonQuiz: React.FC<LessonQuizProps> = ({
                   type="button"
                   disabled={answered}
                   onClick={() => choose(i)}
-                  className={`w-full text-left px-3 py-2 border text-xs leading-snug inline-flex items-start gap-2 transition-colors ${
+                  aria-pressed={isChosen}
+                  className={`w-full min-h-9 text-left px-3 py-2 border text-xs inline-flex items-start gap-2 transition-colors break-words ${
                     showTruth
                       ? isCorrect
                         ? 'bg-emerald-tint border-emerald font-bold text-emerald'
@@ -133,18 +140,29 @@ export const LessonQuiz: React.FC<LessonQuizProps> = ({
 
           {answered && (
             <div className="space-y-2">
+              {/* Announced: the options it grades just became disabled. */}
+              <p
+                role="status"
+                className={`font-mono-code text-xs font-bold ${
+                  chosen === question.correctIndex ? 'text-emerald' : 'text-crimson'
+                }`}
+              >
+                {chosen === question.correctIndex
+                  ? 'Correct'
+                  : `Not quite — the answer is ${String.fromCharCode(65 + question.correctIndex)}`}
+              </p>
               {question.explanation && (
-                <p className="text-xs text-pencil leading-relaxed bg-booklet border border-hairline p-2.5">
+                <p className="text-xs text-pencil leading-relaxed bg-booklet border border-hairline p-2.5 break-words">
                   <MathText text={question.explanation} />
                 </p>
               )}
               <button
                 type="button"
                 onClick={advance}
-                className="px-3 py-1.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-sheet font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-8 px-3 py-1.5 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-sheet font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 {index + 1 < questions.length ? 'Next question' : 'Finish'}{' '}
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden />
               </button>
             </div>
           )}

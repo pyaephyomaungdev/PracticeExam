@@ -38,18 +38,32 @@ export const CopyButton: React.FC<{
     }
   };
 
+  const name = title ?? 'Copy to clipboard';
   return (
-    <button
-      type="button"
-      onClick={() => void copy()}
-      title={title ?? 'Copy to clipboard'}
-      aria-label={title ?? 'Copy to clipboard'}
-      className={`min-h-6 min-w-6 justify-center inline-flex items-center gap-1 font-mono-code text-caption font-bold cursor-pointer transition-colors ${
-        copied ? 'text-emerald' : 'text-muted hover:text-ink'
-      } ${className}`}
-    >
-      {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-      {label !== undefined && <span>{copied ? 'Copied' : label}</span>}
-    </button>
+    <>
+      {/* With a visible label, the label is the accessible name: aria-label="Copy this code"
+          next to a visible "Copied" failed label-in-name. Icon-only buttons keep the title as
+          their name. */}
+      <button
+        type="button"
+        onClick={() => void copy()}
+        title={name}
+        aria-label={label === undefined ? name : undefined}
+        className={`min-h-6 min-w-6 justify-center inline-flex items-center gap-1 font-mono-code text-xs font-bold cursor-pointer transition-colors ${
+          copied ? 'text-ink' : 'text-muted hover:text-ink'
+        } ${className}`}
+      >
+        {copied ? (
+          <Check className="w-3 h-3" aria-hidden />
+        ) : (
+          <Copy className="w-3 h-3" aria-hidden />
+        )}
+        {label !== undefined && <span>{copied ? 'Copied' : label}</span>}
+      </button>
+      {/* Screen readers do not announce a label change on a focused button. */}
+      <span className="sr-only" role="status">
+        {copied ? 'Copied to clipboard' : ''}
+      </span>
+    </>
   );
 };

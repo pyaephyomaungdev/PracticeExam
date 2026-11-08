@@ -11,14 +11,16 @@ const FOOTER_LINKS = [
 /** Footer for marketing pages only. Never rendered inside the app. */
 export function SiteFooter() {
   return (
-    <footer className="bg-white pb-[env(safe-area-inset-bottom)]">
+    // data-route-chrome: it stays on screen across marketing pages, so App moves focus from a
+    // footer link to the new page's <main> after the route change.
+    <footer data-route-chrome className="bg-white pb-[env(safe-area-inset-bottom)]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row sm:items-start justify-between gap-6">
         <div className="space-y-2">
           <Link
             to="/"
-            className="inline-flex items-center gap-2.5 font-serif-exam font-bold text-lg"
+            className="min-h-6 inline-flex items-center gap-2.5 font-serif-exam font-bold text-lg"
           >
-            <Logo size={22} />
+            <Logo size={22} decorative />
             Practice Exam
           </Link>
           <p className="text-sm text-muted max-w-[40ch]">
@@ -33,7 +35,7 @@ export function SiteFooter() {
             <Link
               key={l.to}
               to={l.to}
-              className="min-h-11 sm:min-h-0 inline-flex items-center text-pencil hover:text-magenta underline-offset-4 hover:underline"
+              className="min-h-11 sm:min-h-6 inline-flex items-center text-pencil hover:text-magenta underline-offset-4 hover:underline"
             >
               {l.label}
             </Link>

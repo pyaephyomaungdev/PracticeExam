@@ -1,7 +1,7 @@
 import React, { useEffect, useSyncExternalStore } from 'react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { getKatex, loadKatex, subscribeKatex, getKatexVersion } from '../lib/katexLoader';
-import { pickLang, useDisplayLang } from '../lib/lang';
+import { pickLang, scriptAttrs, useDisplayLang } from '../lib/lang';
 import {
   fixDoubleEscapes,
   normalizeInlineMath,
@@ -29,9 +29,9 @@ interface MathTextProps {
 const KATEX_CACHE = new Map<string, string>();
 const KATEX_CACHE_MAX = 500;
 
-// Kick the lazy load the moment this module is evaluated — the fetch runs in parallel with
-// the rest of first paint instead of blocking it (PERF-05). Idempotent.
-void loadKatex().catch(() => {});
+// No module-level preload: this module sits in the entry chunk, so a preload here fetched the
+// 262 kB KaTeX chunk on every page, the landing page included. The effect below loads it when
+// math actually renders, and App preloads it once the student is in the app.
 
 function renderKatexCached(
   expr: string,
@@ -92,7 +92,7 @@ const MathTextInner: React.FC<MathTextProps> = ({
   const tokens = text.split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g);
 
   return (
-    <span className={className}>
+    <span className={className} {...scriptAttrs(text)}>
       {tokens.map((part, idx) => {
         if (part.startsWith('$$') && part.endsWith('$$') && part.length > 4) {
           const expr = fixDoubleEscapes(part.slice(2, -2));

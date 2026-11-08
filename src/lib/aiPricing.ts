@@ -161,13 +161,45 @@ const RECOMMENDED_MODEL_IDS = new Set([
 // Bumped when the parsing changed (free/tools capabilities added): older entries lack them.
 const CACHE_STORAGE_KEY = 'openrouter_live_models_cache_v5';
 let cachedLiveModels: ModelPricingInfo[] | null = null;
+/** The catalog request in flight, shared by every caller until it settles. */
+let pendingCatalog: Promise<ModelPricingInfo[]> | null = null;
+/** When the last download failed; callers get the fallback list without a new request. */
+let catalogFailedAt = 0;
+/** How long a failed download is remembered, so offline does not retry on every keystroke. */
+export const CATALOG_FAILURE_RETRY_MS = 60_000;
 
 /**
  * Fetches real-time models directly from OpenRouter's official API
  * Reference: https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties
+ *
+ * The catalog is a large download. Concurrent callers share one request, and a failure is
+ * remembered for CATALOG_FAILURE_RETRY_MS: the studio re-rendered on every keystroke and each
+ * render could start another full download on slow mobile data.
  */
-export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]> {
-  if (cachedLiveModels && cachedLiveModels.length > 0) return cachedLiveModels;
+export function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]> {
+  if (cachedLiveModels && cachedLiveModels.length > 0) return Promise.resolve(cachedLiveModels);
+  if (pendingCatalog) return pendingCatalog;
+  if (catalogFailedAt && Date.now() - catalogFailedAt < CATALOG_FAILURE_RETRY_MS) {
+    return Promise.resolve(cachedLiveModels || FALLBACK_MODELS);
+  }
+  pendingCatalog = downloadOpenRouterModelCatalog().finally(() => {
+    pendingCatalog = null;
+  });
+  return pendingCatalog;
+}
+
+/** Test seam: forget the in-memory catalog, the shared request and the failure time. */
+export function resetModelCatalogCacheForTests(): void {
+  cachedLiveModels = null;
+  pendingCatalog = null;
+  catalogFailedAt = 0;
+}
+
+async function downloadOpenRouterModelCatalog(): Promise<ModelPricingInfo[]> {
+  const failed = () => {
+    catalogFailedAt = Date.now();
+    return cachedLiveModels || FALLBACK_MODELS;
+  };
 
   // Try reading from localStorage first for instant initial render
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -195,7 +227,7 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
       // Fallback through proxy route if direct browser fetch is blocked by privacy plugins
       resp = await fetch('/api/models');
     }
-    if (!resp.ok) return cachedLiveModels || FALLBACK_MODELS;
+    if (!resp.ok) return failed();
 
     const json = (await resp.json()) as {
       data?: Array<{
@@ -210,7 +242,7 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
     };
 
     if (!Array.isArray(json.data) || json.data.length === 0) {
-      return cachedLiveModels || FALLBACK_MODELS;
+      return failed();
     }
 
     const recommendedList: ModelPricingInfo[] = [];
@@ -282,10 +314,11 @@ export async function fetchOpenRouterModelCatalog(): Promise<ModelPricingInfo[]>
       } catch {}
     }
 
+    catalogFailedAt = 0;
     return cachedLiveModels;
   } catch (err) {
     console.warn('Could not fetch real-time OpenRouter models:', err);
-    return cachedLiveModels || FALLBACK_MODELS;
+    return failed();
   }
 }
 

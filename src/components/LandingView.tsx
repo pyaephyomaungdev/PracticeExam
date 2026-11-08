@@ -1,20 +1,75 @@
-import { useEffect, useMemo } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import {
-  ArrowRight,
-  Calendar,
-  HelpCircle,
-  MessageCircle,
-  Plus,
-  ShieldCheck,
-  Users
-} from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { ArrowRight, Calendar, HelpCircle, MessageCircle, Plus, Users } from 'lucide-react';
 import { SampleSheet } from './SampleSheet';
 import { LanguageDemo } from './LanguageDemo';
 import { MathText } from './MathText';
 import { scrollToSection } from './MarketingLayout';
+import { getButtonClasses } from './ui/Button';
+import { loadKatex } from '../lib/katexLoader';
 import { SUPPORTED_LANGUAGES } from '../lib/languages';
 import { STUDENT_SPEAKER, TUTOR_NAME, TUTOR_SPEAKER } from '../lib/tutorIdentity';
+
+/**
+ * Mounts a math demo only after the page has loaded and the demo is on screen, and only once
+ * KaTeX has arrived. A landing visit then never fetches the 262 kB math chunk for first paint
+ * (or at all, if the visitor never scrolls to a demo), and the demo never flashes raw LaTeX.
+ * Until then a placeholder of the demo's measured height holds the layout.
+ */
+function MountNearView({
+  placeholderClassName,
+  children
+}: {
+  placeholderClassName: string;
+  children: React.ReactNode;
+}) {
+  const placeholderRef = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    const el = placeholderRef.current;
+    if (mounted || !el) return;
+    let cancelled = false;
+    let observer: IntersectionObserver | undefined;
+    const reveal = () => {
+      // A failed KaTeX load still shows the demo, with MathText's plain-text fallback.
+      const show = () => {
+        if (!cancelled) setMounted(true);
+      };
+      loadKatex().then(show, show);
+    };
+    const observe = () => {
+      if (typeof IntersectionObserver === 'undefined') {
+        reveal();
+        return;
+      }
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          observer?.disconnect();
+          reveal();
+        },
+        // The page scrolls inside MarketingLayout's scroll area, not the window. The negative
+        // bottom margin waits until 150 px of the demo are on screen: the sample sheet's first
+        // 150 px (its title bar and number strip) hold no math, so a visitor on a short phone
+        // who only sees that edge under the hero never downloads KaTeX for it.
+        { root: el.closest('[data-slot="scroll-area-viewport"]'), rootMargin: '0px 0px -150px 0px' }
+      );
+      observer.observe(el);
+    };
+    // Never part of first paint: the page's own files load first.
+    if (document.readyState === 'complete') observe();
+    else window.addEventListener('load', observe, { once: true });
+    return () => {
+      cancelled = true;
+      window.removeEventListener('load', observe);
+      observer?.disconnect();
+    };
+  }, [mounted]);
+
+  if (mounted) return <>{children}</>;
+  return <div ref={placeholderRef} aria-hidden="true" className={placeholderClassName} />;
+}
 
 const BENEFITS = [
   {
@@ -107,7 +162,7 @@ const FAQ = [
   },
   {
     q: 'Does it only work for maths and science?',
-    a: 'No. Single-choice, multi-select and true or false questions suit any subject. Numerical and parametric questions, with formulas and changing numbers, are for quantitative subjects.'
+    a: 'No. Single-choice, multi-select, true or false, fill-in-the-blank, matching and short-answer questions suit any subject. Numerical and parametric questions, with formulas and changing numbers, are for quantitative subjects.'
   },
   {
     q: 'Where is my data kept?',
@@ -117,11 +172,16 @@ const FAQ = [
 
 const TRANSLATED_LANGUAGES = SUPPORTED_LANGUAGES.length;
 
-const primaryButton =
-  'w-full sm:w-auto px-6 py-3 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none';
+/** Badge in the hero's "at a glance" row; a fixed height keeps the Myanmar one level. */
+const glanceBadge = 'min-h-7 px-2.5 inline-flex items-center border border-ink';
+
+/** Placeholder heights, measured from the rendered demos at 360, 640, 768, 1024 and 1280 px. */
+const SAMPLE_SHEET_PLACEHOLDER =
+  'bg-white border-2 border-ink shadow-lift min-h-[59rem] sm:min-h-[53rem] md:min-h-[49rem] lg:min-h-[29rem]';
+const TUTOR_PREVIEW_PLACEHOLDER =
+  'border border-ink bg-booklet min-h-[30rem] sm:min-h-[24rem] lg:min-h-[26rem] xl:min-h-[24rem]';
 
 export function LandingView() {
-  const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
@@ -145,23 +205,32 @@ export function LandingView() {
   // Monday first, like a posted timetable.
   const plan = useMemo(() => [...PLAN.slice(1), PLAN[0]], []);
 
+  // The page's <main id="main"> comes from App (MarketingPage), outside this chunk's Suspense
+  // boundary, so it can take focus after a route change while this page is still loading.
   return (
-    <main id="main" tabIndex={-1} className="focus:outline-none">
+    <>
       {/* First viewport: promise, action, proof */}
       <section className="bg-booklet">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 sm:pt-16 pb-10 sm:pb-16">
           <div className="grid lg:grid-cols-12 gap-x-10 gap-y-7 items-end">
-            <div className="lg:col-span-12 -mb-2 flex flex-wrap items-center gap-2 font-mono-code text-xs font-bold">
-              <span className="px-2.5 py-1 bg-ink text-white border border-ink shadow-tack-magenta">
-                NO ACCOUNT
-              </span>
-              <span className="px-2.5 py-1 bg-white border border-ink shadow-tack">
-                RUNS IN YOUR BROWSER
-              </span>
-            </div>
+            {/* Each claim matches the FAQ: no account; the shared, rate-limited key compiles a
+                bank without a key of your own (Tutor Q needs one); exams run in the browser. */}
+            <ul
+              aria-label="At a glance"
+              className="lg:col-span-12 -mb-2 flex flex-wrap items-center gap-2 font-mono-code text-xs font-bold"
+            >
+              <li className={`${glanceBadge} bg-ink text-white shadow-tack-magenta`}>NO ACCOUNT</li>
+              <li className={`${glanceBadge} bg-white shadow-tack`}>FREE TO START</li>
+              <li className={`${glanceBadge} bg-white shadow-tack`}>RUNS IN YOUR BROWSER</li>
+              <li className={`${glanceBadge} bg-white shadow-tack`}>
+                ENGLISH +&nbsp;<span lang="my">မြန်မာ</span>
+              </li>
+            </ul>
             {/* animate-text: soft-blur-in, per-word (the title is 57 chars — the catalog's
-                usage note switches long titles to per-word, 15ms/word) */}
-            <h1 className="lg:col-span-8 font-serif-exam font-bold text-[clamp(2.5rem,6.4vw,5.25rem)] leading-[1.02] tracking-[-0.02em] text-balance">
+                usage note switches long titles to per-word, 15ms/word). The 2rem floor keeps it
+                to three lines at 360 px (it ran to about six), so both actions stay above the
+                fold. */}
+            <h1 className="lg:col-span-8 font-serif-exam font-bold text-[clamp(2rem,6.4vw,5.25rem)] leading-[1.02] tracking-[-0.02em] text-balance">
               {'Your notes, turned into practice exams that never repeat.'
                 .split(' ')
                 .map((word, i) => (
@@ -185,17 +254,26 @@ export function LandingView() {
                 className="fade-up flex flex-col sm:flex-row lg:flex-col gap-3"
                 style={{ animationDelay: '520ms' }}
               >
-                <button
-                  type="button"
-                  onClick={() => navigate('/create')}
-                  className={`${primaryButton} lg:w-full whitespace-nowrap`}
+                {/* The page's one magenta action. */}
+                <Link
+                  to="/create"
+                  className={getButtonClasses({
+                    variant: 'primary',
+                    size: 'lg',
+                    className:
+                      'w-full sm:w-auto lg:w-full min-h-11 px-6 text-base whitespace-nowrap'
+                  })}
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-4 h-4" aria-hidden />
                   Create question bank
-                </button>
+                </Link>
                 <Link
                   to="/app"
-                  className="w-full sm:w-auto lg:w-full px-5 py-3 bg-white hover:bg-magenta-tint border border-ink shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-ink font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+                  className={getButtonClasses({
+                    variant: 'secondary',
+                    size: 'lg',
+                    className: 'w-full sm:w-auto lg:w-full min-h-11 text-base whitespace-nowrap'
+                  })}
                 >
                   Open the app
                 </Link>
@@ -204,7 +282,9 @@ export function LandingView() {
           </div>
 
           <div className="fade-up mt-10 sm:mt-14" style={{ animationDelay: '640ms' }}>
-            <SampleSheet />
+            <MountNearView placeholderClassName={SAMPLE_SHEET_PLACEHOLDER}>
+              <SampleSheet />
+            </MountNearView>
             <p className="mt-3 text-sm text-muted">
               Live sample — pick an answer, then roll new numbers.
             </p>
@@ -217,6 +297,7 @@ export function LandingView() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-24">
           <h2
             id="why-title"
+            tabIndex={-1}
             className="font-serif-exam font-bold text-[clamp(2rem,4.4vw,3.5rem)] leading-[1.05] tracking-[-0.015em] max-w-[22ch] text-balance"
           >
             Built around how exam prep actually goes wrong.
@@ -243,9 +324,9 @@ export function LandingView() {
           </ol>
           <Link
             to="/features"
-            className="mt-8 px-5 py-2.5 bg-white hover:bg-magenta-tint border border-ink shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press inline-flex items-center gap-2 font-bold text-ink transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+            className={getButtonClasses({ variant: 'secondary', size: 'lg', className: 'mt-8' })}
           >
-            See every feature <ArrowRight className="w-4 h-4 text-magenta" />
+            See every feature <ArrowRight className="w-4 h-4 text-magenta" aria-hidden />
           </Link>
         </div>
       </section>
@@ -260,6 +341,7 @@ export function LandingView() {
           <div className="grid lg:grid-cols-12 gap-x-10 gap-y-4 items-end">
             <h2
               id="tutor-rooms-title"
+              tabIndex={-1}
               className="lg:col-span-7 font-serif-exam font-bold text-[clamp(2rem,4.4vw,3.5rem)] leading-[1.05] tracking-[-0.015em] text-balance"
             >
               Ask {TUTOR_NAME} when you get stuck. Share a Study Room with your class.
@@ -300,88 +382,92 @@ export function LandingView() {
                   </p>
                 </div>
 
-                {/* Realistic Tutor Q Transcript Preview */}
-                <div className="border border-ink bg-booklet p-3.5 sm:p-4 space-y-3 text-xs">
-                  <div className="space-y-1">
-                    <span className="font-mono-code text-caption font-bold text-muted block">
-                      {STUDENT_SPEAKER}
-                    </span>
-                    <div className="p-2.5 bg-white border border-hairline text-ink">
-                      <MathText text={'Why did I get $(f \\circ g)(x)$ wrong on this question?'} />
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-code text-caption font-bold text-magenta">
-                        {TUTOR_SPEAKER}
+                {/* Realistic Tutor Q Transcript Preview (typeset math, so it mounts near view) */}
+                <MountNearView placeholderClassName={TUTOR_PREVIEW_PLACEHOLDER}>
+                  <div className="border border-ink bg-booklet p-3.5 sm:p-4 space-y-3 text-xs">
+                    <div className="space-y-1">
+                      <span className="font-mono-code text-xs font-bold text-muted block">
+                        {STUDENT_SPEAKER}
                       </span>
-                      <span className="font-mono-code text-caption text-muted">
-                        Mastery: Function Composition (33%)
-                      </span>
-                    </div>
-                    <div className="p-3 bg-white border border-ink space-y-2.5 text-ink leading-relaxed">
-                      <p>
+                      <div className="p-2.5 bg-white border border-hairline text-ink">
                         <MathText
-                          text={
-                            'You substituted $f(x)$ into $g(x)$ instead of plugging $g(x)$ inside $f(\\cdot)$. Always work from the inside bracket outward: $(f \\circ g)(x) = f(g(x))$.'
-                          }
+                          text={'Why did I get $(f \\circ g)(x)$ wrong on this question?'}
                         />
-                      </p>
-                      <div className="border-2 border-ink shadow-tack-3 bg-white overflow-hidden">
-                        <div className="relative px-2.5 py-2 bg-panel border-b border-ink flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="h-5 inline-flex items-center px-1.5 bg-ink text-booklet font-mono-code text-caption font-bold">
-                              ITEM 1 / 2
-                            </span>
-                            <span className="font-serif-exam text-xs font-bold truncate">
-                              Quick check
-                            </span>
-                          </div>
-                          <span
-                            className="absolute left-0 bottom-0 h-0.5 w-1/2 bg-magenta"
-                            aria-hidden="true"
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-code text-xs font-bold text-magenta">
+                          {TUTOR_SPEAKER}
+                        </span>
+                        <span className="font-mono-code text-xs text-muted">
+                          Mastery: Function Composition (33%)
+                        </span>
+                      </div>
+                      <div className="p-3 bg-white border border-ink space-y-2.5 text-ink leading-relaxed">
+                        <p>
+                          <MathText
+                            text={
+                              'You substituted $f(x)$ into $g(x)$ instead of plugging $g(x)$ inside $f(\\cdot)$. Always work from the inside bracket outward: $(f \\circ g)(x) = f(g(x))$.'
+                            }
                           />
-                        </div>
-                        <div className="p-2.5 space-y-2">
-                          <p className="font-serif-exam text-sm text-ink">
-                            <MathText
-                              text={
-                                'If $f(x) = 2x + 1$ and $g(x) = x^2$, what is $(f \\circ g)(3)$?'
-                              }
+                        </p>
+                        <div className="border-2 border-ink shadow-tack-3 bg-white overflow-hidden">
+                          <div className="relative px-2.5 py-2 bg-panel border-b border-ink flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="h-5 inline-flex items-center px-1.5 bg-ink text-booklet font-mono-code text-xs font-bold">
+                                ITEM 1 / 2
+                              </span>
+                              <span className="font-serif-exam text-xs font-bold truncate">
+                                Quick check
+                              </span>
+                            </div>
+                            <span
+                              className="absolute left-0 bottom-0 h-0.5 w-1/2 bg-magenta"
+                              aria-hidden="true"
                             />
-                          </p>
-                          <div className="space-y-1 font-mono-code text-xs">
-                            {[
-                              ['A', '19', true],
-                              ['B', '49', false],
-                              ['C', '13', false]
-                            ].map(([l, v, ok]) => (
-                              <div
-                                key={String(l)}
-                                className={`flex items-center gap-2 px-2 py-1 border ${
-                                  ok
-                                    ? 'bg-emerald-tint border-emerald text-emerald font-bold'
-                                    : 'bg-booklet border-hairline text-muted'
-                                }`}
-                              >
-                                <span
-                                  className={`w-6 h-4 rounded-full border-2 text-caption flex items-center justify-center ${
+                          </div>
+                          <div className="p-2.5 space-y-2">
+                            <p className="font-serif-exam text-sm text-ink">
+                              <MathText
+                                text={
+                                  'If $f(x) = 2x + 1$ and $g(x) = x^2$, what is $(f \\circ g)(3)$?'
+                                }
+                              />
+                            </p>
+                            <div className="space-y-1 font-mono-code text-xs">
+                              {[
+                                ['A', '19', true],
+                                ['B', '49', false],
+                                ['C', '13', false]
+                              ].map(([l, v, ok]) => (
+                                <div
+                                  key={String(l)}
+                                  className={`flex items-center gap-2 px-2 py-1 border ${
                                     ok
-                                      ? 'bg-emerald border-emerald text-white'
-                                      : 'bg-white border-pencil text-pencil'
+                                      ? 'bg-emerald-tint border-emerald text-emerald font-bold'
+                                      : 'bg-booklet border-hairline text-muted'
                                   }`}
                                 >
-                                  {l}
-                                </span>
-                                {v} {ok ? '✓' : ''}
-                              </div>
-                            ))}
+                                  <span
+                                    className={`w-6 h-4 rounded-full border-2 text-caption flex items-center justify-center ${
+                                      ok
+                                        ? 'bg-emerald border-emerald text-white'
+                                        : 'bg-white border-pencil text-pencil'
+                                    }`}
+                                  >
+                                    {l}
+                                  </span>
+                                  {v} {ok ? '✓' : ''}
+                                </div>
+                              ))}
+                            </div>
                           </div>
                         </div>
                       </div>
                     </div>
                   </div>
-                </div>
+                </MountNearView>
 
                 <ul className="space-y-2 text-sm text-pencil">
                   <li className="flex items-start gap-2">
@@ -411,15 +497,16 @@ export function LandingView() {
               </div>
 
               <footer className="px-5 sm:px-6 py-4 bg-booklet border-t border-hairline flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono-code text-xs text-muted">
-                  Uses your own OpenRouter key · Multi-thread history saved in browser
+                {/* The one caveat that decides whether a student can use it: say it plainly. */}
+                <span className="text-sm text-pencil">
+                  Needs your own OpenRouter key. Chats are saved in your browser.
                 </span>
                 <Link
                   to="/app"
                   className="min-h-11 sm:min-h-6 py-2 sm:py-1 font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep inline-flex items-center gap-1 underline underline-offset-4"
                 >
-                  Open Study Mode <span className="sr-only">with {TUTOR_NAME}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  Open the app
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden />
                 </Link>
               </footer>
             </article>
@@ -428,8 +515,10 @@ export function LandingView() {
             <article className="border-2 border-ink shadow-lift bg-white flex flex-col justify-between">
               <header className="px-5 sm:px-6 py-4 bg-ink text-booklet flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
+                  {/* Magenta like every other module header here; emerald means "graded
+                      correct" and sharing a room is not a grading state. */}
                   <span
-                    className="w-6 h-6 bg-emerald text-white flex items-center justify-center shrink-0"
+                    className="w-6 h-6 bg-magenta text-white flex items-center justify-center shrink-0"
                     aria-hidden="true"
                   >
                     <Users className="w-3.5 h-3.5" />
@@ -456,7 +545,7 @@ export function LandingView() {
                 <div className="border border-ink bg-booklet p-3.5 sm:p-4 space-y-3 text-xs">
                   <div className="p-3 bg-magenta-tint border-2 border-magenta flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <span className="font-mono-code text-caption font-bold text-magenta-deep block">
+                      <span className="font-mono-code text-xs font-bold text-magenta-deep block">
                         STUDY ROOM OPEN · LIVE
                       </span>
                       <span className="font-mono-code text-2xl sm:text-3xl font-bold tracking-[0.28em] text-magenta">
@@ -470,28 +559,28 @@ export function LandingView() {
                   </div>
 
                   <div className="border border-hairline bg-white divide-y divide-panel font-mono-code text-xs">
+                    {/* No "live sync" claim: each member gets an independent copy of the bank. */}
                     <div className="px-3 py-1.5 bg-booklet flex items-center justify-between font-bold text-ink">
                       <span className="inline-flex items-center gap-1.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald" />
+                        <Users className="w-3.5 h-3.5 text-pencil" aria-hidden />
                         PARTICIPANTS (3/40)
                       </span>
-                      <span className="text-caption text-emerald">Live sync</span>
                     </div>
                     <div className="px-3 py-1.5 flex items-center justify-between">
                       <span className="font-bold text-ink">Aung</span>
-                      <span className="text-caption px-1.5 py-0.5 bg-ink text-white font-bold">
+                      <span className="text-xs px-1.5 py-0.5 bg-ink text-white font-bold">
                         HOST
                       </span>
                     </div>
                     <div className="px-3 py-1.5 flex items-center justify-between">
                       <span className="font-bold text-ink">Su Myat</span>
-                      <span className="text-caption px-1.5 py-0.5 bg-emerald-tint border border-emerald text-emerald font-bold">
+                      <span className="text-xs px-1.5 py-0.5 bg-panel border border-hairline text-ink font-bold">
                         JOINED
                       </span>
                     </div>
                     <div className="px-3 py-1.5 flex items-center justify-between">
                       <span className="font-bold text-ink">Kyaw Zin</span>
-                      <span className="text-caption px-1.5 py-0.5 bg-emerald-tint border border-emerald text-emerald font-bold">
+                      <span className="text-xs px-1.5 py-0.5 bg-panel border border-hairline text-ink font-bold">
                         JOINED
                       </span>
                     </div>
@@ -529,14 +618,14 @@ export function LandingView() {
               </div>
 
               <footer className="px-5 sm:px-6 py-4 bg-booklet border-t border-hairline flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono-code text-xs text-muted">
-                  Up to 40 students per room · Or export as .json anytime
+                <span className="text-sm text-pencil">
+                  Up to 40 people per room. Or share a bank as a .json file.
                 </span>
                 <Link
                   to="/app"
                   className="min-h-11 sm:min-h-6 py-2 sm:py-1 font-mono-code text-xs font-bold text-magenta hover:text-magenta-deep inline-flex items-center gap-1 underline underline-offset-4"
                 >
-                  Host or join a room <ArrowRight className="w-3.5 h-3.5" />
+                  Host or join a room <ArrowRight className="w-3.5 h-3.5" aria-hidden />
                 </Link>
               </footer>
             </article>
@@ -550,6 +639,7 @@ export function LandingView() {
           <div className="grid lg:grid-cols-12 gap-x-10 gap-y-3 items-end">
             <h2
               id="plan-title"
+              tabIndex={-1}
               className="lg:col-span-7 font-serif-exam font-bold text-[clamp(2rem,4.4vw,3.5rem)] leading-[1.05] tracking-[-0.015em] text-balance"
             >
               One week before finals, planned.
@@ -573,7 +663,7 @@ export function LandingView() {
                   7-DAY REVISION TIMETABLE
                 </span>
               </div>
-              <span className="font-mono-code text-caption px-2 py-0.5 bg-magenta text-white font-bold">
+              <span className="font-mono-code text-xs px-2 py-0.5 bg-magenta text-white font-bold">
                 FINALS WEEK
               </span>
             </div>
@@ -603,7 +693,7 @@ export function LandingView() {
                         {row.short}
                       </span>
                       {isToday && (
-                        <span className="h-5 px-1.5 inline-flex items-center bg-magenta text-white font-mono-code text-caption font-bold">
+                        <span className="h-5 px-1.5 inline-flex items-center bg-magenta text-white font-mono-code text-xs font-bold">
                           TODAY
                         </span>
                       )}
@@ -620,11 +710,19 @@ export function LandingView() {
             </ul>
           </div>
 
+          {/* Secondary: the hero's "Create question bank" is the page's one magenta action. */}
           <div className="mt-8 flex flex-col sm:flex-row sm:items-center gap-4">
-            <button type="button" onClick={() => navigate('/create')} className={primaryButton}>
-              <Plus className="w-4 h-4" />
+            <Link
+              to="/create"
+              className={getButtonClasses({
+                variant: 'secondary',
+                size: 'lg',
+                className: 'w-full sm:w-auto min-h-11'
+              })}
+            >
+              <Plus className="w-4 h-4" aria-hidden />
               Start with Monday
-            </button>
+            </Link>
           </div>
         </div>
       </section>
@@ -635,6 +733,7 @@ export function LandingView() {
           <div className="lg:col-span-5 space-y-5">
             <h2
               id="lang-title"
+              tabIndex={-1}
               className="font-serif-exam font-bold text-[clamp(2rem,4.4vw,3.5rem)] leading-[1.05] tracking-[-0.015em] text-balance"
             >
               Learn it in the language you think in.
@@ -681,13 +780,13 @@ export function LandingView() {
             <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold">
               <Link
                 to="/privacy"
-                className="text-magenta-bright hover:text-white underline underline-offset-4"
+                className="min-h-6 inline-flex items-center text-magenta-bright hover:text-white underline underline-offset-4"
               >
                 Read the privacy policy
               </Link>
               <Link
                 to="/terms"
-                className="text-magenta-bright hover:text-white underline underline-offset-4"
+                className="min-h-6 inline-flex items-center text-magenta-bright hover:text-white underline underline-offset-4"
               >
                 Terms &amp; Conditions
               </Link>
@@ -719,6 +818,7 @@ export function LandingView() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-24 grid lg:grid-cols-12 gap-x-12 gap-y-8">
           <h2
             id="faq-title"
+            tabIndex={-1}
             className="lg:col-span-4 font-serif-exam font-bold text-[clamp(2rem,4vw,3rem)] leading-[1.05] tracking-[-0.015em] text-balance"
           >
             Questions students ask first.
@@ -736,7 +836,7 @@ export function LandingView() {
                   FREQUENTLY ASKED QUESTIONS
                 </span>
               </div>
-              <span className="font-mono-code text-caption px-2 py-0.5 bg-pencil text-panel font-bold">
+              <span className="font-mono-code text-xs px-2 py-0.5 bg-pencil text-panel font-bold">
                 {FAQ.length} ANSWERS
               </span>
             </div>
@@ -776,17 +876,20 @@ export function LandingView() {
             <p className="text-lg leading-relaxed text-white/95">
               Add your notes, compile once, then sit as many practice papers as you need.
             </p>
-            <button
-              type="button"
-              onClick={() => navigate('/create')}
-              className="w-full sm:w-auto px-6 py-3 bg-ink hover:bg-pencil shadow-tack-3 active:translate-x-[1px] active:translate-y-[1px] active:shadow-press text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
+            <Link
+              to="/create"
+              className={getButtonClasses({
+                variant: 'dark',
+                size: 'lg',
+                className: 'w-full sm:w-auto min-h-11 px-6 text-base'
+              })}
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4" aria-hidden />
               Create question bank
-            </button>
+            </Link>
           </div>
         </div>
       </section>
-    </main>
+    </>
   );
 }

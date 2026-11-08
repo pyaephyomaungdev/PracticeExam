@@ -27,18 +27,19 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
+          aria-expanded={isOpen}
           className="flex items-center gap-2 text-left cursor-pointer group"
         >
           <div className="w-6 h-6 bg-magenta text-sheet flex items-center justify-center shrink-0">
-            <HelpCircle className="w-4 h-4" />
+            <HelpCircle className="w-4 h-4" aria-hidden />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-mono-code text-xs font-bold text-magenta-deep uppercase tracking-wide group-hover:underline">
                 Socratic Hint Ladder
               </span>
-              <span className="font-mono-code text-caption px-1.5 py-0.2 bg-sheet border border-magenta text-magenta-deep font-bold">
-                {isOpen ? `STEP ${Math.min(unlockedLevel, 3)}/3 REVEALED` : 'CLICK TO REVEAL HINTS'}
+              <span className="font-mono-code text-xs px-1.5 py-0.5 bg-sheet border border-magenta text-magenta-deep font-bold">
+                {isOpen ? `Hint ${Math.min(unlockedLevel, 3)} of 3 shown` : 'Show hints'}
               </span>
             </div>
             <p className="text-xs text-magenta-deep">
@@ -51,8 +52,9 @@ export const SocraticHintLadderCard: React.FC<SocraticHintLadderCardProps> = ({ 
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="p-1 text-magenta-deep hover:bg-magenta-tint transition-colors cursor-pointer"
+          className="min-h-7 min-w-7 inline-flex items-center justify-center p-1 text-magenta-deep hover:bg-magenta-tint transition-colors cursor-pointer"
           aria-label={isOpen ? 'Collapse hints' : 'Expand hints'}
+          aria-expanded={isOpen}
         >
           {isOpen ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
         </button>

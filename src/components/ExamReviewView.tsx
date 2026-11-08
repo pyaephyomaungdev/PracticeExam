@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
+  Clock,
   XCircle,
   RotateCcw,
   RefreshCw,
@@ -8,7 +10,7 @@ import {
   ArrowLeft,
   Send,
   ExternalLink,
-  Flag
+  Undo2
 } from 'lucide-react';
 import { db, type ExamSessionRecord, type InstantiatedExamItem } from '../db/database';
 import { instantiateQuestionItem, normalizeSolutionSteps } from '../lib/parametricEngine';
@@ -25,7 +27,14 @@ import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { useCountUp } from '../hooks/useCountUp';
 import { MathText } from './MathText';
 import { LangToggle } from './LangToggle';
-import { availableTranslationLanguages, localizeItem, useDisplayLang } from '../lib/lang';
+import {
+  availableTranslationLanguages,
+  localizeItem,
+  scriptAttrs,
+  useDisplayLang
+} from '../lib/lang';
+import { MatchingPairsList } from './MatchingAnswer';
+import { Button } from './ui/Button';
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
 import { Eli5IntuitionCard } from '../tools/eli5Intuition';
@@ -45,13 +54,21 @@ interface ExamReviewViewProps {
   onRetakeRandomized: (strategy: 'random' | 'unseen_wrong' | 'weak_topics') => void | Promise<void>;
   /** Practice paper of exactly the questions missed on this paper (fresh numbers). */
   onRetryMissed?: () => void | Promise<void>;
+  /**
+   * "Drill these weak topics": opens exam setup scoped to these topics in practice mode, so the
+   * student picks the size instead of getting a full timed paper rebuilt behind their back.
+   */
+  onDrillTopics?: (topics: string[]) => void;
   onBackToDashboard: () => void;
 }
+
+type RetakeKind = 'random' | 'unseen_wrong' | 'weak_topics' | 'missed';
 
 export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
   session,
   onRetakeRandomized,
   onRetryMissed,
+  onDrillTopics,
   onBackToDashboard
 }) => {
   const displayLang = useDisplayLang();
@@ -66,13 +83,13 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
   const [sandboxItemMap, setSandboxItemMap] = useState<Record<string, InstantiatedExamItem>>({});
   const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
   // One retake at a time: a double-click used to write two new papers (one became an orphan
-  // "Paper in progress" card).
-  const [retaking, setRetaking] = useState(false);
+  // "Paper in progress" card). Holds which one is building, so that button shows the spinner.
+  const [retaking, setRetaking] = useState<RetakeKind | null>(null);
   const [retakeError, setRetakeError] = useState<string | null>(null);
   const filterBarRef = React.useRef<HTMLDivElement>(null);
-  const runRetake = async (strategy: 'random' | 'unseen_wrong' | 'weak_topics' | 'missed') => {
+  const runRetake = async (strategy: RetakeKind) => {
     if (retaking) return;
-    setRetaking(true);
+    setRetaking(strategy);
     setRetakeError(null);
     try {
       if (strategy === 'missed') await onRetryMissed?.();
@@ -83,7 +100,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
           ? err.message
           : 'Could not build a new paper. Try again from the bank page.'
       );
-      setRetaking(false);
+      setRetaking(null);
     }
   };
 
@@ -100,17 +117,30 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per session; session.items is a fresh array from the parent on every render, so keying on session.id is deliberate
   }, [session.id]);
 
+  const [reportError, setReportError] = useState<{ id: string; message: string } | null>(null);
+
   const handleToggleReport = async (questionId: string) => {
-    const q = await db.questions.get(questionId);
-    if (!q) return;
-    const nextReported = !q.reported;
-    await db.questions.update(questionId, { reported: nextReported });
-    setReportedIds((prev) => {
-      const next = new Set(prev);
-      if (nextReported) next.add(questionId);
-      else next.delete(questionId);
-      return next;
-    });
+    setReportError(null);
+    try {
+      const q = await db.questions.get(questionId);
+      if (!q) {
+        setReportError({
+          id: questionId,
+          message: 'This question is no longer in the bank, so it cannot be reported.'
+        });
+        return;
+      }
+      const nextReported = !q.reported;
+      await db.questions.update(questionId, { reported: nextReported });
+      setReportedIds((prev) => {
+        const next = new Set(prev);
+        if (nextReported) next.add(questionId);
+        else next.delete(questionId);
+        return next;
+      });
+    } catch {
+      setReportError({ id: questionId, message: 'The report could not be saved. Try again.' });
+    }
   };
 
   const scoreParts = sessionScoreParts(session);
@@ -144,6 +174,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
     .filter((t) => t.correct < t.total)
     .sort((a, b) => a.correct / a.total - b.correct / b.total)
     .slice(0, 5);
+  // The sentence names (and the drill button scopes to) the first three. Joining against the
+  // unsliced list length meant "and" never appeared when more than three were weak.
+  const namedWeakTopics = weakestTopics.slice(0, 3);
 
   // Time analytics — present only when the paper captured per-item dwell (legacy rows hide
   // the panel rather than fake numbers).
@@ -188,8 +221,21 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
     });
   };
 
+  const retryMissedLeads = Boolean(onRetryMissed && missedCount > 0);
+
   return (
     <div className="space-y-5 sm:space-y-6">
+      {/* The clock submitted this paper, not the student: say so before the score. */}
+      {session.autoSubmitted && (
+        <p
+          role="status"
+          className="px-4 py-3 bg-sheet border border-ink text-sm font-bold text-ink flex items-start gap-2"
+        >
+          <Clock className="w-4 h-4 shrink-0 mt-0.5 text-pencil" aria-hidden />
+          Time ran out. Your paper was submitted automatically.
+        </p>
+      )}
+
       {/* Top Official Grading Ledger Banner */}
       <div className="border-2 border-ink shadow-lift bg-white">
         <div className="bg-ink text-booklet">
@@ -208,8 +254,8 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
             </span>
-            <h2 className="min-w-0 flex-1 basis-56 font-serif-exam text-base sm:text-xl font-bold break-words leading-snug">
-              Exam Results — {session.bankTitle}
+            <h2 className="min-w-0 flex-1 basis-56 font-serif-exam text-base sm:text-xl font-bold break-words">
+              Exam results — <span {...scriptAttrs(session.bankTitle)}>{session.bankTitle}</span>
             </h2>
           </div>
 
@@ -217,44 +263,48 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             <LangToggle languages={translationLangs} />
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               {/* The most useful next step for a student, so it leads: exactly the questions
-                  missed here, untimed, with new numbers. */}
-              {onRetryMissed && missedCount > 0 && (
-                <button
-                  type="button"
+                  missed here, untimed, with new numbers. One magenta button at a time. */}
+              {retryMissedLeads && (
+                <Button
+                  size="lg"
                   onClick={() => void runRetake('missed')}
-                  disabled={retaking}
-                  className="px-3.5 py-2 bg-magenta hover:bg-magenta-deep border border-muted shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={retaking !== null}
+                  loading={retaking === 'missed'}
+                  loadingText="Building…"
+                  leftIcon={<RotateCcw className="w-4 h-4" aria-hidden />}
+                  className="w-full sm:w-auto min-h-11 sm:min-h-0 border-muted"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" aria-hidden />
                   Retry the {missedCount} I missed
-                </button>
+                </Button>
               )}
-              {/* Label matches the strategy: questions you have not seen yet come first, then
-                  the ones you missed ("Retry missed" promised a paper it did not build). */}
-              <button
-                type="button"
+              {/* Label matches the strategy and the setup page's "Which questions?" list:
+                  unseen questions first, then the ones you missed. */}
+              <Button
+                variant={retryMissedLeads ? 'secondary' : 'primary'}
+                size="lg"
                 onClick={() => void runRetake('unseen_wrong')}
-                disabled={retaking}
+                disabled={retaking !== null}
+                loading={retaking === 'unseen_wrong'}
+                loadingText="Building…"
                 title="A fresh paper that puts unseen questions first, then the ones you missed"
-                className={`px-3.5 py-2 border shadow-tack press-tack font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                  onRetryMissed && missedCount > 0
-                    ? 'bg-white hover:bg-booklet border-ink text-ink'
-                    : 'bg-magenta hover:bg-magenta-deep border-muted text-white'
-                }`}
+                leftIcon={<RotateCcw className="w-4 h-4" aria-hidden />}
+                className={`w-full sm:w-auto min-h-11 sm:min-h-0 ${retryMissedLeads ? '' : 'border-muted'}`}
               >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden />
-                New + missed first
-              </button>
-              <button
-                type="button"
+                New and missed first
+              </Button>
+              <Button
+                variant="secondary"
+                size="lg"
                 onClick={() => void runRetake('random')}
-                disabled={retaking}
+                disabled={retaking !== null}
+                loading={retaking === 'random'}
+                loadingText="Building…"
                 title="A fresh randomized paper from the whole bank"
-                className="px-3.5 py-2 bg-white hover:bg-booklet border border-ink shadow-tack press-tack text-ink font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                leftIcon={<RefreshCw className="w-4 h-4" aria-hidden />}
+                className="w-full sm:w-auto min-h-11 sm:min-h-0"
               >
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden />
                 New exam
-              </button>
+              </Button>
             </div>
           </div>
           {retakeError && (
@@ -282,7 +332,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     percentage >= 75
                       ? 'bg-emerald-tint border-emerald text-emerald'
                       : percentage >= 50
-                        ? 'bg-amber-tint border-amber text-amber'
+                        ? // Neutral ink: amber is reserved for parametric values and
+                          // attention bands (DESIGN.md), not a middling score.
+                          'bg-white border-ink text-ink'
                         : 'bg-crimson-tint border-crimson text-crimson'
                   }`}
                 >
@@ -300,7 +352,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
               aria-label="Final score"
             >
               <div
-                className={`h-full ${percentage >= 75 ? 'bg-emerald' : percentage >= 50 ? 'bg-amber' : 'bg-crimson'}`}
+                className={`h-full ${percentage >= 75 ? 'bg-emerald' : percentage >= 50 ? 'bg-pencil' : 'bg-crimson'}`}
                 style={{ width: `${percentage}%` }}
               />
             </div>
@@ -311,14 +363,14 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 style={{ animationDelay: '120ms' }}
               >
                 <div className="text-lg font-bold text-emerald tabular-nums">{correctCount}</div>
-                <div className="text-caption font-bold text-emerald">CORRECT</div>
+                <div className="text-xs font-bold text-emerald">CORRECT</div>
               </div>
               <div
                 className="fade-up p-2 bg-crimson-tint border border-crimson"
                 style={{ animationDelay: '200ms' }}
               >
                 <div className="text-lg font-bold text-crimson tabular-nums">{missedCount}</div>
-                <div className="text-caption font-bold text-crimson">MISSED</div>
+                <div className="text-xs font-bold text-crimson">MISSED</div>
               </div>
               <div
                 className="fade-up p-2 bg-white border border-ink"
@@ -327,15 +379,16 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 <div className="text-lg font-bold text-ink tabular-nums">
                   {session.items.filter((i) => i.flagged).length}
                 </div>
-                <div className="text-caption font-bold text-muted">FLAGGED</div>
+                <div className="text-xs font-bold text-muted">FLAGGED</div>
               </div>
             </div>
 
             <div className="mt-auto pt-4 border-t border-hairline grid grid-cols-2 gap-4 font-mono-code text-xs">
               <div>
                 <span className="text-muted block">TIME</span>
-                <span className="font-bold text-ink">
-                  {Math.floor(session.elapsedSec / 60)}m {session.elapsedSec % 60}s
+                {/* Same mm:ss clock face as TIME SPENT below (it used to read "12m 5s"). */}
+                <span className="font-bold text-ink tabular-nums">
+                  {formatClock(session.elapsedSec)}
                 </span>
               </div>
               <div>
@@ -358,7 +411,12 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     className="p-3 bg-booklet border border-ink shadow-tack flex items-center justify-between"
                   >
                     <div className="min-w-0 pr-2">
-                      <div className="font-bold text-xs text-ink truncate">{topic}</div>
+                      <div
+                        {...scriptAttrs(topic)}
+                        className="min-w-0 break-words font-bold text-sm text-ink"
+                      >
+                        {topic}
+                      </div>
                       <div className="font-mono-code text-xs text-muted">
                         {formatMarks(stat.correct)} of {formatMarks(stat.total)} marks
                       </div>
@@ -384,7 +442,8 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             {sections.map((row) => (
               <span
                 key={row.id}
-                className="font-mono-code text-xs font-bold px-2 py-1 bg-white border border-ink"
+                {...scriptAttrs(row.label)}
+                className="max-w-full break-words font-mono-code text-xs font-bold px-2 py-1 bg-white border border-ink"
               >
                 {row.label}: {formatMarks(row.earned)}/{formatMarks(row.max)}
               </span>
@@ -406,27 +465,27 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                 TIME SPENT
               </span>
               <p className="font-mono-code text-xs text-ink leading-relaxed">
-                Averaged {formatClock(dwellAvg ?? 0)} per item
+                Averaged {formatClock(dwellAvg ?? 0)} per question
                 {session.mode === 'timed' && paceTarget
                   ? ` against a ${formatClock(paceTarget)} target`
                   : ''}
                 .
               </p>
-              <p className="font-mono-code text-caption text-muted mt-1.5">
+              <p className="font-mono-code text-xs text-muted mt-1.5">
                 Total {formatClock(session.elapsedSec)} on the clock.
               </p>
             </div>
             <div className="space-y-1.5">
-              <span className="font-mono-code text-caption font-bold text-muted block">
+              <span className="font-mono-code text-xs font-bold text-muted block">
                 SLOWEST ITEMS
               </span>
               {slowestItems.map((row) => (
                 <div
                   key={row.questionId}
-                  className="flex flex-wrap items-baseline justify-between gap-x-3 bg-white border border-hairline px-2.5 py-1.5 font-mono-code text-xs"
+                  className="flex items-baseline justify-between gap-x-3 bg-white border border-hairline px-2.5 py-1.5 font-mono-code text-xs"
                 >
-                  <span className="text-muted min-w-0 truncate">
-                    ITEM {row.index} · {row.topic}
+                  <span className="text-muted min-w-0 break-words">
+                    ITEM {row.index} · <span {...scriptAttrs(row.topic)}>{row.topic}</span>
                   </span>
                   <span className="font-bold text-ink tabular-nums shrink-0">
                     {formatClock(row.dwellSec)}
@@ -447,26 +506,37 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
             </div>
             <p className="text-sm text-ink leading-relaxed">
               You lost the most marks on{' '}
-              {weakestTopics.slice(0, 3).map((t, i) => (
+              {namedWeakTopics.map((t, i) => (
                 <span key={t.topic}>
-                  {i > 0 ? (i === weakestTopics.length - 1 ? ' and ' : ', ') : ''}
-                  <strong>{t.topic}</strong>
+                  {i > 0 ? (i === namedWeakTopics.length - 1 ? ' and ' : ', ') : ''}
+                  <strong {...scriptAttrs(t.topic)}>{t.topic}</strong>
                   {t.total > 0 ? ` (${Math.round((t.correct / t.total) * 100)}%)` : ''}
                 </span>
               ))}
               .
             </p>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => void runRetake('weak_topics')}
-                disabled={retaking}
-                className="px-3 py-2 bg-amber hover:bg-amber-deep border border-ink shadow-tack text-white font-mono-code text-xs font-bold cursor-pointer transition-[background-color,transform] motion-reduce:transition-none active:translate-x-[1px] active:translate-y-[1px] disabled:opacity-50 disabled:cursor-not-allowed"
+            <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+              {/* Opens setup on these topics in practice mode instead of silently building a
+                  full timed paper. */}
+              <Button
+                variant="warning"
+                size="lg"
+                onClick={() =>
+                  onDrillTopics
+                    ? onDrillTopics(namedWeakTopics.map((t) => t.topic))
+                    : void runRetake('weak_topics')
+                }
+                disabled={retaking !== null}
+                loading={retaking === 'weak_topics'}
+                loadingText="Building…"
+                className="w-full sm:w-auto min-h-11 sm:min-h-0"
               >
                 Drill these weak topics
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="secondary"
+                size="lg"
+                className="w-full sm:w-auto min-h-11 sm:min-h-0 hover:bg-booklet"
                 onClick={() => {
                   setFilter('wrong');
                   setVisibleCount(20);
@@ -480,10 +550,9 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     block: 'start'
                   });
                 }}
-                className="px-3 py-2 bg-white border border-ink shadow-tack hover:bg-booklet font-mono-code text-xs font-bold text-ink cursor-pointer transition-colors"
               >
                 Read only the {session.items.filter((i) => !i.isCorrect).length} missed answers
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -558,8 +627,11 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                   ) : (
                     <XCircle className="w-5 h-5 text-crimson shrink-0" />
                   )}
-                  <span className="font-mono-code text-xs font-bold text-ink">
-                    [{item.serialCode}] • {item.topic}
+                  <span className="min-w-0 break-words font-mono-code text-xs font-bold text-ink">
+                    [{item.serialCode}] •{' '}
+                    <span {...scriptAttrs(item.topic)} className="font-sans">
+                      {item.topic}
+                    </span>
                   </span>
                   <span
                     className={`font-mono-code text-xs font-bold px-2 py-0.5 border border-ink ${
@@ -593,10 +665,10 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       href={item.sourceReference.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-6 font-mono-code text-caption font-bold px-2 py-0.5 bg-white border border-hairline text-ink hover:border-magenta inline-flex items-center gap-1"
+                      className="min-h-6 font-mono-code text-xs font-bold px-2 py-0.5 bg-white border border-hairline text-ink hover:border-magenta inline-flex items-center gap-1"
                       title={item.sourceReference.title}
                     >
-                      Web Ref <ExternalLink className="w-2.5 h-2.5 text-magenta" />
+                      Source <ExternalLink className="w-3 h-3 text-magenta" aria-hidden />
                     </a>
                   )}
                 </div>
@@ -606,38 +678,54 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleSpawnLiveSandbox(item.questionId)}
-                      aria-label="Practice this question with fresh numbers"
-                      className="flex-1 sm:flex-none px-3 py-1.5 sm:py-1 bg-ink hover:bg-magenta border border-ink shadow-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      title="Practise this question again with new numbers"
+                      className="flex-1 sm:flex-none min-h-11 sm:min-h-8 px-3 bg-ink hover:bg-ink-raised border border-ink shadow-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Practice Fresh Numbers</span>
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden />
+                      Try new numbers
                     </button>
                   )}
+                  {/* Labelled on every screen size: on phones it used to be a bare flag icon
+                      that quietly took the question out of future papers. The label stays the
+                      same and aria-pressed carries the state; the line below explains it. */}
                   <button
                     type="button"
                     onClick={() => handleToggleReport(item.questionId)}
-                    title={
-                      reportedIds.has(item.questionId)
-                        ? 'Question reported as incorrect (excluded from future exams)'
-                        : 'Report wrong answer or mistake in this question'
-                    }
-                    aria-label={
-                      reportedIds.has(item.questionId)
-                        ? 'Reported as defective'
-                        : 'Report wrong answer or mistake in this question'
-                    }
-                    className={`flex-1 sm:flex-none px-3 py-1.5 sm:py-1 font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border shadow-tack transition-colors ${
+                    aria-pressed={reportedIds.has(item.questionId)}
+                    title="Report a wrong answer or another mistake in this question"
+                    className={`flex-1 sm:flex-none min-h-11 sm:min-h-8 px-3 font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border shadow-tack transition-colors ${
                       reportedIds.has(item.questionId)
                         ? 'bg-crimson-tint border-crimson text-crimson'
-                        : 'bg-white border-ink text-muted hover:border-crimson hover:text-crimson'
+                        : 'bg-white border-ink text-ink hover:border-crimson hover:text-crimson'
                     }`}
                   >
-                    <Flag className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">
-                      {reportedIds.has(item.questionId) ? 'Reported' : 'Report'}
-                    </span>
+                    <AlertTriangle className="w-3.5 h-3.5" aria-hidden />
+                    Report a mistake
                   </button>
                 </div>
+              </div>
+
+              {/* Report status (a live region that is always present, so a new report is read
+                  out). Reported questions are left out of new papers until undone. */}
+              <div role="status" className="empty:hidden">
+                {reportedIds.has(item.questionId) && (
+                  <div className="px-4 sm:px-6 py-1.5 border-b border-ink bg-white flex flex-wrap items-center gap-x-3 text-sm text-ink">
+                    <span>Reported. It won&rsquo;t appear in new papers.</span>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleReport(item.questionId)}
+                      className="min-h-11 sm:min-h-6 inline-flex items-center gap-1 font-mono-code text-xs font-bold text-ink underline underline-offset-2 hover:text-magenta cursor-pointer"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" aria-hidden />
+                      Undo
+                    </button>
+                  </div>
+                )}
+                {reportError?.id === item.questionId && (
+                  <p className="px-4 sm:px-6 py-2 border-b border-ink bg-crimson-tint text-sm text-crimson">
+                    {reportError.message}
+                  </p>
+                )}
               </div>
 
               {/* Prompt & Answer Comparison */}
@@ -671,7 +759,11 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       {item.userAnswer === undefined ||
                       item.userAnswer === '' ||
                       (Array.isArray(item.userAnswer) && item.userAnswer.length === 0) ? (
-                        <span className="text-crimson">[No Answer Submitted]</span>
+                        <span className="text-crimson">No answer</span>
+                      ) : item.type === 'matching' && item.pairs ? (
+                        // Each prompt with the student's pick and ✓/× (blank picks show "—"),
+                        // beside the correct pairs on the right.
+                        <MatchingPairsList pairs={item.pairs} answers={item.userAnswer} />
                       ) : Array.isArray(item.userAnswer) ? (
                         <div className="space-y-1">
                           {item.userAnswer.map((ans, aIdx) => (
@@ -696,13 +788,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                     </span>
                     <div className="font-mono-code text-sm font-bold text-ink mt-1 break-words">
                       {item.type === 'matching' && item.pairs ? (
-                        <div className="space-y-1">
-                          {item.pairs.map((pair, pIdx) => (
-                            <div key={pIdx}>
-                              {pair.left} → {pair.right}
-                            </div>
-                          ))}
-                        </div>
+                        <MatchingPairsList pairs={item.pairs} />
                       ) : Array.isArray(item.resolvedCorrectAnswer) ? (
                         <div className="space-y-1">
                           {item.resolvedCorrectAnswer.map((ans, aIdx) => (
@@ -764,7 +850,7 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       {/* Tracks the real open state (it used to be fixed at render time). */}
                       <span
                         aria-hidden
-                        className="font-mono-code text-caption font-bold px-2 py-0.5 bg-white border border-ink text-ink"
+                        className="font-mono-code text-xs font-bold px-2 py-0.5 bg-white border border-ink text-ink"
                       >
                         <span className="group-open:hidden">SHOW</span>
                         <span className="hidden group-open:inline">HIDE</span>
@@ -783,7 +869,10 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                             key={sIdx}
                             className="p-3.5 bg-white border border-ink shadow-tack space-y-1.5"
                           >
-                            <div className="font-mono-code text-xs font-bold text-magenta">
+                            <div
+                              {...scriptAttrs(stepTitle)}
+                              className="font-mono-code text-sm font-bold text-magenta break-words"
+                            >
                               {stepTitle}
                             </div>
                             {stepFormula && (
@@ -884,39 +973,56 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                       />
                     )}
 
-                    <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
-                      <input
-                        type="text"
-                        aria-label="Enter a new answer to re-check"
-                        inputMode="decimal"
-                        value={String(sandbox.userAnswer ?? '')}
-                        onChange={(e) =>
-                          setSandboxItemMap((prev) => ({
-                            ...prev,
-                            [item.questionId]: {
-                              ...sandbox,
-                              userAnswer: e.target.value,
-                              checkedInPractice: false
-                            }
-                          }))
-                        }
-                        placeholder={`Enter new answer (${sandbox.unit || 'units'})`}
-                        className="w-full sm:w-auto px-3.5 py-2 bg-white border border-ink font-mono-code text-sm font-bold text-ink"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleGradeSandbox(item.questionId)}
-                        className="w-full sm:w-auto px-4 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    {/* A form, so Enter checks the answer. 16px input on phones (iOS zooms into
+                        smaller fields). Dark Check button: Retry stays the one magenta action. */}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleGradeSandbox(item.questionId);
+                      }}
+                    >
+                      <label
+                        htmlFor={`sandbox-answer-${idx}`}
+                        className="block mb-2 text-sm font-bold text-ink"
                       >
-                        <Send className="w-3.5 h-3.5" />
-                        Check Answer
-                      </button>
-                    </div>
+                        Your answer
+                      </label>
+                      <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
+                        <input
+                          id={`sandbox-answer-${idx}`}
+                          type="text"
+                          inputMode="decimal"
+                          value={String(sandbox.userAnswer ?? '')}
+                          onChange={(e) =>
+                            setSandboxItemMap((prev) => ({
+                              ...prev,
+                              [item.questionId]: {
+                                ...sandbox,
+                                userAnswer: e.target.value,
+                                checkedInPractice: false
+                              }
+                            }))
+                          }
+                          placeholder={`New answer (${sandbox.unit || 'units'})`}
+                          className="w-full sm:w-auto px-3.5 py-2.5 bg-white border border-ink font-mono-code text-base sm:text-sm font-bold text-ink"
+                        />
+                        <Button
+                          type="submit"
+                          variant="dark"
+                          size="lg"
+                          leftIcon={<Send className="w-4 h-4" aria-hidden />}
+                          className="w-full sm:w-auto min-h-11 sm:min-h-0"
+                        >
+                          Check answer
+                        </Button>
+                      </div>
+                    </form>
 
                     {sandbox.checkedInPractice && (
                       <div className="p-4 bg-white border border-ink shadow-tack space-y-2">
                         <div
-                          className={`font-mono-code text-xs font-bold ${
+                          role="status"
+                          className={`font-mono-code text-sm font-bold ${
                             sandbox.isCorrect ? 'text-emerald' : 'text-crimson'
                           }`}
                         >
@@ -928,8 +1034,10 @@ export const ExamReviewView: React.FC<ExamReviewViewProps> = ({
                         </div>
                         <div className="space-y-2 pt-2 border-t border-hairline">
                           {sandbox.renderedSteps.map((st, i) => (
-                            <div key={i} className="text-xs text-pencil">
-                              <strong className="text-ink">{st.title}:</strong>{' '}
+                            <div key={i} className="text-sm text-pencil break-words">
+                              <strong {...scriptAttrs(st.title)} className="text-ink">
+                                {st.title}:
+                              </strong>{' '}
                               {st.formula && (
                                 <MathText text={`$${sanitizeFormula(st.formula)}$ — `} />
                               )}

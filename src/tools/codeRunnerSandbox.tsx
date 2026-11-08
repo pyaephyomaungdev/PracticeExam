@@ -99,10 +99,14 @@ export const CodeRunnerSandboxCard: React.FC<CodeRunnerSandboxCardProps> = ({ sp
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="inline-flex items-center gap-1 font-mono-code text-caption text-ink hover:underline cursor-pointer"
+            className="min-h-6 inline-flex items-center gap-1 font-mono-code text-xs text-ink hover:underline cursor-pointer"
           >
-            {copied ? <Check className="w-3 h-3 text-emerald" /> : <Copy className="w-3 h-3" />}
-            {copyFailed ? 'Copy failed' : copied ? 'Copied!' : 'Copy Code'}
+            {copied ? (
+              <Check className="w-3 h-3" aria-hidden />
+            ) : (
+              <Copy className="w-3 h-3" aria-hidden />
+            )}
+            {copyFailed ? 'Copy failed' : copied ? 'Copied' : 'Copy code'}
           </button>
         )}
       </div>

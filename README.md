@@ -57,10 +57,30 @@ them.
 **Study Rooms need the `ROOM_DO` binding.** Pages Functions cannot host the Durable Object, so on a
 Pages deploy without it the worker falls back to per-isolate memory: a classmate served by another
 isolate is told the room has closed, and "deleted when the host closes it" only covers one copy.
-Bind `ROOM_DO` (script_name of the Worker) and `RATE_LIMITER` to the Pages project, or move the
-SPA onto the Worker with static assets. Do not copy `public/_redirects` to a Worker assets deploy:
-Workers apply `_redirects` before assets, so `/* /index.html 200` would answer every asset request
-with the HTML shell; use `not_found_handling = "single-page-application"` there instead.
+Do not copy `public/_redirects` to a Worker assets deploy: Workers apply `_redirects` before
+assets, so `/* /index.html 200` would answer every asset request with the HTML shell; use
+`not_found_handling = "single-page-application"` there instead.
+
+**Decision (2026-11-08): Pages stays the canonical deploy** (it builds every push from GitHub).
+To make rooms durable on it:
+
+1. Deploy the standalone Worker once (`npx wrangler deploy`). That creates the `RoomStoreDO`
+   namespace defined in `wrangler.toml`.
+2. In the Pages project: Settings → Bindings → add a Durable Object binding named `ROOM_DO`,
+   pointing at the Worker `practice-exam-proxy` and the class `RoomStoreDO`, for Production and
+   Preview. Redeploy.
+3. `RATE_LIMITER` is not available to Pages Functions, so the shared-key limits there stay on the
+   per-isolate memory layer (best effort). Moving the SPA onto the Worker with static assets
+   would give both bindings; do that if the shared key is ever abused.
+
+Until step 2 is done, every room response carries `storage: 'memory'`, and the host sees "On this
+server, some classmates may not be able to join. If someone can't, share the bank as a file
+instead." instead of rooms failing without explanation.
+
+**Other environment settings.** `VITE_CONTACT_EMAIL` (Pages → Settings → Environment variables,
+build time) adds a contact section to the Privacy Policy and Terms; without it the section is
+hidden. The CSP is still Report-Only and now reports to `/api/csp-report` (logged in the Worker /
+Pages logs as `csp-violation`); see the comment in `public/_headers` for when to enforce it.
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on pull requests: lint,
 format:check, typecheck, tests, build, the token/size/offline guards, a `wrangler deploy

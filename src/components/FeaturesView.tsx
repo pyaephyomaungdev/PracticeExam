@@ -10,6 +10,7 @@ import {
   type LucideIcon
 } from 'lucide-react';
 import { PageShell } from './PageShell';
+import { getButtonClasses } from './ui/Button';
 import { SUPPORTED_LANGUAGES } from '../lib/languages';
 import { TUTOR_NAME } from '../lib/tutorIdentity';
 
@@ -62,8 +63,9 @@ const GROUPS: FeatureGroup[] = [
     summary: 'You choose what gets generated. The AI runs once; the bank is yours to reuse.',
     items: [
       {
-        name: 'Five question types',
-        body: 'Single-choice, multi-select, true or false, numerical answers with a tolerance, and parametric templates.'
+        // The QuestionType union in db/database.ts and the Studio's QUESTION_TYPE_OPTIONS.
+        name: 'Eight question types',
+        body: 'Single-choice, multi-select, true or false, numerical answers with a tolerance, parametric templates, fill in the blank, matching pairs, and short answers marked against a keyword rubric.'
       },
       {
         name: 'Parametric templates',
@@ -239,9 +241,13 @@ export function FeaturesView() {
         <p className="font-serif-exam text-xl font-bold">Ready to build your first bank?</p>
         <Link
           to="/create"
-          className="w-full sm:w-auto px-6 py-3 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack text-white font-bold inline-flex items-center justify-center gap-2"
+          className={getButtonClasses({
+            variant: 'primary',
+            size: 'lg',
+            className: 'w-full sm:w-auto min-h-11 px-6 text-base'
+          })}
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-4 h-4" aria-hidden />
           Create question bank
         </Link>
       </div>

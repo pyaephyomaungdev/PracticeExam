@@ -253,12 +253,18 @@ labelled as less accurate.
    key.
 2. THE Privacy Policy SHALL describe on-device OCR (nothing sent) if Requirement 11 ships.
 
-## Open questions for the owner
+## Decisions
 
-1. **OCR budget:** is 300 pages per run and per hour right for students who scan whole books?
-2. **On-device OCR:** is a download of several MB acceptable on mobile data? It only ships if
-   Requirement 11.1 passes.
-3. **Real samples:** can we collect a few real scanned pages from students, with consent, to check
-   the generated fixtures?
-4. **Legacy fonts:** which do students meet most often besides Win Innwa? This decides the
-   font-name list.
+The owner delegated these on 2026-11-08 ("decide as you see fit").
+
+1. **OCR budget:** 300 pages per run. The worker allows 300 pages per hour per key (75 requests of
+   4 pages), which covers one whole book an hour. The student's own key pays, and the cost is
+   shown before every run.
+2. **On-device OCR:** off by default and offered only after Requirement 11.1 passes. Only the
+   student starts the download, from a prompt that shows its size and suggests Wi-Fi.
+3. **Real samples:** start with the synthetic fixtures. The owner collects consented real samples
+   outside the app and keeps them out of this repository (git-ignored `evals/private/`). There is
+   no in-app sample upload.
+4. **Legacy fonts:** detection relies first on the content check (pages that look Myanmar but
+   whose text layer is Latin). The font-name list starts with Win Innwa, and names are added when
+   "Text looks wrong" reports show them.

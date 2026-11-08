@@ -9,6 +9,7 @@ import { IMAGES_PER_COMPILE_BATCH, normalizeOpenRouterModelId } from './aiPricin
 import {
   FREE_TIER_INTERVAL_SEC,
   FREE_TIER_UPSTREAM_COOLDOWN_SEC,
+  plainNetworkError,
   rateLimitFallbackModelId,
   renderCliProgressBar
 } from './generatorStudioHelpers';
@@ -76,6 +77,8 @@ export interface DeriveCompileLabelsArgs {
   youtubeTranscriptsCount: number;
   hasPastedText: boolean;
   discoveredWebSourcesCount: number;
+  /** The research pass failed or was not allowed, so this run uses the notes only. */
+  researchSkipped?: boolean;
 }
 
 /**
@@ -157,6 +160,9 @@ export function deriveCompileLabels(args: DeriveCompileLabelsArgs): CompileLabel
   })();
 
   const step2Description = (() => {
+    if (args.researchSkipped) {
+      return 'Web research was skipped for this run. Generating exam questions from your course notes and documents only.';
+    }
     if (!enableWebSearch) {
       return 'Web search disabled. Generating exam questions directly from your uploaded course notes and documents.';
     }
@@ -169,7 +175,11 @@ export function deriveCompileLabels(args: DeriveCompileLabelsArgs): CompileLabel
 
   const step3Description = (() => {
     if (step3Status === 'done') {
-      return `All ${compileProgress.generatedCount} questions verified with step-by-step logic, formula cheat sheets, and diagrams.`;
+      // A short run is reported as short: "All 37" read as if 37 had been asked for.
+      const generated = compileProgress.generatedCount;
+      const counted =
+        generated < safeQuestionCount ? `${generated} of ${safeQuestionCount}` : `All ${generated}`;
+      return `${counted} questions verified with step-by-step logic, formula cheat sheets, and diagrams.`;
     }
     if (step3Status === 'active') {
       return `Compiling Batch ${compileProgress.currentBatch} of ${compileProgress.totalBatches} via ${normalizeOpenRouterModelId(selectedModel)} (${compileProgress.generatedCount} / ${safeQuestionCount} questions ready)...`;
@@ -213,20 +223,162 @@ export function deriveCompileLabels(args: DeriveCompileLabelsArgs): CompileLabel
 // start a second concurrent compile (double-spending and interleaving IndexedDB writes).
 let compileInFlight = false;
 
-/**
- * Claims the single in-flight compile slot. Returns false (changing nothing) when a compile
- * is already running — the caller surfaces the existing "already running" error. Release
- * with `releaseCompileRun()` in the caller's finally, exactly like the old flag.
- */
-export function claimCompileRun(): boolean {
-  if (compileInFlight) return false;
-  compileInFlight = true;
-  return true;
+/** Web Locks name shared by every tab of this origin. */
+export const COMPILE_LOCK_NAME = 'pe-compile';
+/** localStorage heartbeat used where the Web Locks API is missing. */
+export const COMPILE_HEARTBEAT_KEY = 'pe-compile-heartbeat';
+/** sessionStorage id of this tab, so a reload can take over its own old heartbeat. */
+export const COMPILE_TAB_ID_KEY = 'pe-compile-tab';
+const HEARTBEAT_INTERVAL_MS = 10_000;
+// Background tabs may run timers only once a minute, so a live compile can miss beats.
+const HEARTBEAT_STALE_MS = 120_000;
+
+export const COMPILE_RUNNING_ELSEWHERE_MESSAGE =
+  'A compile is still running in another tab. Wait for it to finish, then try again.';
+
+export interface CompileLease {
+  release(): void;
 }
 
-/** Releases the single in-flight compile slot (success, failure, or cancel). */
-export function releaseCompileRun(): void {
-  compileInFlight = false;
+export type CompileClaim =
+  { ok: true; lease: CompileLease } | { ok: false; reason: 'this-tab' | 'other-tab' };
+
+type LockStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+export interface CompileLockEnv {
+  locks?: Pick<LockManager, 'request'> | null;
+  storage?: LockStorage | null;
+  tabStorage?: LockStorage | null;
+  now?: () => number;
+}
+
+function defaultLockEnv(): CompileLockEnv {
+  const safe = <T>(read: () => T): T | null => {
+    try {
+      return read() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    locks: safe(() => (typeof navigator !== 'undefined' ? navigator.locks : null)),
+    storage: safe(() => (typeof localStorage !== 'undefined' ? localStorage : null)),
+    tabStorage: safe(() => (typeof sessionStorage !== 'undefined' ? sessionStorage : null))
+  };
+}
+
+/** Holds the Web Lock until `release()`; resolves null when another tab holds it. */
+function claimWebLock(locks: Pick<LockManager, 'request'>): Promise<CompileLease | null> {
+  return new Promise((resolve, reject) => {
+    let releaseLock: () => void = () => {};
+    const held = new Promise<void>((done) => {
+      releaseLock = done;
+    });
+    locks
+      .request(COMPILE_LOCK_NAME, { ifAvailable: true }, async (lock) => {
+        if (!lock) {
+          resolve(null);
+          return;
+        }
+        resolve({ release: () => releaseLock() });
+        await held;
+      })
+      .catch(reject);
+  });
+}
+
+/** Fallback for browsers without Web Locks: a heartbeat that goes stale when its tab dies. */
+function claimHeartbeat(env: CompileLockEnv): CompileLease | null {
+  const storage = env.storage;
+  if (!storage) return { release() {} };
+  const now = env.now ?? Date.now;
+  let tabId = '';
+  try {
+    tabId = env.tabStorage?.getItem(COMPILE_TAB_ID_KEY) || '';
+    if (!tabId) {
+      tabId = `tab-${now()}-${Math.random().toString(36).slice(2, 8)}`;
+      env.tabStorage?.setItem(COMPILE_TAB_ID_KEY, tabId);
+    }
+  } catch {
+    tabId = `tab-${now()}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+  try {
+    const raw = storage.getItem(COMPILE_HEARTBEAT_KEY);
+    const current = raw ? (JSON.parse(raw) as { owner?: unknown; at?: unknown }) : null;
+    // This tab's own beat is left over from before a reload: nothing runs here now.
+    const ownedHere = current?.owner === tabId;
+    if (
+      current &&
+      !ownedHere &&
+      typeof current.at === 'number' &&
+      now() - current.at < HEARTBEAT_STALE_MS
+    ) {
+      return null;
+    }
+    const beat = () => {
+      try {
+        storage.setItem(COMPILE_HEARTBEAT_KEY, JSON.stringify({ owner: tabId, at: now() }));
+      } catch {
+        // Storage full or blocked: the same-tab guard still applies.
+      }
+    };
+    beat();
+    const timer = setInterval(beat, HEARTBEAT_INTERVAL_MS);
+    return {
+      release: () => {
+        clearInterval(timer);
+        try {
+          const latest = JSON.parse(storage.getItem(COMPILE_HEARTBEAT_KEY) || 'null');
+          if (latest?.owner === tabId) storage.removeItem(COMPILE_HEARTBEAT_KEY);
+        } catch {
+          // Nothing to clean up.
+        }
+      }
+    };
+  } catch {
+    return { release() {} };
+  }
+}
+
+/**
+ * Claims the single compile slot across every tab of this browser (Web Locks, with a
+ * localStorage heartbeat where that API is missing). The old flag was per tab, so a second tab
+ * could start a parallel paid compile. Call `lease.release()` in the caller's finally.
+ */
+export async function claimCompileRun(
+  env: CompileLockEnv = defaultLockEnv()
+): Promise<CompileClaim> {
+  if (compileInFlight) return { ok: false, reason: 'this-tab' };
+  compileInFlight = true;
+  let lease: CompileLease | null;
+  try {
+    lease = env.locks ? await claimWebLock(env.locks) : claimHeartbeat(env);
+  } catch {
+    // The Web Locks call failed (for example an opaque origin): use the heartbeat instead.
+    lease = claimHeartbeat(env);
+  }
+  if (!lease) {
+    compileInFlight = false;
+    return { ok: false, reason: 'other-tab' };
+  }
+  const held = lease;
+  let released = false;
+  return {
+    ok: true,
+    lease: {
+      release: () => {
+        if (released) return;
+        released = true;
+        held.release();
+        compileInFlight = false;
+      }
+    }
+  };
+}
+
+/** True while a compile started from this tab has not released its slot. */
+export function isCompileRunActive(): boolean {
+  return compileInFlight;
 }
 
 /** Everything the moved batch loop reads, pre-computed by the component adapter. */
@@ -326,6 +478,44 @@ export function appendSerialOffset(existingSerialCodes: string[]): number {
   return Math.max(highest, existingSerialCodes.length);
 }
 
+/** Stored formulas first, then new ones whose name is not taken yet. */
+export function mergeFormulaSheets(
+  stored: FormulaSheetItem[] | undefined,
+  incoming: FormulaSheetItem[]
+): FormulaSheetItem[] {
+  return [...(stored || []), ...incoming].filter(
+    (item, index, self) =>
+      item.name && self.findIndex((other) => other.name === item.name) === index
+  );
+}
+
+/** What one saved batch changes on the bank record (re-read inside the same transaction). */
+export interface BatchSavePatchInput {
+  fresh: QuestionBankRecord;
+  /** Counted from the questions table after this batch was inserted. */
+  questionCount: number;
+  parametricCount: number;
+  /** Spend not yet on the record: this batch, plus earlier unsaved spend (OCR, research). */
+  addCostUsd: number;
+  formulaSheet: FormulaSheetItem[];
+  now: number;
+}
+
+/**
+ * Field patch written with each batch, so a reload or a closed tab keeps every batch already
+ * paid for. Cost is added to the stored total, never overwritten, so spend recorded meanwhile
+ * (translations, tutor, Forge) survives.
+ */
+export function buildBatchSavePatch(input: BatchSavePatchInput): Partial<QuestionBankRecord> {
+  return {
+    questionCount: input.questionCount,
+    parametricCount: input.parametricCount,
+    actualCostUsd: (input.fresh.actualCostUsd || 0) + Math.max(0, input.addCostUsd),
+    formulaSheet: mergeFormulaSheets(input.fresh.formulaSheet, input.formulaSheet),
+    updatedAt: input.now
+  };
+}
+
 /** What an append (expand) run changes on the stored bank record. */
 export interface ExpandBankPatchInput {
   /** The bank as stored now, re-read inside the save transaction. */
@@ -358,10 +548,7 @@ export function buildExpandBankPatch(input: ExpandBankPatchInput): Partial<Quest
   const webSources = [...(fresh.webSources || []), ...input.webSources].filter(
     (item, index, self) => item.url && self.findIndex((other) => other.url === item.url) === index
   );
-  const formulaSheet = [...(fresh.formulaSheet || []), ...input.formulaSheet].filter(
-    (item, index, self) =>
-      item.name && self.findIndex((other) => other.name === item.name) === index
-  );
+  const formulaSheet = mergeFormulaSheets(fresh.formulaSheet, input.formulaSheet);
   return {
     outputLanguage: input.outputLanguage,
     languages:
@@ -390,6 +577,17 @@ export interface BatchOutcome {
   totalAccepted: number;
   repairedTotal: number;
   droppedTotal: number;
+  /** The questions this batch added: validated, deduplicated and serial-numbered. */
+  questions: QuestionRecord[];
+  /** The run's formula sheet so far (the first non-empty sheet the worker returned). */
+  formulaSheet: FormulaSheetItem[];
+}
+
+/** A batch whose request failed; the run went on (or stopped) without its questions. */
+export interface FailedBatch {
+  /** 1-based, as shown in the logs. */
+  batchNumber: number;
+  reason: string;
 }
 
 export interface CompileRunnerCallbacks {
@@ -398,11 +596,11 @@ export interface CompileRunnerCallbacks {
   /** Replaces each `setCompileProgress` patch, in the original call order. */
   onProgress(patch: Partial<CompileProgressState>): void;
   /**
-   * Per-batch notification. Cost persistence deliberately stays in the component's final
-   * `db.transaction` (the bank record does not exist yet mid-run for a fresh compile, so a
-   * per-batch `addBankCost` would no-op and later double-count against the final write).
+   * Per-batch notification, awaited before the next batch starts. The studio saves each
+   * batch's questions and cost to the bank here, so a reload or a closed tab keeps every batch
+   * already paid for. A rejection stops the run with that error.
    */
-  onBatchResult(outcome: BatchOutcome): void;
+  onBatchResult(outcome: BatchOutcome): void | Promise<void>;
   /** Plan-006 cancel semantics: checked at the exact plan-006 check points. */
   signal: AbortSignal;
 }
@@ -414,6 +612,47 @@ export interface CompileResult {
   usedSourceLabel: string;
   /** True when the run ended because `signal` was aborted. */
   cancelled: boolean;
+  /** Batches whose request failed, in order. */
+  failedBatches: FailedBatch[];
+}
+
+/** "3", "3–4", "2, 5–6": 1-based batch numbers folded into ranges. */
+export function formatBatchRanges(batchNumbers: number[]): string {
+  const sorted = Array.from(new Set(batchNumbers)).sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const start = sorted[i];
+    let end = start;
+    while (i + 1 < sorted.length && sorted[i + 1] === end + 1) {
+      end = sorted[++i];
+    }
+    parts.push(start === end ? String(start) : `${start}–${end}`);
+  }
+  return parts.join(', ');
+}
+
+/**
+ * Why a run saved fewer questions than asked for, in plain words, or null when it reached the
+ * target. A short run used to be announced as "Complete! All 37 questions ready". The caller
+ * puts "Saved 37 of 100 questions" in front.
+ */
+export function describeCompileShortfall(input: {
+  savedCount: number;
+  targetCount: number;
+  cancelled: boolean;
+  failedBatches: FailedBatch[];
+}): string | null {
+  const { savedCount, targetCount, cancelled, failedBatches } = input;
+  if (savedCount >= targetCount) return null;
+  if (cancelled) return 'You stopped the compile.';
+  if (failedBatches.length > 0) {
+    const numbers = failedBatches.map((b) => b.batchNumber);
+    const label = new Set(numbers).size === 1 ? 'Batch' : 'Batches';
+    const reason =
+      failedBatches[failedBatches.length - 1].reason.replace(/[.\s]+$/, '') || 'no reason given';
+    return `${label} ${formatBatchRanges(numbers)} failed: ${reason}.`;
+  }
+  return 'The rest failed the quality check or repeated earlier questions.';
 }
 
 export async function runCompile(
@@ -452,6 +691,11 @@ export async function runCompile(
   const compiledQuestions: QuestionRecord[] = [];
   let compiledFormulaSheet: FormulaSheetItem[] = [];
   let usedSourceLabel = 'openrouter';
+  const failedBatches: FailedBatch[] = [];
+  // Past-paper blending needs a research digest. When the research pass was skipped (it
+  // failed, or needed a key), the run is notes-only: questions used to be tagged
+  // `past_exam_web` anyway, and the worker was told to blend papers it never received.
+  const hasPastExamResearch = enableWebSearch && Boolean(activePastExamDigest?.trim());
 
   // Track seen question stems to prevent duplicates across batches or existing bank items
   const normalizeStemKey = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -492,7 +736,7 @@ export async function runCompile(
     const cliPrefix = renderCliProgressBar(currentQCount, safeQuestionCount, 14);
 
     cb.onLog(
-      `${cliPrefix} • Compiling ${isTopUpBatch ? `Replenishment Batch ${i + 1}` : `Batch ${i + 1}/${dynamicTotalBatches}`} (${currentBatchCount} questions${enableWebSearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${normalizedModel}...`
+      `${cliPrefix} • Compiling ${isTopUpBatch ? `Replenishment Batch ${i + 1}` : `Batch ${i + 1}/${dynamicTotalBatches}`} (${currentBatchCount} questions${hasPastExamResearch ? ` • ${pastExamBlendRatio}% Past Paper Blend` : ''}) via ${normalizedModel}...`
     );
 
     cb.onProgress({
@@ -525,7 +769,7 @@ export async function runCompile(
           model: normalizedModel,
           agentRoutingMode,
           subAgentModels,
-          enableWebSearch,
+          enableWebSearch: hasPastExamResearch,
           pastExamBlendRatio,
           pastExamDigest: activePastExamDigest,
           pastExamSources: activeWebSources,
@@ -577,6 +821,11 @@ export async function runCompile(
 
     if (!batchData) {
       consecutiveBatchFailures++;
+      failedBatches.push({
+        batchNumber: i + 1,
+        // Shown to the student in the result, so "Failed to fetch" becomes what to do.
+        reason: plainNetworkError(lastBatchErr.replace(/^OpenRouter API error \(\d+\): /i, ''))
+      });
       // If one batch failed transiently and we still have batches left, continue to next batch chunk
       if (consecutiveBatchFailures < 2 && i + 1 < maxAllowedBatches) {
         cb.onLog(
@@ -633,22 +882,24 @@ export async function runCompile(
     const rawList = Array.isArray(data.questions) ? data.questions : [];
     rawGeneratedTotal += rawList.length;
     let batchAcceptedCount = 0;
+    const batchStart = compiledQuestions.length;
 
     for (let idx = 0; idx < rawList.length; idx++) {
       if (compiledQuestions.length >= safeQuestionCount) break;
 
       const raw = rawList[idx];
-      const rawSourceType: QuestionSourceType | undefined =
-        raw.sourceType === 'past_exam_web' ||
-        raw.sourceType === 'hybrid' ||
-        raw.sourceType === 'notes'
+      const rawSourceType: QuestionSourceType | undefined = !hasPastExamResearch
+        ? 'notes'
+        : raw.sourceType === 'past_exam_web' ||
+            raw.sourceType === 'hybrid' ||
+            raw.sourceType === 'notes'
           ? raw.sourceType
-          : enableWebSearch && idx % 2 === 0
+          : idx % 2 === 0
             ? 'past_exam_web'
             : 'notes';
 
       const fallbackWebRef =
-        enableWebSearch && activeWebSources.length > 0
+        hasPastExamResearch && activeWebSources.length > 0
           ? activeWebSources[idx % activeWebSources.length]
           : undefined;
 
@@ -800,13 +1051,16 @@ export async function runCompile(
       statusMessage: `Batch ${i + 1}/${dynamicTotalBatches} complete (${compiledQuestions.length}/${safeQuestionCount} questions verified).`
     });
 
-    cb.onBatchResult({
+    // Awaited: the studio writes this batch to the bank before the next paid request.
+    await cb.onBatchResult({
       batchIndex: i,
       costUsd: Number(data.costUsd) || 0,
       acceptedCount: batchAcceptedCount,
       totalAccepted: compiledQuestions.length,
       repairedTotal: repairedCount,
-      droppedTotal: droppedCount
+      droppedTotal: droppedCount,
+      questions: compiledQuestions.slice(batchStart),
+      formulaSheet: compiledFormulaSheet
     });
   }
 
@@ -829,7 +1083,8 @@ export async function runCompile(
         formulaSheet: [],
         totalCostUsd,
         usedSourceLabel,
-        cancelled: true
+        cancelled: true,
+        failedBatches
       };
     }
     throw new Error(
@@ -842,6 +1097,7 @@ export async function runCompile(
     formulaSheet: compiledFormulaSheet,
     totalCostUsd,
     usedSourceLabel,
-    cancelled: cb.signal.aborted
+    cancelled: cb.signal.aborted,
+    failedBatches
   };
 }
