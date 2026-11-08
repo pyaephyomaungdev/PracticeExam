@@ -86,10 +86,22 @@ describe('Study rail labels', () => {
     expect(source).toContain("ask: 'Ask'");
   });
 
-  it('keeps the tutor title legible without a second header row', () => {
-    // The old section header is gone; the ink title bar carries the thread title instead.
-    expect(source).toContain('headerTitle');
+  it('keeps the tutor title legible: the conversation bar wraps it above the transcript', () => {
+    // The title bar names the tool, so its height never depends on a (Myanmar) thread title.
+    expect(source).toContain('const conversationTitle =');
+    expect(source).not.toContain('headerTitle');
     expect(source).not.toContain('Section header — mirrors');
+  });
+
+  it('lists the tools the same way in every tool, so the rail never changes shape', () => {
+    // One list: the tutor used to get one-line rows and the other tools icon cards.
+    expect(source.match(/\{grouped\.map\(/g)).toHaveLength(1);
+    expect(source).not.toContain('Tutor is open: the tools collapse');
+  });
+
+  it('puts the resize handle on the rail border instead of in a 6px gap beside it', () => {
+    expect(source).toContain('hidden lg:block w-0 shrink-0 cursor-col-resize');
+    expect(source).not.toMatch(/hidden lg:block w-1\.5 shrink-0 cursor-col-resize/);
   });
 });
 
@@ -137,9 +149,15 @@ describe('flashcard flow: answer first, then grade', () => {
 });
 
 describe('study page landmarks and saved material', () => {
-  it('gives the page one h1: the header title, which wraps', () => {
-    expect(source).toMatch(/<h1\s+\{\.\.\.scriptAttrs\(headerTitle\)\}/);
+  it('gives the page one h1: the open tool, which wraps', () => {
+    expect(source).toMatch(/<h1[^>]*>\s*\{activeTool\.label\}\s*<\/h1>/);
     expect(source).not.toContain('font-serif-exam font-bold text-base text-ink truncate');
+  });
+
+  it('is slim on a phone: a back arrow leads one row, the badge and tool icon wait for sm', () => {
+    expect(source).toContain('aria-label="Back to bank"');
+    expect(source).toContain('sm:hidden h-11 w-11');
+    expect(source).toContain('hidden sm:inline-flex h-8 items-center');
   });
 
   it('reloads every kind the Make pane offers, interactive lessons included', () => {

@@ -115,6 +115,11 @@ const GROUP_LABEL: Record<ToolDefinition['group'], string> = {
   ask: 'Ask'
 };
 
+/** "1 card" / "100 cards": the unit makes the count readable beside a topic name. */
+function cardCountLabel(count: number): string {
+  return `${count} ${count === 1 ? 'card' : 'cards'}`;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Flashcards: a real flip card                                               */
 /* -------------------------------------------------------------------------- */
@@ -238,7 +243,9 @@ const FlashcardsPane: React.FC<{
 
   const topicOptions = useMemo(
     () => [
-      { value: 'all', label: 'All topics', badge: `${cards.length}` },
+      // The badge counts cards, not topics: "All topics 100" read as 100 topics next to a title
+      // that says 44 topics.
+      { value: 'all', label: 'All topics', badge: cardCountLabel(cards.length) },
       ...topics.map((t) => {
         const count =
           'cards' in t && Array.isArray((t as any).cards)
@@ -247,7 +254,7 @@ const FlashcardsPane: React.FC<{
         return {
           value: t.topic,
           label: t.topic,
-          badge: `${count}`
+          badge: cardCountLabel(Number(count) || 0)
         };
       })
     ],
@@ -322,29 +329,117 @@ const FlashcardsPane: React.FC<{
 
   return (
     <div className="h-full flex flex-col">
-      <div className="shrink-0 px-3 sm:px-5 pt-3 flex items-center justify-between gap-2">
-        {/* A plain switch between the two views. It used to keep the same label while the review
-            was open, so the way back to the full deck was not obvious. */}
-        <button
-          type="button"
-          onClick={() => setShowReview((v) => !v)}
-          className="min-h-8 px-2.5 py-1.5 border border-ink shadow-tack bg-white hover:bg-magenta-tint text-ink font-mono-code text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5"
-        >
-          {showReview ? (
-            <>
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden /> Back to all cards
-            </>
-          ) : (
-            <>
-              Review due cards
-              <span
-                className={`px-1.5 py-0.5 text-xs font-bold tabular-nums ${dueNow > 0 ? 'bg-magenta text-white' : 'bg-booklet text-muted'}`}
+      {/* One toolbar for the pane: the topic filter, the review switch and the deck actions share a
+          row on a laptop and wrap into two on a phone. The review switch stays visible while the
+          review is open (it becomes "Back to all cards"); the deck controls hide. */}
+      <div className="shrink-0 px-4 sm:px-6 py-2.5 border-b-2 border-ink bg-white">
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className={cn(
+              'flex min-w-0 w-full sm:w-auto flex-wrap items-center gap-2',
+              showReview && 'hidden'
+            )}
+          >
+            {/* The visible "Topic" tab is decoration: a label that toggles sr-only/not-sr-only
+                loses its own padding (not-sr-only resets it), which left the word jammed
+                against the edges of its box. */}
+            <label htmlFor="flashcard-topic-filter" className="sr-only">
+              Topic
+            </label>
+            <span
+              aria-hidden="true"
+              className="hidden sm:inline-flex self-stretch items-center px-3 bg-ink border border-ink shadow-tack-magenta text-white font-mono-code text-xs font-bold shrink-0"
+            >
+              Topic
+            </span>
+            {/* Full-size select with wrapping labels: topic names are often Myanmar and
+              longer than the compact control, which cut them off mid-word. */}
+            <CustomSelect
+              id="flashcard-topic-filter"
+              align="left"
+              value={topicFilter}
+              options={topicOptions}
+              onChange={(val) => {
+                setTopicFilter(val);
+                setPosition(0);
+                setFlipped(false);
+              }}
+              className="min-w-0 w-full sm:w-auto sm:max-w-xs"
+              panelClassName="w-[min(320px,calc(100vw-2rem))] sm:w-[350px]"
+              wrapLabels
+            />
+            {topicFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTopicFilter('all');
+                  setPosition(0);
+                  setFlipped(false);
+                }}
+                className="h-8 px-2.5 bg-magenta-tint hover:bg-magenta-tint-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
               >
-                {dueNow}
-              </span>
-            </>
-          )}
-        </button>
+                <X className="w-3.5 h-3.5" aria-hidden /> All topics
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowReview((v) => !v)}
+            className="min-h-11 sm:min-h-10 px-3 py-1.5 border border-ink shadow-tack press-tack bg-white hover:bg-magenta-tint text-ink font-mono-code text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5"
+          >
+            {showReview ? (
+              <>
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden /> Back to all cards
+              </>
+            ) : (
+              <>
+                Review due cards
+                <span
+                  className={`px-1.5 py-0.5 text-xs font-bold tabular-nums ${dueNow > 0 ? 'bg-magenta text-white' : 'bg-booklet text-muted'}`}
+                >
+                  {dueNow}
+                </span>
+              </>
+            )}
+          </button>
+          <div className={cn('flex items-center gap-1.5 shrink-0 ml-auto', showReview && 'hidden')}>
+            <button
+              type="button"
+              onClick={shuffle}
+              aria-label="Shuffle cards"
+              title="Shuffle cards"
+              className="h-11 sm:h-10 px-3 sm:px-3 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
+            >
+              <Shuffle className="w-3.5 h-3.5 text-magenta" />
+              <span className="hidden sm:inline">Shuffle</span>
+            </button>
+            <button
+              type="button"
+              onClick={reset}
+              aria-label="Reset progress"
+              title="Reset progress"
+              className="h-11 sm:h-10 px-3 sm:px-3 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-muted" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadTextFile(
+                  `${bankTitle.replace(/[^\w-]+/g, '-')}-flashcards.tsv`,
+                  flashcardsToAnkiTsv(cards)
+                )
+              }
+              aria-label="Export flashcards to Anki"
+              title="Export flashcards to Anki"
+              className="h-11 sm:h-10 px-3 sm:px-3 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald" />
+              <span className="hidden sm:inline">Anki</span>
+            </button>
+          </div>
+        </div>
       </div>
       {/* Scrolls on its own: a long answer in review used to run off the bottom with no way
           to reach the grading buttons. */}
@@ -357,87 +452,6 @@ const FlashcardsPane: React.FC<{
       )}
       <div className={showReview ? 'hidden flex-1 min-h-0' : 'flex-1 min-h-0 flex flex-col'}>
         <div className="flex flex-col h-full min-h-0 bg-sheet">
-          {/* Toolbar — uses CustomSelect for topic filtering so topic names are never cut off */}
-          <div className="px-3 sm:px-5 py-2.5 border-b-2 border-ink shrink-0 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex min-w-0 w-full sm:w-auto flex-1 flex-wrap items-center gap-2">
-                <label
-                  htmlFor="flashcard-topic-filter"
-                  className="sr-only sm:not-sr-only sm:inline-flex sm:self-stretch items-center px-2.5 bg-ink border border-ink shadow-tack-magenta text-white font-mono-code text-xs font-bold shrink-0"
-                >
-                  Topic
-                </label>
-                {/* Full-size select with wrapping labels: topic names are often Myanmar and
-                    longer than the compact control, which cut them off mid-word. */}
-                <CustomSelect
-                  id="flashcard-topic-filter"
-                  align="left"
-                  value={topicFilter}
-                  options={topicOptions}
-                  onChange={(val) => {
-                    setTopicFilter(val);
-                    setPosition(0);
-                    setFlipped(false);
-                  }}
-                  className="min-w-0 w-full sm:w-auto sm:max-w-xs"
-                  panelClassName="w-[min(320px,calc(100vw-2rem))] sm:w-[350px]"
-                  wrapLabels
-                />
-                {topicFilter !== 'all' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTopicFilter('all');
-                      setPosition(0);
-                      setFlipped(false);
-                    }}
-                    className="h-8 px-2.5 bg-magenta-tint hover:bg-magenta-tint-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
-                  >
-                    <X className="w-3.5 h-3.5" aria-hidden /> All topics
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={shuffle}
-                  aria-label="Shuffle cards"
-                  title="Shuffle cards"
-                  className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Shuffle className="w-3.5 h-3.5 text-magenta" />
-                  <span className="hidden sm:inline">Shuffle</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={reset}
-                  aria-label="Reset progress"
-                  title="Reset progress"
-                  className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-muted" />
-                  <span className="hidden sm:inline">Reset</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadTextFile(
-                      `${bankTitle.replace(/[^\w-]+/g, '-')}-flashcards.tsv`,
-                      flashcardsToAnkiTsv(cards)
-                    )
-                  }
-                  aria-label="Export flashcards to Anki"
-                  title="Export flashcards to Anki"
-                  className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 text-emerald" />
-                  <span className="hidden sm:inline">Anki</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
           {/* Card stage — wrapped in shadcn ScrollArea */}
           <ScrollArea className="flex-1 min-h-0" viewportClassName="h-full">
             <div className="min-h-full flex flex-col items-center justify-center p-4 sm:p-8 gap-3.5 sm:gap-4">
@@ -486,7 +500,7 @@ const FlashcardsPane: React.FC<{
                         className="[grid-area:1/1] min-h-[240px] bg-white border-2 border-ink shadow-lift flex flex-col [backface-visibility:hidden]"
                         aria-hidden={flipped}
                       >
-                        <div className="px-5 py-2.5 bg-booklet border-b-2 border-ink flex items-center justify-between gap-2 shrink-0">
+                        <div className="px-5 py-2.5 bg-booklet border-b-2 border-ink flex items-center gap-2 shrink-0">
                           <div className="flex items-center gap-2">
                             <span className="w-5 h-5 bg-magenta border border-ink text-white flex items-center justify-center">
                               <Layers className="w-3 h-3" aria-hidden />
@@ -497,9 +511,6 @@ const FlashcardsPane: React.FC<{
                                 : 'Recall the reasoning'}
                             </span>
                           </div>
-                          <span className="px-2 py-0.5 bg-white border border-ink font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1">
-                            <Rotate3d className="w-3 h-3" aria-hidden /> Question
-                          </span>
                         </div>
 
                         <div className="flex-1 px-5 sm:px-7 py-4">
@@ -751,23 +762,35 @@ const MakePane: React.FC<{
       { replace: true }
     );
   const current = MAKE_KINDS.find((k) => k.kind === kind) ?? MAKE_KINDS[0];
+  // On a phone the kinds scroll sideways: keep the chosen one in view (a reload on the last kind
+  // would otherwise open with it off-screen).
+  const activeKindRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    activeKindRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [kind]);
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-sheet">
-      <div className="shrink-0 px-3 sm:px-6 py-2.5 border-b-2 border-ink bg-white">
+      <div className="shrink-0 px-4 sm:px-6 py-2.5 border-b-2 border-ink bg-white">
         {/* A group of toggle buttons, not a tablist: there were no tab panels or arrow-key
-            navigation behind the tab roles. */}
-        <div className="flex flex-wrap gap-2" role="group" aria-label="What to make">
+            navigation behind the tab roles. Seven kinds wrapped into four rows on a phone, so
+            below sm they scroll along one row instead (the chosen one is kept in view). */}
+        <div
+          className="-mx-4 px-4 sm:mx-0 sm:px-0 py-1 -my-1 flex gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          role="group"
+          aria-label="What to make"
+        >
           {MAKE_KINDS.map(({ kind: k, label }) => {
             const active = kind === k;
             const KindIcon = MAKE_KIND_ICONS[k] ?? Wand2;
             return (
               <button
                 key={k}
+                ref={active ? activeKindRef : undefined}
                 type="button"
                 aria-pressed={active}
                 onClick={() => setKind(k)}
-                className={`shrink-0 h-9 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                className={`shrink-0 h-11 sm:h-9 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
                   active
                     ? 'bg-ink text-white'
                     : 'bg-white text-ink hover:bg-magenta-tint hover:text-magenta'
@@ -974,8 +997,8 @@ const GeneratedPane: React.FC<{
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-sheet">
-      <div className="px-4 sm:px-6 py-3 border-b border-hairline flex flex-wrap items-center gap-2 shrink-0 bg-white justify-between">
-        <div>
+      <div className="px-4 sm:px-6 py-2.5 border-b border-hairline flex flex-wrap items-center gap-2 shrink-0 bg-white justify-between">
+        <div className="min-w-0">
           <ModelPicker value={model} onChange={(id) => setModel(id)} variant="compact" bordered />
         </div>
         <div className="flex items-center gap-2">
@@ -1061,7 +1084,10 @@ const GeneratedPane: React.FC<{
       </div>
 
       <ScrollArea className="flex-1 min-h-0">
-        <div className="p-4 sm:p-6 space-y-4">
+        {/* One centred column for the notices, the empty state and the generated material, so
+            their edges line up (the key notice ran the full width while the card beside it
+            stopped at 576px). */}
+        <div className="mx-auto w-full max-w-4xl p-4 sm:p-6 space-y-4">
           {hasKey === false && (
             <div className="p-3.5 bg-amber-tint border-2 border-ink shadow-tack-3 flex items-start gap-2.5">
               <span className="w-6 h-6 bg-amber border border-ink text-white flex items-center justify-center shrink-0">
@@ -1101,7 +1127,7 @@ const GeneratedPane: React.FC<{
           )}
 
           {!artifact && !loading && !error && (
-            <div className="bg-white border-2 border-ink shadow-lift p-6 max-w-xl">
+            <div className="bg-white border-2 border-ink shadow-lift p-5 sm:p-6">
               <div className="flex items-start gap-3">
                 <span className="w-9 h-9 bg-magenta-tint border border-ink shadow-tack text-magenta flex items-center justify-center shrink-0">
                   <KindIcon className="w-4 h-4" />
@@ -1368,15 +1394,13 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
   }));
 
   /**
-   * What the section header shows.
-   *
-   * A conversation that has no generated name yet must not surface the "New conversation"
-   * placeholder in a heading — the tool label reads better until the title arrives.
+   * Shown above the transcript. A conversation still waiting for its generated name must not put
+   * the "New conversation" placeholder in a heading, so it shows as plain muted text until the
+   * title arrives.
    */
-  const headerTitle =
-    tool === 'tutor' && activeThreadTitle && activeThreadTitle !== 'New conversation'
-      ? activeThreadTitle
-      : activeTool.label;
+  const hasConversationTitle =
+    Boolean(activeThreadTitle) && activeThreadTitle !== 'New conversation';
+  const conversationTitle = hasConversationTitle ? (activeThreadTitle ?? '') : 'New conversation';
 
   /**
    * Closes the mobile drawer when the student switches away from the tutor, and on Escape.
@@ -1445,70 +1469,60 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
       style={{ ['--study-rail' as string]: `${railWidth}px`, ...keyboardSafeStyle }}
     >
       <div className="flex-1 min-h-0 flex flex-col bg-white overflow-hidden">
-        {/* Title bar — the exam booklet's ink header, so both modes read as the same product. */}
+        {/* Title bar. The title is always the open tool's name, so the bar keeps one height and
+            the tools below never shift; the conversation's own title sits above the transcript.
+            On a phone the bar is one slim row led by a back arrow, where a thumb expects it. */}
         <div className="shrink-0 bg-panel border-b-2 border-ink">
-          <div className="px-4 sm:px-6 py-3 flex flex-col gap-2.5">
-            {/* Row 1 — where am I, plus per-tool actions */}
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                <span className="w-8 h-8 bg-magenta border border-ink shadow-tack text-white inline-flex items-center justify-center shrink-0">
-                  <ActiveHeaderIcon className="w-4 h-4" />
-                </span>
-                <span className="h-8 inline-flex items-center font-mono-code text-xs font-bold px-3 bg-ink border border-ink shadow-tack-magenta text-booklet tabular-nums">
-                  STUDY
-                </span>
-                {/* The page's one h1. Conversation titles are often Myanmar, so they wrap
-                    instead of being cut off mid-word. */}
-                <div className="flex min-w-0 flex-1 flex-col pl-0.5">
-                  <h1
-                    {...scriptAttrs(headerTitle)}
-                    className="font-serif-exam font-bold text-base text-ink min-w-0 break-words"
-                  >
-                    {headerTitle}
-                  </h1>
-                  <span className="font-mono-code text-xs text-pencil min-w-0 break-words">
-                    {bank.code} · {questions.length} questions · {topics.length} topics
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {tool === 'tutor' && (
-                  <button
-                    type="button"
-                    onClick={() => setMobileThreadsOpen(true)}
-                    aria-expanded={mobileThreadsOpen}
-                    aria-controls="mobile-threads-drawer"
-                    className={cn(
-                      'h-8 px-2.5 border border-ink shadow-tack press-tack bg-white hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer',
-                      railHidden ? '' : 'lg:hidden'
-                    )}
-                  >
-                    <MessagesSquare className="w-3.5 h-3.5 text-magenta" /> Chats
-                  </button>
+          <div className="px-3 sm:px-6 py-2 sm:py-3 flex items-center gap-2.5 sm:gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to bank"
+              title="Back to bank"
+              className="sm:hidden h-11 w-11 shrink-0 border border-ink shadow-tack press-tack inline-flex items-center justify-center cursor-pointer bg-white text-ink hover:bg-magenta-tint"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden />
+            </button>
+            <span className="hidden sm:inline-flex w-8 h-8 bg-magenta border border-ink shadow-tack text-white items-center justify-center shrink-0">
+              <ActiveHeaderIcon className="w-4 h-4" />
+            </span>
+            <span className="hidden sm:inline-flex h-8 items-center font-mono-code text-xs font-bold px-3 bg-ink border border-ink shadow-tack-magenta text-booklet tabular-nums shrink-0">
+              STUDY
+            </span>
+            {/* The page's one h1. */}
+            <div className="flex min-w-0 flex-1 flex-col pl-0.5">
+              <h1 className="font-serif-exam font-bold text-base text-ink min-w-0 break-words">
+                {activeTool.label}
+              </h1>
+              <span
+                {...scriptAttrs(bank.code)}
+                className="font-mono-code text-xs text-pencil min-w-0 break-words"
+              >
+                {bank.code} · {questions.length} questions · {topics.length} topics
+              </span>
+            </div>
+            <div className="hidden sm:flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onBack}
+                className="h-8 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer bg-white text-ink hover:bg-magenta-tint"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden /> Back to bank
+              </button>
+              <button
+                type="button"
+                onClick={() => setRailHidden(!railHidden)}
+                title={railHidden ? 'Show study tools' : 'Hide study tools'}
+                aria-pressed={railHidden}
+                className="hidden lg:inline-flex h-8 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold items-center gap-1.5 whitespace-nowrap cursor-pointer bg-white text-ink hover:bg-magenta-tint"
+              >
+                {railHidden ? (
+                  <PanelLeftOpen className="w-3.5 h-3.5 text-magenta" />
+                ) : (
+                  <PanelLeftClose className="w-3.5 h-3.5 text-muted" />
                 )}
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className="h-8 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer bg-white text-ink hover:bg-magenta-tint"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden /> Back to bank
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRailHidden(!railHidden)}
-                  title={railHidden ? 'Show study tools' : 'Hide study tools'}
-                  aria-pressed={railHidden}
-                  className="hidden lg:inline-flex h-8 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold items-center gap-1.5 whitespace-nowrap cursor-pointer bg-white text-ink hover:bg-magenta-tint"
-                >
-                  {railHidden ? (
-                    <PanelLeftOpen className="w-3.5 h-3.5 text-magenta" />
-                  ) : (
-                    <PanelLeftClose className="w-3.5 h-3.5 text-muted" />
-                  )}
-                  {railHidden ? 'Show tools' : 'Hide tools'}
-                </button>
-              </div>
+                {railHidden ? 'Show tools' : 'Hide tools'}
+              </button>
             </div>
           </div>
         </div>
@@ -1523,100 +1537,53 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
               aria-label="Study tools"
               className="hidden lg:flex flex-col w-[var(--study-rail)] shrink-0 bg-booklet border-r-2 border-ink min-h-0"
             >
-              {tool === 'tutor' ? (
-                // Tutor is open: the tools collapse to one-line rows that always fit, so there is
-                // no nested scroll area and the conversation list gets the rest of the rail.
-                <div className="shrink-0 p-2.5 space-y-2.5 border-b border-hairline">
-                  {grouped.map(({ group, tools }) => (
-                    <div key={group} className="space-y-1">
-                      <div className="px-1 font-mono-code text-xs font-bold text-pencil uppercase tracking-wider">
-                        {GROUP_LABEL[group]}
-                      </div>
-                      {tools.map((t) => {
-                        const Icon = t.icon;
-                        const active = tool === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => openTool(t.id)}
-                            aria-current={active ? 'true' : undefined}
-                            title={t.blurb}
-                            className={`w-full h-9 px-2 border flex items-center gap-2 text-left cursor-pointer transition-colors ${
+              {/* The same tool list in every tool, so nothing in the rail moves, resizes or
+                  changes style when the student switches between Flashcards, Make and Tutor Q. */}
+              <div className="shrink-0 p-3 space-y-3">
+                {grouped.map(({ group, tools }) => (
+                  <div key={group} className="space-y-1.5">
+                    <div className="px-1 flex items-center gap-2 font-mono-code text-xs font-bold text-pencil uppercase tracking-wider">
+                      <span>{GROUP_LABEL[group]}</span>
+                      <span className="flex-1 h-px bg-hairline" aria-hidden="true" />
+                    </div>
+                    {tools.map((t) => {
+                      const Icon = t.icon;
+                      const active = tool === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => openTool(t.id)}
+                          aria-current={active ? 'true' : undefined}
+                          title={t.blurb}
+                          className={`group w-full h-11 px-2 border flex items-center gap-2.5 text-left cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-magenta-tint border-magenta shadow-tack-3-magenta'
+                              : 'bg-white border-ink shadow-tack hover:bg-magenta-tint'
+                          }`}
+                        >
+                          <span
+                            className={`w-7 h-7 shrink-0 border flex items-center justify-center transition-colors ${
                               active
-                                ? 'bg-magenta-tint border-magenta text-magenta'
-                                : 'bg-white border-ink text-ink hover:bg-magenta-tint'
+                                ? 'bg-magenta border-magenta text-white'
+                                : 'bg-booklet border-ink text-ink group-hover:bg-magenta group-hover:border-magenta group-hover:text-white'
                             }`}
                           >
-                            <Icon
-                              className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-magenta' : 'text-ink'}`}
-                            />
-                            <span className="font-mono-code text-xs font-bold truncate">
-                              {t.label}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <ScrollArea className="flex-1 min-h-0">
-                  <div className="p-3 space-y-4">
-                    {grouped.map(({ group, tools }) => (
-                      <div key={group} className="space-y-1.5">
-                        <div className="px-1 flex items-center gap-2 font-mono-code text-xs font-bold text-pencil uppercase tracking-wider">
-                          <span>{GROUP_LABEL[group]}</span>
-                          <span className="flex-1 h-px bg-hairline" aria-hidden="true" />
-                        </div>
-                        <div className="space-y-2">
-                          {tools.map((t) => {
-                            const Icon = t.icon;
-                            const active = tool === t.id;
-                            return (
-                              <button
-                                key={t.id}
-                                type="button"
-                                onClick={() => openTool(t.id)}
-                                aria-current={active ? 'true' : undefined}
-                                title={t.blurb}
-                                className={`group w-full text-left border p-2.5 flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                  active
-                                    ? 'bg-magenta-tint border-ink border-l-magenta shadow-tack-3'
-                                    : 'bg-white border-ink border-l-ink shadow-tack hover:bg-magenta-tint hover:border-l-magenta'
-                                }`}
-                              >
-                                <span
-                                  className={`w-7 h-7 shrink-0 border border-ink flex items-center justify-center transition-colors ${
-                                    active
-                                      ? 'bg-magenta text-white'
-                                      : 'bg-booklet text-ink group-hover:bg-magenta group-hover:text-white'
-                                  }`}
-                                >
-                                  <Icon className="w-3.5 h-3.5" />
-                                </span>
-                                <span
-                                  className={`flex-1 min-w-0 flex items-center justify-between gap-1 font-mono-code text-xs font-bold ${
-                                    active ? 'text-magenta' : 'text-ink'
-                                  }`}
-                                >
-                                  <span className="truncate">{t.label}</span>
-                                  {active && (
-                                    <span
-                                      className="w-2 h-2 bg-magenta border border-ink shrink-0"
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
+                            <Icon className="w-3.5 h-3.5" />
+                          </span>
+                          <span
+                            className={`flex-1 min-w-0 truncate font-mono-code text-xs font-bold ${
+                              active ? 'text-magenta' : 'text-ink'
+                            }`}
+                          >
+                            {t.label}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
-                </ScrollArea>
-              )}
+                ))}
+              </div>
 
               {tool === 'tutor' ? (
                 <div className="flex-1 min-h-0 border-t border-hairline">
@@ -1628,7 +1595,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
                   />
                 </div>
               ) : (
-                <div className="p-3 border-t border-hairline shrink-0">
+                <div className="mt-auto p-3 border-t border-hairline shrink-0">
                   <div className="bg-white border border-ink shadow-tack p-2.5 space-y-2">
                     <div className="flex items-center justify-end gap-2 font-mono-code text-xs font-bold">
                       <span className="px-1.5 py-0.5 bg-magenta-tint border border-ink text-magenta tabular-nums">
@@ -1658,11 +1625,12 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
             </nav>
           )}
 
-          {/* Resizer */}
+          {/* Resizer: zero width, so the handle sits on the rail's border and the main pane starts
+              flush against it (a 6px gap beside the border left every bar's bottom rule short of it). */}
           {!railHidden && (
             <div
               {...rail.separatorProps}
-              className="group relative hidden lg:block w-1.5 shrink-0 cursor-col-resize touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-[''] after:absolute after:inset-y-0 after:left-[-2px] after:w-[2px] after:bg-transparent hover:after:bg-magenta focus-visible:after:bg-magenta focus-visible:outline-none"
+              className="group relative hidden lg:block w-0 shrink-0 cursor-col-resize touch-none before:absolute before:inset-y-0 before:-left-2.5 before:-right-2.5 before:content-[''] after:absolute after:inset-y-0 after:left-[-2px] after:w-[2px] after:bg-transparent hover:after:bg-magenta focus-visible:after:bg-magenta focus-visible:outline-none"
             />
           )}
 
@@ -1717,14 +1685,42 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
               )}
               {tool === 'tutor' && (
                 <div className="h-full flex flex-col">
-                  <div className="shrink-0 px-3 py-1.5 bg-white flex items-center justify-end gap-2">
+                  {/* Conversation bar: which conversation is open, the way to the list when the
+                      rail is not showing it (phones, or "Hide tools"), and the full-page chat. */}
+                  <div className="shrink-0 px-4 sm:px-6 py-2 border-b-2 border-ink bg-white flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMobileThreadsOpen(true)}
+                      aria-expanded={mobileThreadsOpen}
+                      aria-controls="mobile-threads-drawer"
+                      className={cn(
+                        'h-11 sm:h-8 px-2.5 border border-ink shadow-tack press-tack bg-white hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer shrink-0',
+                        railHidden ? '' : 'lg:hidden'
+                      )}
+                    >
+                      <MessagesSquare className="w-3.5 h-3.5 text-magenta" aria-hidden /> Chats
+                    </button>
+                    {hasConversationTitle ? (
+                      <h2
+                        {...scriptAttrs(conversationTitle)}
+                        className="flex-1 min-w-0 break-words font-serif-exam text-sm font-bold text-ink"
+                      >
+                        {conversationTitle}
+                      </h2>
+                    ) : (
+                      <p className="flex-1 min-w-0 break-words text-sm text-muted">
+                        {conversationTitle}
+                      </p>
+                    )}
                     <button
                       type="button"
                       onClick={() => navigate(`/banks/${bank.id}/chat`)}
                       title="Open the full-page chat"
-                      className="min-h-6 px-2 py-1 bg-white border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-ink hover:bg-magenta-tint inline-flex items-center gap-1 cursor-pointer"
+                      aria-label="Full chat"
+                      className="h-11 min-w-11 sm:min-w-0 sm:h-8 px-2.5 bg-white border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-ink hover:bg-magenta-tint inline-flex items-center gap-1.5 cursor-pointer shrink-0"
                     >
-                      <Maximize2 className="w-3 h-3 text-magenta" /> Full chat
+                      <Maximize2 className="w-3.5 h-3.5 text-magenta" aria-hidden />
+                      <span className="hidden sm:inline">Full chat</span>
                     </button>
                   </div>
                   <div className="flex-1 min-h-0">

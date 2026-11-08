@@ -96,7 +96,11 @@ export function registerServiceWorker(): void {
   const start = () => {
     navigator.serviceWorker
       .register('/sw.js')
-      .then(watchRegistration)
+      .then((reg) => {
+        // Some embedded browsers and test harnesses block workers without rejecting.
+        if (reg) watchRegistration(reg);
+        else setStatus('unsupported');
+      })
       .catch((err) => {
         // Not fatal: the app still works online if registration is blocked.
         console.warn('Offline cache unavailable:', err);

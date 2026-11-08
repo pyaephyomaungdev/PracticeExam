@@ -49,3 +49,29 @@ describe('ChatMarkdown — checkpoint rendering', () => {
     expect(html).toContain('correctIndex');
   });
 });
+
+describe('ChatMarkdown: tables', () => {
+  const table = ['| Method | Cost |', '| --- | ---: |', '| Substitution | low |'].join('\n');
+
+  it('renders a table with header cells instead of raw pipes', () => {
+    const html = renderToStaticMarkup(<ChatMarkdown text={table} />);
+    expect(html).toContain('<table');
+    expect(html).toContain('scope="col"');
+    expect(html).toContain('Substitution');
+    expect(html).not.toContain('| ---');
+    expect(html).toContain('text-align:right');
+  });
+
+  it('scrolls inside a labelled, keyboard-focusable region', () => {
+    const html = renderToStaticMarkup(<ChatMarkdown text={table} />);
+    expect(html).toContain('role="region"');
+    expect(html).toContain('aria-label="Table (scrolls sideways)"');
+    expect(html).toContain('tabindex="0"');
+  });
+
+  it('makes code blocks keyboard-scrollable too', () => {
+    const html = renderToStaticMarkup(<ChatMarkdown text={'```js\nconst a = 1;\n```'} />);
+    expect(html).toContain('aria-label="Code (scrolls sideways)"');
+    expect(html).toContain('tabindex="0"');
+  });
+});

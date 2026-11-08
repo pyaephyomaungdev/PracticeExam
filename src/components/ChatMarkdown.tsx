@@ -194,10 +194,67 @@ const MarkdownBlocks: React.FC<{
                 </div>
                 {/* The code scrolls inside its own box, so a long line never widens the reply
                     (or the page) on a 360 px phone. */}
-                <ScrollArea className="w-full">
+                <ScrollArea
+                  className="w-full"
+                  viewportProps={{
+                    tabIndex: 0,
+                    role: 'region',
+                    'aria-label': 'Code (scrolls sideways)'
+                  }}
+                >
                   <pre className="p-2.5 font-mono-code text-xs leading-relaxed">
                     <code>{block.code}</code>
                   </pre>
+                </ScrollArea>
+                {caret}
+              </div>
+            );
+          case 'table':
+            return (
+              // The table scrolls inside its own box, like a code block, so a wide comparison
+              // never widens the reply (or the page) on a phone. Cells wrap, but never below
+              // 7rem, so a five-column table scrolls sideways instead of turning into a column of
+              // single words.
+              <div key={i} className={`border border-ink shadow-tack bg-white ${entryClass}`}>
+                <ScrollArea
+                  className="w-full"
+                  viewportProps={{
+                    tabIndex: 0,
+                    role: 'region',
+                    'aria-label': 'Table (scrolls sideways)'
+                  }}
+                >
+                  <table className="w-full border-collapse text-left text-xs sm:text-sm">
+                    <thead>
+                      <tr className="bg-booklet">
+                        {block.header.map((cell, c) => (
+                          <th
+                            key={c}
+                            scope="col"
+                            style={{ textAlign: block.align[c] ?? undefined }}
+                            className="min-w-[7rem] px-2.5 py-1.5 align-bottom font-bold text-ink border-b-2 border-ink break-words"
+                          >
+                            <Inline text={cell} />
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {block.rows.map((row, r) => (
+                        <tr key={r} className="border-t border-hairline">
+                          {row.map((cell, c) => (
+                            <td
+                              key={c}
+                              style={{ textAlign: block.align[c] ?? undefined }}
+                              className="min-w-[7rem] px-2.5 py-1.5 align-top leading-relaxed break-words"
+                            >
+                              <Inline text={cell} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </ScrollArea>
                 {caret}
               </div>
