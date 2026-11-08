@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { hasMarkdownSyntax, parseInlineSpans, parseMarkdownBlocks } from './chatMarkdown';
+import {
+  hasMarkdownSyntax,
+  parseInlineSpans,
+  parseMarkdownBlocks,
+  splitTableRow
+} from './chatMarkdown';
 
 describe('parseMarkdownBlocks', () => {
   it('parses headings at each level', () => {
@@ -185,5 +190,73 @@ describe('hasMarkdownSyntax', () => {
   it('is false for plain prose', () => {
     expect(hasMarkdownSyntax('Just a sentence about functions.')).toBe(false);
     expect(hasMarkdownSyntax('')).toBe(false);
+  });
+});
+
+describe('tables', () => {
+  it('parses a header, a delimiter row with alignment, and body rows', () => {
+    const blocks = parseMarkdownBlocks(
+      '| Method | Cost | Notes |\n| :--- | ---: | :---: |\n| Substitution | low | easy |\n| Elimination | medium | integer coefficients |'
+    );
+    expect(blocks).toEqual([
+      {
+        kind: 'table',
+        header: ['Method', 'Cost', 'Notes'],
+        align: ['left', 'right', 'center'],
+        rows: [
+          ['Substitution', 'low', 'easy'],
+          ['Elimination', 'medium', 'integer coefficients']
+        ]
+      }
+    ]);
+  });
+
+  it('accepts rows without outer pipes and ends at the first blank line', () => {
+    const blocks = parseMarkdownBlocks('a | b\n--- | ---\n1 | 2\n\nafter the table');
+    expect(blocks[0]).toEqual({
+      kind: 'table',
+      header: ['a', 'b'],
+      align: [null, null],
+      rows: [['1', '2']]
+    });
+    expect(blocks[1]).toEqual({ kind: 'paragraph', text: 'after the table' });
+  });
+
+  it('keeps pipes inside math, code spans and escapes in their cell', () => {
+    expect(splitTableRow('| $|V| + |E|$ | `a | b` | x \\| y |')).toEqual([
+      '$|V| + |E|$',
+      '`a | b`',
+      'x | y'
+    ]);
+    expect(splitTableRow('| $$|x|$$ | z |')).toEqual(['$$|x|$$', 'z']);
+  });
+
+  it('treats a lone dollar sign as text, so a price does not swallow the next cell', () => {
+    expect(splitTableRow('| costs $5 | free |')).toEqual(['costs $5', 'free']);
+  });
+
+  it('pads short rows and folds extra cells into the last column', () => {
+    const [table] = parseMarkdownBlocks('| a | b |\n| - | - |\n| 1 |\n| 1 | 2 | 3 |');
+    expect(table).toMatchObject({
+      kind: 'table',
+      rows: [
+        ['1', ''],
+        ['1', '2 | 3']
+      ]
+    });
+  });
+
+  it('is not fooled by pipes in prose, a rule, or a delimiter with a different width', () => {
+    expect(parseMarkdownBlocks('use a | b to choose\n---')[0]).toEqual({
+      kind: 'paragraph',
+      text: 'use a | b to choose'
+    });
+    expect(parseMarkdownBlocks('| a | b |\n| --- |\n| 1 | 2 |')[0].kind).toBe('paragraph');
+    expect(parseMarkdownBlocks('| only a header |')[0].kind).toBe('paragraph');
+  });
+
+  it('starts a table straight after a paragraph line, with no blank line between', () => {
+    const blocks = parseMarkdownBlocks('Here is the comparison:\n| a | b |\n| - | - |\n| 1 | 2 |');
+    expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'table']);
   });
 });

@@ -175,6 +175,10 @@ The palette pairs high-contrast examination inks with archival neutral paper sur
 - Inputs and textareas are `16px` on phones (`text-base sm:text-sm`), so iOS never zooms the page on focus.
 - Tap targets: primary actions are at least `44px` tall on phones (`ui/Button size="lg"` or `min-h-11 sm:min-h-0`); every other target is at least `24px`.
 
+**The One-Column Rule (Study workspace).** Each tool pane has bars (toolbars, tab rows, the conversation bar) that run the full width of the pane, and content that sits in one centred column. In Tutor Q the transcript, the composer and the key panel share one 760px column, and every message is a full-width box in it (the label and the tint tell YOU from the tutor); in Make the notices, the empty state and the generated material share one 896px column. Boxes are never right- and left-aligned at different widths, and a composer is never wider than the messages above it. The left rail lists the tools the same way in every tool, so nothing in it moves or changes style when the student switches; the title bar always names the open tool, so its height never depends on a conversation title. The resize handle has no width of its own (it sits on the rail's border), so a bar's bottom rule meets the rail instead of stopping short of it.
+
+**Phone chrome.** A tool screen spends its first 200px on chrome at most: a one-row title bar (back arrow, title, code line), the tool switcher, and one or two rows of controls. Controls that would wrap into many rows (Make's seven kinds) scroll along one row instead; controls a student rarely needs while typing (follow-up actions under the composer) hide while the touch keyboard is up.
+
 **Page states.** Every page has a loading state (a `LogoLoader` under the header, never an endless one), an error state (`ErrorCard`: what happened, "Try again"/"Reload this page", and a way back), an empty state with one next step, and an offline line wherever a control needs the network ("You're offline. … needs a connection."). A new build announces itself in a quiet strip under the header ("A new version is ready." + Reload), never inside an exam.
 
 

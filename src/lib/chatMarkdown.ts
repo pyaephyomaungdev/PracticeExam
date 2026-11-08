@@ -16,7 +16,10 @@ export type MdBlock =
   | { kind: 'list'; ordered: boolean; items: string[] }
   | { kind: 'code'; language: string; code: string }
   | { kind: 'quote'; text: string }
-  | { kind: 'rule' };
+  | { kind: 'rule' }
+  | { kind: 'table'; header: string[]; align: TableAlign[]; rows: string[][] };
+
+export type TableAlign = 'left' | 'center' | 'right' | null;
 
 /**
  * Fence opener. The language tag may carry a colon (`pe:checkpoint`): when a `pe:` block is
@@ -88,6 +91,26 @@ export function parseMarkdownBlocks(markdown: string): MdBlock[] {
       continue;
     }
 
+    // Table: a header row, a delimiter row (`| --- | :-: |`), then body rows. Models reach for
+    // tables whenever they compare things, and without this they showed as raw pipes.
+    if (isTableStart(lines, i)) {
+      const header = splitTableRow(lines[i]);
+      const align = parseTableAlign(lines[i + 1]);
+      i += 2;
+      const rows: string[][] = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        lines[i].includes('|') &&
+        !FENCE.test(lines[i])
+      ) {
+        rows.push(fitRow(splitTableRow(lines[i]), header.length));
+        i += 1;
+      }
+      blocks.push({ kind: 'table', header, align, rows });
+      continue;
+    }
+
     // Lists (bulleted or ordered). A list runs until a blank line or a non-item line.
     const bullet = /^\s*[-*+]\s+(.*)$/;
     const ordered = /^\s*\d+[.)]\s+(.*)$/;
@@ -106,7 +129,12 @@ export function parseMarkdownBlocks(markdown: string): MdBlock[] {
 
     // Paragraph: consecutive non-blank lines that are not another block start.
     const paraLines: string[] = [];
-    while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i])) {
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !isBlockStart(lines[i]) &&
+      !isTableStart(lines, i)
+    ) {
       paraLines.push(lines[i].trim());
       i += 1;
     }
@@ -131,6 +159,91 @@ function isBlockStart(line: string): boolean {
     /^\s*\d+[.)]\s+/.test(line) ||
     /^\s*([-*_])\1{2,}\s*$/.test(line)
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tables                                                                     */
+/* -------------------------------------------------------------------------- */
+
+const TABLE_DELIMITER_CELL = /^:?-+:?$/;
+
+/**
+ * Splits one table row into trimmed cells.
+ *
+ * A pipe inside a code span or a `$...$` / `$$...$$` math span belongs to that span (`$|V|+|E|$`
+ * is a cell, not four), and `\|` is a literal pipe. A lone `$` with no partner is just a dollar
+ * sign, so "costs $5 | free" still splits.
+ */
+export function splitTableRow(line: string): string[] {
+  let text = String(line ?? '').trim();
+  if (text.startsWith('|')) text = text.slice(1);
+  if (text.endsWith('|') && !text.endsWith('\\|')) text = text.slice(0, -1);
+
+  const cells: string[] = [];
+  let cell = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '\\' && text[i + 1] === '|') {
+      cell += '|';
+      i += 1;
+      continue;
+    }
+    if (ch === '`') {
+      const end = text.indexOf('`', i + 1);
+      if (end > i) {
+        cell += text.slice(i, end + 1);
+        i = end;
+        continue;
+      }
+    }
+    if (ch === '$') {
+      const display = text.startsWith('$$', i);
+      const end = text.indexOf(display ? '$$' : '$', i + (display ? 2 : 1));
+      if (end > i) {
+        const span = display ? 2 : 1;
+        cell += text.slice(i, end + span);
+        i = end + span - 1;
+        continue;
+      }
+    }
+    if (ch === '|') {
+      cells.push(cell.trim());
+      cell = '';
+      continue;
+    }
+    cell += ch;
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+function isTableDelimiter(line: string): boolean {
+  if (!line || !line.includes('|')) return false;
+  const cells = splitTableRow(line);
+  return cells.length > 0 && cells.every((cell) => TABLE_DELIMITER_CELL.test(cell));
+}
+
+/** A header row is followed by a delimiter row with the same number of cells. */
+function isTableStart(lines: string[], index: number): boolean {
+  const header = lines[index];
+  const delimiter = lines[index + 1];
+  if (!header || !delimiter || !header.includes('|') || !isTableDelimiter(delimiter)) return false;
+  return splitTableRow(header).length === splitTableRow(delimiter).length;
+}
+
+function parseTableAlign(delimiterLine: string): TableAlign[] {
+  return splitTableRow(delimiterLine).map((cell) => {
+    const left = cell.startsWith(':');
+    const right = cell.endsWith(':');
+    return left && right ? 'center' : right ? 'right' : left ? 'left' : null;
+  });
+}
+
+/** Pads a short body row with empty cells and folds extra cells into the last column. */
+function fitRow(cells: string[], width: number): string[] {
+  if (cells.length === width) return cells;
+  if (cells.length < width) return [...cells, ...Array<string>(width - cells.length).fill('')];
+  return [...cells.slice(0, width - 1), cells.slice(width - 1).join(' | ')];
 }
 
 /* -------------------------------------------------------------------------- */

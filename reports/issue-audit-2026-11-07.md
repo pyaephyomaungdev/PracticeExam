@@ -260,3 +260,31 @@ dry-run and `npm audit --omit=dev` all pass.
 Still open: a bank-level "Translate this bank" action (timed papers now point to practice for
 translation); moving the app-shell route wrappers out of the entry so landing visitors skip
 Dexie (101 kB); a Myanmar UI translation (the UI is English by product decision).
+
+## 6. Round 5 (2026-11-08): Study workspace consistency and phone layout
+
+The owner noticed that parts of the UI did not line up and asked for the phone to work as well.
+Both screenshots were the Study workspace on a laptop. Reproduced at 1440×780, 820 and 360–390 px
+with a seeded Tutor Q conversation.
+
+Found and fixed:
+
+| Where | Problem | Fix |
+|---|---|---|
+| Tutor Q | A student's message and the tutor's reply were right- and left-aligned at 85% and 92%, so their edges were out of line with each other and with the composer, which ran the full pane width. | Every message is a full-width box; the transcript, composer and key panel share one 760px column. |
+| Left rail | Flashcards and Make got icon cards with shadows; Tutor Q got one-line rows with a different selected style and no group rules, so the rail changed shape when switching tool. | One tool list in every tool. |
+| Title bar | In Tutor Q the title became the conversation's name; a Myanmar name grew the bar and moved everything below it. | The title is always the open tool. The conversation's title has its own bar above the transcript (with Chats and Full chat). |
+| Pane edges | A 6px resize handle sat between the rail and the pane, so every bar's bottom rule stopped short of the rail's border. | The handle has zero width and sits on the border. |
+| Flashcards | The "Topic" tab had no padding (`sm:not-sr-only` resets it). A bordered "Question" chip in the card header looked like a button. "All topics 100" read as 100 topics. Two toolbar rows. | Real label plus a decorative tab; chip removed; badges say "100 cards"; one toolbar. |
+| Make | The key notice ran the full width while the card beside it stopped at 576px. | One 896px column. |
+| Tutor Q replies | Markdown tables showed as raw `\| a \| b \|` lines. | Tables render (pipes inside `$…$` and code stay in their cell) in a keyboard-scrollable region; code blocks got the same. |
+
+Phone:
+
+- The study title bar is one row (back arrow, title, code line) instead of three; Make's seven kinds scroll along one row instead of wrapping into four; the flashcard toolbar is two rows.
+- The Tutor Q composer is one row (attach, cost, model, Send) and its follow-up actions hide while the keyboard is up.
+- The full-page chat header no longer spends five lines on a long bank title.
+- Verified at 360 px on landing, bank, setup, exam, results, progress, settings, studio, all three study tools and the full chat: no horizontal overflow.
+
+Checked, not changed: the full-page chat keeps its dark header and the Study workspace its light one;
+say if they should match.

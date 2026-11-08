@@ -33,6 +33,11 @@ export interface ScrollAreaProps extends React.ComponentProps<'div'> {
   viewportClassName?: string;
   viewportRef?: React.Ref<HTMLDivElement>;
   onViewportScroll?: React.UIEventHandler<HTMLDivElement>;
+  /**
+   * Extra attributes for the scrolling element. A region that scrolls sideways needs
+   * `tabIndex={0}`, a `role="region"` and a label, or a keyboard user cannot reach its far end.
+   */
+  viewportProps?: Omit<React.ComponentProps<'div'>, 'ref' | 'className' | 'onScroll' | 'children'>;
 }
 
 function ScrollArea({
@@ -40,6 +45,7 @@ function ScrollArea({
   viewportClassName,
   viewportRef,
   onViewportScroll,
+  viewportProps,
   children,
   ...props
 }: ScrollAreaProps) {
@@ -54,6 +60,7 @@ function ScrollArea({
         onScroll={onViewportScroll}
         data-slot="scroll-area-viewport"
         className={cn('min-h-0 w-full flex-1 overflow-auto rounded-[inherit]', viewportClassName)}
+        {...viewportProps}
       >
         {children}
       </div>
