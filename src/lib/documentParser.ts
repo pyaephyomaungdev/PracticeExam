@@ -1,3 +1,5 @@
+import { classifyPdfTextDensity } from './pdfTextDensity';
+
 // pdfjs-dist and mammoth are ~660 kB combined. They are only needed once a student actually
 // uploads a PDF or DOCX, so both are imported lazily to keep the first paint small.
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
@@ -37,11 +39,16 @@ export interface ParsedSourceMaterial {
   selectedPageRange?: [number, number];
   youtubeVideoIds?: string[];
   /**
-   * True when the PDF is image-only (scanned / no text layer).
-   * In this case extractedText will be empty and pageImageDataUrls will contain
-   * canvas-rendered page images ready for vision OCR.
+   * True when the PDF is image-only (scanned / no text layer), or mostly images with only a few
+   * characters of text per page (see `scannedReason`).
+   * pageImageDataUrls will contain canvas-rendered page images ready for vision OCR.
    */
   isScannedPdf?: boolean;
+  /**
+   * Why the file counts as scanned: `no_text` (nothing extracted) or `sparse_text` (a header or
+   * page number per page, but not the content). Set together with isScannedPdf.
+   */
+  scannedReason?: 'no_text' | 'sparse_text';
   /**
    * Canvas-rendered page images for scanned PDFs (JPEG data URLs, up to MAX_SCANNED_PDF_PAGES
    * pages). Populated only when isScannedPdf === true.
@@ -433,21 +440,25 @@ export async function parseUploadedFile(
       .trim();
 
     // ── Scanned PDF detection ──────────────────────────────────────────────
-    // A PDF that produces no text content across ALL pages is almost certainly
-    // an image-only scan. Render each page to a canvas so the caller can send
-    // them to a vision OCR sub-agent rather than giving up.
-    const totalTextChars = pages.reduce((sum, p) => sum + p.length, 0);
-    const isScannedPdf = totalTextChars === 0 && pdf.numPages > 0;
-
+    // A PDF with no text on any page is an image-only scan. One with only a line or two per
+    // page (running headers, page numbers) is a scan with a stray text layer: its content is
+    // in the images. Either way, render the pages so the caller can send them to vision OCR
+    // rather than building a bank from the headers alone.
+    const density = pdf.numPages > 0 ? classifyPdfTextDensity(pages.map((p) => p.length)) : 'text';
     let pageImageDataUrls: string[] | undefined;
-    if (isScannedPdf) {
+    let scannedReason: 'no_text' | 'sparse_text' | undefined;
+    if (density !== 'text') {
       try {
         pageImageDataUrls = await renderScannedPdfPages(pdf);
       } catch (renderErr) {
         console.warn('[documentParser] Failed to render scanned PDF pages:', renderErr);
         pageImageDataUrls = [];
       }
+      // A sparse file whose pages cannot be rendered cannot be OCR'd, so keep treating its
+      // text layer as the content instead of flagging a file nothing can be done about.
+      if (density === 'no_text' || pageImageDataUrls.length > 0) scannedReason = density;
     }
+    const isScannedPdf = scannedReason !== undefined;
 
     // Cleanly release PDF document instance and close worker message channels
     await pdf.destroy().catch(() => {});
@@ -464,7 +475,7 @@ export async function parseUploadedFile(
       pagesText: pages,
       selectedPageRange: [1, pdf.numPages],
       youtubeVideoIds: Array.from(discoveredYtIds),
-      ...(isScannedPdf && { isScannedPdf: true, pageImageDataUrls })
+      ...(isScannedPdf && { isScannedPdf: true, scannedReason, pageImageDataUrls })
     };
   }
 
