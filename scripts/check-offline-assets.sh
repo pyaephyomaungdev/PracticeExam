@@ -38,15 +38,39 @@ if [ "$precached" -eq 0 ]; then
   exit 1
 fi
 
-# Everything index.html loads and both exam routes must be in that list.
-exam_chunks="$(cd dist && ls assets/ExamSessionView-*.js assets/ExamReviewView-*.js 2>/dev/null)"
-if [ "$(echo "$exam_chunks" | grep -c .)" -lt 2 ]; then
-  echo "✗ offline-assets: ExamSessionView/ExamReviewView chunks not found (renamed? update this check)"
-  exit 1
-fi
-for url in $(grep -oE '/assets/[^"]+\.(js|css)' dist/index.html) $(echo "$exam_chunks" | sed 's|^|/|'); do
+# Everything index.html loads, both exam routes and the lazy pages on the way to an exam (Home,
+# Bank, Exam setup) plus Settings must be in that list: since the app pages became lazy chunks,
+# a missing one means the bank list or the exam setup cannot open offline.
+OFFLINE_PAGES="ExamSessionView ExamReviewView HomeView BankView ExamSetupView SettingsView"
+route_chunks=""
+for page in $OFFLINE_PAGES; do
+  chunk="$(cd dist && ls assets/"$page"-*.js 2>/dev/null | head -1)"
+  if [ -z "$chunk" ]; then
+    echo "✗ offline-assets: no $page-*.js chunk in dist/assets (renamed or no longer lazy? update this check)"
+    exit 1
+  fi
+  route_chunks="$route_chunks /$chunk"
+done
+for url in $(grep -oE '/assets/[^"]+\.(js|css)' dist/index.html) $route_chunks; do
   if ! grep -qF "\"$url\"" "$SW"; then
     echo "✗ offline-assets: $url is not in the $SW precache list"
+    exit 1
+  fi
+done
+
+# A Myanmar bank first opened offline needs the Myanmar face already cached: the Noto Sans
+# Myanmar file(s) covering the Myanmar block (U+1000-109F) in fonts.css must be in SHELL_URLS.
+# Regenerated font files get new names, so this catches a stale precache entry.
+myanmar_fonts="$(awk 'BEGIN { RS = "}" } /Noto Sans Myanmar/ && /U\+1000-109F/ {
+  if (match($0, /\/fonts\/[^)]+\.woff2/)) print substr($0, RSTART, RLENGTH)
+}' public/fonts/fonts.css | sort -u)"
+if [ -z "$myanmar_fonts" ]; then
+  echo "✗ offline-assets: public/fonts/fonts.css has no Noto Sans Myanmar face for U+1000-109F"
+  exit 1
+fi
+for url in $myanmar_fonts; do
+  if ! grep -qF "'$url'" "$SW"; then
+    echo "✗ offline-assets: $url (Noto Sans Myanmar) is not in the $SW SHELL_URLS precache"
     exit 1
   fi
 done

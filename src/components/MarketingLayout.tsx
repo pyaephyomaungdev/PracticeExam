@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, Menu, X } from 'lucide-react';
 import { Logo } from './Logo';
 import { SiteFooter } from './SiteFooter';
+import { getButtonClasses } from './ui/Button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '../lib/utils';
 
@@ -20,6 +21,15 @@ export function scrollToSection(id: string) {
   if (!el) return;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  // Move focus with the scroll (as LegalDocument's contents list does): keyboard and
+  // screen-reader users were left on the header link, so the next Tab went back through the
+  // header instead of into the section they picked.
+  const labelledBy = el.getAttribute('aria-labelledby');
+  const heading = (labelledBy && document.getElementById(labelledBy)) || el.querySelector('h2');
+  if (heading instanceof HTMLElement) {
+    if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
 }
 
 /**
@@ -91,6 +101,7 @@ function MobileMenu({
       aria-modal="true"
       aria-label="Menu"
       aria-hidden={!open}
+      data-route-chrome
       className={cn(
         'md:hidden fixed inset-0 z-50 bg-ink text-white flex flex-col overflow-y-auto overscroll-contain',
         'pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
@@ -104,7 +115,7 @@ function MobileMenu({
           onClick={onClose}
           className="font-serif-exam text-lg font-bold inline-flex items-center gap-2.5 text-white"
         >
-          <Logo size={28} />
+          <Logo size={28} decorative />
           <span>Practice Exam</span>
         </Link>
         <button
@@ -112,7 +123,7 @@ function MobileMenu({
           type="button"
           onClick={onClose}
           aria-label="Close menu"
-          className="h-11 w-11 -mr-2 inline-flex items-center justify-center rounded-full text-white hover:bg-white/10 cursor-pointer transition-colors"
+          className="h-11 w-11 -mr-2 inline-flex items-center justify-center text-white hover:bg-ink-raised cursor-pointer transition-colors"
         >
           <X className="w-6 h-6" aria-hidden />
         </button>
@@ -146,10 +157,17 @@ function MobileMenu({
           className={cn('mt-auto pt-8 space-y-6', rise)}
           style={stagger(SECTION_LINKS.length + 1)}
         >
+          {/* Secondary (white on ink): the landing hero's "Create question bank" is the one
+              magenta action, and this menu opens over it. */}
           <Link
             to="/app"
             onClick={onClose}
-            className="w-full h-14 bg-magenta hover:bg-magenta-deep text-white text-base font-bold border border-white/30 shadow-tack-3 inline-flex items-center justify-center gap-2 transition-colors"
+            className={getButtonClasses({
+              variant: 'secondary',
+              size: 'lg',
+              fullWidth: true,
+              className: 'h-14 text-base'
+            })}
           >
             Open app <ArrowRight className="w-5 h-5" aria-hidden />
           </Link>
@@ -177,10 +195,12 @@ function MobileMenu({
 
 function MarketingHeader({
   menuOpen,
-  onToggleMenu
+  onToggleMenu,
+  menuButtonRef
 }: {
   menuOpen: boolean;
   onToggleMenu: () => void;
+  menuButtonRef: React.RefObject<HTMLButtonElement | null>;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -195,7 +215,10 @@ function MarketingHeader({
     'text-sm py-1 border-b-2 border-transparent text-panel hover:text-white transition-colors cursor-pointer';
 
   return (
-    <header className="shrink-0 relative bg-ink text-white border-b border-pencil z-30 pt-[env(safe-area-inset-top)]">
+    <header
+      data-route-chrome
+      className="shrink-0 relative bg-ink text-white border-b border-pencil z-30 pt-[env(safe-area-inset-top)]"
+    >
       {/* gap-2 on phones and a shrinkable brand: at 360px the row already ran 11px into its
           own padding, and below that the menu button was clipped by the overflow-hidden root. */}
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
@@ -203,7 +226,7 @@ function MarketingHeader({
           to="/"
           className="min-w-0 font-serif-exam text-lg font-bold inline-flex items-center gap-2.5 sm:gap-3 text-white"
         >
-          <Logo className="shrink-0" />
+          <Logo className="shrink-0" decorative />
           <span className="truncate">Practice Exam</span>
         </Link>
 
@@ -230,13 +253,20 @@ function MarketingHeader({
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          {/* Secondary (white on ink), so it never competes with the hero's magenta
+              "Create question bank". */}
           <Link
             to="/app"
-            className="h-10 md:h-9 px-3 sm:px-3.5 md:px-4 bg-magenta hover:bg-magenta-deep text-white text-sm font-bold border border-white/30 shadow-tack inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className={getButtonClasses({
+              variant: 'secondary',
+              size: 'lg',
+              className: 'h-10 md:h-9 px-3 sm:px-3.5 md:px-4 gap-1.5 whitespace-nowrap'
+            })}
           >
             Open app <ArrowRight className="w-4 h-4 hidden min-[380px]:inline" aria-hidden />
           </Link>
           <button
+            ref={menuButtonRef}
             type="button"
             onClick={onToggleMenu}
             aria-expanded={menuOpen}
@@ -261,13 +291,19 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   // Close the menu on navigation (section links and Features change the route or the anchor).
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname]);
 
-  const closeMenu = () => setMenuOpen(false);
+  // Close button, Escape and the menu's links: focus goes back to the menu button instead of
+  // being lost on the hidden menu. A route change then moves it on to the new page (App).
+  const closeMenu = () => {
+    setMenuOpen(false);
+    menuButtonRef.current?.focus();
+  };
 
   // Jump to a section after the menu has faded out, so the scroll is visible.
   const navigateSection = (id: string) => {
@@ -295,7 +331,11 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
       >
         Skip to content
       </a>
-      <MarketingHeader menuOpen={menuOpen} onToggleMenu={() => setMenuOpen((v) => !v)} />
+      <MarketingHeader
+        menuOpen={menuOpen}
+        onToggleMenu={() => setMenuOpen((v) => !v)}
+        menuButtonRef={menuButtonRef}
+      />
       <MobileMenu
         open={menuOpen}
         onClose={closeMenu}

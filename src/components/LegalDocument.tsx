@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { PageShell } from './PageShell';
 import { CONTACT_EMAIL, LEGAL_UPDATED } from '../lib/legal';
 
@@ -94,48 +95,80 @@ export const LegalDocument: React.FC<LegalDocumentProps> = ({ title, intro, sect
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all.length]);
 
+  const phoneContentsRef = useRef<HTMLDetailsElement>(null);
+
+  const contentsList = (onPick?: () => void) => (
+    <ul className="divide-y divide-hairline">
+      {all.map((s) => {
+        const isActive = s.id === activeId;
+        return (
+          <li key={s.id}>
+            <button
+              type="button"
+              aria-current={isActive ? 'location' : undefined}
+              onClick={() => {
+                setActiveId(s.id);
+                if (onPick) {
+                  onPick();
+                  // Jump after the list has collapsed, so the scroll lands on the section.
+                  requestAnimationFrame(() => jumpTo(s.id));
+                } else {
+                  jumpTo(s.id);
+                }
+              }}
+              className={`w-full text-left px-4 py-2.5 text-sm flex items-start gap-2.5 transition-colors cursor-pointer ${
+                isActive
+                  ? 'bg-magenta-tint text-magenta font-bold'
+                  : 'text-pencil hover:text-ink hover:bg-booklet'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`mt-[7px] w-1.5 h-1.5 shrink-0 ${
+                  isActive ? 'bg-magenta' : 'bg-transparent'
+                }`}
+              />
+              <span>{s.title}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   return (
     <PageShell title={title} intro={intro}>
       <p className="font-mono-code text-xs text-muted">Last updated {LEGAL_UPDATED}</p>
 
       <div className="grid lg:grid-cols-[15rem_minmax(0,1fr)] gap-8 lg:gap-12 items-start">
+        {/* Below lg the contents start closed, so on a phone the document starts right after
+            the intro instead of after a 13-item list. */}
+        <details
+          ref={phoneContentsRef}
+          className="group lg:hidden border-2 border-ink shadow-lift bg-white"
+        >
+          <summary className="min-h-11 px-4 py-2.5 bg-ink text-booklet font-mono-code text-xs font-bold uppercase tracking-wider flex items-center justify-between gap-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+            On this page
+            <ChevronDown
+              className="w-4 h-4 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+              aria-hidden
+            />
+          </summary>
+          <nav aria-label={`${title} contents`} className="border-t border-ink">
+            {contentsList(() => {
+              if (phoneContentsRef.current) phoneContentsRef.current.open = false;
+            })}
+          </nav>
+        </details>
+
         <nav
           aria-label={`${title} contents`}
-          className="lg:sticky lg:top-4 border-2 border-ink shadow-lift bg-white"
+          className="hidden lg:block lg:sticky lg:top-4 border-2 border-ink shadow-lift bg-white"
         >
           <p className="px-4 py-2.5 bg-ink text-booklet border-b border-ink font-mono-code text-xs font-bold uppercase tracking-wider">
             On this page
           </p>
-          <ul className="divide-y divide-hairline">
-            {all.map((s) => {
-              const isActive = s.id === activeId;
-              return (
-                <li key={s.id}>
-                  <button
-                    type="button"
-                    aria-current={isActive ? 'location' : undefined}
-                    onClick={() => {
-                      setActiveId(s.id);
-                      jumpTo(s.id);
-                    }}
-                    className={`w-full text-left px-4 py-2.5 text-sm flex items-start gap-2.5 transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-magenta-tint text-magenta font-bold'
-                        : 'text-pencil hover:text-ink hover:bg-booklet'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`mt-[7px] w-1.5 h-1.5 shrink-0 ${
-                        isActive ? 'bg-magenta' : 'bg-transparent'
-                      }`}
-                    />
-                    <span>{s.title}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          {contentsList()}
         </nav>
 
         <div className="min-w-0 bg-white border-2 border-ink shadow-lift px-5 sm:px-8 lg:px-10 divide-y divide-hairline">
