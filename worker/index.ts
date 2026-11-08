@@ -40,8 +40,10 @@ import {
   MAX_GENERATE_BODY_BYTES,
   MAX_CHAT_BODY_BYTES,
   MAX_SMALL_BODY_BYTES,
+  MAX_CSP_REPORT_BYTES,
   modelNotAllowedMessage,
   parseAllowedModels,
+  parseCspReports,
   readJsonBody,
   sanitizeGenerateRequest,
   sanitizeModelId,
@@ -584,7 +586,7 @@ app.post('/api/study-chat', async (c) => {
     if (!userKey) {
       throw new HttpError(
         403,
-        'Study Chat needs your own OpenRouter API key (add it in Settings). The shared key is not used for chat.'
+        'Tutor Q needs your own OpenRouter API key. Add it in Settings. The shared key is not used for Tutor Q.'
       );
     }
 
@@ -613,7 +615,7 @@ app.post('/api/study-chat', async (c) => {
     const result = await runStudyChat({ body, ownKey: userKey, chosenModel });
     return c.json(result);
   } catch (err: unknown) {
-    const { error, status, headers } = failure(err, 'Study Chat failed', 500);
+    const { error, status, headers } = failure(err, 'Tutor Q could not answer. Try again.', 500);
     return c.json({ error }, status, headers);
   }
 });
@@ -652,6 +654,15 @@ app.post('/api/study-forge', async (c) => {
 // credential replication); per-isolate memory when the binding is absent (tests, vite dev).
 function getRoomStoreFor(c: { env?: { ROOM_DO?: RoomDoNamespace } }): RoomStore {
   return c.env?.ROOM_DO ? new DoRoomStoreClient(c.env.ROOM_DO) : getSharedRoomStore();
+}
+
+/**
+ * Sent with every room response so the host can be told plainly when classmates may fail to
+ * join: without the ROOM_DO binding (a Pages deploy that was never bound) a room lives in one
+ * isolate's memory, and a classmate served by another isolate is told it has closed.
+ */
+function roomStorageOf(c: { env?: { ROOM_DO?: RoomDoNamespace } }): 'durable' | 'memory' {
+  return c.env?.ROOM_DO ? 'durable' : 'memory';
 }
 
 /** Decimal megabytes, rounded up to one decimal so a value over the limit never reads as it. */
@@ -726,7 +737,11 @@ app.post('/api/rooms', async (c) => {
       const result = await getRoomStoreFor(c).claim(requestedCode, claimInput);
       if (result.action === 'taken') throw new HttpError(403, result.error);
       // `hostSecret` is handed to the host exactly once, here; `toRoomSummary` never includes it.
-      return c.json({ room: toRoomSummary(result.room), hostSecret: result.hostSecret });
+      return c.json({
+        room: toRoomSummary(result.room),
+        hostSecret: result.hostSecret,
+        storage: roomStorageOf(c)
+      });
     }
 
     // Collision-safe code allocation across the (small) possible set of live rooms.
@@ -742,7 +757,11 @@ app.post('/api/rooms', async (c) => {
         code = generateRoomCode();
         continue;
       }
-      return c.json({ room: toRoomSummary(result.room), hostSecret: result.hostSecret });
+      return c.json({
+        room: toRoomSummary(result.room),
+        hostSecret: result.hostSecret,
+        storage: roomStorageOf(c)
+      });
     }
     throw new HttpError(503, 'Could not allocate a free room code — please try again.');
   } catch (err: unknown) {
@@ -780,7 +799,8 @@ app.post('/api/rooms/:code/join', async (c) => {
     return c.json({
       room: toRoomSummary(result.room),
       memberId: result.memberId,
-      bank: result.room.bank ? { payload: result.room.bank.payload } : null
+      bank: result.room.bank ? { payload: result.room.bank.payload } : null,
+      storage: roomStorageOf(c)
     });
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Could not join the study room', 500);
@@ -794,7 +814,7 @@ app.get('/api/rooms/:code', async (c) => {
     if (!isValidRoomCode(code)) throw new HttpError(404, 'That room code does not exist.');
     const room = await getRoomStoreFor(c).get(code);
     if (!room) throw new HttpError(404, 'That room has closed or the code is wrong.');
-    return c.json({ room: toRoomSummary(room) });
+    return c.json({ room: toRoomSummary(room), storage: roomStorageOf(c) });
   } catch (err: unknown) {
     const { error, status } = failure(err, 'Could not read the study room', 500);
     return c.json({ error }, status);
@@ -930,6 +950,27 @@ app.post('/api/learner-memory/condense', async (c) => {
     const { error, status, headers } = failure(err, 'Could not condense learner memory', 500);
     return c.json({ error }, status, headers);
   }
+});
+
+// Content-Security-Policy violation reports (public/_headers sends report-uri and report-to
+// here). The policy is still Report-Only, so these log lines show what enforcing it would
+// block before anyone flips it. Only the directive, the blocked origin and the page path are
+// logged (parseCspReports). Always 204: a report endpoint never hands the browser an error.
+app.post('/api/csp-report', async (c) => {
+  try {
+    const limited = await checkRateLimit(c, 'csp-report', { max: 60, windowMs: HOUR_MS });
+    if (limited) return c.body(null, 204);
+    const declared = Number(c.req.header('Content-Length') || 0);
+    if (declared > MAX_CSP_REPORT_BYTES) return c.body(null, 204);
+    const raw = await c.req.text();
+    if (raw.length > MAX_CSP_REPORT_BYTES) return c.body(null, 204);
+    for (const report of parseCspReports(raw)) {
+      console.warn('csp-violation', JSON.stringify(report));
+    }
+  } catch {
+    // A malformed report is not worth an error response.
+  }
+  return c.body(null, 204);
 });
 
 export default app;

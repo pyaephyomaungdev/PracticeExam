@@ -9,6 +9,7 @@ import {
   isOriginAllowed,
   modelNotAllowedMessage,
   parseAllowedModels,
+  parseCspReports,
   RATE_LIMIT_PURGE_THRESHOLD,
   sanitizeGenerateRequest,
   type RateLimitRecord
@@ -436,5 +437,56 @@ describe('buildOpenRouterDeferredTools', () => {
     expect(toolNames).toContain('math_symbolic_solver');
     expect(toolNames).toContain('code_runner_sandbox');
     expect(toolNames).not.toContain('web_search');
+  });
+});
+
+describe('parseCspReports', () => {
+  it('reads the legacy report-uri format and keeps only origin, directive and path', () => {
+    const raw = JSON.stringify({
+      'csp-report': {
+        'document-uri': 'https://exam.example/banks/b1?room=K7M4P9#x',
+        'violated-directive': 'script-src-elem',
+        'effective-directive': 'script-src-elem',
+        'blocked-uri': 'https://cdn.example.net/lib.js?token=secret',
+        'script-sample': 'alert(document.cookie)',
+        disposition: 'report'
+      }
+    });
+    expect(parseCspReports(raw)).toEqual([
+      {
+        directive: 'script-src-elem',
+        blocked: 'https://cdn.example.net',
+        page: '/banks/b1',
+        disposition: 'report'
+      }
+    ]);
+    expect(JSON.stringify(parseCspReports(raw))).not.toMatch(/secret|K7M4P9|cookie/);
+  });
+
+  it('reads Reporting API batches, keeps keywords, skips other report types and caps at 10', () => {
+    const one = {
+      type: 'csp-violation',
+      body: {
+        documentURL: 'https://exam.example/app',
+        effectiveDirective: 'worker-src',
+        blockedURL: 'blob',
+        disposition: 'report'
+      }
+    };
+    const batch = [{ type: 'deprecation', body: {} }, ...Array.from({ length: 12 }, () => one)];
+    const parsed = parseCspReports(JSON.stringify(batch));
+    expect(parsed).toHaveLength(10);
+    expect(parsed[0]).toEqual({
+      directive: 'worker-src',
+      blocked: 'blob',
+      page: '/app',
+      disposition: 'report'
+    });
+  });
+
+  it('returns nothing for malformed or unrelated bodies', () => {
+    expect(parseCspReports('not json')).toEqual([]);
+    expect(parseCspReports('{"hello":1}')).toEqual([]);
+    expect(parseCspReports('null')).toEqual([]);
   });
 });

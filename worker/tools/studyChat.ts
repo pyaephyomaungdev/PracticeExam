@@ -849,7 +849,7 @@ export async function runStudyChat(params: {
   if (!ownKey) {
     throw new HttpError(
       403,
-      'Study Chat needs your own OpenRouter API key (add it in Settings). The shared key is not used for chat.'
+      'Tutor Q needs your own OpenRouter API key. Add it in Settings. The shared key is not used for Tutor Q.'
     );
   }
 
@@ -1072,7 +1072,7 @@ export async function streamStudyChat(params: {
   if (!ownKey) {
     throw new HttpError(
       403,
-      'Study Chat needs your own OpenRouter API key (add it in Settings). The shared key is not used for chat.'
+      'Tutor Q needs your own OpenRouter API key. Add it in Settings. The shared key is not used for Tutor Q.'
     );
   }
 

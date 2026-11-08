@@ -387,8 +387,8 @@ describe('key rules: shared key vs X-OpenRouter-Key', () => {
     });
     expect(res.status).toBe(403);
     const body = (await res.json()) as { error: string };
-    expect(body.error).toContain('Study Chat needs your own OpenRouter API key');
-    expect(body.error).toContain('The shared key is not used for chat');
+    expect(body.error).toContain('Tutor Q needs your own OpenRouter API key');
+    expect(body.error).toContain('The shared key is not used for Tutor Q');
     expect(mockRunChat).not.toHaveBeenCalled();
     expect(mockStreamChat).not.toHaveBeenCalled();
   });

@@ -63,10 +63,16 @@ describe('POST /api/rooms host secret', () => {
   it('returns the hostSecret once and a room summary without any secret material', async () => {
     const res = await postRooms({ hostName: 'Aung', bank: BANK });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { room: Record<string, unknown>; hostSecret: string };
+    const body = (await res.json()) as {
+      room: Record<string, unknown>;
+      hostSecret: string;
+      storage?: string;
+    };
 
     expect(typeof body.hostSecret).toBe('string');
     expect(body.hostSecret.length).toBeGreaterThanOrEqual(32);
+    // No ROOM_DO binding in tests: the host is told rooms live in one isolate's memory.
+    expect(body.storage).toBe('memory');
 
     expect(body.room).toBeTruthy();
     expect(Object.keys(body.room)).not.toContain('hostSecret');
