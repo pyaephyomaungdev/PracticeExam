@@ -863,6 +863,7 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
         extractedText: fullText,
         charCount: fullText.length,
         isScannedPdf: false, // OCR succeeded — clear the scanned flag
+        scannedReason: undefined,
         pageImageDataUrls: undefined, // free memory
         // The text layer was empty on every page; without this the page-range filter would
         // rebuild the text from those empty pages and wipe the OCR result.
@@ -1380,6 +1381,23 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
     const imageAttachments = parsedFiles
       .filter((f) => f.fileType === 'image' && f.imageDataUrl)
       .map((f) => ({ name: f.fileName, dataUrl: f.imageDataUrl! }));
+
+    // A scan that has not been OCR'd contributes next to nothing. Compiling anyway would build
+    // the bank from the web-search results instead of the student's pages, without saying so.
+    const unreadScans = parsedFiles.filter((f) => f.isScannedPdf);
+    if (unreadScans.length > 0) {
+      pendingErrorFocusRef.current = true;
+      setErrorMsg(
+        `${unreadScans.map((f) => f.fileName).join(', ')} ${
+          unreadScans.length === 1 ? 'is a scanned PDF that has' : 'are scanned PDFs that have'
+        } not been read yet, so the question bank would not use ${
+          unreadScans.length === 1 ? 'its' : 'their'
+        } pages. Run Vision OCR on ${unreadScans.length === 1 ? 'it' : 'them'} first, or remove ${
+          unreadScans.length === 1 ? 'it' : 'them'
+        }.`
+      );
+      return;
+    }
 
     if (!combinedText && imageAttachments.length === 0 && !enableWebSearch && !appendToBank) {
       pendingErrorFocusRef.current = true;
@@ -2913,7 +2931,9 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                 {f.isScannedPdf && (
                                   <span className="font-mono-code text-caption px-1.5 py-0.5 bg-amber-tint border border-amber text-amber-deep font-bold inline-flex items-center gap-1">
                                     <AlertCircle className="w-3 h-3" aria-hidden />
-                                    SCANNED PDF — NO TEXT LAYER
+                                    {f.scannedReason === 'sparse_text'
+                                      ? 'SCANNED PDF — MOSTLY IMAGES'
+                                      : 'SCANNED PDF — NO TEXT LAYER'}
                                   </span>
                                 )}
                               </div>
@@ -2977,9 +2997,11 @@ export const GeneratorStudioView: React.FC<GeneratorStudioViewProps> = ({
                                     their own (only uploaded images are), so OCR is the only way
                                     this file's content reaches the question bank. */}
                                 <p className="font-mono-code text-xs text-amber-deep leading-relaxed">
-                                  This PDF has no text layer (scanned image), so the compiler cannot
-                                  read it yet. Run Vision OCR with your OpenRouter key to turn its
-                                  pages into text first.
+                                  {f.scannedReason === 'sparse_text'
+                                    ? `This PDF is mostly scanned images: only ${f.charCount.toLocaleString()} characters of text were found across ${f.pageCount ?? 'its'} pages (likely page headers), so the compiler would miss almost all of it. `
+                                    : 'This PDF has no text layer (scanned image), so the compiler cannot read it yet. '}
+                                  Run Vision OCR with your OpenRouter key to turn its pages into
+                                  text first.
                                 </p>
                                 {/* What a run will send, before it is paid for. */}
                                 <p className="font-mono-code text-xs text-pencil leading-relaxed">

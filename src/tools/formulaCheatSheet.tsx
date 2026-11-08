@@ -7,6 +7,12 @@ import type {
   QuestionRecord
 } from '../db/database';
 import { sanitizeFormula } from '../lib/mathSanitize';
+import {
+  cleanSymbolList,
+  formulaKey,
+  generalizeFormula,
+  meaningfulFormulaText
+} from '../lib/formulaSheet';
 import { scriptAttrs } from '../lib/lang';
 import { MathText } from '../components/MathText';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -33,58 +39,67 @@ export const STANDARD_REFERENCE_CONSTANTS: Array<{
 ];
 
 /**
- * Returns the Question Bank's explicit formulaSheet if available, or synthesizes
- * a comprehensive official formula reference sheet from the questions' topics and general step-1 theorems.
+ * Returns the Question Bank's explicit formulaSheet if available, plus a formula for each topic
+ * taken from the first worked step of its questions that states a general relationship.
+ *
+ * Lines that are not formulas (given values, bare term lists, "N/A") are skipped, and the same
+ * formula is listed once however many topics use it.
  */
 export function synthesizeFormulaSheet(
   bank?: QuestionBankRecord | null,
   questionsOrItems?: Array<QuestionRecord | InstantiatedExamItem>
 ): FormulaSheetItem[] {
-  const existing = bank?.formulaSheet ? [...bank.formulaSheet] : [];
-  const seenNames = new Set(existing.map((f) => f.name.toLowerCase()));
+  const result: FormulaSheetItem[] = [];
+  const seenNames = new Set<string>();
+  const seenFormulas = new Set<string>();
 
-  if (questionsOrItems && questionsOrItems.length > 0) {
-    for (const q of questionsOrItems) {
-      const topic = q.topic || 'Core Principle';
-      if (seenNames.has(topic.toLowerCase())) continue;
+  for (const stored of bank?.formulaSheet ?? []) {
+    if (!stored?.name || generalizeFormula(stored.latex) === null) continue;
+    const key = formulaKey(stored.latex);
+    if (seenFormulas.has(key)) continue;
+    seenNames.add(stored.name.toLowerCase());
+    seenFormulas.add(key);
+    result.push(stored);
+  }
 
-      const steps = 'renderedSteps' in q ? q.renderedSteps : q.steps;
-      const firstFormulaStep = steps?.find(
-        (s) => s.formula && !s.formula.includes('{{ans}}') && s.formula.trim().length > 2
-      );
+  for (const q of questionsOrItems ?? []) {
+    const topic = q.topic || 'Core Principle';
+    if (seenNames.has(topic.toLowerCase())) continue;
 
-      if (firstFormulaStep && firstFormulaStep.formula) {
-        // Strip numeric substitutions after second '=' if present so the formula sheet shows the general law
-        const parts = firstFormulaStep.formula.split('=');
-        const generalLatex =
-          parts.length > 2
-            ? `${parts[0].trim()} = ${parts[1].trim()}`
-            : firstFormulaStep.formula.trim();
+    const steps = 'renderedSteps' in q ? q.renderedSteps : q.steps;
+    for (const step of steps ?? []) {
+      if (!step.formula || step.formula.includes('{{ans}}')) continue;
+      const latex = generalizeFormula(step.formula);
+      if (latex === null) continue;
+      const key = formulaKey(latex);
+      if (seenFormulas.has(key)) break;
 
-        const varMeaning =
-          'mutatedVariables' in q && q.mutatedVariables
-            ? Object.keys(q.mutatedVariables).join(', ') +
-              (q.unit ? ` (Output unit: ${q.unit})` : '')
-            : 'parametricSpec' in q && q.parametricSpec
-              ? Object.entries(q.parametricSpec.variables)
-                  .map(([k, v]) => `${k}${v.unit ? ` (${v.unit})` : ''}`)
-                  .join(', ')
-              : 'Standard SI & domain variables';
+      const symbols =
+        'mutatedVariables' in q && q.mutatedVariables
+          ? cleanSymbolList(Object.keys(q.mutatedVariables)) +
+            (q.unit ? ` (Output unit: ${q.unit})` : '')
+          : 'parametricSpec' in q && q.parametricSpec
+            ? cleanSymbolList(
+                Object.entries(q.parametricSpec.variables).map(
+                  ([k, v]) => `${k}${v.unit ? ` (${v.unit})` : ''}`
+                )
+              )
+            : '';
 
-        seenNames.add(topic.toLowerCase());
-        existing.push({
-          name: topic,
-          latex: generalLatex,
-          whenToUse:
-            firstFormulaStep.title.replace(/^Step\s*\d+\s*[—:-]\s*/i, '') ||
-            `Apply for ${topic} calculations`,
-          variablesMeaning: varMeaning
-        });
-      }
+      seenNames.add(topic.toLowerCase());
+      seenFormulas.add(key);
+      result.push({
+        name: topic,
+        latex,
+        whenToUse:
+          step.title.replace(/^Step\s*\d+\s*[—:-]\s*/i, '') || `Apply for ${topic} calculations`,
+        variablesMeaning: symbols.trim()
+      });
+      break;
     }
   }
 
-  return existing;
+  return result;
 }
 
 interface FormulaCheatSheetPanelProps {
@@ -140,10 +155,12 @@ export const FormulaCheatSheetPanel: React.FC<FormulaCheatSheetPanelProps> = ({
                   <strong className="text-ink">When to use:</strong> <MathText text={f.whenToUse} />
                 </p>
               </div>
-              <div className="pt-2 border-t border-panel font-mono-code text-xs text-muted">
-                <strong className="text-ink">Symbols:</strong>{' '}
-                <MathText text={f.variablesMeaning} />
-              </div>
+              {meaningfulFormulaText(f.variablesMeaning) && (
+                <div className="pt-2 border-t border-panel font-mono-code text-xs text-muted">
+                  <strong className="text-ink">Symbols:</strong>{' '}
+                  <MathText text={meaningfulFormulaText(f.variablesMeaning)} />
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -296,10 +313,12 @@ export const ExamFormulaReferenceDrawer: React.FC<ExamFormulaReferenceDrawerProp
                     <MathText text={f.whenToUse} />
                   </p>
                 </div>
-                <div className="pt-1.5 border-t border-panel font-mono-code text-xs text-muted">
-                  <strong className="text-ink">Parameters:</strong>{' '}
-                  <MathText text={f.variablesMeaning} />
-                </div>
+                {meaningfulFormulaText(f.variablesMeaning) && (
+                  <div className="pt-1.5 border-t border-panel font-mono-code text-xs text-muted">
+                    <strong className="text-ink">Parameters:</strong>{' '}
+                    <MathText text={meaningfulFormulaText(f.variablesMeaning)} />
+                  </div>
+                )}
               </div>
             );
           })}

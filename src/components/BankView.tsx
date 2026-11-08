@@ -309,7 +309,9 @@ export const BankView: React.FC<BankViewProps> = ({
       const all = await db.examSessions.where('bankId').equals(currentBank.id).toArray();
       setPaperInProgress(all.some((s) => s.status === 'in_progress'));
       setSessions(
-        all.filter((s) => s.status === 'completed').sort((a, b) => b.startedAt - a.startedAt)
+        all
+          .filter((s) => s.status === 'completed')
+          .sort((a, b) => (b.completedAt ?? b.startedAt) - (a.completedAt ?? a.startedAt))
       );
     } catch {
       // Show the page without history rather than a loader that never ends.
@@ -904,7 +906,12 @@ export const BankView: React.FC<BankViewProps> = ({
                     {formatMarks(sessionScoreParts(s).max)} (
                     {Math.round(sessionScoreParts(s).pct * 100)}%)
                   </span>
-                  <span className="text-muted">{new Date(s.startedAt).toLocaleDateString()}</span>
+                  <span className="text-muted">
+                    {new Date(s.completedAt ?? s.startedAt).toLocaleString(undefined, {
+                      dateStyle: 'medium',
+                      timeStyle: 'short'
+                    })}
+                  </span>
                 </button>
               </li>
             ))}
