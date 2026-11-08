@@ -369,7 +369,7 @@ export async function parseUploadedFile(
     file.type.startsWith('image/') ||
     ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)
   ) {
-    const dataUrl = await readFileAsDataUrl(file);
+    const dataUrl = await prepareUploadImage(file, ext);
     return {
       id,
       fileName: file.name,
@@ -652,6 +652,97 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.onerror = (err) => reject(err);
     reader.readAsDataURL(file);
   });
+}
+
+/** Long edge, in px, that uploaded images are scaled down to before they are stored. */
+export const UPLOAD_IMAGE_MAX_EDGE_PX = 1600;
+/** Images within the edge limit and at most this size are kept byte-for-byte. */
+const UPLOAD_IMAGE_KEEP_BYTES = 1_500_000;
+
+/** Decoded pixels for a file: createImageBitmap where available, an <img> otherwise. */
+async function decodeImage(
+  file: File
+): Promise<{ source: CanvasImageSource; width: number; height: number; close(): void }> {
+  if (typeof createImageBitmap === 'function') {
+    const bitmap = await createImageBitmap(file);
+    return {
+      source: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      close: () => bitmap.close()
+    };
+  }
+  const objectUrl = URL.createObjectURL(file);
+  const img = new Image();
+  img.decoding = 'async';
+  try {
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('Image could not be decoded'));
+      img.src = objectUrl;
+    });
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl);
+    throw err;
+  }
+  return {
+    source: img,
+    width: img.naturalWidth,
+    height: img.naturalHeight,
+    close: () => URL.revokeObjectURL(objectUrl)
+  };
+}
+
+/**
+ * Reads an uploaded image for the compiler, scaled to UPLOAD_IMAGE_MAX_EDGE_PX on its long edge
+ * and saved as JPEG 0.8, the same treatment scanned PDF pages get. Every image goes with up to
+ * every batch, so a 12-megapixel phone photo used to be uploaded at full size again and again
+ * on slow, paid data. Small images, SVGs and GIFs are kept as they are, and so is any original
+ * the re-encoded copy would not be smaller than.
+ */
+async function prepareUploadImage(file: File, ext: string): Promise<string> {
+  const lowerType = file.type.toLowerCase();
+  if (
+    ext === 'svg' ||
+    ext === 'gif' ||
+    lowerType === 'image/svg+xml' ||
+    lowerType === 'image/gif' ||
+    typeof document === 'undefined'
+  ) {
+    return readFileAsDataUrl(file);
+  }
+  let jpeg: string | null = null;
+  try {
+    const image = await decodeImage(file);
+    try {
+      const longEdge = Math.max(image.width, image.height);
+      if (longEdge > UPLOAD_IMAGE_MAX_EDGE_PX || file.size > UPLOAD_IMAGE_KEEP_BYTES) {
+        const scale = Math.min(1, UPLOAD_IMAGE_MAX_EDGE_PX / longEdge);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          // JPEG has no alpha: paint white first so transparent screenshots do not turn black.
+          ctx.fillStyle = 'white';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(image.source, 0, 0, canvas.width, canvas.height);
+          jpeg = canvas.toDataURL('image/jpeg', 0.8);
+        }
+        // Release the canvas backing store straight away (phones run out of memory first).
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    } finally {
+      image.close();
+    }
+  } catch (err) {
+    console.warn(`[documentParser] Could not downscale ${file.name}; keeping the original.`, err);
+  }
+  // Base64 length of the original, to keep whichever upload is smaller.
+  const originalLength = Math.ceil(file.size / 3) * 4 + `data:${lowerType};base64,`.length;
+  if (jpeg && jpeg.startsWith('data:image/jpeg') && jpeg.length < originalLength) return jpeg;
+  return readFileAsDataUrl(file);
 }
 
 /**

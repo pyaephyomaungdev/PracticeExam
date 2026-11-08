@@ -1,17 +1,27 @@
 import { describe, it, expect } from 'vitest';
 import {
+  clearCompileMarker,
   clearStudioDraft,
+  formatUploadSize,
+  hadStudioSources,
+  markStudioSources,
   ocrPageChunks,
   offsetOcrPageLabels,
+  plainNetworkError,
   rateLimitFallbackModelId,
+  readCompileMarker,
   readStudioDraft,
   renderCliProgressBar,
   sanitizeStudioDraft,
   subAgentOptions,
   subAgentShortName,
+  writeCompileMarker,
   writeStudioDraft,
+  COMPILE_MARKER_KEY,
+  NETWORK_ERROR_MESSAGE,
   STUDIO_DRAFT_MAX_NOTES_CHARS,
   STUDIO_DRAFT_STORAGE_KEY,
+  STUDIO_SOURCES_MARK_KEY,
   SUB_AGENT_TEXT_MODELS,
   SUB_AGENT_VISION_MODELS,
   QUESTION_TYPE_OPTIONS,
@@ -239,5 +249,82 @@ describe('studio draft storage', () => {
     });
     expect(sanitizeStudioDraft(null)).toBeNull();
     expect(sanitizeStudioDraft(['not', 'an', 'object'])).toBeNull();
+  });
+});
+
+describe('reload marks (sessionStorage)', () => {
+  function memoryStorage() {
+    const store = new Map<string, string>();
+    return {
+      store,
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      }
+    };
+  }
+
+  it('remembers that files were added on a route, so a reload can say they are gone', () => {
+    const storage = memoryStorage();
+    expect(hadStudioSources('/create', storage)).toBe(false);
+    markStudioSources('/create', true, storage);
+    expect(hadStudioSources('/create', storage)).toBe(true);
+    expect(hadStudioSources('/banks/b1/expand', storage)).toBe(false);
+    // Clearing for another route leaves this one alone.
+    markStudioSources('/banks/b1/expand', false, storage);
+    expect(hadStudioSources('/create', storage)).toBe(true);
+    markStudioSources('/create', false, storage);
+    expect(storage.store.has(STUDIO_SOURCES_MARK_KEY)).toBe(false);
+  });
+
+  it('round-trips the compile-running marker and drops a malformed one', () => {
+    const storage = memoryStorage();
+    const marker = {
+      route: '/create',
+      bankId: 'bank-1',
+      title: 'Thermo',
+      targetCount: 100,
+      startedAt: 5
+    };
+    writeCompileMarker(marker, storage);
+    expect(readCompileMarker(storage)).toEqual(marker);
+    clearCompileMarker(storage);
+    expect(readCompileMarker(storage)).toBeNull();
+
+    storage.setItem(COMPILE_MARKER_KEY, JSON.stringify({ title: 42 }));
+    expect(readCompileMarker(storage)).toBeNull();
+    storage.setItem(COMPILE_MARKER_KEY, '{oops');
+    expect(readCompileMarker(storage)).toBeNull();
+  });
+});
+
+describe('plainNetworkError', () => {
+  it('replaces browser network messages with what to do', () => {
+    for (const raw of [
+      'Failed to fetch',
+      'NetworkError when attempting to fetch resource.',
+      'Load failed',
+      'Network request failed'
+    ]) {
+      expect(plainNetworkError(raw)).toBe(NETWORK_ERROR_MESSAGE);
+    }
+  });
+
+  it('keeps every other message as written', () => {
+    expect(plainNetworkError('OpenRouter Rate Limit (429)')).toBe('OpenRouter Rate Limit (429)');
+    expect(plainNetworkError('')).toBe('');
+    expect(plainNetworkError(undefined)).toBe('');
+  });
+});
+
+describe('formatUploadSize', () => {
+  it('reads as KB below a megabyte and MB above', () => {
+    expect(formatUploadSize(0)).toBe('0 KB');
+    expect(formatUploadSize(400)).toBe('1 KB');
+    expect(formatUploadSize(850_000)).toBe('850 KB');
+    expect(formatUploadSize(1_240_000)).toBe('1.2 MB');
   });
 });

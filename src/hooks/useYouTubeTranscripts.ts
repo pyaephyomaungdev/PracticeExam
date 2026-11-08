@@ -7,6 +7,7 @@ import {
   type ParsedSourceMaterial
 } from '../tools/documentIngestor';
 import { safeFetchJson } from '../lib/utils';
+import { plainNetworkError } from '../lib/generatorStudioHelpers';
 
 /**
  * YouTube transcript + webpage-reader ingestion cluster, extracted from GeneratorStudioView
@@ -37,17 +38,25 @@ interface UseYouTubeTranscriptsParams {
   setParsedFiles: Dispatch<SetStateAction<ParsedSourceMaterial[]>>;
   /** Webpage reader back-fills the bank title when it is still empty (functional update). */
   setBankTitle: Dispatch<SetStateAction<string>>;
-  /** Shared one-line error notice owned by the parent. */
+  /**
+   * One-line error notice owned by the parent. The studio shows it inside the link section,
+   * next to the inputs it is about.
+   */
   setErrorMsg: Dispatch<SetStateAction<string | null>>;
+  /** Transcripts carried over from an earlier studio screen in this tab (never stored). */
+  initialTranscripts?: YouTubeTranscript[];
 }
 
 export function useYouTubeTranscripts({
   pastedText,
   setParsedFiles,
   setBankTitle,
-  setErrorMsg
+  setErrorMsg,
+  initialTranscripts
 }: UseYouTubeTranscriptsParams) {
-  const [youtubeTranscripts, setYoutubeTranscripts] = useState<YouTubeTranscript[]>([]);
+  const [youtubeTranscripts, setYoutubeTranscripts] = useState<YouTubeTranscript[]>(
+    () => initialTranscripts ?? []
+  );
   const [youtubeUrlInput, setYoutubeUrlInput] = useState<string>('');
   const [isTranscribingYt, setIsTranscribingYt] = useState<boolean>(false);
   const [ytProgress, setYtProgress] = useState<{ done: number; total: number } | null>(null);
@@ -86,7 +95,9 @@ export function useYouTubeTranscripts({
             completedCount += 1;
             setYtProgress({ done: completedCount, total: uniqueQueue.length });
             if (!ok) {
-              throw new Error(error || `Failed to transcribe YouTube video (${videoInput}).`);
+              throw new Error(
+                plainNetworkError(error) || `Failed to transcribe YouTube video (${videoInput}).`
+              );
             }
             setYoutubeTranscripts((prev) => {
               if (prev.some((item) => item.videoId === data.videoId)) return prev;
@@ -127,7 +138,9 @@ export function useYouTubeTranscripts({
       }
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to transcribe YouTube lecture video.'
+        err instanceof Error
+          ? plainNetworkError(err.message)
+          : 'Failed to transcribe YouTube lecture video.'
       );
     } finally {
       setIsTranscribingYt(false);
@@ -155,7 +168,11 @@ export function useYouTubeTranscripts({
           }
         }
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Failed to resolve YouTube playlist.');
+        setErrorMsg(
+          err instanceof Error
+            ? plainNetworkError(err.message)
+            : 'Failed to resolve YouTube playlist.'
+        );
       } finally {
         setIsTranscribingYt(false);
       }
@@ -219,7 +236,9 @@ export function useYouTubeTranscripts({
       }
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to extract content from webpage URL.'
+        err instanceof Error
+          ? plainNetworkError(err.message) || 'Failed to extract content from webpage URL.'
+          : 'Failed to extract content from webpage URL.'
       );
     } finally {
       setIsReadingWebpage(false);

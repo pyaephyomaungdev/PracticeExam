@@ -1,9 +1,15 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   appendSerialOffset,
+  buildBatchSavePatch,
   buildExpandBankPatch,
+  claimCompileRun,
+  COMPILE_HEARTBEAT_KEY,
+  COMPILE_RUNNING_ELSEWHERE_MESSAGE,
   CompileRateLimitError,
   deriveCompileLabels,
+  describeCompileShortfall,
+  formatBatchRanges,
   imagesForBatch,
   INITIAL_COMPILE_PROGRESS,
   runCompile,
@@ -91,6 +97,22 @@ describe('deriveCompileLabels — descriptions', () => {
     );
     expect(l.step3Description).toContain('Batch 1 of 3');
     expect(l.step3Description).toContain('20 / 100');
+  });
+
+  it('a short run is described as short, not as "All N"', () => {
+    const short = deriveCompileLabels(baseArgs({ stage: 'done', generatedCount: 37 }));
+    expect(short.step3Description).toContain('37 of 100 questions verified');
+    const full = deriveCompileLabels(baseArgs({ stage: 'done', generatedCount: 100 }));
+    expect(full.step3Description).toContain('All 100 questions verified');
+  });
+
+  it('says web research was skipped when the research pass failed', () => {
+    const l = deriveCompileLabels({
+      ...baseArgs({ stage: 'generating' }),
+      enableWebSearch: true,
+      researchSkipped: true
+    });
+    expect(l.step2Description).toContain('Web research was skipped');
   });
 
   it('step1 done description summarizes source balancing', () => {
@@ -199,7 +221,9 @@ function recording(): Recording {
       signal,
       onLog: (line) => rec.logs.push(line),
       onProgress: (patch) => rec.progress.push(patch),
-      onBatchResult: (outcome) => rec.batches.push(outcome)
+      onBatchResult: (outcome) => {
+        rec.batches.push(outcome);
+      }
     })
   };
 }
@@ -262,16 +286,329 @@ describe('runCompile — happy path', () => {
     });
     expect(rec.progress.at(-1)).toMatchObject({ generatedCount: 10 });
 
-    expect(rec.batches).toEqual([
-      {
-        batchIndex: 0,
-        costUsd: 0.0123,
-        acceptedCount: 10,
-        totalAccepted: 10,
-        repairedTotal: 0,
-        droppedTotal: 0
+    expect(rec.batches).toHaveLength(1);
+    expect(rec.batches[0]).toMatchObject({
+      batchIndex: 0,
+      costUsd: 0.0123,
+      acceptedCount: 10,
+      totalAccepted: 10,
+      repairedTotal: 0,
+      droppedTotal: 0,
+      formulaSheet: []
+    });
+    // The batch carries exactly the questions it added, so the studio can save it right away.
+    expect(rec.batches[0].questions).toEqual(result.questions);
+    expect(result.failedBatches).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Per-batch saving: the studio writes each accepted batch to the bank as it arrives, so a
+// reload or a closed tab keeps every batch already paid for.
+// ---------------------------------------------------------------------------
+
+describe('runCompile — per-batch results', () => {
+  it('hands each batch only its own questions, with serials continuing across batches', async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        calls++;
+        return batchResponse(tenQuestions(`Batch ${calls}`), 0.01);
+      })
+    );
+    const rec = recording();
+
+    const result = await runCompile(
+      baseInput({ safeQuestionCount: 20, totalBatches: 2 }),
+      rec.callbacks(new AbortController().signal)
+    );
+
+    expect(rec.batches.map((b) => b.questions.length)).toEqual([10, 10]);
+    expect(rec.batches.flatMap((b) => b.questions)).toEqual(result.questions);
+    expect(rec.batches[1].questions[0].serialCode).toBe('MECH-302-M11');
+    // Every batch's spend is reported once, so the per-batch writes add up to the run total.
+    const reported = rec.batches.reduce((sum, b) => sum + b.costUsd, 0);
+    expect(reported).toBeCloseTo(result.totalCostUsd, 10);
+  });
+
+  it('waits for the save of a batch before paying for the next one', async () => {
+    const order: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        order.push('fetch');
+        return batchResponse(tenQuestions(`Run ${order.length}`), 0.01);
+      })
+    );
+
+    await runCompile(baseInput({ safeQuestionCount: 20, totalBatches: 2 }), {
+      signal: new AbortController().signal,
+      onLog: () => {},
+      onProgress: () => {},
+      onBatchResult: async () => {
+        order.push('save-start');
+        await new Promise((r) => setTimeout(r, 5));
+        order.push('save-end');
       }
-    ]);
+    });
+
+    expect(order).toEqual(['fetch', 'save-start', 'save-end', 'fetch', 'save-start', 'save-end']);
+  });
+
+  it('stops the run when saving a batch fails', async () => {
+    const fetchMock = vi.fn(async () => batchResponse(tenQuestions('Thermo'), 0.01));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      runCompile(baseInput({ safeQuestionCount: 20, totalBatches: 2 }), {
+        signal: new AbortController().signal,
+        onLog: () => {},
+        onProgress: () => {},
+        onBatchResult: () => Promise.reject(new Error('Bank deleted'))
+      })
+    ).rejects.toThrow('Bank deleted');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists the batches that failed, so a short run can say which', async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        calls++;
+        if (calls === 2) {
+          return new Response(JSON.stringify({ error: 'Upstream timeout' }), { status: 502 });
+        }
+        return batchResponse(tenQuestions(`Call ${calls}`), 0.01);
+      })
+    );
+    const rec = recording();
+
+    const result = await runCompile(
+      baseInput({ safeQuestionCount: 20, totalBatches: 2 }),
+      rec.callbacks(new AbortController().signal)
+    );
+
+    expect(result.questions).toHaveLength(20);
+    expect(result.failedBatches).toEqual([{ batchNumber: 2, reason: 'Upstream timeout' }]);
+  });
+});
+
+describe('runCompile — past-paper labels', () => {
+  it('labels questions as notes when web search is on but no research digest exists', async () => {
+    const fetchMock = vi.fn(async () =>
+      batchResponse(
+        tenQuestions('Thermo').map((q) => ({ ...q, sourceType: 'past_exam_web' })),
+        0.01
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const rec = recording();
+
+    const result = await runCompile(
+      baseInput({ enableWebSearch: true, pastExamDigest: '' }),
+      rec.callbacks(new AbortController().signal)
+    );
+
+    expect(result.questions.every((q) => q.sourceType === 'notes')).toBe(true);
+    // The worker is not told to blend past papers it never received.
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string
+    );
+    expect(body.enableWebSearch).toBe(false);
+    expect(rec.logs.some((l) => l.includes('Past Paper Blend'))).toBe(false);
+  });
+
+  it('keeps past-paper labels when a research digest was found', async () => {
+    const fetchMock = vi.fn(async () =>
+      batchResponse(
+        tenQuestions('Thermo').map((q) => ({ ...q, sourceType: 'past_exam_web' })),
+        0.01
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await runCompile(
+      baseInput({
+        enableWebSearch: true,
+        pastExamDigest: 'Past paper patterns: Carnot efficiency questions',
+        pastExamSources: [{ title: 'Paper 2023', url: 'https://example.com/2023' }]
+      }),
+      recording().callbacks(new AbortController().signal)
+    );
+
+    expect(result.questions.every((q) => q.sourceType === 'past_exam_web')).toBe(true);
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string
+    );
+    expect(body.enableWebSearch).toBe(true);
+  });
+});
+
+describe('describeCompileShortfall', () => {
+  it('says nothing when the target was reached', () => {
+    expect(
+      describeCompileShortfall({
+        savedCount: 100,
+        targetCount: 100,
+        cancelled: false,
+        failedBatches: []
+      })
+    ).toBeNull();
+  });
+
+  it('names the failed batches and the last reason instead of "Complete!"', () => {
+    expect(
+      describeCompileShortfall({
+        savedCount: 37,
+        targetCount: 100,
+        cancelled: false,
+        failedBatches: [
+          { batchNumber: 5, reason: 'Rate limit' },
+          { batchNumber: 6, reason: 'Provider returned 503.' }
+        ]
+      })
+    ).toBe('Batches 5–6 failed: Provider returned 503.');
+  });
+
+  it('says the student stopped it, or that the rest failed the quality check', () => {
+    expect(
+      describeCompileShortfall({
+        savedCount: 10,
+        targetCount: 50,
+        cancelled: true,
+        failedBatches: []
+      })
+    ).toBe('You stopped the compile.');
+    expect(
+      describeCompileShortfall({
+        savedCount: 90,
+        targetCount: 100,
+        cancelled: false,
+        failedBatches: []
+      })
+    ).toBe('The rest failed the quality check or repeated earlier questions.');
+  });
+
+  it('folds batch numbers into ranges', () => {
+    expect(formatBatchRanges([3])).toBe('3');
+    expect(formatBatchRanges([6, 5, 2])).toBe('2, 5–6');
+  });
+});
+
+describe('buildBatchSavePatch', () => {
+  const fresh: QuestionBankRecord = {
+    id: 'bank-1',
+    code: 'MECH-302',
+    title: 'Thermo',
+    subject: 'MECH-302',
+    description: '',
+    outputLanguage: 'en',
+    languages: [],
+    sourceSummary: 'notes',
+    questionCount: 10,
+    parametricCount: 1,
+    formulaSheet: [{ name: 'Carnot', latex: '1-T_C/T_H', whenToUse: '', variablesMeaning: '' }],
+    estimatedCostUsd: 0.2,
+    actualCostUsd: 0.05,
+    createdAt: 1,
+    updatedAt: 2
+  };
+
+  it('adds the batch spend to the stored total and counts from the table', () => {
+    const patch = buildBatchSavePatch({
+      fresh,
+      questionCount: 20,
+      parametricCount: 3,
+      addCostUsd: 0.01,
+      formulaSheet: [
+        { name: 'Carnot', latex: '1-T_C/T_H', whenToUse: '', variablesMeaning: '' },
+        { name: 'Bernoulli', latex: 'P+\\rho v^2/2', whenToUse: '', variablesMeaning: '' }
+      ],
+      now: 9
+    });
+    expect(patch.actualCostUsd).toBeCloseTo(0.06, 10);
+    expect(patch.questionCount).toBe(20);
+    expect(patch.parametricCount).toBe(3);
+    expect(patch.formulaSheet?.map((f) => f.name)).toEqual(['Carnot', 'Bernoulli']);
+    expect(patch.updatedAt).toBe(9);
+    // Metadata another tab may have edited is never written per batch.
+    for (const key of ['title', 'code', 'description', 'estimatedCostUsd']) {
+      expect(patch).not.toHaveProperty(key);
+    }
+  });
+
+  it('never subtracts spend', () => {
+    const patch = buildBatchSavePatch({
+      fresh,
+      questionCount: 10,
+      parametricCount: 1,
+      addCostUsd: -1,
+      formulaSheet: [],
+      now: 9
+    });
+    expect(patch.actualCostUsd).toBeCloseTo(0.05, 10);
+  });
+});
+
+describe('claimCompileRun', () => {
+  type LockCallback = (lock: { name: string } | null) => Promise<void>;
+  const memoryStorage = () => {
+    const map = new Map<string, string>();
+    return {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => void map.set(k, v),
+      removeItem: (k: string) => void map.delete(k)
+    };
+  };
+
+  it('holds the Web Lock across tabs until released', async () => {
+    let held = false;
+    const locks = {
+      request: (_name: string, _opts: unknown, cb: LockCallback) => {
+        if (held) return cb(null);
+        held = true;
+        return cb({ name: 'pe-compile' }).finally(() => {
+          held = false;
+        });
+      }
+    } as unknown as Pick<LockManager, 'request'>;
+
+    const first = await claimCompileRun({ locks });
+    expect(first.ok).toBe(true);
+    // A second claim in this tab is refused by the same-tab guard.
+    expect((await claimCompileRun({ locks })).ok).toBe(false);
+    if (first.ok) first.lease.release();
+    await new Promise((r) => setTimeout(r, 0));
+    const again = await claimCompileRun({ locks });
+    expect(again.ok).toBe(true);
+    if (again.ok) again.lease.release();
+  });
+
+  it('reports another tab that holds the lock', async () => {
+    const locks = {
+      request: (_name: string, _opts: unknown, cb: LockCallback) => cb(null)
+    } as unknown as Pick<LockManager, 'request'>;
+    expect(await claimCompileRun({ locks })).toEqual({ ok: false, reason: 'other-tab' });
+    expect(COMPILE_RUNNING_ELSEWHERE_MESSAGE).not.toMatch(/reload/i);
+  });
+
+  it('falls back to a localStorage heartbeat without Web Locks', async () => {
+    const storage = memoryStorage();
+    const now = () => 1_000_000;
+    // Another tab beat a moment ago.
+    storage.setItem(COMPILE_HEARTBEAT_KEY, JSON.stringify({ owner: 'tab-other', at: 999_000 }));
+    expect(
+      await claimCompileRun({ locks: null, storage, tabStorage: memoryStorage(), now })
+    ).toEqual({ ok: false, reason: 'other-tab' });
+
+    // A stale beat (its tab closed) does not block.
+    storage.setItem(COMPILE_HEARTBEAT_KEY, JSON.stringify({ owner: 'tab-other', at: 1 }));
+    const claim = await claimCompileRun({ locks: null, storage, tabStorage: memoryStorage(), now });
+    expect(claim.ok).toBe(true);
+    if (claim.ok) claim.lease.release();
+    expect(storage.getItem(COMPILE_HEARTBEAT_KEY)).toBeNull();
   });
 });
 

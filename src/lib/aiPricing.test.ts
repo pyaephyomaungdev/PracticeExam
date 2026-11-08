@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  CATALOG_FAILURE_RETRY_MS,
   PROMPT_TOOL_OUTPUT_TOKENS_PER_QUESTION,
   compileImageUsage,
   estimateBankCompilationCost,
   fetchOpenRouterModelCatalog,
   modelSupportsVision,
+  resetModelCatalogCacheForTests,
   resolveModelInfo,
   type ModelPricingInfo
 } from './aiPricing';
@@ -125,6 +127,55 @@ describe('estimateBankCompilationCost', () => {
 describe('fetchOpenRouterModelCatalog', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    resetModelCatalogCacheForTests();
+  });
+
+  const catalogResponse = () =>
+    new Response(
+      JSON.stringify({
+        data: [{ id: 'test/one', name: 'One', pricing: { prompt: '0', completion: '0' } }]
+      }),
+      { status: 200 }
+    );
+
+  it('shares one download between callers that ask at the same time', async () => {
+    resetModelCatalogCacheForTests();
+    const fetchMock = vi.fn(async () => catalogResponse());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const [a, b, c] = await Promise.all([
+      fetchOpenRouterModelCatalog(),
+      fetchOpenRouterModelCatalog(),
+      fetchOpenRouterModelCatalog()
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(a).toBe(b);
+    expect(b).toBe(c);
+  });
+
+  it('remembers a failed download for a minute instead of retrying on every render', async () => {
+    resetModelCatalogCacheForTests();
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = await fetchOpenRouterModelCatalog();
+    const callsAfterFirst = fetchMock.mock.calls.length;
+    const second = await fetchOpenRouterModelCatalog();
+
+    expect(first.length).toBeGreaterThan(0); // the bundled fallback list
+    expect(second).toBe(first);
+    expect(fetchMock.mock.calls.length).toBe(callsAfterFirst);
+
+    vi.advanceTimersByTime(CATALOG_FAILURE_RETRY_MS + 1);
+    await fetchOpenRouterModelCatalog();
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(callsAfterFirst);
   });
 
   it('falls back to /api/models when the direct request is blocked or offline', async () => {
