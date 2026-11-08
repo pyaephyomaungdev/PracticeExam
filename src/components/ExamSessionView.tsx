@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MessageCircle,
   Bookmark,
@@ -34,13 +34,14 @@ import { updateReviewQueueAfterExam } from '../lib/reviewQueue';
 import { condenseLearnerMemory, updateLearnerMemoryAfterExam } from '../lib/learnerMemory';
 import { applyGradesToQuestions, buildCompletedRecord, canFinalize } from '../lib/examFinalize';
 import { createExamClock, type ExamClock } from '../lib/examClock';
-import { commitDwell } from '../lib/examPace';
+import { commitDwell, resumeItemIndex, sectionDwellSec } from '../lib/examPace';
 import { useRailResize } from '../hooks/useRailResize';
 import {
   ExamClockAnnouncer,
   ExamClockGlyph,
   ExamClockTimeText,
-  ExamPaceReadout
+  ExamPaceReadout,
+  ExamSectionTime
 } from './ExamClockReadouts';
 import { ExamBriefingCard } from './ExamBriefingCard';
 import { updateQuestionStats } from '../lib/bankStats';
@@ -59,14 +60,20 @@ import {
   scoringContextFromBlueprint
 } from '../lib/examScoring';
 import { FillBlankPrompt } from './FillBlankPrompt';
-import { MatchingAnswer } from './MatchingAnswer';
+import { MatchingAnswer, MatchingPairsList } from './MatchingAnswer';
 import { ShortAnswerBox } from './ShortAnswerBox';
 import { loadExampleBank } from '../lib/seedBanks';
 import { sanitizeFormula, sanitizeExplanation } from '../lib/mathSanitize';
 import { MathText } from './MathText';
 import { LangToggle } from './LangToggle';
-import { availableTranslationLanguages, localizeItem, useDisplayLang } from '../lib/lang';
+import {
+  availableTranslationLanguages,
+  localizeItem,
+  scriptAttrs,
+  useDisplayLang
+} from '../lib/lang';
 import { ConfirmModal } from './ui/ConfirmModal';
+import { Button } from './ui/Button';
 import { QuestionDiagram } from '../tools/diagramGenerator';
 import { InteractivePlaygroundCanvas } from '../tools/interactivePlayground';
 import { Eli5IntuitionCard } from '../tools/eli5Intuition';
@@ -88,6 +95,16 @@ interface ExamSessionViewProps {
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
+/** Patch that un-crosses `val` on an item (empty when it was not crossed out). */
+function restoreOptionPatch(
+  item: InstantiatedExamItem,
+  val: string
+): Partial<InstantiatedExamItem> {
+  return item.eliminated?.includes(val)
+    ? { eliminated: item.eliminated.filter((v) => v !== val) }
+    : {};
+}
+
 type ToolTone = 'neutral' | 'active' | 'accent' | 'danger' | 'warn';
 
 const TOOL_TONES: Record<ToolTone, string> = {
@@ -106,6 +123,7 @@ interface ToolButtonProps {
   className?: string;
   /** Accessible name — required when the label text is hidden on small screens. */
   ariaLabel?: string;
+  disabled?: boolean;
   children: React.ReactNode;
 }
 
@@ -116,6 +134,7 @@ const ToolButton: React.FC<ToolButtonProps> = ({
   pressed,
   className = '',
   ariaLabel,
+  disabled,
   children
 }) => (
   <button
@@ -124,7 +143,8 @@ const ToolButton: React.FC<ToolButtonProps> = ({
     title={title}
     aria-label={ariaLabel}
     aria-pressed={pressed}
-    className={`h-11 sm:h-8 px-3 border shadow-tack font-mono-code text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${TOOL_TONES[tone]} ${className}`}
+    disabled={disabled}
+    className={`h-11 sm:h-8 px-3 border shadow-tack font-mono-code text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${TOOL_TONES[tone]} ${className}`}
   >
     {children}
   </button>
@@ -152,28 +172,33 @@ const OptionRow: React.FC<OptionRowProps> = ({
       isSelected ? 'bg-magenta-tint border-magenta' : 'bg-booklet border-hairline hover:border-ink'
     }`}
   >
+    {/* Crossed-out options keep readable contrast (muted ink + a line through) instead of
+        fading to 40% opacity, which dropped them below AA. */}
     <button
       type="button"
       onClick={onSelect}
       aria-pressed={isSelected}
-      className={`flex-1 min-w-0 text-left p-4 flex items-start gap-4 cursor-pointer transition-opacity ${
-        isEliminated ? 'opacity-40' : ''
-      }`}
+      className="flex-1 min-w-0 text-left p-4 flex items-start gap-4 cursor-pointer"
     >
       {/* Scantron OMR Oval Bubble */}
       <span
         className={`w-8 h-6 rounded-full border-2 font-mono-code text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${
-          isSelected ? 'bg-magenta border-magenta text-white' : 'bg-white border-pencil text-pencil'
+          isSelected
+            ? 'bg-magenta border-magenta text-white'
+            : isEliminated
+              ? 'bg-white border-muted text-muted'
+              : 'bg-white border-pencil text-pencil'
         }`}
       >
         {letter}
       </span>
       <span
-        className={`text-sm sm:text-base text-ink leading-snug ${
-          isEliminated ? 'line-through decoration-2' : ''
+        className={`min-w-0 break-words text-sm sm:text-base ${
+          isEliminated ? 'text-muted line-through decoration-2' : 'text-ink'
         }`}
       >
         {children}
+        {isEliminated && <span className="sr-only"> (crossed out)</span>}
       </span>
     </button>
     <button
@@ -206,7 +231,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   onExitSession
 }) => {
   const [items, setItems] = useState<InstantiatedExamItem[]>(session.items);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  // A resumed paper reopens on the question the student had open (saved with autosave and on
+  // every move); fresh and legacy papers start at item 1.
+  const [currentIndex, setCurrentIndex] = useState(() =>
+    resumeItemIndex(session.currentIndex, session.items.length)
+  );
   // A timed paper runs on wall clock from startedAt: leaving and resuming never pauses the
   // countdown (a real exam doesn't). Practice sessions keep the lenient saved-elapsed anchor.
   const wallClockElapsedSec =
@@ -220,7 +249,6 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const [bankQuestions, setBankQuestions] = useState<QuestionRecord[]>([]);
   const [showFormulaSheet, setShowFormulaSheet] = useState(false);
   const [showScratchpad, setShowScratchpad] = useState(false);
-  const [eliminated, setEliminated] = useState<Record<number, string[]>>({});
   // Bumps on every parametric re-roll so the stem remounts with the settle-in animation
   // (the SampleSheet pattern — the exam booklet finally speaks the same motion language).
   const [reRollCount, setReRollCount] = useState(0);
@@ -248,7 +276,17 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   // handleBegin resets it for a fresh paper.
   const dwellMapRef = useRef<Record<string, number>>(session.itemDwellSec ?? {});
   const dwellAnchorRef = useRef(Date.now());
-  const dwellIndexRef = useRef(0);
+  // Dwell starts on the question the paper reopens on (see currentIndex above).
+  const dwellIndexRef = useRef(resumeItemIndex(session.currentIndex, session.items.length));
+  // Live mirrors for writes that run outside render (pagehide, hidden tab, unmount, moves).
+  const itemsRef = useRef(items);
+  const currentIndexRef = useRef(currentIndex);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+  useEffect(() => {
+    currentIndexRef.current = currentIndex;
+  }, [currentIndex]);
   // Mirrors the briefing anchor so the autosave put keeps the Begin-time startedAt instead
   // of the stale session-prop value (which would resurrect briefing time on reload).
   const briefAnchorRef = useRef<{
@@ -287,7 +325,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
   useEffect(() => {
     setItems(session.items);
-    setCurrentIndex(0);
+    setCurrentIndex(resumeItemIndex(session.currentIndex, session.items.length));
     const wallElapsed =
       session.mode === 'timed'
         ? Math.max(session.elapsedSec, Math.floor((Date.now() - session.startedAt) / 1000))
@@ -458,10 +496,89 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autosavePayloadRef = useRef<ExamSessionRecord | null>(null);
   const sessionCompletedRef = useRef(false);
+
+  /**
+   * The paper's live progress, read at write time: the clock, the open question, and time per
+   * question including the open one. The dwell refs are not advanced here; finalize still
+   * commits the open item exactly once.
+   */
+  const progressSnapshot = useCallback(
+    (): Pick<ExamSessionRecord, 'elapsedSec' | 'currentIndex' | 'itemDwellSec'> => ({
+      // Read straight from the clock: fresher than a render-closure value (PERF-04).
+      elapsedSec: clock.getElapsedSec(),
+      currentIndex: currentIndexRef.current,
+      itemDwellSec: commitDwell(
+        dwellMapRef.current,
+        itemsRef.current[dwellIndexRef.current]?.questionId,
+        dwellAnchorRef.current,
+        Date.now()
+      )
+    }),
+    [clock]
+  );
+
+  /**
+   * Saves time spent, the open question and the clock without waiting for an answer to change.
+   * Autosave only fires on answers, so ten minutes spent reading one question were lost on a
+   * reload. Same guards as autosave: never before Begin, while submitting or once completed,
+   * and the status is rechecked inside the transaction so another tab's finalize always wins.
+   */
+  const persistProgress = useCallback(() => {
+    if (session.status !== 'in_progress') return;
+    if (!briefedRef.current || isSubmittingRef.current || sessionCompletedRef.current) return;
+    const patch = progressSnapshot();
+    void db
+      .transaction('rw', db.examSessions, async () => {
+        const fresh = await db.examSessions.get(session.id);
+        if (!fresh || fresh.status === 'completed') return;
+        await db.examSessions.update(session.id, patch);
+      })
+      .catch(() => {});
+  }, [progressSnapshot, session.id, session.status]);
+
+  /**
+   * Writes now, for moments the page may be going away (pagehide, hidden tab, leaving, unmount):
+   * the pending autosave payload with fresh progress when answers are waiting, else progress
+   * alone. Best-effort: the browser may not finish a write during teardown, though IndexedDB
+   * writes usually commit in practice.
+   */
+  const flushNow = useCallback(
+    (opts: { guarded?: boolean } = {}) => {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      const pending = autosavePayloadRef.current;
+      autosavePayloadRef.current = null;
+      if (sessionCompletedRef.current) return;
+      if (!pending) {
+        persistProgress();
+        return;
+      }
+      const payload = { ...pending, ...progressSnapshot() };
+      if (!opts.guarded) {
+        // Teardown (pagehide, unmount): one direct put, the fastest write to land in time.
+        db.examSessions.put(payload).catch(() => {});
+        return;
+      }
+      // A hidden tab keeps running, so it can afford the status-guarded write autosave uses:
+      // a finalize in another tab is never reverted to in_progress.
+      void db
+        .transaction('rw', db.examSessions, async () => {
+          const fresh = await db.examSessions.get(payload.id);
+          if (!fresh || fresh.status === 'completed') return;
+          await db.examSessions.put(payload);
+        })
+        .catch(() => {});
+    },
+    [persistProgress, progressSnapshot]
+  );
+
   useEffect(() => {
     const persistNow = () => {
       if (!autosavePayloadRef.current) return;
-      const payload = autosavePayloadRef.current;
+      // Progress is re-read at write time, so the debounced write never carries stale time.
+      const payload = { ...autosavePayloadRef.current, ...progressSnapshot() };
       autosavePayloadRef.current = null;
       // Status-guarded like the finalize recheck: a second tab finalizing inside the 400ms
       // window must not be reverted to in_progress by this write — the transaction makes
@@ -487,16 +604,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       // creation-time startedAt, and re-writing it would resurrect briefing time on reload.
       ...(briefAnchorRef.current ?? {}),
       items,
-      // Read straight from the clock: fresher than a render-closure value (PERF-04).
-      elapsedSec: clock.getElapsedSec(),
-      // Snapshot of per-item time including the open item, so a reload keeps it. The refs
-      // are not advanced here; finalize still commits the open item exactly once.
-      itemDwellSec: commitDwell(
-        dwellMapRef.current,
-        items[dwellIndexRef.current]?.questionId,
-        dwellAnchorRef.current,
-        Date.now()
-      )
+      // Clock, open question and per-item time, so a reload keeps them (refreshed again when
+      // the debounced write actually runs).
+      ...progressSnapshot()
     };
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = setTimeout(() => {
@@ -512,41 +622,27 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- persist keyed on answers only; elapsedSec is read live off the clock (fresher than any dep) and adding session/isSubmitting would change when writes fire
   }, [items]);
-  // Unmount flush: the last answers land even when the paper is left mid-debounce window.
-  useEffect(
-    () => () => {
-      if (autosaveTimerRef.current) {
-        clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = null;
-      }
-      if (autosavePayloadRef.current && !sessionCompletedRef.current) {
-        const payload = autosavePayloadRef.current;
-        autosavePayloadRef.current = null;
-        db.examSessions.put(payload).catch(() => {});
-      }
-    },
-    []
-  );
-  // pagehide flush: React unmount never runs on tab close/reload, which previously dropped
-  // the last ≤400ms of typing (quality-round-8 F2). The write is best-effort — the browser
-  // may not finish it during teardown, but IndexedDB writes usually commit in practice.
+  // Unmount flush: the last answers and the time spent land even when the paper is left
+  // mid-debounce window.
+  useEffect(() => () => flushNow(), [flushNow]);
+  // pagehide + hidden-tab flush: React unmount never runs on tab close/reload, which dropped
+  // the last ≤400ms of typing (quality-round-8 F2), and a phone often kills a backgrounded tab
+  // without a pagehide, so the switch to hidden is the last reliable moment to save.
   useEffect(() => {
-    const handlePageHide = () => {
-      if (autosaveTimerRef.current) {
-        clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = null;
-      }
-      if (autosavePayloadRef.current && !sessionCompletedRef.current) {
-        const payload = autosavePayloadRef.current;
-        autosavePayloadRef.current = null;
-        db.examSessions.put(payload).catch(() => {});
-      }
+    const handlePageHide = () => flushNow();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNow({ guarded: true });
     };
     window.addEventListener('pagehide', handlePageHide);
-    return () => window.removeEventListener('pagehide', handlePageHide);
-  }, []);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [flushNow]);
 
-  // Commit dwell time for the item being left whenever the student moves on.
+  // Commit dwell time for the item being left whenever the student moves on, then save the
+  // move (time spent + the open question) so a reload or resume picks up from here.
   useEffect(() => {
     const prevIdx = dwellIndexRef.current;
     if (prevIdx === currentIndex) return;
@@ -558,7 +654,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     );
     dwellAnchorRef.current = Date.now();
     dwellIndexRef.current = currentIndex;
-  }, [currentIndex, items]);
+    persistProgress();
+  }, [currentIndex, items, persistProgress]);
 
   // Guard against an accidental tab close or reload mid-paper. Answers survive in IndexedDB and
   // the paper can be resumed from the bank page, but a timed attempt still deserves one warning.
@@ -579,10 +676,36 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   // OMR answer-sheet rail, so the student was thrown back to question 01 in the rail and had to
   // scroll down again on every navigation.
   const questionScrollRef = useRef<HTMLDivElement | null>(null);
+  // The ITEM header row and its heading, brought into view and focused on phones when the
+  // question changes (revealItemHeading).
+  const itemHeaderRef = useRef<HTMLDivElement | null>(null);
+  const itemHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const revealedIndexRef = useRef(currentIndex);
+
+  /**
+   * Below lg the page scroller is App's exam ScrollArea, not the booklet viewport, so the reset
+   * below did nothing there and the next question opened scrolled past its stem. This brings
+   * the ITEM header up under the sticky bar (its scroll-mt) and moves focus to the heading, so
+   * a screen reader announces the new question and focus never stays on a hidden sheet row.
+   */
+  const revealItemHeading = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia?.('(min-width: 1024px)').matches) return;
+    itemHeaderRef.current?.scrollIntoView({ block: 'start' });
+    itemHeadingRef.current?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     // The Tools popover is per-question chrome; a new question starts with the stem visible.
     setMobileToolsOpen(false);
+    // A question with rough work on it reopens its scratchpad.
+    if (itemsRef.current[currentIndex]?.scratchpad?.trim()) setShowScratchpad(true);
+    // Compared with the last revealed index (not "first run"), so StrictMode's double effect
+    // and the resume restore never count as a move.
+    if (revealedIndexRef.current !== currentIndex) {
+      revealedIndexRef.current = currentIndex;
+      revealItemHeading();
+    }
     const el = questionScrollRef.current;
     if (!el) return;
     el.scrollTop = 0;
@@ -595,7 +718,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     }
-  }, [currentIndex]);
+  }, [currentIndex, revealItemHeading]);
 
   const displayLang = useDisplayLang();
   const translationLangs = availableTranslationLanguages(items);
@@ -603,7 +726,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   // DEBT-07: the on-demand translation sub-agent (batching, in-flight guard, retry semantics,
   // transactional bulk persist, cost accumulation) moved verbatim into
   // src/hooks/useOnDemandTranslations.ts — this view only consumes its UI state.
-  const { isTranslatingOnDemand, notice: translationNotice } = useOnDemandTranslations({
+  const {
+    isTranslatingOnDemand,
+    notice: translationNotice,
+    unavailableNotice: translationUnavailable
+  } = useOnDemandTranslations({
     session,
     items,
     setItems,
@@ -611,6 +738,24 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     currentIndex,
     translationLangs
   });
+
+  // Section timing for the in-paper banner: committed dwell for this section's questions plus
+  // the open question's running time. Read by a clock-subscribed leaf (ExamSectionTime), so
+  // only that leaf re-renders each second.
+  const currentSectionId = currentItem?.sectionId;
+  const sectionLimitMin = session.blueprint?.sections.find(
+    (s) => s.id === currentSectionId
+  )?.timeLimitMin;
+  const getSectionSpentSec = useCallback(() => {
+    if (!currentSectionId) return 0;
+    const committed = sectionDwellSec(dwellMapRef.current, itemsRef.current, currentSectionId);
+    const open = itemsRef.current[dwellIndexRef.current];
+    const live =
+      open?.sectionId === currentSectionId
+        ? Math.max(0, Math.floor((Date.now() - dwellAnchorRef.current) / 1000))
+        : 0;
+    return committed + live;
+  }, [currentSectionId]);
 
   // Shared rail-resize hook (quality-round-8): one implementation for the exam answer sheet
   // (right side, inverted deltas, persisted hidden axis) and the study tools rail.
@@ -672,15 +817,37 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     if (railHiddenByChatRef.current) setRailHidden(false);
     railHiddenByChatRef.current = false;
   };
+
+  /**
+   * Opens a question from the answer sheet. On phones the sheet replaces the booklet, so closing
+   * it hid the row that had focus; focus now lands on the ITEM heading instead. A move to another
+   * question does that through the currentIndex effect; the same question needs it here.
+   */
+  const openItemFromSheet = (idx: number) => {
+    const sameItem = idx === currentIndex;
+    setCurrentIndex(idx);
+    if (!mobileSheetOpen) return;
+    setMobileSheetOpen(false);
+    if (sameItem) requestAnimationFrame(revealItemHeading);
+  };
+
+  /** The phone sheet's own Hide button: back to the open question, focus on its heading. */
+  const closeMobileSheet = () => {
+    setMobileSheetOpen(false);
+    requestAnimationFrame(revealItemHeading);
+  };
   useEffect(() => {
     handleFinalizeExamRef.current = handleFinalizeExam;
   });
 
+  // Choosing an option (tap or keyboard) restores it if it was crossed out.
   const handleSelectSingleAnswer = (val: string) => {
     setFinalizeError(null);
     setItems((prev) =>
       prev.map((it, idx) =>
-        idx === currentIndex ? { ...it, userAnswer: val, checkedInPractice: false } : it
+        idx === currentIndex
+          ? { ...it, ...restoreOptionPatch(it, val), userAnswer: val, checkedInPractice: false }
+          : it
       )
     );
   };
@@ -703,45 +870,41 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         const nextArr = currArr.includes(val)
           ? currArr.filter((v) => v !== val)
           : [...currArr, val];
-        return { ...it, userAnswer: nextArr, checkedInPractice: false };
+        return {
+          ...it,
+          ...restoreOptionPatch(it, val),
+          userAnswer: nextArr,
+          checkedInPractice: false
+        };
       })
     );
   };
 
-  const eliminatedForCurrent = eliminated[currentIndex] ?? [];
-
-  const restoreOption = (val: string) => {
-    setEliminated((prev) => ({
-      ...prev,
-      [currentIndex]: (prev[currentIndex] ?? []).filter((v) => v !== val)
-    }));
-  };
+  // Cross-outs live on the item (canonical option strings), so autosave keeps them across a
+  // reload, a resume and a language switch. They used to be component state and vanished.
+  const eliminatedForCurrent = currentItem?.eliminated ?? [];
 
   const handleToggleEliminate = (val: string) => {
-    if (eliminatedForCurrent.includes(val)) {
-      restoreOption(val);
-      return;
-    }
-    setEliminated((prev) => ({
-      ...prev,
-      [currentIndex]: [...(prev[currentIndex] ?? []), val]
-    }));
-    // A crossed-out option can't also be the chosen answer.
+    setFinalizeError(null);
     setItems((prev) =>
       prev.map((it, idx) => {
         if (idx !== currentIndex) return it;
+        if (it.eliminated?.includes(val)) return { ...it, ...restoreOptionPatch(it, val) };
+        const eliminated = [...(it.eliminated ?? []), val];
+        // A crossed-out option can't also be the chosen answer.
         if (Array.isArray(it.userAnswer)) {
           return it.userAnswer.includes(val)
             ? {
                 ...it,
+                eliminated,
                 userAnswer: it.userAnswer.filter((v) => v !== val),
                 checkedInPractice: false
               }
-            : it;
+            : { ...it, eliminated };
         }
         return it.userAnswer === val
-          ? { ...it, userAnswer: undefined, checkedInPractice: false }
-          : it;
+          ? { ...it, eliminated, userAnswer: undefined, checkedInPractice: false }
+          : { ...it, eliminated };
       })
     );
   };
@@ -1002,6 +1165,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       }
 
       // True/false ovals are printed "T" and "F", so those are the keys that answer them.
+      // handleSelectSingleAnswer also restores the option if it was crossed out.
       if (item.type === 'true_false' && (lower === 't' || lower === 'f')) {
         const target = lower === 't' ? 'True' : 'False';
         const optionText = item.shuffledOptions.find((opt) => opt === target);
@@ -1023,8 +1187,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         if (optIdx >= 0 && optIdx < item.shuffledOptions.length) {
           event.preventDefault();
           const optionText = item.shuffledOptions[optIdx];
+          // Both handlers restore a crossed-out option they select (restoreOptionPatch).
           if (item.type === 'mcq_multi') {
-            restoreOption(optionText);
             handleToggleMultiAnswer(optionText);
           } else {
             handleSelectSingleAnswer(optionText);
@@ -1061,6 +1225,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     briefAnchorRef.current = { briefedAt: now, startedAt: now, elapsedSec: 0 };
     setBriefed(true);
     setBeginning(false);
+    // The Begin button unmounts with the cover card; land focus on the first ITEM heading
+    // instead of letting it fall back to the page.
+    requestAnimationFrame(() => itemHeadingRef.current?.focus({ preventScroll: true }));
     try {
       await db.examSessions.update(session.id, {
         briefedAt: now,
@@ -1083,13 +1250,20 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         />
       ) : (
         <>
+          {/* The page's one h1, for screen readers and the axe page-has-heading-one rule: the
+              visible ITEM chip is the h2 that moves with each question. */}
+          <h1 {...scriptAttrs(session.bankTitle)} className="sr-only">
+            {session.mode === 'practice' ? 'Practice' : 'Exam'}: {session.bankTitle}
+          </h1>
           <ExamClockAnnouncer clock={clock} mode={session.mode} />
           {/* Flush to the viewport: the exam fills the screen with no outer gutter or frame, so the
           booklet's own header and dividers are the only edges the student sees. */}
           <div className="flex flex-col lg:flex-row bg-white min-h-dvh lg:min-h-0 lg:h-full lg:overflow-hidden">
             {/* Mobile Sticky Top Exam Bar (<lg) */}
             <div className="lg:hidden sticky top-0 z-20 px-4 py-2.5 bg-ink text-booklet border-b border-pencil flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              {/* Clock + pace chip. On a 360px phone the chip wraps under the clock (flex-wrap)
+                  rather than pushing the buttons off the bar. */}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <ExamClockGlyph clock={clock} mode={session.mode} className="w-4 h-4 shrink-0" />
                 <ExamClockTimeText
                   clock={clock}
@@ -1097,33 +1271,56 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   className="font-mono-code text-base font-bold tabular-nums"
                   detailedAria
                 />
+                <ExamPaceReadout
+                  variant="compact"
+                  clock={clock}
+                  mode={session.mode}
+                  totalItems={items.length}
+                  position={answeredCount + 1}
+                  timeLimitSec={session.timeLimitSec}
+                />
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setShowFormulaSheet((v) => !v)}
                   aria-label="Formula sheet"
+                  aria-pressed={showFormulaSheet}
                   className={`min-h-11 sm:min-h-0 px-2 py-1 font-mono-code text-xs font-bold cursor-pointer flex items-center gap-1 ${
                     showFormulaSheet ? 'bg-magenta-bright text-ink' : 'bg-pencil text-booklet'
                   }`}
                 >
-                  <BookOpen className="w-3.5 h-3.5" />
+                  <BookOpen className="w-3.5 h-3.5" aria-hidden />
                   <span className="hidden sm:inline">Formulas</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setMobileSheetOpen((v) => !v)}
+                  aria-expanded={mobileSheetOpen}
+                  aria-controls="exam-answer-sheet"
                   className="min-h-11 sm:min-h-0 px-2.5 py-1 bg-magenta text-white font-mono-code text-xs font-bold cursor-pointer"
                 >
-                  {mobileSheetOpen ? 'Close sheet' : `Sheet (${answeredCount}/${items.length})`}
+                  {mobileSheetOpen ? (
+                    'Close sheet'
+                  ) : (
+                    <>
+                      <span aria-hidden="true">
+                        Sheet ({answeredCount}/{items.length})
+                      </span>
+                      <span className="sr-only">
+                        Answer sheet, {answeredCount} of {items.length} answered
+                      </span>
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowExitConfirm(true)}
+                  disabled={isSubmitting}
                   aria-label="Exit exam"
-                  className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center px-2 py-1 ml-1 pl-2.5 sm:ml-0 sm:pl-2 border-l border-pencil bg-pencil text-booklet font-mono-code text-xs font-semibold cursor-pointer"
+                  className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center px-2 py-1 ml-1 pl-2.5 sm:ml-0 sm:pl-2 border-l border-pencil bg-pencil text-booklet font-mono-code text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <XCircle className="w-3.5 h-3.5" />
+                  <XCircle className="w-3.5 h-3.5" aria-hidden />
                   <span className="hidden sm:inline">Exit</span>
                 </button>
               </div>
@@ -1133,36 +1330,53 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             <div
               className={`${mobileSheetOpen ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 flex-col justify-between lg:min-h-0`}
             >
-              {/* Booklet Subheader Bar — Always Sticky at Top */}
-              <div className="relative bg-panel border-b border-ink shrink-0 z-10">
+              {/* Booklet header. Below lg it scrolls with the page, so it carries a scroll margin
+              for the sticky exam bar: revealItemHeading brings it up just under that bar. */}
+              <div
+                ref={itemHeaderRef}
+                className="relative bg-panel border-b border-ink shrink-0 z-10 scroll-mt-17 sm:scroll-mt-12 lg:scroll-mt-0"
+              >
                 <div className="px-4 sm:px-6 pt-3 pb-3 flex flex-col gap-3">
-                  {/* Row 1 — where am I, plus per-item actions. Never wraps: the title truncates so the
-                  flag button stays beside the item number instead of dropping to its own row. */}
-                  <div className="flex flex-nowrap items-center justify-between gap-3">
-                    <div className="flex min-w-0 flex-1 items-center gap-x-3">
-                      <h2 className="h-8 m-0 inline-flex items-center whitespace-nowrap font-mono-code text-xs font-bold px-3 bg-ink text-booklet tabular-nums">
-                        ITEM {currentIndex + 1}
-                        <span className="mx-1.5 text-panel">/</span>
-                        {items.length}
-                      </h2>
-                      <div className="flex min-w-0 flex-col leading-tight">
-                        <span className="font-serif-exam font-bold text-base text-ink truncate">
-                          {currentItem.topic}
-                        </span>
-                        <span className="font-mono-code text-xs text-muted">
-                          {currentItem.serialCode}
-                          {currentItem.sectionLabel ? ` · ${currentItem.sectionLabel}` : ''}
-                        </span>
-                      </div>
-                      <span className="hidden sm:inline-flex font-mono-code text-caption font-bold px-2 py-0.5 border border-ink bg-white text-ink shrink-0">
-                        +{formatMarks(currentItem.marks ?? 1)}
-                        {(currentItem.negativeMarks ?? 0) > 0
-                          ? ` / −${formatMarks(currentItem.negativeMarks ?? 0)}`
-                          : ''}
+                  {/* Row 1 — where am I, plus per-item actions. On phones the topic takes its own
+                  full-width line under the item number (order-last + basis-full) and wraps, so a
+                  long or Myanmar topic is never cut off; from sm it wraps in its own column and
+                  Flag stays beside the item number. */}
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2">
+                    <h2
+                      ref={itemHeadingRef}
+                      tabIndex={-1}
+                      className="h-8 m-0 shrink-0 inline-flex items-center whitespace-nowrap font-mono-code text-xs font-bold px-3 bg-ink text-booklet tabular-nums"
+                    >
+                      ITEM {currentIndex + 1}
+                      <span className="mx-1.5 text-panel" aria-hidden="true">
+                        /
+                      </span>
+                      <span className="sr-only"> of </span>
+                      {items.length}
+                    </h2>
+                    <div className="order-last basis-full min-w-0 flex flex-col sm:order-none sm:basis-0 sm:flex-1">
+                      <span
+                        {...scriptAttrs(currentItem.topic)}
+                        className="min-w-0 break-words font-serif-exam font-bold text-base text-ink"
+                      >
+                        {currentItem.topic}
+                      </span>
+                      <span
+                        {...scriptAttrs(currentItem.sectionLabel)}
+                        className="min-w-0 break-words font-mono-code text-xs text-muted"
+                      >
+                        {currentItem.serialCode}
+                        {currentItem.sectionLabel ? ` · ${currentItem.sectionLabel}` : ''}
                       </span>
                     </div>
+                    <span className="hidden sm:inline-flex font-mono-code text-xs font-bold px-2 py-0.5 border border-ink bg-white text-ink shrink-0">
+                      +{formatMarks(currentItem.marks ?? 1)}
+                      {(currentItem.negativeMarks ?? 0) > 0
+                        ? ` / −${formatMarks(currentItem.negativeMarks ?? 0)}`
+                        : ''}
+                    </span>
 
-                    <div className="flex items-center gap-2">
+                    <div className="ml-auto flex shrink-0 items-center gap-2">
                       {railHidden && (
                         <div className="hidden lg:flex items-center gap-2">
                           <ExamClockTimeText
@@ -1170,14 +1384,27 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                             mode={session.mode}
                             className="font-mono-code text-sm font-bold tabular-nums px-2"
                           />
-                          <ToolButton onClick={() => setShowExitConfirm(true)}>Exit</ToolButton>
+                          <ExamPaceReadout
+                            variant="compact"
+                            clock={clock}
+                            mode={session.mode}
+                            totalItems={items.length}
+                            position={answeredCount + 1}
+                            timeLimitSec={session.timeLimitSec}
+                          />
+                          <ToolButton
+                            onClick={() => setShowExitConfirm(true)}
+                            disabled={isSubmitting}
+                          >
+                            Exit
+                          </ToolButton>
                         </div>
                       )}
                       <ToolButton
                         tone={currentItem.flagged ? 'danger' : 'neutral'}
                         onClick={handleToggleFlag}
                         pressed={Boolean(currentItem.flagged)}
-                        title="Flag this item to review later (shortcut: F)"
+                        title="Flag this item to review later (shortcut: M)"
                         ariaLabel={
                           currentItem.flagged
                             ? 'Flagged — select to unflag'
@@ -1199,7 +1426,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           tone={mobileToolsOpen ? 'active' : 'neutral'}
                           onClick={() => setMobileToolsOpen((v) => !v)}
                           pressed={mobileToolsOpen}
-                          title="Scratchpad, number mutation and language tools"
+                          title="Scratchpad, new numbers and language"
                           ariaLabel="Question tools"
                         >
                           <Wrench className="w-3.5 h-3.5" />
@@ -1226,7 +1453,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   {/* Row 2 — reference tools (left) and view settings (right).
                   Scratchpad / Mutate / language live inline on desktop and inside one "Tools"
                   popover on phones, so the stem is not buried under four rows of chrome. */}
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                  {/* Every control in this row is desktop-only (phones use the sticky bar and the
+                  Tools popover), so the row itself is too: on phones it was an empty row that
+                  still cost a 12px gap above the stem. */}
+                  <div className="hidden lg:flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       {/* Duplicated in the mobile sticky bar, so the booklet copy is desktop-only —
                       one less wrapped row between the student and the question on phones. */}
@@ -1235,11 +1465,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           tone={showFormulaSheet ? 'active' : 'neutral'}
                           onClick={() => setShowFormulaSheet((v) => !v)}
                           pressed={showFormulaSheet}
-                          title="Open Official Course Formula & Constants Reference Sheet"
+                          title="Open the formula and constants sheet"
                         >
                           <BookOpen className="w-3.5 h-3.5 text-magenta" />
-                          Formula Sheet
-                          <span className="px-1.5 py-px text-caption leading-4 bg-magenta text-white tabular-nums">
+                          Formula sheet
+                          <span className="px-1.5 py-px text-xs leading-4 bg-magenta text-white tabular-nums">
                             {formulas.length}
                           </span>
                         </ToolButton>
@@ -1254,12 +1484,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           }
                           onClick={() => setShowScratchpad((v) => !v)}
                           pressed={showScratchpad}
-                          title="Open Rough Work / Calculation Scratchpad"
+                          title="Open a scratchpad for rough work on this question"
                         >
                           <FileText className="w-3.5 h-3.5" />
                           Scratchpad
                           {Boolean(currentItem.scratchpad?.trim()) && (
-                            <span className="w-1.5 h-1.5 bg-magenta" aria-label="Has notes" />
+                            <>
+                              <span className="w-1.5 h-1.5 bg-magenta" aria-hidden="true" />
+                              <span className="sr-only">(has notes)</span>
+                            </>
                           )}
                         </ToolButton>
                       </div>
@@ -1269,7 +1502,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           <ToolButton
                             tone="warn"
                             onClick={handleMutateCurrentParametric}
-                            title="Re-roll dynamic variable values and recompute exact formula solution"
+                            title="Get new numbers for this question (the answer is worked out again)"
                           >
                             <RefreshCw className="w-3.5 h-3.5" />
                             New numbers
@@ -1279,16 +1512,6 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {isTranslatingOnDemand && (
-                        <span className="px-2 py-1 bg-magenta-tint border border-magenta text-magenta font-mono-code text-caption font-bold animate-pulse">
-                          Translating via Sub-Agent…
-                        </span>
-                      )}
-                      {translationNotice && (
-                        <span className="px-2 py-1 font-mono-code text-caption text-muted">
-                          {translationNotice}
-                        </span>
-                      )}
                       {/* Language chrome earns its space only when the bank actually carries
                           translations — on a monolingual paper the toggle is dead weight in the
                           most quiet surface in the product (critique: tools-row density). */}
@@ -1344,6 +1567,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       >
                         <FileText className="w-3.5 h-3.5" />
                         Scratchpad
+                        {Boolean(currentItem.scratchpad?.trim()) && (
+                          <>
+                            <span className="w-1.5 h-1.5 bg-magenta" aria-hidden="true" />
+                            <span className="sr-only">(has notes)</span>
+                          </>
+                        )}
                       </ToolButton>
                       {currentItem.type === 'parametric' && (
                         <ToolButton tone="warn" onClick={handleMutateCurrentParametric}>
@@ -1377,8 +1606,13 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 {/* Question Prompt & Answer Controls */}
                 <div className="p-4 sm:p-8 lg:p-10 space-y-6 max-w-3xl mx-auto w-full">
                   {currentItem.sectionLabel && (
-                    <div className="px-3 py-2 bg-ink text-booklet flex flex-wrap items-baseline justify-between gap-2">
-                      <p className="font-serif-exam font-bold">
+                    <div className="px-3 py-2 bg-ink text-booklet flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <p
+                        {...scriptAttrs(
+                          `${currentItem.sectionLabel} ${currentItem.sectionTitle ?? ''}`
+                        )}
+                        className="min-w-0 break-words font-serif-exam font-bold"
+                      >
                         {currentItem.sectionLabel}
                         {currentItem.sectionTitle ? ` — ${currentItem.sectionTitle}` : ''}
                       </p>
@@ -1388,7 +1622,34 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           ? ` · −${formatMarks(currentItem.negativeMarks ?? 0)} if wrong`
                           : ''}
                       </p>
+                      {/* Section target from the blueprint (Full Mock papers): time spent here so
+                      far against it, from the dwell refs, in a leaf that ticks on its own. */}
+                      {sectionLimitMin ? (
+                        <p className="basis-full font-mono-code text-xs font-bold text-panel">
+                          <span aria-hidden="true">Time in this section: </span>
+                          <ExamSectionTime
+                            clock={clock}
+                            getSpentSec={getSectionSpentSec}
+                            limitMin={sectionLimitMin}
+                          />
+                        </p>
+                      ) : null}
                     </div>
+                  )}
+
+                  {/* Translation status for this question. Timed papers never call AI (DESIGN.md:
+                  no OpenRouter during an exam), so they say what is missing instead. */}
+                  <p role="status" className="text-xs text-pencil empty:hidden">
+                    {isTranslatingOnDemand ? (
+                      <span className="motion-safe:animate-pulse">
+                        Translating… uses your OpenRouter key
+                      </span>
+                    ) : (
+                      translationNotice
+                    )}
+                  </p>
+                  {translationUnavailable && (
+                    <p className="text-xs text-pencil">{translationUnavailable}</p>
                   )}
 
                   {currentItem.type === 'fill_blank' ? (
@@ -1441,10 +1702,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                             letter={letter}
                             isSelected={isSelected}
                             isEliminated={eliminatedForCurrent.includes(optionText)}
-                            onSelect={() => {
-                              restoreOption(optionText);
-                              handleSelectSingleAnswer(optionText);
-                            }}
+                            onSelect={() => handleSelectSingleAnswer(optionText)}
                             onToggleEliminate={() => handleToggleEliminate(optionText)}
                           >
                             <MathText text={currentItem.optionLabels?.[optionText] ?? optionText} />
@@ -1470,10 +1728,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                             letter={letter}
                             isSelected={isSelected}
                             isEliminated={eliminatedForCurrent.includes(optionText)}
-                            onSelect={() => {
-                              restoreOption(optionText);
-                              handleToggleMultiAnswer(optionText);
-                            }}
+                            onSelect={() => handleToggleMultiAnswer(optionText)}
                             onToggleEliminate={() => handleToggleEliminate(optionText)}
                           >
                             <MathText text={currentItem.optionLabels?.[optionText] ?? optionText} />
@@ -1547,7 +1802,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                             : ''}
                         </p>
                         {currentItem.answerRemark && (
-                          <p className="text-xs text-pencil bg-white px-2.5 py-1.5 border border-hairline leading-relaxed max-w-[64ch]">
+                          <p className="text-sm text-pencil bg-white px-2.5 py-1.5 border border-hairline leading-relaxed max-w-[64ch] break-words">
                             <strong className="text-magenta">Remark:</strong>{' '}
                             <MathText text={currentItem.answerRemark} />
                           </p>
@@ -1557,7 +1812,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   )}
 
                   {/* Toggleable Per-Question Rough Work / Scratchpad */}
-                  {(showScratchpad || Boolean(currentItem.scratchpad?.trim())) && (
+                  {/* Shown only while open, so Hide works on a question that has notes (the old
+                  condition also OR-ed in the note text, which kept it on screen). A question with
+                  notes reopens it when you move to it; the Scratchpad buttons keep a dot. */}
+                  {showScratchpad && (
                     <div className="p-4 bg-booklet border border-ink max-w-2xl">
                       <div className="flex items-center justify-between gap-3 mb-2">
                         <label
@@ -1591,7 +1849,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                           );
                         }}
                         placeholder="Jot down intermediate values, formula substitutions, or unit conversions here..."
-                        className="w-full px-3.5 py-2.5 bg-white border border-hairline focus:border-ink font-mono-code text-xs text-ink resize-y"
+                        {...scriptAttrs(currentItem.scratchpad)}
+                        className="w-full px-3.5 py-2.5 bg-white border border-hairline focus:border-ink font-mono-code text-base sm:text-sm text-ink resize-y"
                       />
                     </div>
                   )}
@@ -1614,23 +1873,28 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                             />
                           )}
 
-                          <button
-                            type="button"
+                          {/* Dark, not magenta: Submit stays the one magenta action on the
+                          exam screen. Named like the results page's WORKED SOLUTION. */}
+                          <Button
+                            variant="dark"
+                            size="lg"
                             onClick={handleCheckInPractice}
-                            className="px-4 py-2 bg-ink hover:bg-pencil text-white font-mono-code text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                            aria-expanded={Boolean(currentItem.checkedInPractice)}
+                            leftIcon={
+                              currentItem.checkedInPractice ? (
+                                <EyeOff className="w-4 h-4 text-magenta-bright" aria-hidden />
+                              ) : (
+                                <Eye className="w-4 h-4 text-magenta-bright" aria-hidden />
+                              )
+                            }
+                            className="w-full sm:w-auto min-h-11 sm:min-h-0"
                           >
-                            {currentItem.checkedInPractice ? (
-                              <>
-                                <EyeOff className="w-4 h-4 text-magenta-bright" />
-                                Hide Derivation
-                              </>
-                            ) : (
-                              <>
-                                <Eye className="w-4 h-4 text-magenta-bright" />
-                                Check Answer & Reveal Derivation
-                              </>
-                            )}
-                          </button>
+                            {currentItem.checkedInPractice
+                              ? 'Hide worked solution'
+                              : hasAnswer
+                                ? 'Check answer'
+                                : 'Show worked solution'}
+                          </Button>
 
                           {currentItem.checkedInPractice && (
                             <div className="space-y-4 pt-1">
@@ -1652,9 +1916,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                                     }`}
                                   >
                                     {!hasAnswer ? (
-                                      <span className="text-crimson">
-                                        [No Answer Submitted Yet]
-                                      </span>
+                                      <span className="text-crimson">No answer</span>
+                                    ) : currentItem.type === 'matching' && currentItem.pairs ? (
+                                      <div className="text-ink">
+                                        <MatchingPairsList
+                                          pairs={currentItem.pairs}
+                                          answers={currentItem.userAnswer}
+                                        />
+                                      </div>
                                     ) : Array.isArray(currentItem.userAnswer) ? (
                                       <div className="space-y-1">
                                         {currentItem.userAnswer.map((ans, aIdx) => (
@@ -1681,7 +1950,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                                     Correct answer
                                   </span>
                                   <div className="font-mono-code text-sm font-bold text-ink mt-1 break-words">
-                                    {Array.isArray(currentItem.resolvedCorrectAnswer) ? (
+                                    {currentItem.type === 'matching' && currentItem.pairs ? (
+                                      <MatchingPairsList pairs={currentItem.pairs} />
+                                    ) : Array.isArray(currentItem.resolvedCorrectAnswer) ? (
                                       <div className="space-y-1">
                                         {currentItem.resolvedCorrectAnswer.map((ans, aIdx) => (
                                           <div key={aIdx}>
@@ -1744,16 +2015,20 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                                         key={sIdx}
                                         className="p-3.5 bg-white border border-hairline space-y-1.5"
                                       >
-                                        <div className="font-bold text-xs text-ink font-mono-code">
+                                        <div
+                                          {...scriptAttrs(stepTitle)}
+                                          className="font-bold text-sm text-ink font-mono-code break-words"
+                                        >
                                           {stepTitle}
                                         </div>
+                                        {/* Long derivations scroll inside their box, never the page. */}
                                         {stepFormula && (
-                                          <div className="px-3 py-1.5 bg-booklet border border-hairline text-sm">
+                                          <div className="max-w-full overflow-x-auto px-3 py-1.5 bg-booklet border border-hairline text-sm">
                                             <MathText text={`$${sanitizeFormula(stepFormula)}$`} />
                                           </div>
                                         )}
                                         {stepExpl && (
-                                          <p className="text-sm text-pencil leading-relaxed max-w-[56ch] whitespace-pre-line">
+                                          <p className="text-sm text-pencil leading-relaxed max-w-[56ch] whitespace-pre-line break-words">
                                             <MathText text={sanitizeExplanation(stepExpl)} />
                                           </p>
                                         )}
@@ -1816,52 +2091,60 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               {finalizeError && (
                 <div
                   role="alert"
-                  className="mx-4 sm:mx-6 mb-2 px-3 py-2 bg-crimson-tint border border-crimson flex items-center gap-2.5"
+                  className="mx-4 sm:mx-6 mb-2 px-3 py-2 bg-crimson-tint border border-crimson flex flex-wrap items-baseline gap-x-2.5 gap-y-1"
                 >
                   <span className="font-mono-code text-xs font-bold text-crimson shrink-0">
                     SUBMIT FAILED
                   </span>
-                  <span className="font-mono-code text-xs font-semibold text-crimson">
-                    {finalizeError}
-                  </span>
+                  <span className="text-sm font-semibold text-crimson">{finalizeError}</span>
                 </div>
               )}
 
-              {/* Bottom Booklet Pagination Bar */}
+              {/* Bottom Booklet Pagination Bar. On phones Previous and Next split the bar as two
+              44px buttons; the answered count is in the sticky bar's Sheet button there. */}
               <div className="px-4 sm:px-6 py-3.5 bg-panel border-t-2 border-ink flex items-center justify-between gap-2">
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="lg"
                   disabled={currentIndex === 0}
                   onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-                  className="px-3.5 py-2.5 bg-white border border-ink shadow-tack hover:bg-magenta-tint disabled:opacity-40 disabled:hover:bg-white disabled:cursor-not-allowed font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer transition-colors"
+                  leftIcon={<ChevronLeft className="w-4 h-4" aria-hidden />}
+                  className="flex-1 sm:flex-none min-h-11 sm:min-h-0"
                 >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>Previous</span>
-                </button>
+                  Previous
+                </Button>
 
-                <span className="font-mono-code text-xs font-semibold text-pencil text-center">
+                <span className="hidden sm:inline font-mono-code text-xs font-semibold text-pencil text-center">
                   {answeredCount} of {items.length} answered
                 </span>
 
                 {currentIndex < items.length - 1 ? (
-                  <button
-                    type="button"
+                  <Button
+                    variant="dark"
+                    size="lg"
                     onClick={() => setCurrentIndex((i) => Math.min(items.length - 1, i + 1))}
-                    className="px-3.5 py-2.5 bg-ink hover:bg-pencil text-white border border-ink shadow-tack-magenta font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    rightIcon={<ChevronRight className="w-4 h-4" aria-hidden />}
+                    className="flex-1 sm:flex-none min-h-11 sm:min-h-0"
                   >
-                    <span>Next</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+                    Next
+                  </Button>
                 ) : (
-                  <button
-                    type="button"
+                  <Button
+                    size="lg"
                     onClick={() => setShowSubmitConfirm(true)}
-                    disabled={isSubmitting}
-                    className="px-4 py-2.5 bg-magenta hover:bg-magenta-deep disabled:opacity-60 disabled:cursor-not-allowed text-white border border-ink shadow-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    loading={isSubmitting}
+                    loadingText="Submitting…"
+                    leftIcon={<Send className="w-4 h-4" aria-hidden />}
+                    // On desktop, while the rail (with its own magenta Submit) is showing,
+                    // this copy goes dark so the screen keeps one magenta action.
+                    className={`flex-1 sm:flex-none min-h-11 sm:min-h-0 ${
+                      !railHidden && !chatOpen
+                        ? 'lg:bg-ink lg:hover:bg-ink-raised lg:text-booklet'
+                        : ''
+                    }`}
                   >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Submit exam</span>
-                  </button>
+                    Submit exam
+                  </Button>
                 )}
               </div>
             </div>
@@ -1895,6 +2178,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             OMR button; showing it here as well would leave three cramped columns. */}
             {(mobileSheetOpen || (!railHidden && !chatOpen)) && (
               <div
+                id="exam-answer-sheet"
                 className={`${mobileSheetOpen ? 'flex' : 'hidden'} ${
                   railHidden ? 'lg:hidden' : 'lg:flex'
                 } lg:w-[var(--rail)] shrink-0 bg-booklet flex-col justify-between lg:min-h-0 border-t lg:border-t-0 border-ink`}
@@ -1919,11 +2203,13 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   standard AA-checked tokens apply. Glanceable, never an interruption. */}
                   {session.mode === 'timed' && (
                     <div className="hidden lg:block px-5 py-2 bg-booklet border-b border-hairline">
+                      {/* Verdict from questions answered, not the open one: browsing ahead or
+                      back no longer flips it. */}
                       <ExamPaceReadout
                         clock={clock}
                         mode={session.mode}
                         totalItems={items.length}
-                        position={currentIndex + 1}
+                        position={answeredCount + 1}
                         timeLimitSec={session.timeLimitSec}
                       />
                     </div>
@@ -1936,8 +2222,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() => setMobileSheetOpen(false)}
-                      className="min-h-6 lg:hidden inline-flex items-center font-mono-code text-xs text-magenta font-bold cursor-pointer"
+                      onClick={closeMobileSheet}
+                      className="min-h-11 sm:min-h-6 px-1 lg:hidden inline-flex items-center font-mono-code text-xs text-magenta font-bold cursor-pointer"
                     >
                       Hide
                     </button>
@@ -1952,11 +2238,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                         </span>
                         <button
                           type="button"
-                          onClick={() => {
-                            setCurrentIndex(unansweredIdx[0]);
-                            setMobileSheetOpen(false);
-                          }}
-                          className="min-h-6 inline-flex items-center font-mono-code text-xs font-bold text-amber underline cursor-pointer"
+                          onClick={() => openItemFromSheet(unansweredIdx[0])}
+                          className="min-h-6 inline-flex items-center font-mono-code text-xs font-bold text-amber-deep underline cursor-pointer"
                         >
                           Jump to first
                         </button>
@@ -1978,18 +2261,18 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                         return (
                           <React.Fragment key={item.questionId + '-' + idx}>
                             {sectionBreak && (
-                              <div className="px-4 py-1.5 bg-ink text-booklet font-mono-code text-caption font-bold">
+                              <div
+                                {...scriptAttrs(item.sectionLabel)}
+                                className="px-4 py-1.5 bg-ink text-booklet font-mono-code text-xs font-bold break-words"
+                              >
                                 {item.sectionLabel ?? item.sectionId}
                               </div>
                             )}
                             <button
                               type="button"
                               aria-current={isCurrent ? 'true' : undefined}
-                              onClick={() => {
-                                setCurrentIndex(idx);
-                                setMobileSheetOpen(false);
-                              }}
-                              className={`w-full text-left px-4 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${
+                              onClick={() => openItemFromSheet(idx)}
+                              className={`w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
                                 isCurrent
                                   ? 'bg-magenta-tint'
                                   : isMissing
@@ -2045,14 +2328,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                                   })}
                                 </span>
                               ) : (
-                                <span
-                                  className={`font-mono-code text-xs px-2.5 py-0.5 border min-w-[72px] text-center font-bold truncate max-w-[8rem] ${
-                                    hasAnswer
-                                      ? 'bg-magenta border-magenta text-white'
-                                      : 'bg-booklet border-hairline text-muted'
-                                  }`}
-                                >
-                                  {hasAnswer
+                                (() => {
+                                  const chipText = hasAnswer
                                     ? item.type === 'matching'
                                       ? `${Array.isArray(item.userAnswer) ? item.userAnswer.filter(Boolean).length : 0}/${item.pairs?.length ?? 0}`
                                       : item.type === 'short_answer'
@@ -2062,8 +2339,22 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                                               ? item.userAnswer.join(', ')
                                               : item.userAnswer
                                           )
-                                    : '—'}
-                                </span>
+                                    : '—';
+                                  // Wraps instead of truncating: a long or Myanmar blank answer
+                                  // stays readable in full.
+                                  return (
+                                    <span
+                                      {...scriptAttrs(chipText)}
+                                      className={`min-w-[72px] max-w-[8rem] break-words font-mono-code text-xs px-2.5 py-0.5 border text-center font-bold ${
+                                        hasAnswer
+                                          ? 'bg-magenta border-magenta text-white'
+                                          : 'bg-booklet border-hairline text-muted'
+                                      }`}
+                                    >
+                                      {chipText}
+                                    </span>
+                                  );
+                                })()
                               )}
                             </button>
                           </React.Fragment>
@@ -2075,25 +2366,31 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
                 {/* Submit & Exit Controls */}
                 <div className="p-4 space-y-2 bg-panel">
-                  <button
-                    type="button"
+                  <Button
+                    size="lg"
+                    fullWidth
                     onClick={() => setShowSubmitConfirm(true)}
-                    disabled={isSubmitting}
-                    className="w-full py-2.5 px-4 bg-magenta hover:bg-magenta-deep disabled:opacity-60 disabled:cursor-not-allowed text-white border border-ink shadow-tack font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    loading={isSubmitting}
+                    loadingText="Submitting…"
+                    leftIcon={<Send className="w-4 h-4" aria-hidden />}
+                    className="min-h-11 sm:min-h-0"
                   >
-                    <Send className="w-4 h-4" />
                     Submit exam ({answeredCount}/{items.length})
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    fullWidth
                     onClick={() => setShowExitConfirm(true)}
-                    className="w-full py-2 px-4 bg-white border border-ink shadow-tack font-mono-code text-xs font-semibold text-pencil hover:text-ink cursor-pointer transition-colors"
+                    disabled={isSubmitting}
+                    className="min-h-11 sm:min-h-0 font-semibold text-pencil hover:text-ink"
                   >
                     Exit exam
-                  </button>
-                  {/* The exam shortcuts were real but undiscoverable — one quiet disclosure fixes it. */}
-                  <details className="pt-1">
-                    <summary className="font-mono-code text-xs font-semibold text-pencil hover:text-ink cursor-pointer select-none">
+                  </Button>
+                  {/* The exam shortcuts were real but undiscoverable — one quiet disclosure fixes it.
+                  Hidden on phones, which have no keyboard to use them with. */}
+                  <details className="hidden sm:block pt-1">
+                    <summary className="py-1 font-mono-code text-xs font-semibold text-pencil hover:text-ink cursor-pointer select-none">
                       Keyboard shortcuts
                     </summary>
                     <ul className="mt-2 space-y-1 font-mono-code text-xs text-muted">
@@ -2198,13 +2495,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             icon={<LogOut className="w-3.5 h-3.5" />}
             title="Leave the exam?"
             description="Answers save automatically. Timed papers keep counting while you are away."
-            details={`Progress: ${answeredCount} of ${items.length} questions answered
-          `}
+            details={`Progress: ${answeredCount} of ${items.length} questions answered`}
             confirmLabel="Leave"
             cancelLabel="Keep working"
             variant="danger"
             onConfirm={() => {
               setShowExitConfirm(false);
+              // Queue the save before navigating, so reopening the paper straight away
+              // already sees the latest answers, time and open question.
+              flushNow({ guarded: true });
               onExitSession();
             }}
             onCancel={() => setShowExitConfirm(false)}

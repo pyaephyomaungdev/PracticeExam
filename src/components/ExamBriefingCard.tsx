@@ -1,12 +1,13 @@
 import { AlertTriangle, ArrowLeft, FileText, Play } from 'lucide-react';
 import type { ExamSessionRecord } from '../db/database';
-import { formatClock } from '../lib/examClock';
 import { enumLabel } from '../lib/labels';
 import { formatMarks } from '../lib/examScoring';
+import { formatDurationWords } from '../lib/examPace';
+import { scriptAttrs } from '../lib/lang';
 import { Button } from './ui';
 
 /**
- * The pre-start cover card: what the student sees between "Start" on the setup screen and
+ * The pre-start cover card: what the student sees between "Start exam" on the setup screen and
  * the first item. It mirrors an invigilator's briefing — sections, marks, time targets and
  * the honest-stakes rules — and holds the clock at zero until the student presses Begin
  * (the wall-clock anchor is written by the parent at that moment).
@@ -23,27 +24,31 @@ export const ExamBriefingCard: React.FC<{
   const sections = session.blueprint?.sections ?? [];
   const totalMarks = session.totalMarks ?? session.maxMarks ?? 0;
   const minutes = Math.round(session.timeLimitSec / 60);
-  const paceTarget = formatClock(
+  const paceTarget = formatDurationWords(
     Math.floor(session.timeLimitSec / Math.max(session.items.length, 1))
   );
 
   return (
     <div className="min-h-dvh bg-booklet flex items-center justify-center p-4">
       <div className="w-full max-w-2xl bg-sheet border-2 border-ink shadow-lift">
-        {/* Cover header */}
-        <div className="px-5 py-3.5 bg-ink text-booklet flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        {/* Cover header: a long (or Myanmar) bank title wraps and the paper stamp drops below it,
+            instead of the title being cut off. */}
+        <div className="px-5 py-3.5 bg-ink text-booklet flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="flex items-start gap-2.5 min-w-0">
             <span
-              className="w-6 h-6 bg-magenta text-sheet flex items-center justify-center shrink-0"
+              className="w-6 h-6 bg-magenta text-sheet flex items-center justify-center shrink-0 mt-0.5"
               aria-hidden="true"
             >
               <FileText className="w-3.5 h-3.5" />
             </span>
-            <h1 className="font-serif-exam text-base sm:text-lg font-bold truncate">
+            <h1
+              {...scriptAttrs(session.bankTitle)}
+              className="min-w-0 break-words font-serif-exam text-base sm:text-lg font-bold"
+            >
               {session.bankTitle}
             </h1>
           </div>
-          <span className="font-mono-code text-micro px-2 py-0.5 border border-magenta-bright text-magenta-bright font-bold shrink-0">
+          <span className="font-mono-code text-xs px-2 py-0.5 border border-magenta-bright text-magenta-bright font-bold shrink-0">
             {session.mode === 'timed' ? 'TIMED PAPER' : 'PRACTICE PAPER'}
           </span>
         </div>
@@ -53,19 +58,19 @@ export const ExamBriefingCard: React.FC<{
           <div className="grid grid-cols-3 border border-ink divide-x divide-ink font-mono-code text-center bg-white">
             <div className="py-3">
               <div className="text-lg font-bold text-ink tabular-nums">{session.items.length}</div>
-              <div className="text-caption font-bold text-muted">QUESTIONS</div>
+              <div className="text-xs font-bold text-muted">QUESTIONS</div>
             </div>
             <div className="py-3">
               <div className="text-lg font-bold text-ink tabular-nums">
                 {formatMarks(totalMarks)}
               </div>
-              <div className="text-caption font-bold text-muted">MARKS</div>
+              <div className="text-xs font-bold text-muted">MARKS</div>
             </div>
             <div className="py-3">
               <div className="text-lg font-bold text-ink tabular-nums">
                 {session.mode === 'timed' ? minutes : '—'}
               </div>
-              <div className="text-caption font-bold text-muted">
+              <div className="text-xs font-bold text-muted">
                 {session.mode === 'timed' ? 'MINUTES' : 'UNTIMED'}
               </div>
             </div>
@@ -79,10 +84,13 @@ export const ExamBriefingCard: React.FC<{
                   key={s.id}
                   className="px-3 py-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 bg-white"
                 >
-                  <span className="font-serif-exam font-bold text-sm text-ink">
+                  <span
+                    {...scriptAttrs(`${s.label} ${s.title}`)}
+                    className="min-w-0 break-words font-serif-exam font-bold text-sm text-ink"
+                  >
                     {s.label} — {s.title}
                   </span>
-                  <span className="font-mono-code text-caption font-bold text-muted tabular-nums">
+                  <span className="font-mono-code text-xs font-bold text-muted tabular-nums">
                     {s.questionCount} × {formatMarks(s.marksPerQuestion)} marks
                     {s.timeLimitMin ? ` · target ${s.timeLimitMin} min` : ''}
                     {(s.negativeMarks ?? 0) > 0
@@ -94,18 +102,21 @@ export const ExamBriefingCard: React.FC<{
             </div>
           )}
 
-          {/* Pace target for simple timed papers (sections above carry their own targets) */}
-          {session.mode === 'timed' && sections.length === 0 && (
-            <p className="font-mono-code text-caption font-bold text-muted tabular-nums">
-              Steady pace: about {paceTarget} per item.
+          {/* Pace target for every timed paper; sectioned papers also print their own targets
+              above. (Setup always stores at least one section, so gating on "no sections" hid
+              this line on almost every paper.) */}
+          {session.mode === 'timed' && (
+            <p className="text-sm font-bold text-pencil">
+              Steady pace: about {paceTarget} per question.
             </p>
           )}
 
           <div className="flex flex-wrap gap-2">
-            <span className="font-mono-code text-caption font-bold px-2 py-0.5 border border-ink bg-white text-ink">
+            <span className="font-mono-code text-xs font-bold px-2 py-0.5 border border-ink bg-white text-ink">
               {enumLabel(session.selectionStrategy)}
             </span>
-            <span className="font-mono-code text-caption font-bold px-2 py-0.5 border border-hairline bg-panel text-muted">
+            {/* Keyboard shortcuts only help with a keyboard: hidden on phones. */}
+            <span className="hidden sm:inline-flex font-mono-code text-xs font-bold px-2 py-0.5 border border-hairline bg-panel text-muted">
               A–H answer · T/F true–false · ← → move · M flag · S submit
             </span>
           </div>
@@ -125,16 +136,17 @@ export const ExamBriefingCard: React.FC<{
             </p>
           )}
 
-          <button
-            type="button"
+          <Button
+            size="lg"
+            fullWidth
             onClick={onBegin}
             disabled={beginning}
             autoFocus
-            className="w-full px-5 py-3 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack press-tack disabled:opacity-50 font-mono-code text-sm font-bold text-sheet inline-flex items-center justify-center gap-2 cursor-pointer"
+            leftIcon={<Play className="w-4 h-4" aria-hidden />}
+            className="min-h-11 py-3"
           >
-            <Play className="w-4 h-4" />
             Begin the paper
-          </button>
+          </Button>
           {onLeave && (
             <Button
               variant="ghost"

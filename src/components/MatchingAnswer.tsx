@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { MatchingPair } from '../db/database';
+import { normalizeOptionText } from '../lib/answerMatching';
 import { MathText } from './MathText';
 import { CustomSelect } from './ui/CustomSelect';
 
@@ -46,8 +47,16 @@ export const MatchingAnswer: React.FC<MatchingAnswerProps> = ({
 
   return (
     <div className="space-y-4 max-w-2xl">
-      <p className="font-mono-code text-xs font-bold text-muted">
-        Match each prompt. Drag, tap a pair, or use the list — all three do the same thing.
+      {/* Drag and drop only works with a mouse or trackpad, so touch screens get tap wording. */}
+      <p className="text-sm text-pencil leading-relaxed">
+        <span className="pointer-fine:hidden">
+          Choose an answer for each prompt from its list, or tap a prompt and then tap an answer
+          below.
+        </span>
+        <span className="hidden pointer-fine:inline">
+          Choose an answer for each prompt from its list, click a prompt and then an answer below,
+          or drag an answer onto a prompt.
+        </span>
       </p>
 
       <ol className="space-y-2">
@@ -112,7 +121,7 @@ export const MatchingAnswer: React.FC<MatchingAnswerProps> = ({
                     type="button"
                     disabled={disabled}
                     onClick={() => clear(i)}
-                    className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 px-2 font-mono-code text-xs font-bold text-muted hover:text-crimson cursor-pointer"
+                    className="min-h-11 min-w-11 sm:min-h-6 sm:min-w-6 px-2 inline-flex items-center justify-center font-mono-code text-xs font-bold text-muted hover:text-crimson cursor-pointer"
                     aria-label={`Clear match for item ${i + 1}`}
                   >
                     ×
@@ -126,7 +135,7 @@ export const MatchingAnswer: React.FC<MatchingAnswerProps> = ({
 
       {unused.length > 0 && (
         <div>
-          <p className="font-mono-code text-caption font-bold text-muted uppercase mb-2">Unused</p>
+          <p className="mb-2 text-sm font-bold text-ink">Answers not used yet</p>
           <div className="flex flex-wrap gap-2">
             {unused.map((right) => (
               <button
@@ -156,5 +165,54 @@ export const MatchingAnswer: React.FC<MatchingAnswerProps> = ({
         </div>
       )}
     </div>
+  );
+};
+
+/**
+ * Read-only matching pairs for the results page and the practice check.
+ *
+ * With `answers`, each row reads "prompt → the student's answer" with ✓ or × (a blank answer
+ * shows "—"). Rows compare the way grading does (normalizeOptionText), so a ✓ always agrees with
+ * the marks awarded. Without `answers` it prints the answer key, "prompt → correct answer".
+ * Everything goes through MathText, so formulas render and Myanmar text gets its script attrs.
+ */
+export const MatchingPairsList: React.FC<{
+  pairs: MatchingPair[];
+  /** The student's answers by prompt position. Omit to print the answer key. */
+  answers?: unknown;
+}> = ({ pairs, answers }) => {
+  const showMarks = answers !== undefined;
+  const given = Array.isArray(answers) ? answers.map((a) => String(a ?? '').trim()) : [];
+  return (
+    <ul className="space-y-1.5">
+      {pairs.map((pair, i) => {
+        const answer = showMarks ? (given[i] ?? '') : pair.right;
+        const correct =
+          answer !== '' && normalizeOptionText(answer) === normalizeOptionText(pair.right);
+        return (
+          <li key={`${pair.left}-${i}`} className="flex items-start gap-2">
+            {showMarks && (
+              <span
+                aria-hidden="true"
+                className={`shrink-0 w-4 text-center ${correct ? 'text-emerald' : 'text-crimson'}`}
+              >
+                {correct ? '✓' : '×'}
+              </span>
+            )}
+            <span className="min-w-0 break-words">
+              <MathText text={pair.left} />
+              <span aria-hidden="true"> → </span>
+              <span className="sr-only">: </span>
+              {answer ? <MathText text={answer} /> : <span aria-hidden="true">—</span>}
+              {showMarks && (
+                <span className="sr-only">
+                  {correct ? ' (correct)' : answer ? ' (wrong)' : 'no answer'}
+                </span>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 };

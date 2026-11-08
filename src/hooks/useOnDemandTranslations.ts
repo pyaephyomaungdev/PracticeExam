@@ -21,20 +21,23 @@ import { addBankCost } from '../lib/bankStats';
 import type { DisplayLang } from '../lib/lang';
 
 /**
- * DEBT-07 slice — the on-demand Translation Sub-Agent, extracted verbatim from ExamSessionView.
+ * DEBT-07 slice — the on-demand Translation Sub-Agent, extracted from ExamSessionView.
  *
  * Scope: for banks compiled before translations were stored, this hook watches the question the
  * student is currently on and batches untranslated neighbours (up to 4 from `currentIndex`) into a
  * single `/api/translate-questions` request, then merges the result into session `items` and
  * persists it into `db.questions` in one transactional bulk pass. Cost is accumulated into the
  * bank's actualCostUsd via `addBankCost`. It owns the in-flight ref guard (drives the
- * "Translating via Sub-Agent…" chip), the attempted-ids ref (retry semantics: definitive 4xx
- * rejections are never retried, transient failures are) and the one-line failure notice.
+ * "Translating… uses your OpenRouter key" line), the attempted-ids ref (retry semantics:
+ * definitive 4xx rejections are never retried, transient failures are) and the one-line failure
+ * notice.
  *
- * Pure move — no behavior change from the inline version.
+ * Practice sessions only. A timed paper never calls AI (DESIGN.md: no OpenRouter during an exam;
+ * PRODUCT.md: real costs are shown before they are incurred), so for a question missing the
+ * chosen language the hook returns `unavailableNotice` instead and the question shows in English.
  */
 interface UseOnDemandTranslationsParams {
-  /** Only `session.bankId` is read (cost accumulation). */
+  /** Reads `session.mode` (timed papers never translate) and `session.bankId` (cost). */
   session: ExamSessionRecord;
   items: InstantiatedExamItem[];
   setItems: Dispatch<SetStateAction<InstantiatedExamItem[]>>;
@@ -44,11 +47,18 @@ interface UseOnDemandTranslationsParams {
   translationLangs: string[];
 }
 
+/** Language name for student-facing sentences ("Myanmar", not the API's "Burmese (…)"). */
+function languageName(code: string): string {
+  if (code === 'my') return 'Myanmar';
+  return languageInfo(code)?.name || code.toUpperCase();
+}
+
 /**
  * Runs the on-demand translation effect and reports its UI state.
  *
- * Returns `isTranslatingOnDemand` (any request in flight) and `notice` (one-line transient
- * failure message shown near the chip).
+ * Returns `isTranslatingOnDemand` (any request in flight), `notice` (one-line transient failure
+ * message) and `unavailableNotice` (timed papers: the open question has no stored translation
+ * in the chosen language, so it shows in English).
  */
 export function useOnDemandTranslations({
   session,
@@ -60,10 +70,13 @@ export function useOnDemandTranslations({
 }: UseOnDemandTranslationsParams): {
   isTranslatingOnDemand: boolean;
   notice: string | null;
+  unavailableNotice: string | null;
 } {
   const [isTranslatingOnDemand, setIsTranslatingOnDemand] = useState(false);
-  /** One-line transient failure notice shown near the "Translating via Sub-Agent…" chip. */
+  /** One-line transient failure notice shown with the "Translating…" line. */
   const [translationNotice, setTranslationNotice] = useState<string | null>(null);
+  // Only untimed practice may spend the student's key mid-session; a timed paper never does.
+  const aiAllowed = session.mode === 'practice';
   // Failure notices self-clear after 6s like the other transient notices (flashcard 4s,
   // BankView auto-fix 5s) — a stuck failure chip read as a permanent outage
   // (quality-round-7 #18). Success paths clear it immediately below.
@@ -79,6 +92,7 @@ export function useOnDemandTranslations({
 
   // On-demand Translation Sub-Agent for existing banks that were compiled before translations were stored
   useEffect(() => {
+    if (!aiAllowed) return;
     if (!displayLang || displayLang === 'en') return;
     const targetCode = displayLang === 'both' ? translationLangs[0] || 'my' : displayLang;
     const curr = items[currentIndex];
@@ -122,7 +136,7 @@ export function useOnDemandTranslations({
           // untranslated text and no explanation. Covers a missing and an unreadable key.
           if (!cancelled) {
             showTranslationNotice(
-              'Translation needs a working OpenRouter key — add or re-enter it in Settings.'
+              'Translation needs a working OpenRouter key. Add or re-enter it in Settings.'
             );
           }
           return;
@@ -185,7 +199,7 @@ export function useOnDemandTranslations({
           } else {
             // Network failure or server-side error: leave the items unmarked (the effect
             // retries) and surface the failure instead of silently swallowing it.
-            showTranslationNotice('Translation is temporarily unavailable — will retry.');
+            showTranslationNotice("Translation isn't available right now. It will try again.");
           }
           return;
         }
@@ -265,7 +279,7 @@ export function useOnDemandTranslations({
         }
       } catch {
         // Transient failure: leave the items unmarked (retryable) and surface it.
-        showTranslationNotice('Translation is temporarily unavailable — will retry.');
+        showTranslationNotice("Translation isn't available right now. It will try again.");
       } finally {
         translationInFlightRef.current = Math.max(0, translationInFlightRef.current - 1);
         if (translationInFlightRef.current === 0) setIsTranslatingOnDemand(false);
@@ -277,9 +291,23 @@ export function useOnDemandTranslations({
     };
     // Deps deliberately narrow: `translationLangs` is a fresh array every render (pure function
     // of `items`, already a dep) so adding it would re-run the effect on every render, and
-    // `session.bankId` never changes for the mounted session.
+    // `session.bankId` / `session.mode` never change for the mounted session.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- narrow by design, see note above
   }, [displayLang, currentIndex, items]);
 
-  return { isTranslatingOnDemand, notice: translationNotice };
+  // Timed papers: say plainly why the open question is in English instead of translating it.
+  let unavailableNotice: string | null = null;
+  const curr = items[currentIndex];
+  if (!aiAllowed && curr && displayLang && displayLang !== 'en') {
+    const targetCode = displayLang === 'both' ? translationLangs[0] || 'my' : displayLang;
+    const hasTranslation = Boolean(curr.renderedTranslations?.[targetCode]?.questionText);
+    // Legacy bilingual stems already carry Myanmar; the client-side picker shows it.
+    const alreadyMyanmar = targetCode === 'my' && MYANMAR_RE.test(curr.renderedQuestionText || '');
+    if (!hasTranslation && !alreadyMyanmar) {
+      const name = languageName(targetCode);
+      unavailableNotice = `No ${name} version of this question yet, so it shows in English. Practice sessions can translate it using your OpenRouter key.`;
+    }
+  }
+
+  return { isTranslatingOnDemand, notice: translationNotice, unavailableNotice };
 }

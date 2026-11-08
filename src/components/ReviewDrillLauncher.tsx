@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Play, RefreshCw } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   db,
@@ -14,12 +14,15 @@ import {
   playableDrillQuestions,
   groupDueByTopic
 } from '../lib/reviewQueue';
-import { LogoLoader } from './ui';
+import { scriptAttrs } from '../lib/lang';
+import { Button, LogoLoader } from './ui';
 
 interface ReviewDrillLauncherProps {
   bank: QuestionBankRecord;
   onBack: () => void;
   onStart: (sessionId: string) => void;
+  /** Opens exam setup. The primary action when nothing is due yet. */
+  onTakeExam?: () => void;
 }
 
 /**
@@ -32,7 +35,8 @@ interface ReviewDrillLauncherProps {
 export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
   bank,
   onBack,
-  onStart
+  onStart,
+  onTakeExam
 }) => {
   const [questions, setQuestions] = useState<QuestionRecord[] | undefined>(undefined);
   const [count, setCount] = useState(REVIEW_DRILL_DEFAULT_COUNT);
@@ -47,7 +51,23 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
   );
 
   useEffect(() => {
-    db.questions.where('bankId').equals(bank.id).toArray().then(setQuestions);
+    let cancelled = false;
+    db.questions
+      .where('bankId')
+      .equals(bank.id)
+      .toArray()
+      .then((rows) => {
+        if (!cancelled) setQuestions(rows);
+      })
+      .catch(() => {
+        // A failed read used to leave the loader up forever. Show the page with the reason.
+        if (cancelled) return;
+        setQuestions([]);
+        setStartError("This bank's questions could not be read. Reload the page to try again.");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [bank.id]);
 
   const due = useMemo(() => dueReviewItems(reviewItems, now, bank.id), [reviewItems, now, bank.id]);
@@ -87,6 +107,11 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
       };
       await db.examSessions.put(session);
       onStart(session.id);
+    } catch {
+      // Storage full or blocked: the drill was never saved, so say so instead of doing nothing.
+      setStartError(
+        'The drill could not be saved. Your storage may be full or blocked. Try again, or free up space in this browser.'
+      );
     } finally {
       setStarting(false);
     }
@@ -96,8 +121,18 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
     return <LogoLoader label="Preparing review drill" />;
   }
 
-  const field = 'w-full px-3 py-2.5 bg-white border border-ink';
-  const label = 'block text-sm font-bold mb-2';
+  const field = 'w-full px-3.5 py-2.5 bg-white border border-ink text-base sm:text-sm text-ink';
+  const label = 'block mb-2 text-sm font-bold text-ink';
+  const titleLine = (
+    <p {...scriptAttrs(bank.title)} className="text-sm font-semibold text-pencil break-words">
+      {bank.title}
+    </p>
+  );
+  const errorBox = startError && (
+    <div role="alert" className="p-3 bg-crimson-tint border border-crimson text-sm text-crimson">
+      {startError}
+    </div>
+  );
 
   return (
     <div className="max-w-lg mx-auto space-y-5">
@@ -127,17 +162,18 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
 
         {due.length === 0 ? (
           <div className="p-5 space-y-3">
-            <p className="text-sm font-semibold text-pencil break-words">{bank.title}</p>
+            {titleLine}
+            {errorBox}
             <div className="p-3 bg-booklet border border-hairline">
               <p className="text-sm font-bold text-ink">Nothing due for review.</p>
               <p className="text-sm text-muted mt-1.5">
-                Take an exam — anything you miss will be waiting here.
+                Questions you get wrong in an exam come back here, so you can practise them again.
               </p>
             </div>
           </div>
         ) : (
           <div className="p-5 space-y-5">
-            <p className="text-sm font-semibold text-pencil break-words">{bank.title}</p>
+            {titleLine}
 
             {playable.length === 0 && (
               <div
@@ -147,29 +183,26 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
                 Due questions are reported or broken — fix them in the bank first.
               </div>
             )}
-            {startError && (
-              <div
-                role="alert"
-                className="p-3 bg-crimson-tint border border-crimson text-sm text-crimson"
-              >
-                {startError}
-              </div>
-            )}
+            {errorBox}
 
             <div className="p-3 bg-magenta-tint border border-magenta/40 space-y-2">
-              <div className="font-mono-code text-caption font-bold text-magenta-deep uppercase">
+              <p className="text-sm font-bold text-ink">
                 {playable.length} question{playable.length === 1 ? '' : 's'} ready to drill
                 {due.length > playable.length ? ` (${due.length - playable.length} skipped)` : ''}
-              </div>
+              </p>
               {dueTopics.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   {dueTopics.map(({ topic, count: topicCount }) => (
                     <span
                       key={topic}
-                      className="inline-flex items-center gap-1 font-mono-code text-caption px-2 py-0.5 bg-white border border-magenta text-ink font-bold"
+                      className="inline-flex max-w-full min-w-0 items-center gap-1 text-xs px-2 py-0.5 bg-white border border-magenta text-ink font-bold"
                     >
-                      {topic}
-                      <span className="text-magenta-deep">×{topicCount}</span>
+                      <span {...scriptAttrs(topic)} className="min-w-0 break-words">
+                        {topic}
+                      </span>
+                      <span className="font-mono-code text-magenta-deep shrink-0">
+                        ×{topicCount}
+                      </span>
                     </span>
                   ))}
                 </div>
@@ -190,22 +223,39 @@ export const ReviewDrillLauncher: React.FC<ReviewDrillLauncherProps> = ({
                 onBlur={() =>
                   setCount(Math.min(Math.max(1, count || 1), Math.max(playable.length, 1)))
                 }
+                aria-describedby="drill-count-help"
                 className={field}
               />
+              <p id="drill-count-help" className="mt-2 text-xs text-muted">
+                Up to {Math.max(playable.length, 1)}. The most overdue questions come first.
+              </p>
             </div>
           </div>
         )}
 
         <div className="px-5 py-3.5 bg-panel border-t border-hairline flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-          <button
-            type="button"
-            onClick={startDrill}
-            disabled={playable.length === 0 || starting}
-            className="px-5 py-2 bg-magenta hover:bg-magenta-deep border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] disabled:opacity-50 font-mono-code text-xs font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            {playable.length === 0 ? 'Nothing to drill' : 'Start drill'}
-          </button>
+          {due.length === 0 && onTakeExam ? (
+            <Button
+              size="lg"
+              onClick={onTakeExam}
+              leftIcon={<Play className="w-4 h-4" aria-hidden />}
+              className="w-full sm:w-auto min-h-11 sm:min-h-0"
+            >
+              Take an exam
+            </Button>
+          ) : (
+            <Button
+              size="lg"
+              onClick={startDrill}
+              disabled={playable.length === 0}
+              loading={starting}
+              loadingText="Starting…"
+              leftIcon={<RefreshCw className="w-4 h-4" aria-hidden />}
+              className="w-full sm:w-auto min-h-11 sm:min-h-0"
+            >
+              {playable.length === 0 ? 'Nothing to drill' : 'Start drill'}
+            </Button>
+          )}
         </div>
       </div>
     </div>

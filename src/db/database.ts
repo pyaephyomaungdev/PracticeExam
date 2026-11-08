@@ -389,7 +389,11 @@ export interface InstantiatedExamItem {
   examStrategy?: ExamStrategySpec;
   renderedTranslations?: Record<string, RenderedTranslation>;
   userAnswer?: string | string[];
-  /** Options eliminated / crossed out by the student during exam */
+  /**
+   * Options the student crossed out during the exam. Stores the canonical option strings
+   * (`shuffledOptions` values, never translated labels), so they survive a reload, a resume and
+   * a language switch. Autosaved with the answers.
+   */
   eliminated?: string[];
   isCorrect?: boolean;
   flagged: boolean;
@@ -505,6 +509,12 @@ export interface ExamSessionRecord {
    * item — consistent with the wall-clock honesty rule.
    */
   itemDwellSec?: Record<string, number>;
+  /**
+   * 0-based index of the question the student had open. Saved with autosave and on every move
+   * between questions, so a resumed paper reopens where the student left it (clamped to the
+   * paper length on read). Absent on legacy rows and fresh papers, which open at item 1.
+   */
+  currentIndex?: number;
   /**
    * Topic scope the paper was built from (drill a topic, or practise from a tutor
    * conversation). Retakes reuse it so they stay on the same topics.
