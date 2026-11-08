@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   Cloud,
@@ -12,8 +12,7 @@ import {
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { db, type QuestionBankRecord } from '../db/database';
-import { ActionMenu, Button, ConfirmModal, ModalDialog, useContextMenu } from './ui';
-import { RestoreModal } from './backup/RestoreModal';
+import { ActionMenu, Button, ConfirmModal, ModalDialog, Spinner, useContextMenu } from './ui';
 import { importBackupFromJsonFile } from '../lib/backup/backupEngine';
 import {
   isFileSystemAccessSupported,
@@ -29,20 +28,36 @@ import {
 } from '../lib/bankImport';
 
 type PendingImport = BankImportResult & { existing: Array<QuestionBankRecord | null> };
-import { StudyRoomPanel } from './StudyRoomPanel';
 import { ResumeExamCard } from './ResumeExamCard';
 import { TodaySuggestionCard } from './TodaySuggestionCard';
-import { deleteThreadsForBank } from '../lib/chatStore';
 import { takeFlashNotice, type FlashNotice } from '../lib/flashNotice';
-import { deleteArtifactsForBank } from '../lib/artifactStore';
 import { downloadBankJson, saveSharedBankBundles, deleteBankCascade } from '../lib/bankFile';
-import { isValidRoomCode, normalizeRoomCode } from '../../worker/tools/studyRoom';
+import { isValidRoomCode, normalizeRoomCode } from '../lib/roomCode';
+import { scriptAttrs } from '../lib/lang';
+
+// Only opened on request, so their code stays out of the first download on slow data. The
+// service worker still precaches both chunks, so they open offline.
+const RestoreModal = lazy(() =>
+  import('./backup/RestoreModal').then((m) => ({ default: m.RestoreModal }))
+);
+const StudyRoomPanel = lazy(() =>
+  import('./StudyRoomPanel').then((m) => ({ default: m.StudyRoomPanel }))
+);
+
+/** Shown inside a dialog while its code downloads (first visit on a slow connection). */
+const DialogLoading: React.FC = () => (
+  <p role="status" className="p-5 flex items-center gap-2 text-sm text-pencil">
+    <Spinner className="w-4 h-4 text-magenta" />
+    Loading…
+  </p>
+);
 
 interface HomeViewProps {
   banks: QuestionBankRecord[];
   onOpenBank: (id: string) => void;
   onCreate: () => void;
-  onLoadExample: () => void;
+  /** Adds the sample bank and opens it. Rejects when it could not be added. */
+  onLoadExample: () => Promise<void>;
   onRefresh: () => void;
   onOpenProgress: () => void;
 }
@@ -68,6 +83,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
   /** Asked after the student declines to replace an existing bank. */
   const [copyPromptOpen, setCopyPromptOpen] = useState(false);
+  /** True while an import is being written; a second tap must not write a second copy. */
+  const [committing, setCommitting] = useState(false);
+  const committingRef = useRef(false);
+  const [loadingExample, setLoadingExample] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
   /** Existing banks in this browser that the pending import would overwrite. */
   const clashing: QuestionBankRecord[] = pendingImport
@@ -90,10 +109,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const handleRestoreFromLocalFolder = async () => {
     if (!isFileSystemAccessSupported()) {
-      setErrorTitle('Browser Unsupported');
-      setErrorMessage(
-        'This browser cannot open backup folders. Use "From Google Drive" or "From a backup file" instead.'
-      );
+      setErrorTitle("This browser can't open backup folders");
+      setErrorMessage('Use "From Google Drive" or "From a backup file" instead.');
       return;
     }
     setIsReadingFolder(true);
@@ -105,10 +122,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       setRestoreModalOpen(true);
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
-        setErrorTitle('Folder Restore');
+        setErrorTitle("Couldn't read the backup folder");
         setErrorMessage(
           err?.message ||
-            'Could not find or read practice-exam-backup-latest.json from the selected folder.'
+            'No backup file (practice-exam-backup-latest.json) was found in that folder.'
         );
       }
     } finally {
@@ -125,8 +142,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       setRestoreSource('file');
       setRestoreModalOpen(true);
     } catch (err: any) {
-      setErrorTitle('Invalid Backup File');
-      setErrorMessage(err?.message || 'Could not parse or validate the backup JSON file.');
+      setErrorTitle('This backup file cannot be restored');
+      setErrorMessage(err?.message || 'The file could not be read as a Practice Exam backup.');
     } finally {
       e.target.value = '';
     }
@@ -215,6 +232,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
    * review schedule (the questions it refers to are being swapped out). Past exam attempts stay.
    */
   const commitImport = async (bundles: ParsedBankBundle[]) => {
+    // A double tap on "Import as copy" used to write two copies (each tap mints fresh ids).
+    // The ref also stops a second tap that lands before React re-renders the busy button.
+    if (committing || committingRef.current) return;
+    committingRef.current = true;
+    setCommitting(true);
     try {
       await db.transaction(
         'rw',
@@ -238,7 +260,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       setCopyPromptOpen(false);
       onRefresh();
     } catch (err: any) {
+      setErrorTitle('Import failed');
       setErrorMessage(`Failed to save imported bank: ${err?.message || 'Database error'}`);
+    } finally {
+      committingRef.current = false;
+      setCommitting(false);
     }
   };
 
@@ -266,7 +292,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
       .toArray()
       .then((questions) => {
         downloadBankJson(bank, questions);
+      })
+      .catch((err) => {
+        setErrorTitle('Export failed');
+        setErrorMessage(
+          `"${bank.title}" could not be exported: ${err?.message || 'Database error'}. Try again, or reload the page.`
+        );
       });
+  };
+
+  const handleLoadExample = async () => {
+    if (loadingExample) return;
+    setLoadingExample(true);
+    try {
+      await onLoadExample();
+    } catch (err) {
+      console.warn('[HomeView] example bank failed to load:', err);
+      setErrorTitle("The example bank couldn't be added");
+      setErrorMessage('Check your internet connection and try again. Your own banks are fine.');
+    } finally {
+      setLoadingExample(false);
+    }
   };
 
   /** Saves a bank received from a study room into this device's library. */
@@ -296,10 +342,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const id = deleteTarget.id;
     try {
       await deleteBankCascade(id);
-      // Study Chat threads and generated artefacts live in their own databases, so the Dexie
-      // transaction above cannot reach them. Without this they outlive the bank and are orphaned
-      // forever — the student pays to generate a guide that no screen can ever show again.
-      await Promise.all([deleteThreadsForBank(id), deleteArtifactsForBank(id)]);
     } catch (err: any) {
       // Keep the dialog open with the reason, so a failed delete is never silent.
       setErrorTitle('Delete failed');
@@ -308,19 +350,36 @@ export const HomeView: React.FC<HomeViewProps> = ({
       );
       return;
     }
+    // Study Chat threads and generated artefacts live in their own databases, so the Dexie
+    // transaction above cannot reach them. Without this they outlive the bank and are orphaned
+    // forever — the student pays to generate a guide that no screen can ever show again.
+    // Loaded on demand (chat code is not needed on Home otherwise). Both helpers swallow their
+    // own errors; only a failed download lands in the catch, and the bank is already gone then.
+    try {
+      const [{ deleteThreadsForBank }, { deleteArtifactsForBank }] = await Promise.all([
+        import('../lib/chatStore'),
+        import('../lib/artifactStore')
+      ]);
+      await Promise.all([deleteThreadsForBank(id), deleteArtifactsForBank(id)]);
+    } catch (err) {
+      console.warn('[HomeView] chat/artifact cleanup after bank delete failed:', err);
+    }
     setDeleteTarget(null);
     onRefresh();
   };
 
+  // Quiet text actions: ghost buttons in the body font, so the row reads as links next to the
+  // one primary action, yet each has a 44 px touch target and a busy state.
+  const quietAction = 'min-h-11 px-2 font-sans font-normal text-sm';
   const secondary = (
-    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-5 gap-y-2 text-sm">
-      <button
-        type="button"
+    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1">
+      <Button
+        variant="ghost"
+        className={quietAction}
         onClick={() => importInputRef.current?.click()}
-        className="min-h-11 inline-flex items-center text-muted hover:text-ink cursor-pointer transition-colors"
       >
         Import
-      </button>
+      </Button>
       <input
         ref={importInputRef}
         type="file"
@@ -330,33 +389,32 @@ export const HomeView: React.FC<HomeViewProps> = ({
         aria-hidden="true"
         className="sr-only"
       />
-      <button
-        type="button"
-        onClick={onLoadExample}
-        className="min-h-11 inline-flex items-center text-muted hover:text-ink cursor-pointer transition-colors"
+      <Button
+        variant="ghost"
+        className={quietAction}
+        loading={loadingExample}
+        loadingText="Adding the example bank…"
+        onClick={() => void handleLoadExample()}
       >
-        Example bank
-      </button>
-      <button
-        type="button"
-        onClick={() => setJoinOpen(true)}
-        className="min-h-11 inline-flex items-center text-muted hover:text-ink cursor-pointer transition-colors"
-      >
+        Load an example bank
+      </Button>
+      <Button variant="ghost" className={quietAction} onClick={() => setJoinOpen(true)}>
         Join a study room
-      </button>
-      <button
-        type="button"
-        onClick={onOpenProgress}
-        className="min-h-11 inline-flex items-center text-muted hover:text-ink cursor-pointer transition-colors"
-      >
+      </Button>
+      <Button variant="ghost" className={quietAction} onClick={onOpenProgress}>
         Progress
-      </button>
+      </Button>
     </div>
   );
 
   const closeJoinModal = () => {
     clearRoomQueryParam();
     setJoinOpen(false);
+  };
+
+  const closeRestoreModal = () => {
+    setRestoreModalOpen(false);
+    setPreloadedPayload(null);
   };
 
   const modals = (
@@ -368,14 +426,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
         hideHeader
         maxWidth="md"
       >
-        <StudyRoomPanel
-          titleId="join-room-title"
-          shareableBank={null}
-          initialJoinCode={initialRoomCode}
-          onHost={() => undefined}
-          onJoin={(_room, payload) => void handleJoinedRoomPayload(payload)}
-          onClose={closeJoinModal}
-        />
+        <Suspense fallback={<DialogLoading />}>
+          <StudyRoomPanel
+            titleId="join-room-title"
+            shareableBank={null}
+            initialJoinCode={initialRoomCode}
+            onHost={() => undefined}
+            onJoin={(_room, payload) => void handleJoinedRoomPayload(payload)}
+            onClose={closeJoinModal}
+          />
+        </Suspense>
       </ModalDialog>
       <ConfirmModal
         open={Boolean(pendingImport)}
@@ -385,7 +445,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             ? 'Replace existing bank?'
             : pendingImport?.bundles.length === 1
               ? `Import "${pendingImport.bundles[0].bank.title}"?`
-              : `Import ${pendingImport?.bundles.length ?? 0} Question Banks?`
+              : `Import ${pendingImport?.bundles.length ?? 0} question banks?`
         }
         description={
           clashing.length > 0
@@ -396,23 +456,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
         }
         details={
           pendingImport ? (
-            <div className="space-y-3 font-mono-code text-xs">
-              <div className="p-3 bg-booklet border border-hairline space-y-1.5">
-                <div className="flex justify-between font-bold text-ink">
-                  <span>Total Questions:</span>
+            // Plain ink for the counts: emerald is reserved for grading and amber for things
+            // that need an action, and repaired questions need none.
+            <div className="space-y-3 font-sans text-sm text-ink">
+              <div className="p-3 bg-booklet border border-hairline space-y-1.5 tabular-nums">
+                <div className="flex justify-between gap-3 font-bold">
+                  <span>Questions in the file</span>
                   <span>{pendingImport.report.totalQuestions}</span>
                 </div>
-                <div className="flex justify-between text-emerald">
-                  <span>Accepted (Clean):</span>
+                <div className="flex justify-between gap-3">
+                  <span>Accepted as they are</span>
                   <span>{pendingImport.report.accepted}</span>
                 </div>
-                <div className="flex justify-between text-amber">
-                  <span>Repaired / Standardized:</span>
+                <div className="flex justify-between gap-3">
+                  <span>Repaired automatically</span>
                   <span>{pendingImport.report.repaired}</span>
                 </div>
                 {pendingImport.report.dropped > 0 && (
-                  <div className="flex justify-between text-crimson font-bold">
-                    <span>Dropped (Unfixable):</span>
+                  <div className="flex justify-between gap-3 text-crimson font-bold">
+                    <span>Left out (could not be fixed)</span>
                     <span>{pendingImport.report.dropped}</span>
                   </div>
                 )}
@@ -426,9 +488,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     {pendingImport.report.errors.length === 1 ? ' was' : 's were'} changed or
                     dropped
                   </summary>
-                  <ul className="px-3 pb-3 space-y-1 text-muted list-disc list-inside">
+                  <ul className="px-3 pb-3 space-y-1 text-pencil list-disc list-inside">
                     {pendingImport.report.errors.slice(0, 10).map((reason, idx) => (
-                      <li key={idx} className="break-words">
+                      <li key={idx} {...scriptAttrs(reason)} className="break-words">
                         {reason}
                       </li>
                     ))}
@@ -440,11 +502,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
               )}
               {pendingImport.bundles.length > 0 && (
                 <div className="space-y-1">
-                  <span className="font-bold text-ink block">Banks to import:</span>
-                  <ul className="list-disc list-inside space-y-0.5 text-muted">
+                  <span className="font-bold text-ink block">Banks to import</span>
+                  <ul className="list-disc pl-5 space-y-1 text-pencil">
                     {pendingImport.bundles.map((b, idx) => (
-                      <li key={idx} className="truncate">
-                        [{b.bank.code}] {b.bank.title} ({b.questions.length} Qs)
+                      // Wraps instead of truncating: Myanmar titles lost their ends and their
+                      // stacked marks were clipped.
+                      <li key={idx} className="min-w-0 break-words">
+                        <span className="font-mono-code text-xs">{b.bank.code}</span>{' '}
+                        <span {...scriptAttrs(b.bank.title)}>{b.bank.title}</span> ·{' '}
+                        {b.questions.length} questions
                       </li>
                     ))}
                   </ul>
@@ -456,10 +522,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
         confirmLabel={clashing.length > 0 ? 'Replace existing bank' : 'Import'}
         cancelLabel={clashing.length > 0 ? 'Keep existing, import a copy' : 'Cancel'}
         variant={clashing.length > 0 ? 'danger' : 'primary'}
+        loading={committing}
         onConfirm={handleConfirmImport}
         onCancel={() => {
+          if (committing) return;
           if (clashing.length > 0) setCopyPromptOpen(true);
           else setPendingImport(null);
+        }}
+        // Escape, ✕ and a backdrop tap just close. They used to run Cancel, which here opens
+        // the second "Import as a separate copy?" question.
+        onDismiss={() => {
+          if (!committing) setPendingImport(null);
         }}
       />
       <ConfirmModal
@@ -468,8 +541,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
         description="Your existing bank stays untouched."
         confirmLabel="Import as copy"
         cancelLabel="Cancel import"
+        loading={committing}
         onConfirm={handleImportAsCopy}
         onCancel={() => {
+          if (committing) return;
           setCopyPromptOpen(false);
           setPendingImport(null);
         }}
@@ -494,18 +569,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onConfirm={() => setErrorMessage(null)}
         onCancel={() => setErrorMessage(null)}
       />
-      <RestoreModal
-        open={restoreModalOpen}
-        onClose={() => {
-          setRestoreModalOpen(false);
-          setPreloadedPayload(null);
-        }}
-        source={restoreSource}
-        preloadedPayload={preloadedPayload}
-        onSuccess={() => {
-          onRefresh();
-        }}
-      />
+      {restoreModalOpen && (
+        <Suspense
+          fallback={
+            <ModalDialog
+              open
+              onClose={closeRestoreModal}
+              title="Restore a backup"
+              bodyClassName="p-0"
+            >
+              <DialogLoading />
+            </ModalDialog>
+          }
+        >
+          <RestoreModal
+            open={restoreModalOpen}
+            onClose={closeRestoreModal}
+            source={restoreSource}
+            preloadedPayload={preloadedPayload}
+            onSuccess={() => {
+              onRefresh();
+            }}
+          />
+        </Suspense>
+      )}
       <input
         type="file"
         ref={backupFileInputRef}
@@ -550,7 +637,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             />
           </summary>
           <div className="px-4 pb-4 space-y-3">
-            <p className="text-xs sm:text-sm text-pencil leading-relaxed">
+            <p className="text-sm text-pencil leading-relaxed">
               Clearing browser data or using private browsing erases the banks stored in this
               browser. If you set up a backup folder, Google Drive sync or saved a backup file,
               restore your banks, past papers and flashcards from it:
@@ -594,14 +681,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-serif-exam text-xl sm:text-2xl font-bold">Your question banks</h1>
+        {/* Secondary once banks exist: the magenta action on this page belongs to the paper in
+            progress or the suggested next step (one primary action per page). */}
         <Button
-          variant="primary"
+          variant="secondary"
           size="md"
           leftIcon={<Plus className="w-4 h-4" />}
           onClick={onCreate}
-          className="text-sm font-sans"
+          className="min-h-11 sm:min-h-0 text-sm font-sans"
         >
-          New bank
+          Create question bank
         </Button>
       </div>
       {notice && (
@@ -609,11 +698,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
           role="status"
           className={`p-3 border text-sm leading-relaxed flex items-start justify-between gap-3 ${
             notice.tone === 'ok'
-              ? 'bg-emerald-tint border-emerald text-emerald'
+              ? 'bg-sheet border-ink text-ink'
               : 'bg-crimson-tint border-crimson text-crimson-deep'
           }`}
         >
-          <span>{notice.text}</span>
+          <span {...scriptAttrs(notice.text)} className="min-w-0 break-words">
+            {notice.text}
+          </span>
           <button
             type="button"
             onClick={() => setNotice(null)}
@@ -625,7 +716,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       )}
       <ResumeExamCard />
-      <TodaySuggestionCard />
       <ul className="border-2 border-ink bg-sheet shadow-lift divide-y divide-hairline">
         {banks.map((b) => (
           <li
@@ -638,8 +728,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={() => onOpenBank(b.id)}
               className="flex-1 min-w-0 text-left flex items-center justify-between gap-3 cursor-pointer"
             >
-              <span className="font-bold min-w-0 break-words">{b.title}</span>
-              <span className="text-xs sm:text-sm text-muted shrink-0">
+              <span {...scriptAttrs(b.title)} className="font-bold min-w-0 break-words">
+                {b.title}
+              </span>
+              <span className="text-xs sm:text-sm text-muted shrink-0 tabular-nums">
                 {b.questionCount} questions
               </span>
             </button>
@@ -672,6 +764,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </li>
         ))}
       </ul>
+      {/* Below the list, not above it: the card arrives a moment after the list (it reads
+          the student's attempts), and above the list it pushed every row down mid-tap. */}
+      <TodaySuggestionCard />
       {secondary}
       {modals}
     </div>

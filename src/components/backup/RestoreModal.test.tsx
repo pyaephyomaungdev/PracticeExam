@@ -1,7 +1,9 @@
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { RestoreModal } from './RestoreModal';
+import { formatBackupTime, relativeTime, RestoreModal } from './RestoreModal';
 import type { DriveBackupSnapshot, PracticeExamBackupPayload } from '../../lib/backup/types';
 
 describe('RestoreModal Component', () => {
@@ -63,47 +65,62 @@ describe('RestoreModal Component', () => {
     expect(html).toContain('Restore from Google Drive');
     expect(html).toContain('bg-ink');
     expect(html).toContain('1. Choose a Drive backup');
-    expect(html).toContain('2. Restoration Strategy');
+    expect(html).toContain('2. How to restore');
   });
 
-  it('displays Pre-Restore Safety Guard amber notice', () => {
+  it('shows the safety-copy notice in neutral ink (amber is only for something to do)', () => {
     const html = renderToStaticMarkup(
       <RestoreModal open={true} onClose={() => {}} snapshots={sampleSnapshots} />
     );
 
-    expect(html).toContain('Pre-Restore Safety Guard');
+    expect(html).toContain('A safety copy is saved first');
     expect(html).toContain(
-      'An automatic JSON snapshot of your current local database will be downloaded to your device before any restore begins.'
+      'Before anything changes, a backup file of everything on this device is downloaded, so you can go back if the restore is not what you wanted.'
     );
-    expect(html).toContain('bg-amber-tint');
-    expect(html).toContain('border-amber');
+    // The notice used to be an amber band, but nothing on it needs an action.
+    expect(html).not.toContain('Pre-Restore Safety Guard');
+    expect(html).not.toContain('bg-amber-tint');
   });
 
-  it('renders both merge (recommended) and full overwrite strategy options', () => {
+  it('renders both merge (recommended) and replace-everything strategy options', () => {
     const html = renderToStaticMarkup(
       <RestoreModal open={true} onClose={() => {}} snapshots={sampleSnapshots} />
     );
 
-    expect(html).toContain('Merge with Local Database (Recommended)');
+    expect(html).toContain('Merge with what is on this device (recommended)');
     expect(html).toContain(
-      'Preserves newer local records and non-conflicting study data. Imports missing question banks from the cloud.'
+      'Keeps your newer work on this device and adds the banks, papers and flashcards from the backup that are missing here.'
     );
-    expect(html).toContain('Full Overwrite (Clean Replace)');
+    expect(html).toContain('Replace everything on this device with this backup');
     expect(html).toContain(
-      'Wipes current local IndexedDB tables and restores the exact state from this snapshot.'
+      'Deletes the banks, papers and flashcards on this device first, then restores the backup exactly as it was saved.'
     );
+    // No engineering words on a student screen.
+    expect(html).not.toContain('IndexedDB');
+    expect(html).not.toContain('Snapshot ID');
   });
 
-  it('renders snapshot cards with status tags and timestamps', () => {
+  it('gives the visually hidden strategy radios a visible keyboard focus ring', () => {
     const html = renderToStaticMarkup(
       <RestoreModal open={true} onClose={() => {}} snapshots={sampleSnapshots} />
     );
 
-    expect(html).toContain('LATEST');
-    expect(html).toContain('OLDER');
-    expect(html).toContain('(Latest)');
+    expect(html).toContain('role="radiogroup"');
+    expect(html.match(/has-\[:focus-visible\]:outline-magenta/g)?.length).toBe(2);
+  });
+
+  it('renders snapshot cards with status tags and local timestamps', () => {
+    const html = renderToStaticMarkup(
+      <RestoreModal open={true} onClose={() => {}} snapshots={sampleSnapshots} />
+    );
+
+    expect(html).toContain('Latest');
+    expect(html).toContain('Older');
     expect(html).toContain('4.2 MB');
     expect(html).toContain('4.0 MB');
+    // Local time, not the old UTC "2026-11-05 14:32:00" stamp.
+    expect(html).not.toContain('2026-11-05 14:32:00');
+    expect(html).toContain(formatBackupTime('2026-11-05T14:32:00.000Z').split(' · ')[0]);
   });
 
   it('renders preloaded local payload state when provided', () => {
@@ -116,11 +133,11 @@ describe('RestoreModal Component', () => {
       />
     );
 
-    expect(html).toContain('Restore from Local Folder');
-    expect(html).toContain('LOCAL READY');
-    expect(html).toContain('3 Banks');
-    expect(html).toContain('450 Questions');
-    expect(html).toContain('12 Sessions');
+    expect(html).toContain('Restore from a backup folder');
+    expect(html).toContain('Ready to restore');
+    expect(html).toContain('3 banks');
+    expect(html).toContain('450 questions');
+    expect(html).toContain('12 past papers');
   });
 
   it('renders empty snapshot message when list is empty', () => {
@@ -144,16 +161,55 @@ describe('RestoreModal Component', () => {
       <RestoreModal open={true} onClose={() => {}} preloadedPayload={samplePayload} source="file" />
     );
 
-    expect(html).toContain('Restore Study Booklet');
-    expect(html).toContain('LOCAL READY');
+    expect(html).toContain('Restore a backup');
+    expect(html).toContain('Ready to restore');
   });
 
-  it('renders Proceed with Restore button with primary variant and icon', () => {
+  it('renders the "Restore this backup" button with primary variant and icon', () => {
     const html = renderToStaticMarkup(
       <RestoreModal open={true} onClose={() => {}} snapshots={sampleSnapshots} />
     );
 
-    expect(html).toContain('Proceed with Restore');
+    expect(html).toContain('Restore this backup');
     expect(html).toContain('Cancel');
+  });
+});
+
+describe('RestoreModal backup times', () => {
+  const now = Date.UTC(2026, 10, 5, 16, 32);
+
+  it('says how long ago a backup was made, in the reader’s own words', () => {
+    const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+    expect(relativeTime(now - 2 * 3600_000, now)).toBe(rtf.format(-2, 'hour'));
+    expect(relativeTime(now - 3 * 86_400_000, now)).toBe(rtf.format(-3, 'day'));
+    expect(relativeTime(now - 20_000, now)).toBe(rtf.format(0, 'second'));
+  });
+
+  it('shows local time plus the relative time, never the UTC ISO stamp', () => {
+    const label = formatBackupTime('2026-11-05T14:32:00.000Z', now);
+    const local = new Date('2026-11-05T14:32:00.000Z').toLocaleString(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short'
+    });
+    expect(label).toBe(`${local} · ${relativeTime(Date.UTC(2026, 10, 5, 14, 32), now)}`);
+    expect(label).not.toContain('T14:32');
+  });
+});
+
+describe('RestoreModal Drive sign-in recovery', () => {
+  // After a data loss the Google sign-in is gone too; the error state used to offer only Retry.
+  const source = readFileSync(
+    join(process.cwd(), 'src/components/backup/RestoreModal.tsx'),
+    'utf8'
+  );
+
+  it('offers "Connect Google Drive" in the Drive error state and reloads the list after it', () => {
+    const errorState = source.slice(source.indexOf(') : loadError ? ('));
+    expect(errorState.slice(0, 2500)).toContain('Connect Google Drive');
+    expect(errorState.slice(0, 2500)).toContain('handleConnectDrive');
+    const handler = source.slice(source.indexOf('const handleConnectDrive'));
+    expect(handler.slice(0, 400)).toMatch(
+      /await connectGoogleDrive\(\);\s+await fetchSnapshots\(\);/
+    );
   });
 });

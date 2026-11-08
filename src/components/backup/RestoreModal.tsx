@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -14,7 +14,11 @@ import {
   exportBackupToJsonFile,
   restoreDexieDatabase
 } from '../../lib/backup/backupEngine';
-import { downloadBackupFromDrive, listDriveBackups } from '../../lib/backup/googleDriveSync';
+import {
+  connectGoogleDrive,
+  downloadBackupFromDrive,
+  listDriveBackups
+} from '../../lib/backup/googleDriveSync';
 import type {
   DriveBackupSnapshot,
   PracticeExamBackupPayload,
@@ -23,6 +27,41 @@ import type {
 } from '../../lib/backup/types';
 import { cn } from '../../lib/utils';
 import { Button, ModalDialog, Spinner } from '../ui';
+
+/** "2 hours ago", "yesterday", "3 days ago" in the student's own language settings. */
+export function relativeTime(at: number, now: number = Date.now()): string {
+  const seconds = Math.round((at - now) / 1000);
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  const abs = Math.abs(seconds);
+  if (abs < 60) return rtf.format(0, 'second');
+  if (abs < 3600) return rtf.format(Math.round(seconds / 60), 'minute');
+  if (abs < 86_400) return rtf.format(Math.round(seconds / 3600), 'hour');
+  if (abs < 30 * 86_400) return rtf.format(Math.round(seconds / 86_400), 'day');
+  if (abs < 365 * 86_400) return rtf.format(Math.round(seconds / (30 * 86_400)), 'month');
+  return rtf.format(Math.round(seconds / (365 * 86_400)), 'year');
+}
+
+/**
+ * Backup times in the student's local time plus how long ago ("5 Nov 2026, 14:32 · 2 hours
+ * ago"). They were shown in UTC, which put an evening backup in Myanmar on the wrong day.
+ */
+export function formatBackupTime(isoOrEpoch: string | number, now: number = Date.now()): string {
+  const d = new Date(isoOrEpoch);
+  if (isNaN(d.getTime())) return String(isoOrEpoch);
+  const local = d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return `${local} · ${relativeTime(d.getTime(), now)}`;
+}
+
+/** Plain words for the Drive errors a student actually meets (signed out, sign-in expired). */
+function describeDriveError(message: string): string {
+  if (/not connected/i.test(message)) {
+    return 'Sign in to Google Drive to see the backups saved there.';
+  }
+  if (/token|renewal|identity services|gis client|401|403|authoriz/i.test(message)) {
+    return 'Your Google sign-in has expired. Connect Google Drive again to see your backups.';
+  }
+  return "Couldn't reach your Google Drive. Check your internet connection, then try again or connect Google Drive again.";
+}
 
 export interface RestoreModalProps {
   open: boolean;
@@ -57,6 +96,8 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
   const [isRestoring, setIsRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoreSuccess, setRestoreSuccess] = useState<RestoreResult | null>(null);
+  const [isConnectingDrive, setIsConnectingDrive] = useState(false);
+  const strategyHeadingId = useId();
 
   // Fetch snapshots from Google Drive when modal opens
   const fetchSnapshots = useCallback(async () => {
@@ -69,11 +110,27 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
       // Select the newest snapshot only when nothing is selected yet
       setSelectedSnapshotId((cur) => cur || list[0]?.fileId || list[0]?.id || '');
     } catch (err: any) {
-      setLoadError(err?.message || 'Failed to query backup snapshots from Google Drive.');
+      setLoadError(err?.message || 'The list of backups could not be loaded from Google Drive.');
     } finally {
       setIsLoadingSnapshots(false);
     }
   }, [source, preloadedPayload, token, server]);
+
+  /**
+   * After a data loss the Google sign-in is gone too, so the list failed with nothing but
+   * "Retry". Signing in again here, then reloading the list, gets the student to their backup.
+   */
+  const handleConnectDrive = async () => {
+    setIsConnectingDrive(true);
+    try {
+      await connectGoogleDrive();
+      await fetchSnapshots();
+    } catch (err: any) {
+      setLoadError(err?.message || 'Google Drive sign-in did not finish.');
+    } finally {
+      setIsConnectingDrive(false);
+    }
+  };
 
   useEffect(() => {
     if (externalSnapshots) {
@@ -128,7 +185,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
           selectedSnapshotId ||
           (snapshots.length > 0 ? snapshots[0].fileId || snapshots[0].id : '');
         if (!targetId) {
-          throw new Error('Please select a cloud snapshot to restore.');
+          throw new Error('Choose a backup to restore.');
         }
         // (server, token, fileId) order — parseDriveArgs maps string-first args to
         // (token, payload), so the previous (targetId, {token, server}) call made fileId
@@ -150,16 +207,6 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
     }
   };
 
-  const formatSnapshotTime = (isoOrEpoch: string | number) => {
-    try {
-      const d = new Date(isoOrEpoch);
-      if (isNaN(d.getTime())) return String(isoOrEpoch);
-      return d.toISOString().replace('T', ' ').slice(0, 19);
-    } catch {
-      return String(isoOrEpoch);
-    }
-  };
-
   const formatFileSize = (bytes: number) => {
     if (!bytes || isNaN(bytes)) return '0 KB';
     if (bytes >= 1024 * 1024) {
@@ -176,8 +223,8 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
         source === 'drive'
           ? 'Restore from Google Drive'
           : source === 'local_folder'
-            ? 'Restore from Local Folder'
-            : 'Restore Study Booklet'
+            ? 'Restore from a backup folder'
+            : 'Restore a backup'
       }
       icon={
         source === 'drive' ? (
@@ -207,31 +254,29 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
               onClick={handleProceed}
               disabled={isRestoring || (!preloadedPayload && snapshots.length === 0)}
               loading={isRestoring}
-              loadingText="Restoring database…"
+              loadingText="Restoring…"
               leftIcon={<Download className="w-3.5 h-3.5" />}
               className="w-full sm:w-auto px-5"
             >
-              Proceed with Restore
+              Restore this backup
             </Button>
           </>
         )
       }
     >
       <div className="space-y-5">
-        {/* Success State */}
+        {/* Success State — neutral ink: emerald is reserved for graded answers. */}
         {restoreSuccess && (
-          <div className="p-4 bg-emerald-tint border border-emerald text-emerald space-y-2">
+          <div role="status" className="p-4 bg-sheet border-2 border-ink text-ink space-y-2">
             <div className="flex items-center gap-2 font-bold text-sm">
-              <CheckCircle2 className="w-4 h-4 text-emerald shrink-0" />
-              <span>Database Restored Successfully</span>
+              <CheckCircle2 className="w-4 h-4 text-ink shrink-0" />
+              <span>Your backup is restored</span>
             </div>
-            <p className="text-xs text-ink leading-relaxed">
-              Your study materials have been restored. Record summary:
-            </p>
-            <div className="p-2.5 bg-sheet border border-hairline font-mono-code text-xs text-ink grid grid-cols-2 gap-2">
+            <p className="text-sm text-ink leading-relaxed">This device now has:</p>
+            <div className="p-2.5 bg-booklet border border-hairline text-sm text-ink grid grid-cols-2 gap-2 tabular-nums">
               <div>Banks: {restoreSuccess.restoredCounts.questionBanks}</div>
               <div>Questions: {restoreSuccess.restoredCounts.questions}</div>
-              <div>Sessions: {restoreSuccess.restoredCounts.examSessions}</div>
+              <div>Past papers: {restoreSuccess.restoredCounts.examSessions}</div>
               <div>Flashcards: {restoreSuccess.restoredCounts.flashcards}</div>
             </div>
           </div>
@@ -239,10 +284,13 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
 
         {/* Restore Error Notice */}
         {restoreError && (
-          <div className="p-3.5 bg-crimson-tint border border-crimson text-crimson-deep flex items-start gap-2.5 text-xs">
+          <div
+            role="alert"
+            className="p-3.5 bg-crimson-tint border border-crimson text-crimson-deep flex items-start gap-2.5 text-sm"
+          >
             <AlertTriangle className="w-4 h-4 text-crimson shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <span className="font-bold block">Restore Failed</span>
+              <span className="font-bold block">The restore didn't finish</span>
               <p className="leading-relaxed">{restoreError}</p>
             </div>
           </div>
@@ -252,38 +300,68 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
           <>
             {/* Section 1: Snapshot Selection */}
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 {/* "Cloud" was wrong for folder and file restores; say what is being picked. */}
-                <h3 className="font-sans text-xs font-bold uppercase tracking-wider text-muted">
+                <h3 className="text-sm font-bold text-ink">
                   {preloadedPayload ? '1. Backup to restore' : '1. Choose a Drive backup'}
                 </h3>
-                {source === 'drive' && !preloadedPayload && (
+                {source === 'drive' && !preloadedPayload && !loadError && (
                   <button
                     type="button"
                     onClick={fetchSnapshots}
                     disabled={isLoadingSnapshots}
-                    className="inline-flex items-center gap-1 text-xs font-mono-code text-pencil hover:text-ink cursor-pointer"
+                    className="min-h-11 sm:min-h-6 inline-flex items-center gap-1 text-sm text-pencil hover:text-ink cursor-pointer"
                   >
-                    <RefreshCw className={cn('w-3 h-3', isLoadingSnapshots && 'animate-spin')} />
+                    <RefreshCw
+                      className={cn('w-3.5 h-3.5', isLoadingSnapshots && 'animate-spin')}
+                    />
                     <span>Refresh</span>
                   </button>
                 )}
               </div>
 
               {isLoadingSnapshots ? (
-                <div className="p-6 border border-hairline bg-booklet flex flex-col items-center justify-center gap-2 text-xs font-mono-code text-muted">
+                <div
+                  role="status"
+                  className="p-6 border border-hairline bg-booklet flex flex-col items-center justify-center gap-2 text-sm text-pencil"
+                >
                   <Spinner className="w-4 h-4 text-magenta" />
                   <span>Looking for backups in your Google Drive…</span>
                 </div>
               ) : loadError ? (
-                <div className="p-3 bg-amber-tint border border-amber text-amber-deep flex items-start justify-between gap-2 text-xs">
+                // Amber: this needs the student to act (sign in, or try again).
+                <div className="p-3 bg-amber-tint border border-amber text-amber-deep space-y-3 text-sm">
                   <div className="flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 text-amber shrink-0 mt-0.5" />
-                    <span>{loadError}</span>
+                    <div className="min-w-0 space-y-1">
+                      <p className="font-bold">{describeDriveError(loadError)}</p>
+                      <p className="text-xs break-words">{loadError}</p>
+                    </div>
                   </div>
-                  <Button variant="secondary" size="xs" onClick={fetchSnapshots}>
-                    Retry
-                  </Button>
+                  {source === 'drive' && (
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading={isConnectingDrive}
+                        loadingText="Connecting…"
+                        leftIcon={<Cloud className="w-3.5 h-3.5" />}
+                        onClick={() => void handleConnectDrive()}
+                        className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm"
+                      >
+                        Connect Google Drive
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={fetchSnapshots}
+                        disabled={isConnectingDrive}
+                        className="w-full sm:w-auto min-h-11 sm:min-h-0 font-sans text-sm text-amber-deep"
+                      >
+                        Try again
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ) : preloadedPayload ? (
                 /* Preloaded payload summary (local file or direct object) */
@@ -292,35 +370,34 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                     ✓
                   </div>
                   <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-code text-xs font-bold text-ink truncate">
-                        {formatSnapshotTime(
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-ink break-words">
+                        Saved{' '}
+                        {formatBackupTime(
                           preloadedPayload.meta.exportedAtIso || preloadedPayload.meta.exportedAt
                         )}
                       </span>
-                      <span className="font-mono-code text-micro px-1.5 py-0.5 border border-emerald text-emerald bg-emerald-tint font-bold">
-                        LOCAL READY
+                      <span className="text-xs px-1.5 py-0.5 border border-ink text-ink bg-sheet font-bold">
+                        Ready to restore
                       </span>
                     </div>
-                    <div className="font-mono-code text-caption text-muted">
-                      {preloadedPayload.meta.stats.questionBanksCount} Banks •{' '}
-                      {preloadedPayload.meta.stats.questionsCount} Questions •{' '}
-                      {preloadedPayload.meta.stats.examSessionsCount} Sessions
+                    <div className="text-sm text-pencil tabular-nums">
+                      {preloadedPayload.meta.stats.questionBanksCount} banks ·{' '}
+                      {preloadedPayload.meta.stats.questionsCount} questions ·{' '}
+                      {preloadedPayload.meta.stats.examSessionsCount} past papers
                     </div>
                   </div>
                 </div>
               ) : snapshots.length === 0 ? (
                 <div className="p-6 border border-hairline bg-booklet text-center space-y-2">
                   <Cloud className="w-6 h-6 text-muted mx-auto" />
-                  <p className="text-xs font-mono-code text-muted">
-                    No backups found in your Google Drive yet.
-                  </p>
+                  <p className="text-sm text-muted">No backups found in your Google Drive yet.</p>
                 </div>
               ) : (
                 <div
                   className="space-y-2 max-h-56 overflow-y-auto pr-1"
                   role="radiogroup"
-                  aria-label="Backup snapshots"
+                  aria-label="Backups in your Google Drive"
                 >
                   {snapshots.map((snap, idx) => {
                     const snapId = snap.fileId || snap.id || String(idx);
@@ -373,26 +450,25 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                         </div>
 
                         <div className="flex-1 min-w-0 space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono-code text-xs font-bold text-ink truncate">
-                              {formatSnapshotTime(snap.modifiedTime)}
-                              {isLatest && ' (Latest)'}
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            {/* Local time and "how long ago", not UTC; no internal file id. */}
+                            <span className="text-sm font-bold text-ink break-words">
+                              {formatBackupTime(snap.modifiedTime)}
                             </span>
                             {/* Plain words, neutral ink: emerald is reserved for grading truth. */}
                             <span
                               className={cn(
-                                'font-mono-code text-micro px-1.5 py-0.5 border font-bold',
+                                'text-xs px-1.5 py-0.5 border font-bold shrink-0',
                                 isLatest
                                   ? 'border-ink text-ink bg-sheet'
                                   : 'border-hairline text-muted bg-panel'
                               )}
                             >
-                              {isLatest ? 'LATEST' : 'OLDER'}
+                              {isLatest ? 'Latest' : 'Older'}
                             </span>
                           </div>
-                          <div className="font-mono-code text-caption text-muted">
-                            {formatFileSize(snap.size)} • Snapshot ID:{' '}
-                            <span className="text-ink">{snapId.slice(0, 12)}…</span>
+                          <div className="text-xs text-muted tabular-nums">
+                            {formatFileSize(snap.size)}
                           </div>
                         </div>
                       </div>
@@ -404,16 +480,21 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
 
             {/* Section 2: Restoration Strategy */}
             <div className="space-y-2.5">
-              <h3 className="font-sans text-xs font-bold uppercase tracking-wider text-muted">
-                2. Restoration Strategy
+              <h3 id={strategyHeadingId} className="text-sm font-bold text-ink">
+                2. How to restore
               </h3>
 
-              <div className="grid grid-cols-1 gap-2.5">
+              {/* The radios are visually hidden, so the card shows the keyboard focus ring. */}
+              <div
+                role="radiogroup"
+                aria-labelledby={strategyHeadingId}
+                className="grid grid-cols-1 gap-2.5"
+              >
                 {/* Option 1: Merge */}
                 <label
                   onClick={() => setStrategy('merge')}
                   className={cn(
-                    'p-3 border cursor-pointer flex items-start gap-3 transition-all',
+                    'p-3 border cursor-pointer flex items-start gap-3 transition-all has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-magenta has-[:focus-visible]:outline-offset-2',
                     strategy === 'merge'
                       ? 'border-2 border-magenta bg-magenta-tint/20'
                       : 'border-hairline bg-sheet hover:bg-booklet'
@@ -437,12 +518,12 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                     {strategy === 'merge' && <div className="w-1.5 h-1.5 bg-sheet" />}
                   </div>
                   <div className="space-y-0.5">
-                    <span className="text-xs font-bold text-ink block">
-                      Merge with Local Database (Recommended)
+                    <span className="text-sm font-bold text-ink block">
+                      Merge with what is on this device (recommended)
                     </span>
-                    <p className="text-xs text-muted leading-relaxed">
-                      Preserves newer local records and non-conflicting study data. Imports missing
-                      question banks from the cloud.
+                    <p className="text-sm text-muted leading-relaxed">
+                      Keeps your newer work on this device and adds the banks, papers and flashcards
+                      from the backup that are missing here.
                     </p>
                   </div>
                 </label>
@@ -451,7 +532,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                 <label
                   onClick={() => setStrategy('overwrite')}
                   className={cn(
-                    'p-3 border cursor-pointer flex items-start gap-3 transition-all',
+                    'p-3 border cursor-pointer flex items-start gap-3 transition-all has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-magenta has-[:focus-visible]:outline-offset-2',
                     strategy === 'overwrite'
                       ? 'border-2 border-magenta bg-magenta-tint/20'
                       : 'border-hairline bg-sheet hover:bg-booklet'
@@ -475,26 +556,26 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                     {strategy === 'overwrite' && <div className="w-1.5 h-1.5 bg-sheet" />}
                   </div>
                   <div className="space-y-0.5">
-                    <span className="text-xs font-bold text-ink block">
-                      Full Overwrite (Clean Replace)
+                    <span className="text-sm font-bold text-ink block">
+                      Replace everything on this device with this backup
                     </span>
-                    <p className="text-xs text-muted leading-relaxed">
-                      Wipes current local IndexedDB tables and restores the exact state from this
-                      snapshot.
+                    <p className="text-sm text-muted leading-relaxed">
+                      Deletes the banks, papers and flashcards on this device first, then restores
+                      the backup exactly as it was saved.
                     </p>
                   </div>
                 </label>
               </div>
             </div>
 
-            {/* Section 3: Amber Safety Notice */}
-            <div className="p-3.5 bg-amber-tint border border-amber text-amber-deep flex items-start gap-2.5 text-xs">
-              <ShieldAlert className="w-4 h-4 text-amber shrink-0 mt-0.5" />
+            {/* Section 3: Safety notice. Neutral ink, not amber: there is nothing to do here. */}
+            <div className="p-3.5 bg-booklet border border-hairline text-ink flex items-start gap-2.5 text-sm">
+              <ShieldAlert className="w-4 h-4 text-ink shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <span className="font-bold block font-sans">Pre-Restore Safety Guard</span>
+                <span className="font-bold block">A safety copy is saved first</span>
                 <p className="leading-relaxed">
-                  An automatic JSON snapshot of your current local database will be downloaded to
-                  your device before any restore begins.
+                  Before anything changes, a backup file of everything on this device is downloaded,
+                  so you can go back if the restore is not what you wanted.
                 </p>
               </div>
             </div>
