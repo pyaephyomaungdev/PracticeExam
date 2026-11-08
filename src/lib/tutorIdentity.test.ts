@@ -148,8 +148,13 @@ describe('composer control layout', () => {
   });
 
   it('keeps the trigger at one fixed height so the bar never grows', () => {
-    expect(picker).toContain("'h-7 px-2.5 bg-white hover:bg-magenta-tint border shadow-tack");
-    expect(picker).toContain("iconOnly ? 'w-7 justify-center px-0' : 'w-auto max-w-[220px]'");
+    // 44px on phones (the same size as Send beside it), 28px from sm up.
+    expect(picker).toContain(
+      "'h-11 sm:h-7 px-2.5 bg-white hover:bg-magenta-tint border shadow-tack"
+    );
+    expect(picker).toContain(
+      "iconOnly ? 'w-11 sm:w-7 justify-center px-0' : 'w-full sm:w-auto sm:max-w-[220px]'"
+    );
   });
 
   it('keeps the panel inside the viewport instead of clipping it off the right edge', () => {

@@ -320,32 +320,43 @@ const FlashcardsPane: React.FC<{
 
   const dueNow = (savedChatRecords ?? []).filter((c) => c.dueAt <= Date.now()).length;
 
+  // A plain switch between the two views. It used to keep the same label while the review was
+  // open, so the way back to the full deck was not obvious. It sits in the toolbar with the other
+  // deck controls, and on its own row only while the review is open (the toolbar is hidden then).
+  const reviewToggle = (
+    <button
+      type="button"
+      onClick={() => setShowReview((v) => !v)}
+      className="min-h-11 sm:min-h-8 flex-1 sm:flex-none px-3 sm:px-2.5 py-1.5 border border-ink shadow-tack press-tack bg-white hover:bg-magenta-tint text-ink font-mono-code text-xs font-bold cursor-pointer transition-colors inline-flex items-center justify-center gap-1.5"
+    >
+      {showReview ? (
+        <>
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden /> Back to all cards
+        </>
+      ) : (
+        <>
+          Review due cards
+          <span
+            className={`px-1.5 py-0.5 text-xs font-bold tabular-nums ${dueNow > 0 ? 'bg-magenta text-white' : 'bg-booklet text-muted'}`}
+          >
+            {dueNow}
+          </span>
+        </>
+      )}
+    </button>
+  );
+
+  // Same size for every deck action: 44px icon squares on phones, labelled 32px buttons from sm up.
+  const deckActionClass =
+    'h-11 w-11 sm:h-8 sm:w-auto sm:px-2.5 shrink-0 justify-center bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer';
+
   return (
     <div className="h-full flex flex-col">
-      <div className="shrink-0 px-3 sm:px-5 pt-3 flex items-center justify-between gap-2">
-        {/* A plain switch between the two views. It used to keep the same label while the review
-            was open, so the way back to the full deck was not obvious. */}
-        <button
-          type="button"
-          onClick={() => setShowReview((v) => !v)}
-          className="min-h-8 px-2.5 py-1.5 border border-ink shadow-tack bg-white hover:bg-magenta-tint text-ink font-mono-code text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5"
-        >
-          {showReview ? (
-            <>
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden /> Back to all cards
-            </>
-          ) : (
-            <>
-              Review due cards
-              <span
-                className={`px-1.5 py-0.5 text-xs font-bold tabular-nums ${dueNow > 0 ? 'bg-magenta text-white' : 'bg-booklet text-muted'}`}
-              >
-                {dueNow}
-              </span>
-            </>
-          )}
-        </button>
-      </div>
+      {showReview && (
+        <div className="shrink-0 px-4 sm:px-6 pt-3 flex items-center justify-between gap-2">
+          {reviewToggle}
+        </div>
+      )}
       {/* Scrolls on its own: a long answer in review used to run off the bottom with no way
           to reach the grading buttons. */}
       {showReview && (
@@ -357,16 +368,24 @@ const FlashcardsPane: React.FC<{
       )}
       <div className={showReview ? 'hidden flex-1 min-h-0' : 'flex-1 min-h-0 flex flex-col'}>
         <div className="flex flex-col h-full min-h-0 bg-sheet">
-          {/* Toolbar — uses CustomSelect for topic filtering so topic names are never cut off */}
-          <div className="px-3 sm:px-5 py-2.5 border-b-2 border-ink shrink-0 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex min-w-0 w-full sm:w-auto flex-1 flex-wrap items-center gap-2">
-                <label
-                  htmlFor="flashcard-topic-filter"
-                  className="sr-only sm:not-sr-only sm:inline-flex sm:self-stretch items-center px-2.5 bg-ink border border-ink shadow-tack-magenta text-white font-mono-code text-xs font-bold shrink-0"
-                >
+          {/* Toolbar: the topic filter on the left, the deck actions on the right. The actions
+              stay together (and right-aligned) when the row wraps, instead of dropping to the
+              start of a second line. Topic uses CustomSelect so topic names are never cut off. */}
+          <div className="px-4 sm:px-6 py-3 border-b-2 border-ink shrink-0 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
+              <div className="flex min-w-0 w-full sm:w-auto sm:flex-1 flex-wrap items-center gap-2">
+                {/* The screen-reader label is always present. The visible chip is a separate
+                    element: toggling `sr-only` off with `sm:not-sr-only` also reset the padding
+                    to 0, which left "Topic" touching the edges of its box. */}
+                <label htmlFor="flashcard-topic-filter" className="sr-only">
                   Topic
                 </label>
+                <span
+                  aria-hidden="true"
+                  className="hidden sm:inline-flex self-stretch items-center px-3 bg-ink border border-ink text-white font-mono-code text-xs font-bold shrink-0"
+                >
+                  Topic
+                </span>
                 {/* Full-size select with wrapping labels: topic names are often Myanmar and
                     longer than the compact control, which cut them off mid-word. */}
                 <CustomSelect
@@ -391,20 +410,21 @@ const FlashcardsPane: React.FC<{
                       setPosition(0);
                       setFlipped(false);
                     }}
-                    className="h-8 px-2.5 bg-magenta-tint hover:bg-magenta-tint-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                    className="min-h-11 sm:min-h-8 px-2.5 bg-magenta-tint hover:bg-magenta-tint-deep border border-ink shadow-tack font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
                   >
                     <X className="w-3.5 h-3.5" aria-hidden /> All topics
                   </button>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex w-full sm:w-auto items-center gap-1.5 sm:ml-auto">
+                <div className="flex min-w-0 flex-1 sm:flex-none">{reviewToggle}</div>
                 <button
                   type="button"
                   onClick={shuffle}
                   aria-label="Shuffle cards"
                   title="Shuffle cards"
-                  className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
+                  className={deckActionClass}
                 >
                   <Shuffle className="w-3.5 h-3.5 text-magenta" />
                   <span className="hidden sm:inline">Shuffle</span>
@@ -414,7 +434,7 @@ const FlashcardsPane: React.FC<{
                   onClick={reset}
                   aria-label="Reset progress"
                   title="Reset progress"
-                  className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
+                  className={deckActionClass}
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-muted" />
                   <span className="hidden sm:inline">Reset</span>
@@ -429,7 +449,7 @@ const FlashcardsPane: React.FC<{
                   }
                   aria-label="Export flashcards to Anki"
                   title="Export flashcards to Anki"
-                  className="h-11 sm:h-8 px-3 sm:px-2.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer"
+                  className={deckActionClass}
                 >
                   <Download className="w-3.5 h-3.5 text-emerald" />
                   <span className="hidden sm:inline">Anki</span>
@@ -440,7 +460,7 @@ const FlashcardsPane: React.FC<{
 
           {/* Card stage — wrapped in shadcn ScrollArea */}
           <ScrollArea className="flex-1 min-h-0" viewportClassName="h-full">
-            <div className="min-h-full flex flex-col items-center justify-center p-4 sm:p-8 gap-3.5 sm:gap-4">
+            <div className="min-h-full flex flex-col items-center justify-center p-4 sm:p-6 gap-4">
               {current && (
                 <>
                   {/* Card metadata & progress bar */}
@@ -503,7 +523,7 @@ const FlashcardsPane: React.FC<{
                         </div>
 
                         <div className="flex-1 px-5 sm:px-7 py-4">
-                          <div className="font-serif-exam text-base sm:text-base leading-relaxed text-ink break-words">
+                          <div className="font-serif-exam text-base leading-relaxed text-ink break-words">
                             {/* Fill-blank fronts render real gaps (the exam's own splitter) —
                             the third of three flashcard renderers to lose the raw [[blank]]
                             markers (FlashcardReview round 7, ChatFlashcards + this round 8). */}
@@ -565,7 +585,7 @@ const FlashcardsPane: React.FC<{
                         </div>
 
                         <div className="flex-1 px-5 sm:px-7 py-4">
-                          <div className="text-sm sm:text-base leading-relaxed text-ink break-words">
+                          <div className="text-base leading-relaxed text-ink break-words">
                             <MathText text={current.back} />
                           </div>
                         </div>
@@ -585,14 +605,14 @@ const FlashcardsPane: React.FC<{
                         <button
                           type="button"
                           onClick={() => gradeCard(false)}
-                          className="flex-1 min-h-11 lg:min-h-10 px-3 py-2 bg-crimson-tint hover:bg-sheet border border-crimson shadow-tack press-tack text-crimson-deep font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="flex-1 min-h-11 sm:min-h-10 px-3 py-2 bg-crimson-tint hover:bg-sheet border border-crimson shadow-tack press-tack text-crimson-deep font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <X className="w-4 h-4" aria-hidden /> Not yet
                         </button>
                         <button
                           type="button"
                           onClick={() => gradeCard(true)}
-                          className="flex-1 min-h-11 lg:min-h-10 px-3 py-2 bg-emerald-tint hover:bg-sheet border border-emerald shadow-tack press-tack text-emerald font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="flex-1 min-h-11 sm:min-h-10 px-3 py-2 bg-emerald-tint hover:bg-sheet border border-emerald shadow-tack press-tack text-emerald font-mono-code text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Check className="w-4 h-4" aria-hidden /> I knew this
                         </button>
@@ -619,7 +639,7 @@ const FlashcardsPane: React.FC<{
                         type="button"
                         onClick={() => goTo(position - 1)}
                         aria-label="Previous card"
-                        className="h-11 lg:h-10 px-4 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer shrink-0"
+                        className="h-11 sm:h-10 min-w-11 px-4 justify-center bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer shrink-0"
                       >
                         <ChevronLeft className="w-4 h-4" aria-hidden />
                         <span className="hidden sm:inline">Previous</span>
@@ -631,7 +651,7 @@ const FlashcardsPane: React.FC<{
                             setFlipped(false);
                             focusSoon(showAnswerRef);
                           }}
-                          className="min-h-6 px-2 font-mono-code text-xs font-bold text-pencil hover:text-magenta underline underline-offset-2 cursor-pointer"
+                          className="min-h-11 sm:min-h-6 min-w-0 flex-1 px-2 text-center font-mono-code text-xs font-bold text-pencil hover:text-magenta underline underline-offset-2 cursor-pointer"
                         >
                           Show the question again
                         </button>
@@ -640,7 +660,7 @@ const FlashcardsPane: React.FC<{
                         type="button"
                         onClick={() => goTo(position + 1)}
                         aria-label="Next card"
-                        className="h-11 lg:h-10 px-4 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer shrink-0"
+                        className="h-11 sm:h-10 min-w-11 px-4 justify-center bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer shrink-0"
                       >
                         <span className="hidden sm:inline">Next</span>
                         <ChevronRight className="w-4 h-4" aria-hidden />
@@ -1438,6 +1458,10 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
   // With the on-screen keyboard open (Tutor Q composer), the shell shrinks to the visible area
   // so the composer and the latest reply stay above the keyboard.
   const keyboardSafeStyle = useKeyboardSafeShellStyle();
+  // Title-bar actions share one size: icon-only 44px squares on phones (so the title keeps the
+  // width), labelled 32px buttons from sm up.
+  const headerButtonClass =
+    'h-11 w-11 sm:h-8 sm:w-auto sm:px-3 justify-center border border-ink shadow-tack press-tack bg-white text-ink hover:bg-magenta-tint-deep font-mono-code text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0';
 
   return (
     <main
@@ -1449,17 +1473,19 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
         <div className="shrink-0 bg-panel border-b-2 border-ink">
           <div className="px-4 sm:px-6 py-3 flex flex-col gap-2.5">
             {/* Row 1 — where am I, plus per-tool actions */}
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                <span className="w-8 h-8 bg-magenta border border-ink shadow-tack text-white inline-flex items-center justify-center shrink-0">
+            <div className="flex items-center justify-between gap-x-3 gap-y-2">
+              <div className="flex min-w-0 flex-1 items-center gap-x-2.5">
+                {/* The tool icon and STUDY badge give way to the title on phones: the tool
+                    switcher right below already says which tool is open. */}
+                <span className="hidden sm:inline-flex w-8 h-8 bg-magenta border border-ink shadow-tack text-white items-center justify-center shrink-0">
                   <ActiveHeaderIcon className="w-4 h-4" />
                 </span>
-                <span className="h-8 inline-flex items-center font-mono-code text-xs font-bold px-3 bg-ink border border-ink shadow-tack-magenta text-booklet tabular-nums">
+                <span className="hidden sm:inline-flex h-8 items-center font-mono-code text-xs font-bold px-3 bg-ink border border-ink shadow-tack-magenta text-booklet tabular-nums shrink-0">
                   STUDY
                 </span>
                 {/* The page's one h1. Conversation titles are often Myanmar, so they wrap
                     instead of being cut off mid-word. */}
-                <div className="flex min-w-0 flex-1 flex-col pl-0.5">
+                <div className="flex min-w-0 flex-1 flex-col">
                   <h1
                     {...scriptAttrs(headerTitle)}
                     className="font-serif-exam font-bold text-base text-ink min-w-0 break-words"
@@ -1472,34 +1498,49 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 {tool === 'tutor' && (
                   <button
                     type="button"
                     onClick={() => setMobileThreadsOpen(true)}
                     aria-expanded={mobileThreadsOpen}
                     aria-controls="mobile-threads-drawer"
-                    className={cn(
-                      'h-8 px-2.5 border border-ink shadow-tack press-tack bg-white hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer',
-                      railHidden ? '' : 'lg:hidden'
-                    )}
+                    aria-label="Chats"
+                    title="Conversations"
+                    className={cn(headerButtonClass, railHidden ? '' : 'lg:hidden')}
                   >
-                    <MessagesSquare className="w-3.5 h-3.5 text-magenta" /> Chats
+                    <MessagesSquare className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-magenta" />
+                    <span className="hidden sm:inline">Chats</span>
+                  </button>
+                )}
+                {tool === 'tutor' && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/banks/${bank.id}/chat`)}
+                    aria-label="Full chat"
+                    title="Open the full-page chat"
+                    className={headerButtonClass}
+                  >
+                    <Maximize2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-magenta" />
+                    <span className="hidden sm:inline">Full chat</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onBack}
-                  className="h-8 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer bg-white text-ink hover:bg-magenta-tint"
+                  aria-label="Back to bank"
+                  title="Back to bank"
+                  className={headerButtonClass}
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden /> Back to bank
+                  <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden />
+                  <span className="hidden sm:inline">Back to bank</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setRailHidden(!railHidden)}
                   title={railHidden ? 'Show study tools' : 'Hide study tools'}
                   aria-pressed={railHidden}
-                  className="hidden lg:inline-flex h-8 px-3 border border-ink shadow-tack press-tack font-mono-code text-xs font-bold items-center gap-1.5 whitespace-nowrap cursor-pointer bg-white text-ink hover:bg-magenta-tint"
+                  className={cn(headerButtonClass, 'hidden lg:inline-flex')}
                 >
                   {railHidden ? (
                     <PanelLeftOpen className="w-3.5 h-3.5 text-magenta" />
@@ -1669,9 +1710,9 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
           {/* Right: the active view */}
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             {/* Mobile tool switcher — uses shadcn ScrollArea */}
-            <div className="lg:hidden shrink-0 px-2 py-2 border-b border-hairline bg-booklet">
+            <div className="lg:hidden shrink-0 px-4 sm:px-6 py-2 border-b border-hairline bg-booklet">
               <ScrollArea className="w-full whitespace-nowrap">
-                <div className="flex gap-1.5 py-0.5 px-0.5">
+                <div className="flex gap-1.5 py-0.5 px-0.5 min-w-max sm:min-w-0">
                   {TOOLS.map((t) => {
                     const Icon = t.icon;
                     const active = tool === t.id;
@@ -1681,7 +1722,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
                         type="button"
                         onClick={() => openTool(t.id)}
                         aria-current={active ? 'true' : undefined}
-                        className={`shrink-0 h-10 px-3 border border-ink shadow-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        className={`shrink-0 flex-1 justify-center h-11 sm:h-10 px-3 border border-ink shadow-tack font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                           active ? 'bg-ink text-white' : 'bg-white text-ink hover:bg-magenta-tint'
                         }`}
                       >
@@ -1717,16 +1758,6 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
               )}
               {tool === 'tutor' && (
                 <div className="h-full flex flex-col">
-                  <div className="shrink-0 px-3 py-1.5 bg-white flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/banks/${bank.id}/chat`)}
-                      title="Open the full-page chat"
-                      className="min-h-6 px-2 py-1 bg-white border border-ink shadow-tack press-tack font-mono-code text-xs font-bold text-ink hover:bg-magenta-tint inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Maximize2 className="w-3 h-3 text-magenta" /> Full chat
-                    </button>
-                  </div>
                   <div className="flex-1 min-h-0">
                     <StudyChatPanel
                       item={null}
@@ -1785,7 +1816,7 @@ export const StudyWorkspaceView: React.FC<StudyWorkspaceProps> = ({ bank, questi
                 type="button"
                 onClick={() => setMobileThreadsOpen(false)}
                 aria-label="Close conversations"
-                className="h-7 w-7 border border-white/30 grid place-items-center text-white hover:bg-pencil cursor-pointer"
+                className="h-9 w-9 border border-white/30 grid place-items-center text-white hover:bg-pencil cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

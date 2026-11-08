@@ -80,6 +80,8 @@ interface ModelPickerProps {
    * composer shows the selected model's name so the choice is visible without opening the panel.
    */
   iconOnly?: boolean;
+  /** Extra classes for the picker's wrapper, e.g. to let it grow inside a flex row. */
+  className?: string;
   /**
    * Rendered at the bottom of the open panel. Lets the composer keep its spend-cap controls inside
    * the model settings surface instead of spending a second chip on the input bar.
@@ -202,7 +204,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
   borderColor = 'graphite',
   recommendation,
   iconOnly = false,
-  panelFooter
+  panelFooter,
+  className
 }) => {
   const compact = variant === 'compact';
   const idBase = useId();
@@ -356,7 +359,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
   }, [catalog, search, tab, recommendedIds]);
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className={cn('relative', className)}>
       {compact ? (
         <button
           type="button"
@@ -366,8 +369,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           title={`Model settings — ${selectedModel.name}`}
           onClick={() => setOpen((v) => !v)}
           className={cn(
-            'h-7 px-2.5 bg-white hover:bg-magenta-tint border shadow-tack press-tack inline-flex items-center gap-1.5 cursor-pointer text-left text-ink',
-            iconOnly ? 'w-7 justify-center px-0' : 'w-auto max-w-[220px]',
+            'h-11 sm:h-7 px-2.5 bg-white hover:bg-magenta-tint border shadow-tack press-tack inline-flex items-center gap-1.5 cursor-pointer text-left text-ink',
+            iconOnly ? 'w-11 sm:w-7 justify-center px-0' : 'w-full sm:w-auto sm:max-w-[220px]',
             // Border colour is chosen, not layered: emitting `border-transparent` alongside a
             // real colour loses at CSS order, because Tailwind decides utility order internally.
             bordered ? BORDER_CLASS[borderColor] : 'border-ink',
@@ -377,7 +380,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           {iconOnly ? (
             <Layers className="w-3.5 h-3.5 text-magenta shrink-0" />
           ) : (
-            <span className="font-mono-code text-caption font-bold text-ink truncate">
+            <span className="min-w-0 flex-1 sm:flex-none font-mono-code text-caption font-bold text-ink truncate">
               {selectedModel.name}
             </span>
           )}

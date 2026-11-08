@@ -2945,7 +2945,7 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           </div>
         ) : (
           <div
-            className="relative p-2.5 border-t border-hairline shrink-0 space-y-1.5"
+            className="relative px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-hairline shrink-0"
             /**
              * The whole composer is the drop target, not just the textarea: a file dropped a few pixels
              * above the box should attach, not navigate the browser to the file.
@@ -2969,290 +2969,298 @@ export const StudyChatPanel: React.FC<StudyChatPanelProps> = React.memo(
           >
             <DropHint active={isDraggingFiles} />
 
-            {isOverSpendCap && (
-              <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-crimson-tint border border-crimson text-xs text-crimson-deep">
-                <span className="flex items-start gap-1.5 font-mono-code text-xs font-bold">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden />
-                  This bank&apos;s chat spend (${bankChatSpendUsd.toFixed(3)}) reached your $
-                  {spendCapUsd?.toFixed(2)} cap. Remove the cap to keep chatting.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => updateSpendCap(null)}
-                  className="min-h-6 inline-flex items-center px-2 py-0.5 bg-white border border-ink font-mono-code text-xs font-bold text-ink cursor-pointer"
-                >
-                  Remove cap
-                </button>
-              </div>
-            )}
-
-            {/* Offline: say so plainly instead of letting a send fail with a network error,
-                and remind the student what still works without internet. */}
-            {!isOnline && (
-              <div
-                role="status"
-                className="flex items-start gap-1.5 p-2 bg-amber-tint border border-amber text-xs text-ink leading-relaxed"
-              >
-                <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0 mt-0.5" aria-hidden />
-                <span>
-                  You&apos;re offline. {TUTOR_NAME} needs the internet, so Send waits until you
-                  reconnect. Your exams, worked solutions and flashcards still work offline.
-                </span>
-              </div>
-            )}
-
-            <AttachmentChips attachments={attachments} onRemove={removeAttachment} />
-
-            {attachmentNotice && (
-              <div className="flex items-start gap-1.5 p-1.5 bg-amber-tint border border-amber">
-                <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0 mt-0.5" aria-hidden />
-                <span role="status" className="text-xs text-ink leading-relaxed flex-1">
-                  {attachmentNotice}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setAttachmentNotice(null)}
-                  aria-label="Dismiss attachment notice"
-                  className="min-h-6 min-w-6 inline-flex items-center justify-center text-muted hover:text-ink cursor-pointer shrink-0"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
-            )}
-
-            {currentBank?.studentHobby && messages.length > 0 && !isStreaming && (
-              <div className="flex items-center gap-1.5 pb-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleSend(
-                      `I am finding this difficult to visualize. Since my favorite hobby is ${currentBank.studentHobby}, can you explain the core intuition using an analogy from ${currentBank.studentHobby}?`
-                    )
-                  }
-                  className="min-h-6 max-w-full px-2.5 py-1 bg-magenta-tint border border-magenta hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-press-magenta text-left"
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0 text-magenta" aria-hidden />
-                  <span {...scriptAttrs(currentBank.studentHobby)} className="min-w-0 break-words">
-                    Explain with a {currentBank.studentHobby} analogy
+            {/* Same measure as the transcript above, so the composer lines up with the messages
+                instead of stretching edge to edge on a wide pane. */}
+            <div className="mx-auto w-full max-w-[760px] space-y-2">
+              {isOverSpendCap && (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-crimson-tint border border-crimson text-xs text-crimson-deep">
+                  <span className="flex items-start gap-1.5 font-mono-code text-xs font-bold">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden />
+                    This bank&apos;s chat spend (${bankChatSpendUsd.toFixed(3)}) reached your $
+                    {spendCapUsd?.toFixed(2)} cap. Remove the cap to keep chatting.
                   </span>
-                </button>
-              </div>
-            )}
-
-            <textarea
-              ref={inputRef}
-              rows={2}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  if (!isOverSpendCap) void handleSend();
-                }
-              }}
-              /**
-               * Paste is where screenshots actually arrive — students take a snip and hit Ctrl+V far
-               * more often than they save a file and attach it. Text pastes are left alone so prose
-               * still lands in the textarea.
-               */
-              onPaste={(e) => {
-                const pasted = filesFromClipboard(e.nativeEvent);
-                if (pasted.length === 0) return;
-                e.preventDefault();
-                void addFiles(pasted);
-              }}
-              aria-label="Ask about this question, or what to revise next"
-              placeholder="Ask about this question, or what to revise next…"
-              title="Enter to send · Shift+Enter for a new line · paste a screenshot or attach a file"
-              // 16px below sm: iOS Safari zooms into any field under 16px when it gets focus,
-              // which threw the fixed-height chat layout off on every tap into the composer.
-              {...scriptAttrs(input)}
-              className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-tack-magenta focus:outline-none text-base sm:text-sm text-ink resize-none transition-shadow"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              {/* Left cluster: attachments only. The model picker and the cost estimate live on the
-                  right so the primary action (Send) sits with the settings that affect it. */}
-              <div className="min-w-0 flex flex-wrap items-center gap-1.5">
-                <AttachButton
-                  onFiles={(files) => void addFiles(files)}
-                  acceptsImages={visionEnabled !== false}
-                  disabled={
-                    isStreaming || isPreparing || attachments.length >= ATTACHMENT_LIMITS.maxCount
-                  }
-                />
-                <span
-                  title="Estimated cost of the next message"
-                  className="h-7 px-2 border border-ink font-mono-code text-xs font-bold tabular-nums inline-flex items-center gap-1 bg-white text-ink shrink-0"
-                >
-                  <Coins className="w-3 h-3 text-magenta shrink-0" aria-hidden />
-                  <span>
-                    {estimatedNextTurnUsd === 0
-                      ? 'Free'
-                      : `~$${estimatedNextTurnUsd < 0.001 ? estimatedNextTurnUsd.toFixed(4) : estimatedNextTurnUsd.toFixed(3)} est.`}
-                  </span>
-                  <span className="sr-only"> estimated cost of the next message</span>
-                </span>
-                {visionEnabled === false && (
-                  <span className="font-mono-code text-xs text-muted">Text only (no images)</span>
-                )}
-                {isPreparing && (
-                  <span
-                    role="status"
-                    className="font-mono-code text-xs text-muted inline-flex items-center gap-1"
+                  <button
+                    type="button"
+                    onClick={() => updateSpendCap(null)}
+                    className="min-h-6 inline-flex items-center px-2 py-0.5 bg-white border border-ink font-mono-code text-xs font-bold text-ink cursor-pointer"
                   >
-                    <Spinner className="w-3 h-3" />
-                    Reading the file…
-                  </span>
-                )}
-              </div>
+                    Remove cap
+                  </button>
+                </div>
+              )}
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                {/* Task 2: the picker *is* the model settings menu — the list, the recommendation
+              {/* Offline: say so plainly instead of letting a send fail with a network error,
+                and remind the student what still works without internet. */}
+              {!isOnline && (
+                <div
+                  role="status"
+                  className="flex items-start gap-1.5 p-2 bg-amber-tint border border-amber text-xs text-ink leading-relaxed"
+                >
+                  <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0 mt-0.5" aria-hidden />
+                  <span>
+                    You&apos;re offline. {TUTOR_NAME} needs the internet, so Send waits until you
+                    reconnect. Your exams, worked solutions and flashcards still work offline.
+                  </span>
+                </div>
+              )}
+
+              <AttachmentChips attachments={attachments} onRemove={removeAttachment} />
+
+              {attachmentNotice && (
+                <div className="flex items-start gap-1.5 p-1.5 bg-amber-tint border border-amber">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber shrink-0 mt-0.5" aria-hidden />
+                  <span role="status" className="text-xs text-ink leading-relaxed flex-1">
+                    {attachmentNotice}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAttachmentNotice(null)}
+                    aria-label="Dismiss attachment notice"
+                    className="min-h-6 min-w-6 inline-flex items-center justify-center text-muted hover:text-ink cursor-pointer shrink-0"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+
+              {currentBank?.studentHobby && messages.length > 0 && !isStreaming && (
+                <div className="flex items-center gap-1.5 pb-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleSend(
+                        `I am finding this difficult to visualize. Since my favorite hobby is ${currentBank.studentHobby}, can you explain the core intuition using an analogy from ${currentBank.studentHobby}?`
+                      )
+                    }
+                    className="min-h-6 max-w-full px-2.5 py-1 bg-magenta-tint border border-magenta hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-magenta inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-press-magenta text-left"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0 text-magenta" aria-hidden />
+                    <span
+                      {...scriptAttrs(currentBank.studentHobby)}
+                      className="min-w-0 break-words"
+                    >
+                      Explain with a {currentBank.studentHobby} analogy
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              <textarea
+                ref={inputRef}
+                rows={2}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    if (!isOverSpendCap) void handleSend();
+                  }
+                }}
+                /**
+                 * Paste is where screenshots actually arrive — students take a snip and hit Ctrl+V far
+                 * more often than they save a file and attach it. Text pastes are left alone so prose
+                 * still lands in the textarea.
+                 */
+                onPaste={(e) => {
+                  const pasted = filesFromClipboard(e.nativeEvent);
+                  if (pasted.length === 0) return;
+                  e.preventDefault();
+                  void addFiles(pasted);
+                }}
+                aria-label="Ask about this question, or what to revise next"
+                placeholder="Ask about this question, or what to revise next…"
+                title="Enter to send · Shift+Enter for a new line · paste a screenshot or attach a file"
+                // 16px below sm: iOS Safari zooms into any field under 16px when it gets focus,
+                // which threw the fixed-height chat layout off on every tap into the composer.
+                {...scriptAttrs(input)}
+                className="w-full px-2.5 py-2 bg-white border border-ink focus:shadow-tack-magenta focus:outline-none text-base sm:text-sm text-ink resize-none transition-shadow"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
+                {/* Left cluster: attachments only. The model picker and the cost estimate live on the
+                  right so the primary action (Send) sits with the settings that affect it. */}
+                <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                  <AttachButton
+                    onFiles={(files) => void addFiles(files)}
+                    acceptsImages={visionEnabled !== false}
+                    disabled={
+                      isStreaming || isPreparing || attachments.length >= ATTACHMENT_LIMITS.maxCount
+                    }
+                  />
+                  <span
+                    title="Estimated cost of the next message"
+                    className="h-11 sm:h-7 px-2.5 sm:px-2 border border-ink font-mono-code text-xs font-bold tabular-nums inline-flex items-center gap-1 bg-white text-ink shrink-0"
+                  >
+                    <Coins className="w-3 h-3 text-magenta shrink-0" aria-hidden />
+                    <span>
+                      {estimatedNextTurnUsd === 0
+                        ? 'Free'
+                        : `~$${estimatedNextTurnUsd < 0.001 ? estimatedNextTurnUsd.toFixed(4) : estimatedNextTurnUsd.toFixed(3)} est.`}
+                    </span>
+                    <span className="sr-only"> estimated cost of the next message</span>
+                  </span>
+                  {visionEnabled === false && (
+                    <span className="font-mono-code text-xs text-muted">Text only (no images)</span>
+                  )}
+                  {isPreparing && (
+                    <span
+                      role="status"
+                      className="font-mono-code text-xs text-muted inline-flex items-center gap-1"
+                    >
+                      <Spinner className="w-3 h-3" />
+                      Reading the file…
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex w-full sm:w-auto items-center gap-1.5 sm:ml-auto">
+                  {/* Task 2: the picker *is* the model settings menu — the list, the recommendation
                     and the spend cap all live inside it. The trigger still names the selected
                     model, so the student can see which model is answering without opening it. */}
-                <ModelPicker
-                  value={model}
-                  onChange={(id) => setModel(id)}
-                  variant="compact"
-                  placement="up"
-                  bordered={true}
-                  recommendation={{
-                    bankTitle,
-                    subjectCode: subject,
-                    sourceText: topics.join(', '),
-                    imageCount: attachments.filter((a) => a.kind === 'image').length
-                  }}
-                  panelFooter={
-                    <div className="px-2.5 py-1.5 space-y-1">
-                      <div className="flex items-center justify-between gap-2 font-mono-code text-xs font-bold text-ink">
-                        <span className="inline-flex items-center gap-1">
-                          <Coins className="w-3 h-3 text-magenta shrink-0" />
-                          Spend cap
-                        </span>
-                        <span className="text-muted tabular-nums">
-                          ${bankChatSpendUsd.toFixed(3)} used
-                        </span>
+                  <ModelPicker
+                    value={model}
+                    onChange={(id) => setModel(id)}
+                    variant="compact"
+                    placement="up"
+                    bordered={true}
+                    className="min-w-0 flex-1 sm:flex-none"
+                    recommendation={{
+                      bankTitle,
+                      subjectCode: subject,
+                      sourceText: topics.join(', '),
+                      imageCount: attachments.filter((a) => a.kind === 'image').length
+                    }}
+                    panelFooter={
+                      <div className="px-2.5 py-1.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2 font-mono-code text-xs font-bold text-ink">
+                          <span className="inline-flex items-center gap-1">
+                            <Coins className="w-3 h-3 text-magenta shrink-0" />
+                            Spend cap
+                          </span>
+                          <span className="text-muted tabular-nums">
+                            ${bankChatSpendUsd.toFixed(3)} used
+                          </span>
+                        </div>
+                        <div
+                          className="flex flex-wrap items-center gap-1"
+                          role="group"
+                          aria-label="Chat spend cap"
+                        >
+                          {SPEND_CAP_PRESETS.map((preset) => {
+                            const active = spendCapUsd === preset.value;
+                            return (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => updateSpendCap(preset.value)}
+                                aria-pressed={active}
+                                title={
+                                  preset.value === null
+                                    ? 'No spend cap for this bank'
+                                    : `Stop sending once this bank's chat spend reaches $${preset.value.toFixed(2)}`
+                                }
+                                className={cn(
+                                  'h-6 px-2 font-mono-code text-xs font-bold border cursor-pointer transition-colors',
+                                  active
+                                    ? 'bg-magenta text-white border-ink'
+                                    : 'bg-white text-ink border-ink hover:bg-magenta-tint'
+                                )}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <div
-                        className="flex flex-wrap items-center gap-1"
-                        role="group"
-                        aria-label="Chat spend cap"
-                      >
-                        {SPEND_CAP_PRESETS.map((preset) => {
-                          const active = spendCapUsd === preset.value;
-                          return (
-                            <button
-                              key={preset.label}
-                              type="button"
-                              onClick={() => updateSpendCap(preset.value)}
-                              aria-pressed={active}
-                              title={
-                                preset.value === null
-                                  ? 'No spend cap for this bank'
-                                  : `Stop sending once this bank's chat spend reaches $${preset.value.toFixed(2)}`
-                              }
-                              className={cn(
-                                'h-6 px-2 font-mono-code text-xs font-bold border cursor-pointer transition-colors',
-                                active
-                                  ? 'bg-magenta text-white border-ink'
-                                  : 'bg-white text-ink border-ink hover:bg-magenta-tint'
-                              )}
-                            >
-                              {preset.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  }
-                />
-                {isStreaming ? (
-                  // Stop takes Send's place, so it gets Send's 44px phone target too.
-                  <button
-                    type="button"
-                    onClick={stopStreaming}
-                    className="min-h-11 sm:min-h-7 px-3 bg-ink hover:bg-pencil border border-ink shadow-tack-magenta text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-                  >
-                    <Square className="w-3 h-3 fill-current" aria-hidden /> Stop
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handleSend()}
-                    // A pasted screenshot with no text is a valid question on its own.
-                    disabled={
-                      (!input.trim() && attachments.length === 0) ||
-                      isPreparing ||
-                      isOverSpendCap ||
-                      !isOnline
                     }
-                    className="min-h-11 sm:min-h-7 px-3 bg-magenta hover:bg-magenta-deep disabled:bg-panel disabled:text-muted disabled:border-hairline disabled:shadow-none disabled:cursor-not-allowed border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0"
-                  >
-                    <Send className="w-3.5 h-3.5" aria-hidden />
-                    Send
-                  </button>
-                )}
-              </div>
-            </div>
-            {/* Follow-up actions share one row (wrapping on narrow panels) so they never stack as
-            two full-width bars under the composer. */}
-            {(() => {
-              const showTeachBack =
-                messages.some((m) => m.role === 'assistant' && m.content && !m.error) &&
-                !isStreaming;
-              const showPractise =
-                Boolean(onPractiseTopic) &&
-                practiseTopics.length > 0 &&
-                messages.length > 1 &&
-                !isStreaming;
-              if (!showTeachBack && !showPractise) return null;
-              const actionClass =
-                'flex-1 min-w-[150px] min-h-8 px-2 py-1.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink inline-flex items-center justify-start gap-2 cursor-pointer text-left';
-              const badgeClass =
-                'w-5 h-5 bg-magenta text-white border border-ink flex items-center justify-center shrink-0';
-              return (
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {showTeachBack && (
+                  />
+                  {isStreaming ? (
+                    // Stop takes Send's place, so it gets Send's 44px phone target too.
                     <button
                       type="button"
-                      onClick={() =>
-                        void handleSend(
-                          'Teach Back check: I will explain what I just learned in my own words next message. Grade my explanation — point out what I got wrong, what I oversimplified, and what I am still missing — before adding anything new.'
-                        )
-                      }
-                      className={actionClass}
+                      onClick={stopStreaming}
+                      className="min-h-11 sm:min-h-7 px-4 sm:px-3 bg-ink hover:bg-pencil border border-ink shadow-tack-magenta text-white font-mono-code text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                     >
-                      <span className={badgeClass} aria-hidden="true">
-                        <GraduationCap className="w-3 h-3" />
-                      </span>
-                      <span className="min-w-0">Teach it back (Feynman check)</span>
+                      <Square className="w-3 h-3 fill-current" aria-hidden /> Stop
                     </button>
-                  )}
-                  {showPractise && onPractiseTopic && (
+                  ) : (
                     <button
                       type="button"
-                      onClick={() => onPractiseTopic(practiseTopics)}
-                      className={actionClass}
+                      onClick={() => void handleSend()}
+                      // A pasted screenshot with no text is a valid question on its own.
+                      disabled={
+                        (!input.trim() && attachments.length === 0) ||
+                        isPreparing ||
+                        isOverSpendCap ||
+                        !isOnline
+                      }
+                      className="min-h-11 sm:min-h-7 px-4 sm:px-3 bg-magenta hover:bg-magenta-deep disabled:bg-panel disabled:text-muted disabled:border-hairline disabled:shadow-none disabled:cursor-not-allowed border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] text-white font-mono-code text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0"
                     >
-                      <span className={badgeClass} aria-hidden="true">
-                        <Target className="w-3 h-3" />
-                      </span>
-                      {/* Topic names are often Myanmar: wrap them, never cut them. */}
-                      <span
-                        {...scriptAttrs(practiseTopics.length === 1 ? practiseTopics[0] : '')}
-                        className="min-w-0 break-words"
-                      >
-                        Practise{' '}
-                        {practiseTopics.length === 1
-                          ? practiseTopics[0]
-                          : `${practiseTopics.length} topics`}{' '}
-                        now
-                      </span>
+                      <Send className="w-3.5 h-3.5" aria-hidden />
+                      Send
                     </button>
                   )}
                 </div>
-              );
-            })()}
+              </div>
+              {/* Follow-up actions share one row (wrapping on narrow panels) so they never stack as
+            two full-width bars under the composer. */}
+              {(() => {
+                const showTeachBack =
+                  messages.some((m) => m.role === 'assistant' && m.content && !m.error) &&
+                  !isStreaming;
+                const showPractise =
+                  Boolean(onPractiseTopic) &&
+                  practiseTopics.length > 0 &&
+                  messages.length > 1 &&
+                  !isStreaming;
+                if (!showTeachBack && !showPractise) return null;
+                const actionClass =
+                  'min-w-0 min-h-11 sm:min-h-8 px-2 py-1.5 bg-white border border-ink shadow-tack press-tack hover:bg-magenta-tint-deep font-mono-code text-xs font-bold text-ink inline-flex items-center justify-start gap-2 cursor-pointer text-left';
+                const badgeClass =
+                  'w-5 h-5 bg-magenta text-white border border-ink flex items-center justify-center shrink-0';
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {showTeachBack && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleSend(
+                            'Teach Back check: I will explain what I just learned in my own words next message. Grade my explanation — point out what I got wrong, what I oversimplified, and what I am still missing — before adding anything new.'
+                          )
+                        }
+                        className={actionClass}
+                      >
+                        <span className={badgeClass} aria-hidden="true">
+                          <GraduationCap className="w-3 h-3" />
+                        </span>
+                        <span className="min-w-0">Teach it back (Feynman check)</span>
+                      </button>
+                    )}
+                    {showPractise && onPractiseTopic && (
+                      <button
+                        type="button"
+                        onClick={() => onPractiseTopic(practiseTopics)}
+                        className={actionClass}
+                      >
+                        <span className={badgeClass} aria-hidden="true">
+                          <Target className="w-3 h-3" />
+                        </span>
+                        {/* Topic names are often Myanmar: wrap them, never cut them. */}
+                        <span
+                          {...scriptAttrs(practiseTopics.length === 1 ? practiseTopics[0] : '')}
+                          className="min-w-0 break-words"
+                        >
+                          Practise{' '}
+                          {practiseTopics.length === 1
+                            ? practiseTopics[0]
+                            : `${practiseTopics.length} topics`}{' '}
+                          now
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
           </div>
         )}
       </div>

@@ -114,7 +114,7 @@ export const AttachButton: React.FC<{
         className={
           full
             ? 'w-full h-7 px-2 bg-white border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] hover:bg-magenta-tint disabled:opacity-40 disabled:cursor-not-allowed font-mono-code text-xs font-bold text-ink inline-flex items-center justify-center gap-1.5 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none'
-            : 'h-7 min-w-7 px-2 bg-white border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] hover:bg-magenta-tint disabled:opacity-40 disabled:cursor-not-allowed text-ink inline-flex items-center justify-center gap-1 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0'
+            : 'h-11 min-w-11 sm:h-7 sm:min-w-7 px-2 bg-white border border-ink shadow-tack active:shadow-press active:translate-x-[1px] active:translate-y-[1px] hover:bg-magenta-tint disabled:opacity-40 disabled:cursor-not-allowed text-ink inline-flex items-center justify-center gap-1 cursor-pointer transition-[background-color,box-shadow,transform] motion-reduce:transition-none shrink-0'
         }
       >
         <Paperclip className="w-3.5 h-3.5" aria-hidden />
