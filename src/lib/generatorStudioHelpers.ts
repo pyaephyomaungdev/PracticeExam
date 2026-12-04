@@ -70,14 +70,14 @@ export const QUESTION_TYPE_OPTIONS: Array<{
 // narrow column. Prices are NOT stored here: they come from the live OpenRouter catalog at render
 // time, so the dropdown always shows what OpenRouter charges today. `note` is capability only.
 export const SUB_AGENT_TEXT_MODELS: Array<{ value: string; label: string; note?: string }> = [
-  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', note: 'multilingual' },
+  { value: 'google/gemini-3.8-flash', label: 'Gemini 3.8 Flash', note: 'multilingual' },
   { value: 'openai/gpt-5-nano', label: 'GPT-5 Nano' },
   { value: 'qwen/qwen3-235b-a22b-2507', label: 'Qwen3 235B' },
   { value: 'deepseek/deepseek-v3.2', label: 'DeepSeek V3.2' },
   { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2' }
 ];
 export const SUB_AGENT_VISION_MODELS: Array<{ value: string; label: string; note?: string }> = [
-  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', note: 'image + PDF' },
+  { value: 'google/gemini-3.8-flash', label: 'Gemini 3.8 Flash', note: 'image + PDF' },
   { value: 'openai/gpt-4.1-nano', label: 'GPT-4.1 Nano', note: 'image' },
   { value: 'mistralai/mistral-small-3.2-24b-instruct', label: 'Mistral Small 3.2', note: 'image' }
 ];

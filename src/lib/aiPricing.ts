@@ -46,7 +46,7 @@ export const DEFAULT_SUB_AGENT_MODEL_ID = 'deepseek/deepseek-v4.1-flash';
  * so page images went to a model that cannot see them. Keep this the first entry of
  * SUB_AGENT_VISION_MODELS (generatorStudioHelpers.ts).
  */
-export const DEFAULT_VISION_SUB_AGENT_MODEL_ID = 'google/gemini-2.5-flash-lite';
+export const DEFAULT_VISION_SUB_AGENT_MODEL_ID = 'google/gemini-3.8-flash';
 
 // Bare minimum fallback ONLY used if user is completely offline before network response
 export const FALLBACK_MODELS: ModelPricingInfo[] = [
@@ -152,7 +152,7 @@ export function normalizeOpenRouterModelId(modelId: string): string {
 
 const RECOMMENDED_MODEL_IDS = new Set([
   'google/gemini-2.5-flash',
-  'google/gemini-2.5-flash-lite',
+  'google/gemini-3.8-flash',
   'deepseek/deepseek-chat',
   'openai/gpt-4o-mini',
   'meta-llama/llama-3.3-70b-instruct'

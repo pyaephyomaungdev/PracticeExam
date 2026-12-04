@@ -109,8 +109,8 @@ describe('static descriptors', () => {
     expect(new Set(ids).size).toBe(8);
   });
 
-  it('includes gemini flash-lite in the text sub-agent list', () => {
-    expect(SUB_AGENT_TEXT_MODELS.some((m) => m.value.includes('gemini-2.5-flash-lite'))).toBe(true);
+  it('includes gemini 3.8 flash in the text sub-agent list', () => {
+    expect(SUB_AGENT_TEXT_MODELS.some((m) => m.value.includes('gemini-3.8-flash'))).toBe(true);
   });
 
   it('starts OCR on the first vision model, never a text-only one', () => {
