@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "Verify Worker Routes & Types",
+  "description": "Runs worker Vitest suites and TypeScript typecheck whenever edge proxy or Durable Object files change.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["worker/**/*.ts", "functions/**/*.ts"]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Run `npx vitest run worker/` and `npm run typecheck` to verify edge proxy routes, Durable Object Study Rooms, and AI sub-agent guards."
+  }
+}
