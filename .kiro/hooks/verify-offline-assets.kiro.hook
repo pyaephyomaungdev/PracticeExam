@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "Verify Offline Assets",
+  "description": "Ensures offline fonts, KaTeX styles, and static assets pass the offline guardrail when public assets or index.html change.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["public/**/*", "index.html"]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Run `npm run check:offline` to verify all fonts and stylesheets remain self-hosted for 100% offline exam execution."
+  }
+}

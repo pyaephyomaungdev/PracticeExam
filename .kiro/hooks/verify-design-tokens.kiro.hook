@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "Verify Design Tokens & Build",
+  "description": "Checks design token compliance and runs verification when source files are edited.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.css"]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Run `npm run check:tokens` and `npm run typecheck` to ensure no raw hex drift or type errors were introduced."
+  }
+}

@@ -9,6 +9,8 @@ per-question AI tutor), Study Forge (generated study aids), and Study Rooms (loc
 Product context: [PRODUCT.md](PRODUCT.md) · Design system: [DESIGN.md](DESIGN.md) ·
 Decision history: [plans/README.md](plans/README.md) · UI audits: [reports/](reports/)
 
+**Live Demo**: https://practiceexam.pages.dev · **License**: [MIT](LICENSE)
+
 ## Stack
 
 - **Client**: React 19 + TypeScript + Vite + Tailwind 4. All user data lives in the browser
